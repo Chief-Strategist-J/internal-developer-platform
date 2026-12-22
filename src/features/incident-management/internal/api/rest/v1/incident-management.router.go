@@ -56,6 +56,7 @@ func (r *IncidentRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointIncidents, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleList))},
 		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsAcknowledge, Handler: r.unsafe(constants.EndpointIncidentsAcknowledge, only(http.MethodPost, r.handler.HandleAcknowledge))},
 		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsResolve, Handler: r.unsafe(constants.EndpointIncidentsResolve, only(http.MethodPost, r.handler.HandleResolve))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppIncidents, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListAppIncidents))},
 	}
 }
 

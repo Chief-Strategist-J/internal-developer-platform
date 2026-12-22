@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT INTEGRATION PORTS
 
  1. Role:
     - Isolates Prometheus PromQL querying, PagerDuty/Jira incident dispatching, Sloth/Pyrra CRD
-      YAML exporting, system clock, and UUID generation behind strictly typed Go interfaces.
+    YAML exporting, system clock, and UUID generation behind strictly typed Go interfaces.
  2. Invariants:
     - Strictly typed Go structs only; zero untyped maps or interface{}.
     - Zero comments below package declaration.

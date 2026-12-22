@@ -333,82 +333,93 @@ type IdentityConfig struct {
 }
 
 type ImageSecurityConfig struct {
-	ScannerMode             string   `yaml:"scanner_mode"`
-	SelfHostedScannerURL    string   `yaml:"self_hosted_scanner_url"`
-	GCPProjectID            string   `yaml:"gcp_project_id"`
-	GCPContainerAnalysisURL string   `yaml:"gcp_container_analysis_url"`
-	GCPBearerToken          string   `yaml:"gcp_bearer_token"`
-	ScannerBaseURL          string   `yaml:"scanner_base_url"`
-	VerifierBaseURL         string   `yaml:"verifier_base_url"`
-	ScannerTimeoutSeconds   int      `yaml:"scanner_timeout_seconds"`
-	TrustedBuilders         []string `yaml:"trusted_builders"`
-	BaseImageRepoAllowlist  []string `yaml:"base_image_repo_allowlist"`
-	ScanMaxAgeHours         int      `yaml:"scan_max_age_hours"`
-	ExceptionMaxTTLDays     int      `yaml:"exception_max_ttl_days"`
-	UnknownTriageSLAHours   int      `yaml:"unknown_triage_sla_hours"`
-	HighFixSLADays          int      `yaml:"high_fix_sla_days"`
-	USCVVulnCheckEnabled    bool     `yaml:"us_cv_vuln_check_enabled"`
-	BreakglassGroup         string   `yaml:"breakglass_group"`
+	ScannerMode             string                      `yaml:"scanner_mode"`
+	SelfHostedScannerURL    string                      `yaml:"self_hosted_scanner_url"`
+	GCPProjectID            string                      `yaml:"gcp_project_id"`
+	GCPContainerAnalysisURL string                      `yaml:"gcp_container_analysis_url"`
+	GCPBearerToken          string                      `yaml:"gcp_bearer_token"`
+	ScannerBaseURL          string                      `yaml:"scanner_base_url"`
+	VerifierBaseURL         string                      `yaml:"verifier_base_url"`
+	ScannerTimeoutSeconds   int                         `yaml:"scanner_timeout_seconds"`
+	TrustedBuilders         []string                    `yaml:"trusted_builders"`
+	BaseImageRepoAllowlist  []string                    `yaml:"base_image_repo_allowlist"`
+	ScanMaxAgeHours         int                         `yaml:"scan_max_age_hours"`
+	ExceptionMaxTTLDays     int                         `yaml:"exception_max_ttl_days"`
+	UnknownTriageSLAHours   int                         `yaml:"unknown_triage_sla_hours"`
+	HighFixSLADays          int                         `yaml:"high_fix_sla_days"`
+	USCVVulnCheckEnabled    bool                        `yaml:"us_cv_vuln_check_enabled"`
+	BreakglassGroup         string                      `yaml:"breakglass_group"`
+	Registry                ImageSecurityRegistryConfig `yaml:"registry"`
 }
 
 type EnvironmentManagementConfig struct {
-	JITMaxSeconds           int                             `yaml:"jit_max_seconds"`
-	PromoSoakSeconds        int                             `yaml:"promo_soak_seconds"`
-	EmergencyReviewSeconds  int                             `yaml:"emergency_review_seconds"`
-	ReaperIntervalSeconds   int                             `yaml:"reaper_interval_seconds"`
-	DriftIntervalSeconds    int                             `yaml:"drift_interval_seconds"`
-	FlowWarnSeconds         int                             `yaml:"flow_warn_seconds"`
-	PerimeterSoakSeconds    int                             `yaml:"perimeter_soak_seconds"`
-	RestMaxAttempts         int                             `yaml:"rest_max_attempts"`
-	TokenLifetimeSeconds    int                             `yaml:"token_lifetime_seconds"`
-	EnvReadyStaticSeconds   int                             `yaml:"env_ready_static_seconds"`
-	EnvReadyPreviewSeconds  int                             `yaml:"env_ready_preview_seconds"`
-	AdoptSLASeconds         int                             `yaml:"adopt_sla_seconds"`
-	EnvStuckSeconds         int                             `yaml:"env_stuck_seconds"`
-	TenantDefaultQuota      int                             `yaml:"tenant_default_quota"`
-	ClientTimeoutSeconds    int                             `yaml:"client_timeout_seconds"`
-	ResourceManagerBaseURL  string                          `yaml:"resource_manager_base_url"`
-	ServiceUsageBaseURL     string                          `yaml:"service_usage_base_url"`
-	CloudBillingBaseURL     string                          `yaml:"cloud_billing_base_url"`
-	IAMCredentialsBaseURL   string                          `yaml:"iam_credentials_base_url"`
-	STSBaseURL              string                          `yaml:"sts_base_url"`
-	OrgPolicyBaseURL        string                          `yaml:"org_policy_base_url"`
-	AccessContextBaseURL    string                          `yaml:"access_context_base_url"`
-	PAMBaseURL              string                          `yaml:"pam_base_url"`
-	GitHostBaseURL          string                          `yaml:"git_host_base_url"`
-	CIRunnerBaseURL         string                          `yaml:"ci_runner_base_url"`
-	ControlPlaneFailMode    string                          `yaml:"control_plane_fail_mode"`
-	GitProvider             string                          `yaml:"git_provider"`
-	GitHubOwner             string                          `yaml:"github_owner"`
-	GitHubRepo              string                          `yaml:"github_repo"`
-	GitHubBaseBranch        string                          `yaml:"github_base_branch"`
-	GitHubAppID             string                          `yaml:"github_app_id"`
-	GitHubAppInstallationID string                          `yaml:"github_app_installation_id"`
-	GitHubAppPrivateKeyPEM  string                          `yaml:"github_app_private_key_pem"`
-	GitLabProjectID         string                          `yaml:"gitlab_project_id"`
-	CloudBuildProjectID     string                          `yaml:"cloud_build_project_id"`
-	AssetInventoryBaseURL   string                          `yaml:"asset_inventory_base_url"`
-	IAMDenyBaseURL          string                          `yaml:"iam_deny_base_url"`
-	ComputeBaseURL          string                          `yaml:"compute_base_url"`
-	LoggingBaseURL          string                          `yaml:"logging_base_url"`
-	IAMBaseURL              string                          `yaml:"iam_base_url"`
-	MetadataServerBaseURL   string                          `yaml:"metadata_server_base_url"`
-	GCSBaseURL              string                          `yaml:"gcs_base_url"`
-	KMSBaseURL              string                          `yaml:"kms_base_url"`
-	GKEBaseURL              string                          `yaml:"gke_base_url"`
-	CloudDNSBaseURL         string                          `yaml:"cloud_dns_base_url"`
-	IAPBaseURL              string                          `yaml:"iap_base_url"`
-	WIFAudience             string                          `yaml:"wif_audience"`
-	RuntimeOIDCToken        string                          `yaml:"runtime_oidc_token"`
-	GitHostToken            string                          `yaml:"git_host_token"`
-	TFStateBucket           string                          `yaml:"tf_state_bucket"`
-	TFStateKMSKey           string                          `yaml:"tf_state_kms_key"`
-	CloudDNSZone            string                          `yaml:"cloud_dns_zone"`
-	CloudDNSProjectID       string                          `yaml:"cloud_dns_project_id"`
-	IAPBackendService       string                          `yaml:"iap_backend_service"`
-	ServiceAccounts         map[string]string               `yaml:"service_accounts"`
-	BootstrapProfiles       map[string][]BootstrapSAProfile `yaml:"bootstrap_profiles"`
-	BearerToken             string                          `yaml:"bearer_token"`
+	JITMaxSeconds            int                             `yaml:"jit_max_seconds"`
+	PromoSoakSeconds         int                             `yaml:"promo_soak_seconds"`
+	EmergencyReviewSeconds   int                             `yaml:"emergency_review_seconds"`
+	ReaperIntervalSeconds    int                             `yaml:"reaper_interval_seconds"`
+	DriftIntervalSeconds     int                             `yaml:"drift_interval_seconds"`
+	FlowWarnSeconds          int                             `yaml:"flow_warn_seconds"`
+	PerimeterSoakSeconds     int                             `yaml:"perimeter_soak_seconds"`
+	RestMaxAttempts          int                             `yaml:"rest_max_attempts"`
+	TokenLifetimeSeconds     int                             `yaml:"token_lifetime_seconds"`
+	EnvReadyStaticSeconds    int                             `yaml:"env_ready_static_seconds"`
+	EnvReadyPreviewSeconds   int                             `yaml:"env_ready_preview_seconds"`
+	AdoptSLASeconds          int                             `yaml:"adopt_sla_seconds"`
+	EnvStuckSeconds          int                             `yaml:"env_stuck_seconds"`
+	TenantDefaultQuota       int                             `yaml:"tenant_default_quota"`
+	ClientTimeoutSeconds     int                             `yaml:"client_timeout_seconds"`
+	ResourceManagerBaseURL   string                          `yaml:"resource_manager_base_url"`
+	ServiceUsageBaseURL      string                          `yaml:"service_usage_base_url"`
+	CloudBillingBaseURL      string                          `yaml:"cloud_billing_base_url"`
+	IAMCredentialsBaseURL    string                          `yaml:"iam_credentials_base_url"`
+	STSBaseURL               string                          `yaml:"sts_base_url"`
+	OrgPolicyBaseURL         string                          `yaml:"org_policy_base_url"`
+	AccessContextBaseURL     string                          `yaml:"access_context_base_url"`
+	PAMBaseURL               string                          `yaml:"pam_base_url"`
+	GitHostBaseURL           string                          `yaml:"git_host_base_url"`
+	CIRunnerBaseURL          string                          `yaml:"ci_runner_base_url"`
+	ControlPlaneFailMode     string                          `yaml:"control_plane_fail_mode"`
+	GitProvider              string                          `yaml:"git_provider"`
+	GitHubOwner              string                          `yaml:"github_owner"`
+	GitHubRepo               string                          `yaml:"github_repo"`
+	GitHubBaseBranch         string                          `yaml:"github_base_branch"`
+	GitHubAppID              string                          `yaml:"github_app_id"`
+	GitHubAppInstallationID  string                          `yaml:"github_app_installation_id"`
+	GitHubAppPrivateKeyPEM   string                          `yaml:"github_app_private_key_pem"`
+	GitLabProjectID          string                          `yaml:"gitlab_project_id"`
+	CloudBuildProjectID      string                          `yaml:"cloud_build_project_id"`
+	AssetInventoryBaseURL    string                          `yaml:"asset_inventory_base_url"`
+	IAMDenyBaseURL           string                          `yaml:"iam_deny_base_url"`
+	ComputeBaseURL           string                          `yaml:"compute_base_url"`
+	LoggingBaseURL           string                          `yaml:"logging_base_url"`
+	IAMBaseURL               string                          `yaml:"iam_base_url"`
+	MetadataServerBaseURL    string                          `yaml:"metadata_server_base_url"`
+	GCSBaseURL               string                          `yaml:"gcs_base_url"`
+	KMSBaseURL               string                          `yaml:"kms_base_url"`
+	GKEBaseURL               string                          `yaml:"gke_base_url"`
+	CloudDNSBaseURL          string                          `yaml:"cloud_dns_base_url"`
+	IAPBaseURL               string                          `yaml:"iap_base_url"`
+	WIFAudience              string                          `yaml:"wif_audience"`
+	RuntimeOIDCToken         string                          `yaml:"runtime_oidc_token"`
+	GitHostToken             string                          `yaml:"git_host_token"`
+	TFStateBucket            string                          `yaml:"tf_state_bucket"`
+	TFStateKMSKey            string                          `yaml:"tf_state_kms_key"`
+	CloudDNSZone             string                          `yaml:"cloud_dns_zone"`
+	CloudDNSProjectID        string                          `yaml:"cloud_dns_project_id"`
+	IAPBackendService        string                          `yaml:"iap_backend_service"`
+	ServiceAccounts          map[string]string               `yaml:"service_accounts"`
+	BootstrapProfiles        map[string][]BootstrapSAProfile `yaml:"bootstrap_profiles"`
+	BearerToken              string                          `yaml:"bearer_token"`
+	MaxAppVariables          int                             `yaml:"max_app_variables"`
+	MaxVariableValueBytes    int                             `yaml:"max_variable_value_bytes"`
+	ReservedVarKeyPrefix     string                          `yaml:"reserved_variable_key_prefix"`
+	MaxFeatureFlags          int                             `yaml:"max_feature_flags"`
+	MaxRotateKeys            int                             `yaml:"max_rotate_keys"`
+	SecretGenerateMinLen     int                             `yaml:"secret_generate_min_length"`
+	SecretGenerateMaxLen     int                             `yaml:"secret_generate_max_length"`
+	SecretGenerateDefLen     int                             `yaml:"secret_generate_default_length"`
+	AppSecretPathPrefix      string                          `yaml:"app_secret_path_prefix"`
+	AsyncOperationPathPrefix string                          `yaml:"async_operation_path_prefix"`
 }
 
 type BootstrapSAProfile struct {
@@ -716,6 +727,10 @@ type CentralizedObservabilityConfig struct {
 	Enabled                *bool  `yaml:"enable_centralized_observability"`
 	LokiURL                string `yaml:"loki_url"`
 	TempoURL               string `yaml:"tempo_url"`
+	PrometheusURL          string `yaml:"prometheus_url"`
+	DefaultStepSeconds     int    `yaml:"default_step_seconds"`
+	MaxStepSeconds         int    `yaml:"max_step_seconds"`
+	DefaultAppLogLimit     int    `yaml:"default_app_log_limit"`
 	RequestTimeoutSeconds  int    `yaml:"request_timeout_seconds"`
 	MaxResponseBytes       int    `yaml:"max_response_bytes"`
 	DefaultLookbackSeconds int    `yaml:"default_lookback_seconds"`
@@ -772,6 +787,10 @@ type AppConfig struct {
 	CentralizedObservability CentralizedObservabilityConfig `yaml:"centralized_observability"`
 	SourceControl            SourceControlIntegrationConfig `yaml:"source_control_integration"`
 	Build                    BuildConfig                    `yaml:"build"`
+	DeploymentOrchestrator   DeploymentOrchestratorConfig   `yaml:"deployment_orchestrator"`
+	ServiceCatalog           ServiceCatalogConfig           `yaml:"service_catalog"`
+	SelfService              SelfServiceConfig              `yaml:"self_service"`
+	AWS                      AWSConfig                      `yaml:"aws"`
 }
 
 type BuildConfig struct {
@@ -900,6 +919,8 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	ApplyPlatformAuditTrailDefaults(&cfg.PlatformAuditTrail)
 	applyAPIDefaults(cfg)
 }
+
+func BuildRevision() string { return strings.TrimSpace(os.Getenv("APP_BUILD_REVISION")) }
 
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
 

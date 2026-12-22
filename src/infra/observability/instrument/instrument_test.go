@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OB v4.0 INSTRUMENTATION LIBRARY TESTS
 
  1. Role:
     - Verifies Appendix A.1 operations: SpanWithDepth, WrapRole, NewError, FromExternal,
-      Snapshot redaction, Launch context propagation & panic recovery, and ActiveDepth.
+    Snapshot redaction, Launch context propagation & panic recovery, and ActiveDepth.
  2. Invariants:
     - Zero inline comments below this header.
 */

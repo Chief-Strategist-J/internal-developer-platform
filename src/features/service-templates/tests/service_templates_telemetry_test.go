@@ -3,10 +3,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES OB v4.0 TELEMETRY TESTS
 
  1. Role:
     - Verifies OB v4.0 instrumentation using sdktrace/tracetest.InMemoryExporter:
-      * Layered spans across service, rules, machine, workflow, renderer, policy, and merge3.
-      * Source-location attributes (code.function.name, code.file.path, code.line.number).
-      * Personal-data HMAC redaction in snapshot.instantiate.request.
-      * Origin error recording and app.error.origin_span_id propagation.
+    * Layered spans across service, rules, machine, workflow, renderer, policy, and merge3.
+    * Source-location attributes (code.function.name, code.file.path, code.line.number).
+    * Personal-data HMAC redaction in snapshot.instantiate.request.
+    * Origin error recording and app.error.origin_span_id propagation.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */

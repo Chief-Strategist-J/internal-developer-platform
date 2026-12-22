@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO SPECIFICATION VALIDATION RULES (P0-01)
 
  1. Role:
     - Validates declarative SLODefinition attributes: DNS service name, target ppm bounds,
-      rolling window bounds, PromQL queries, low-volume thresholds, freeze mode, and CRD family.
+    rolling window bounds, PromQL queries, low-volume thresholds, freeze mode, and CRD family.
  2. Invariants:
     - Pure domain rules: zero I/O, <= 30 non-blank lines, <= 5 params, zero inline comments.
 */

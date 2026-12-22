@@ -1,0 +1,295 @@
+/*
+ALGORITHM & ARCHITECTURE BLUEPRINT: SSP CLOUD DISCOVERY POSTGRES ADAPTER (D-01, DC-72)
+
+ 1. Role:
+    - PostgreSQL implementation of CloudDiscoveryRepositoryPort under FORCE ROW LEVEL SECURITY.
+ 2. Invariants:
+    - Every transaction runs inside db.BeginFeatureTx setting app.current_tenant_id.
+    - Functions stay <= 30 non-blank lines, <= 5 parameters, zero inline comments below header.
+*/
+package adapters
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	stderrors "errors"
+	"time"
+
+	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
+	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	sspSchemaName = "self_service_provisioning"
+	sspRoleName   = "svc_self_service_provisioning"
+)
+
+type PostgresCloudDiscoveryAdapter struct {
+	db *sql.DB
+}
+
+func NewPostgresCloudDiscoveryAdapter(pool *sql.DB) *PostgresCloudDiscoveryAdapter {
+	return &PostgresCloudDiscoveryAdapter{db: pool}
+}
+
+func mapSSPPortError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if stderrors.Is(err, sql.ErrNoRows) {
+		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "requested cloud record not found", Cause: err}
+	}
+	return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "cloud discovery persistence failure", Cause: err}
+}
+
+func (a *PostgresCloudDiscoveryAdapter) ListCloudResources(ctx context.Context, tenantID string, filter contracts.CloudResourceFilter) ([]contracts.CloudResource, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return nil, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, qErr := tx.QueryContext(ctx, queries.FlowSelectCloudResources, tenantID, filter.Provider, filter.Region, filter.ResourceType, filter.Environment, filter.Status)
+	if qErr != nil {
+		return nil, mapSSPPortError(qErr)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanCloudResourceList(tx, rows)
+}
+
+func scanCloudResourceList(tx *sql.Tx, rows *sql.Rows) ([]contracts.CloudResource, error) {
+	out := make([]contracts.CloudResource, 0)
+	for rows.Next() {
+		res, sErr := scanOneResourceListRow(rows)
+		if sErr != nil {
+			return nil, mapSSPPortError(sErr)
+		}
+		out = append(out, res)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapSSPPortError(err)
+	}
+	return out, mapSSPPortError(tx.Commit())
+}
+
+func scanOneResourceListRow(rows *sql.Rows) (contracts.CloudResource, error) {
+	var res contracts.CloudResource
+	var tagsRaw, metaRaw []byte
+	var provAt, discAt, syncAt time.Time
+	err := rows.Scan(&res.TenantID, &res.ResourceID, &res.Provider, &res.ConnectionID, &res.Region, &res.ResourceType,
+		&res.ProviderResourceID, &res.Name, &res.Environment, &res.ProjectID, &res.WorkspaceID, &res.Status,
+		&res.ManagedBy, &tagsRaw, &provAt, &discAt, &syncAt, &res.Version, &metaRaw)
+	if err != nil {
+		return res, err
+	}
+	_ = json.Unmarshal(tagsRaw, &res.Tags)
+	_ = json.Unmarshal(metaRaw, &res.Metadata)
+	res.ProviderCreatedAt = provAt.UTC().Format(time.RFC3339)
+	res.DiscoveredAt = discAt.UTC().Format(time.RFC3339)
+	res.LastSyncedAt = syncAt.UTC().Format(time.RFC3339)
+	return res, nil
+}
+
+func (a *PostgresCloudDiscoveryAdapter) GetCloudResource(ctx context.Context, tenantID, resourceID string) (contracts.CloudResource, []contracts.ResourceRelationship, contracts.ResourceTerraformLink, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return contracts.CloudResource{}, nil, contracts.ResourceTerraformLink{}, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, rels, tfLink, sErr := scanFullCloudResource(tx.QueryRowContext(ctx, queries.FlowSelectCloudResourceByID, tenantID, resourceID))
+	if sErr != nil {
+		return contracts.CloudResource{}, nil, contracts.ResourceTerraformLink{}, mapSSPPortError(sErr)
+	}
+	return res, rels, tfLink, mapSSPPortError(tx.Commit())
+}
+
+func scanFullCloudResource(row *sql.Row) (contracts.CloudResource, []contracts.ResourceRelationship, contracts.ResourceTerraformLink, error) {
+	var res contracts.CloudResource
+	var rels []contracts.ResourceRelationship
+	var tfLink contracts.ResourceTerraformLink
+	var tagsRaw, relRaw, tfRaw, metaRaw []byte
+	var provAt, discAt, syncAt time.Time
+	err := row.Scan(&res.TenantID, &res.ResourceID, &res.Provider, &res.ConnectionID, &res.Region, &res.ResourceType,
+		&res.ProviderResourceID, &res.Name, &res.Environment, &res.ProjectID, &res.WorkspaceID, &res.Status,
+		&res.ManagedBy, &tagsRaw, &relRaw, &tfRaw, &provAt, &discAt, &syncAt, &res.Version, &metaRaw)
+	if err != nil {
+		return res, nil, tfLink, err
+	}
+	_ = json.Unmarshal(tagsRaw, &res.Tags)
+	_ = json.Unmarshal(relRaw, &rels)
+	_ = json.Unmarshal(tfRaw, &tfLink)
+	_ = json.Unmarshal(metaRaw, &res.Metadata)
+	res.ProviderCreatedAt = provAt.UTC().Format(time.RFC3339)
+	res.DiscoveredAt = discAt.UTC().Format(time.RFC3339)
+	res.LastSyncedAt = syncAt.UTC().Format(time.RFC3339)
+	tfLink.TenantID, tfLink.ResourceID = res.TenantID, res.ResourceID
+	return res, rels, tfLink, nil
+}
+
+func (a *PostgresCloudDiscoveryAdapter) MarkCloudResourceDeleted(ctx context.Context, tenantID, resourceID string) error {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, dErr := tx.ExecContext(ctx, queries.FlowSoftDeleteCloudResource, tenantID, resourceID)
+	if dErr != nil {
+		return mapSSPPortError(dErr)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "cloud resource not found"}
+	}
+	return mapSSPPortError(tx.Commit())
+}
+
+func (a *PostgresCloudDiscoveryAdapter) ListCloudResourceHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return nil, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, qErr := tx.QueryContext(ctx, queries.FlowSelectCloudResourceHistory, tenantID, resourceID)
+	if qErr != nil {
+		return nil, mapSSPPortError(qErr)
+	}
+	defer func() { _ = rows.Close() }()
+	return scanHistoryRows(tx, rows)
+}
+
+func scanHistoryRows(tx *sql.Tx, rows *sql.Rows) ([]contracts.ResourceHistoryEntry, error) {
+	out := make([]contracts.ResourceHistoryEntry, 0)
+	for rows.Next() {
+		var e contracts.ResourceHistoryEntry
+		var chRaw []byte
+		var at time.Time
+		if err := rows.Scan(&e.TenantID, &e.EntryID, &e.ResourceID, &at, &e.Kind, &e.ActorID, &e.RunID, &e.Summary, &chRaw); err != nil {
+			return nil, mapSSPPortError(err)
+		}
+		_ = json.Unmarshal(chRaw, &e.Changes)
+		e.OccurredAt = at.UTC().Format(time.RFC3339)
+		out = append(out, e)
+	}
+	return out, mapSSPPortError(tx.Commit())
+}
+
+func (a *PostgresCloudDiscoveryAdapter) CreateCloudOperation(ctx context.Context, op contracts.CloudOperation) (contracts.CloudOperation, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: op.TenantID})
+	if err != nil {
+		return contracts.CloudOperation{}, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var reqAt time.Time
+	failRaw := "null"
+	if op.Failure != nil {
+		b, _ := json.Marshal(op.Failure)
+		failRaw = string(b)
+	}
+	err = tx.QueryRowContext(ctx, queries.FlowInsertCloudOperation, op.TenantID, op.OperationID, op.Kind, op.ResourceID,
+		op.Provider, op.Status, op.RequestedBy, time.Now().UTC(), nil, failRaw).Scan(&reqAt)
+	if err != nil {
+		return contracts.CloudOperation{}, mapSSPPortError(err)
+	}
+	op.RequestedAt = reqAt.UTC().Format(time.RFC3339)
+	return op, mapSSPPortError(tx.Commit())
+}
+
+func (a *PostgresCloudDiscoveryAdapter) GetCloudOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return contracts.CloudOperation{}, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var op contracts.CloudOperation
+	var reqAt time.Time
+	var compAt sql.NullTime
+	var failRaw []byte
+	err = tx.QueryRowContext(ctx, queries.FlowSelectCloudOperationByID, tenantID, operationID).
+		Scan(&op.TenantID, &op.OperationID, &op.Kind, &op.ResourceID, &op.Provider, &op.Status, &op.RequestedBy, &reqAt, &compAt, &failRaw)
+	if err != nil {
+		return contracts.CloudOperation{}, mapSSPPortError(err)
+	}
+	op.RequestedAt = reqAt.UTC().Format(time.RFC3339)
+	if compAt.Valid {
+		op.CompletedAt = compAt.Time.UTC().Format(time.RFC3339)
+	}
+	if len(failRaw) > 0 && string(failRaw) != "null" {
+		var f contracts.CloudOperationFailure
+		_ = json.Unmarshal(failRaw, &f)
+		op.Failure = &f
+	}
+	return op, mapSSPPortError(tx.Commit())
+}
+
+func (a *PostgresCloudDiscoveryAdapter) UpsertClusterInfraLink(ctx context.Context, link contracts.ClusterInfrastructureLink, _ string) (contracts.ClusterInfrastructureLink, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: link.TenantID})
+	if err != nil {
+		return contracts.ClusterInfrastructureLink{}, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	var regAt time.Time
+	err = tx.QueryRowContext(ctx, queries.FlowInsertClusterInfraLink, link.TenantID, link.ClusterID, link.InfrastructureProjectID,
+		link.WorkspaceID, link.Provider, link.ClusterResourceID, link.ClusterName, link.ConnectionMode, link.ConnectionStatus, link.RegisteredBy).Scan(&regAt)
+	if err != nil {
+		return contracts.ClusterInfrastructureLink{}, mapSSPPortError(err)
+	}
+	link.RegisteredAt = regAt.UTC().Format(time.RFC3339)
+	return link, mapSSPPortError(tx.Commit())
+}
+
+func (a *PostgresCloudDiscoveryAdapter) GetClusterInfraLink(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, contracts.ClusterConnectionStatus, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return contracts.ClusterInfrastructureLink{}, contracts.ClusterConnectionStatus{}, mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	return scanClusterInfraRow(tx, tenantID, clusterID)
+}
+
+func scanClusterInfraRow(tx *sql.Tx, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, contracts.ClusterConnectionStatus, error) {
+	var link contracts.ClusterInfrastructureLink
+	var st contracts.ClusterConnectionStatus
+	var checked, connected, retry sql.NullTime
+	var regAt time.Time
+	err := tx.QueryRowContext(context.Background(), queries.FlowSelectClusterInfraLink, tenantID, clusterID).
+		Scan(&link.TenantID, &link.ClusterID, &link.InfrastructureProjectID, &link.WorkspaceID, &link.Provider, &link.ClusterResourceID,
+			&link.ClusterName, &link.ConnectionMode, &link.ConnectionStatus, &st.APIServerReachable, &checked, &connected, &st.FailureReason, &retry, &link.RegisteredBy, &regAt)
+	if err != nil {
+		return link, st, mapSSPPortError(err)
+	}
+	link.RegisteredAt = regAt.UTC().Format(time.RFC3339)
+	st.TenantID, st.ClusterID, st.Status, st.ConnectionMode = link.TenantID, link.ClusterID, link.ConnectionStatus, link.ConnectionMode
+	assignOptionalTimes(&st, checked, connected, retry)
+	return link, st, mapSSPPortError(tx.Commit())
+}
+
+func assignOptionalTimes(st *contracts.ClusterConnectionStatus, checked, connected, retry sql.NullTime) {
+	if checked.Valid {
+		st.LastCheckedAt = checked.Time.UTC().Format(time.RFC3339)
+	}
+	if connected.Valid {
+		st.LastConnectedAt = connected.Time.UTC().Format(time.RFC3339)
+	}
+	if retry.Valid {
+		st.NextRetryAt = retry.Time.UTC().Format(time.RFC3339)
+	}
+}
+
+func (a *PostgresCloudDiscoveryAdapter) UpdateClusterReconnect(ctx context.Context, tenantID, clusterID string) error {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
+	if err != nil {
+		return mapSSPPortError(err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	res, uErr := tx.ExecContext(ctx, queries.FlowUpdateClusterReconnect, tenantID, clusterID)
+	if uErr != nil {
+		return mapSSPPortError(uErr)
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "cluster infrastructure link not found"}
+	}
+	return mapSSPPortError(tx.Commit())
+}

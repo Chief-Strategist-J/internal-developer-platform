@@ -19,8 +19,14 @@ import (
 )
 
 type ServiceCatalogService struct {
-	repo  catalogPorts.ServiceCatalogRepositoryPort
-	clock kernel.Clock
+	repo           catalogPorts.ServiceCatalogRepositoryPort
+	clock          kernel.Clock
+	domRepo        catalogPorts.AppDomainRepositoryPort
+	dnsVerifier    catalogPorts.DNSVerifierPort
+	tlsIssuer      catalogPorts.TLSCertIssuerPort
+	appLookup      catalogPorts.AppLookupPort
+	secretVerifier catalogPorts.SecretRefVerifierPort
+	domParams      catalogContracts.DomainParams
 }
 
 func NewServiceCatalogService(repo catalogPorts.ServiceCatalogRepositoryPort) *ServiceCatalogService {

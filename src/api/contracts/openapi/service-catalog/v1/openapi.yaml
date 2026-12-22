@@ -6,23 +6,22 @@ paths:
   /api/v1/services:
     post:
       summary: Register a service in the catalog
+      description: Register a service in the catalog
       operationId: registerService
+      tags:
+        - "service-catalog"
+      security:
+        - bearerAuth: []
       parameters:
-      - name: traceparent
-        in: header
-        required: false
-        schema:
-          type: string
-      - name: x-request-id
-        in: header
-        required: false
-        schema:
-          type: string
-      - name: x-tenant-id
-        in: header
-        required: false
-        schema:
-          type: string
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Traceparent"
+        - $ref: "#/components/parameters/RequestId"
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       requestBody:
         required: true
         content:
@@ -36,13 +35,185 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ServiceDescriptorResponse'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Location:
+              $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
         '400':
-          description: Validation error
+          description: Validation failed or invalid query, header or version.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Register a service in the catalog
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
+            - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNAUTHENTICATED"
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "FORBIDDEN"
+            - "TENANT_MISMATCH"
+        '409':
+          description: State conflict, duplicate resource or idempotent request in progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "STATE_CONFLICT"
+            - "DUPLICATE_RESOURCE"
+            - "IDEMPOTENCY_IN_PROGRESS"
+        '422':
+          description: Rule violated; errors[].rule names the rule.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "RULE_VIOLATED"
+            - "IDEMPOTENCY_KEY_REUSED"
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "RATE_LIMITED"
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "INTERNAL_ERROR"
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          x-problem-codes:
+            - "DEPENDENCY_UNAVAILABLE"
   /api/v1/apps/{appId}/domains:
     get:
       summary: "List application domains"
@@ -59,6 +230,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "List application domains: OK."
@@ -97,6 +273,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "CURSOR_INVALID"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -230,6 +407,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       requestBody:
         required: true
         content:
@@ -256,6 +438,8 @@ paths:
               $ref: "#/components/headers/Traceparent"
             Location:
               $ref: "#/components/headers/Location"
+            ETag:
+              $ref: "#/components/headers/ETag"
         "400":
           description: "Validation failed or invalid query, header or cursor."
           content:
@@ -276,6 +460,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -351,6 +536,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -453,6 +640,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       requestBody:
         required: true
         content:
@@ -499,6 +691,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -574,6 +767,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -713,6 +908,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "204":
           description: "Remove an application domain: Deleted; no body."
@@ -747,6 +947,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -822,6 +1023,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -961,6 +1164,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "Verify domain ownership: OK."
@@ -979,6 +1187,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            ETag:
+              $ref: "#/components/headers/ETag"
         "400":
           description: "Validation failed or invalid query, header or cursor."
           content:
@@ -999,6 +1209,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1074,6 +1285,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -1194,6 +1407,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       requestBody:
         required: true
         content:
@@ -1240,6 +1458,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1315,6 +1534,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -1415,6 +1636,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "Get the SSL certificate of a domain: OK."
@@ -1433,6 +1659,26 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+        "400":
+          description: "Validation failed or invalid query, header or path parameter."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1568,6 +1814,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       requestBody:
         required: false
         content:
@@ -1614,6 +1865,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1689,6 +1941,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -1794,6 +2048,7 @@ components:
       - title
       - status
       - detail
+      - instance
       - code
       - retryable
       - traceId
@@ -1834,6 +2089,7 @@ components:
           type: array
           items:
             type: object
+            additionalProperties: false
             properties:
               field:
                 type: string
@@ -1850,14 +2106,11 @@ components:
       additionalProperties: false
       required:
       - id
-      - tenantId
       - name
       - owner
       - lifecycle
       properties:
         id:
-          type: string
-        tenantId:
           type: string
         name:
           type: string
@@ -2433,7 +2686,7 @@ components:
       schema:
         type: "string"
     RetryAfter:
-      description: "Seconds to wait before retrying; set on 429 and 503."
+      description: "Seconds to wait before retrying; set on 429, 503, and 409 IDEMPOTENCY_IN_PROGRESS."
       schema:
         type: "integer"
         minimum: 0
@@ -2508,3 +2761,48 @@ components:
       schema:
         type: "string"
         pattern: "^dom_[0-9a-f]{26}$"
+    XTenantId:
+      name: "X-Tenant-Id"
+      in: "header"
+      required: false
+      description: "Optional tenant hint; never a source of truth. If present, must equal the tenant from the verified credential or the request is rejected with 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    XUserId:
+      name: "X-User-Id"
+      in: "header"
+      required: false
+      description: "Optional user hint; never a source of truth. If present, must equal the user from the verified credential or the request is rejected with 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    XClientId:
+      name: "X-Client-Id"
+      in: "header"
+      required: false
+      description: "Optional client hint; never a source of truth. If present, must equal the client from the verified credential or the request is rejected with 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    XAuditActorId:
+      name: "X-Audit-Actor-Id"
+      in: "header"
+      required: false
+      description: "Optional audit actor hint; never a source of truth. If present, must equal the actor from the verified credential or the request is rejected with 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    XApiVersion:
+      name: "X-Api-Version"
+      in: "header"
+      required: false
+      description: "Optional API version header; not required since major version is in the path. If present, must equal the path version (v1) or the request is rejected with 400 API_VERSION_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 16

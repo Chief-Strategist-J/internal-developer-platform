@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO EVALUATION PURE WORKFLOW (TIERS 1-3, P0-
 
  1. Role:
     - Orchestrates pure SLI/error-budget calculation, Case 01 low-volume guard, P0-01 multi-window
-      burn-rate evaluation, and SLO freeze/recovery state transitions without any I/O.
+    burn-rate evaluation, and SLO freeze/recovery state transitions without any I/O.
     - Synthesizes deterministic alert dispatch idempotency key ({tenant_id}:{slo_public_id}:{window_bucket}:{severity}).
  2. Invariants:
     - Pure domain workflow: zero I/O, zero time.Now(), <= 30 non-blank lines, <= 5 params, zero inline comments.
@@ -28,13 +28,13 @@ type EvaluationPlanInput struct {
 }
 
 type EvaluationPlan struct {
-	Evaluation           contracts.SLOEvaluation
-	BurnDecision         rules.BurnDecision
-	DispatchIdempKey     string
-	ShouldFreeze         bool
-	ShouldRecoverFreeze  bool
-	NextSLOStatus        contracts.SLOStatus
-	SLOStatusChanged     bool
+	Evaluation          contracts.SLOEvaluation
+	BurnDecision        rules.BurnDecision
+	DispatchIdempKey    string
+	ShouldFreeze        bool
+	ShouldRecoverFreeze bool
+	NextSLOStatus       contracts.SLOStatus
+	SLOStatusChanged    bool
 }
 
 func BuildDispatchIdempotencyKey(

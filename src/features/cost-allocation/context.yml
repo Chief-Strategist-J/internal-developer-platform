@@ -256,3 +256,61 @@ entities:
     invariants:
       - text: "Outbox events append atomically with allocation run and billing account writes and are immutable after publication (DM-43)"
         enforced_by: trg_cost_allocation_outbox_immutable
+  - entity: cloud_cost_records
+    owner_feature: cost-allocation
+    criticality: high
+    nature: ledger
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: cloud_cost_records
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_cost_records_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_cost_records_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud cost records are strictly tenant-isolated via RLS and composite PK (CA-20)"
+        enforced_by: tenant_isolation
+  - entity: cloud_budgets
+    owner_feature: cost-allocation
+    criticality: high
+    nature: entity
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: cloud_budgets
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_budgets_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_budgets_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud budgets use ETag/If-Match optimistic concurrency and strict tenant RLS isolation (CA-21)"
+        enforced_by: tenant_isolation

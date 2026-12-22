@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT TEST FIXTURES & STUBS
 
  1. Role:
     - Provides test-only in-memory SLORepositoryPort, stub PrometheusQueryPort, IncidentNotifierPort,
-      SLOCRDExporterPort, deterministic ClockPort/IDGeneratorPort, and compliant SLO fixtures.
+    SLOCRDExporterPort, deterministic ClockPort/IDGeneratorPort, and compliant SLO fixtures.
  2. Invariants:
     - Lives strictly under tests/ and is never compiled into production binaries.
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.

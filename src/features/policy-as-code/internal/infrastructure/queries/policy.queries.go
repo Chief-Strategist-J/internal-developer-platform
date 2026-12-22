@@ -147,4 +147,28 @@ UPDATE policy_as_code.policy_violations
 SET status = 'RESOLVED', version = version + 1, updated_at = $1
 WHERE tenant_id = $2 AND id = $3 AND version = $4
 `
+
+	FLOW_LIST_ACTIVE_TFP_POLICIES = `
+SELECT id, public_id, tenant_id, source, external_id, correlation_id,
+       name, description, enforcement_point, severity, lifecycle_state,
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+FROM policy_as_code.policies
+WHERE tenant_id = $1
+  AND enforcement_point = 'TFP'
+  AND lifecycle_state IN ('DENY', 'WARN', 'AUDIT')
+  AND deleted_at IS NULL
+ORDER BY severity ASC, id ASC
+`
+
+	FLOW_INSERT_TFP_CHECK = `
+INSERT INTO policy_as_code.terraform_plan_checks (
+    tenant_id, id, plan_id, status, results_json, evaluated_at
+) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+`
+
+	FLOW_INSERT_TFP_OUTBOX = `
+INSERT INTO policy_as_code.outbox (
+    id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at
+) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, '{}'::jsonb, $6)
+`
 )

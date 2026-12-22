@@ -41,6 +41,7 @@ type Config struct {
 	Enabled                bool
 	LokiURL                string
 	TempoURL               string
+	PrometheusURL          string
 	RequestTimeout         time.Duration
 	MaxResponseBytes       int64
 	DefaultLookback        time.Duration
@@ -51,13 +52,19 @@ type Config struct {
 	MaxAttributesPerSpan   int
 	MaxAttributeValueBytes int
 	MaxBottlenecks         int
+	DefaultStepSeconds     int
+	MaxStepSeconds         int
+	DefaultAppLogLimit     int
 }
 
 type Limits struct {
-	DefaultLookback  time.Duration
-	MaxLookback      time.Duration
-	MaxSearchLength  int
-	MaxServiceLength int
+	DefaultLookback    time.Duration
+	MaxLookback        time.Duration
+	MaxSearchLength    int
+	MaxServiceLength   int
+	DefaultStepSeconds int
+	MaxStepSeconds     int
+	DefaultAppLogLimit int
 }
 
 type TraceBounds struct {
@@ -68,7 +75,11 @@ type TraceBounds struct {
 }
 
 func (c Config) Limits() Limits {
-	return Limits{DefaultLookback: c.DefaultLookback, MaxLookback: c.MaxLookback, MaxSearchLength: c.MaxSearchLength, MaxServiceLength: c.MaxServiceLength}
+	return Limits{
+		DefaultLookback: c.DefaultLookback, MaxLookback: c.MaxLookback,
+		MaxSearchLength: c.MaxSearchLength, MaxServiceLength: c.MaxServiceLength,
+		DefaultStepSeconds: c.DefaultStepSeconds, MaxStepSeconds: c.MaxStepSeconds, DefaultAppLogLimit: c.DefaultAppLogLimit,
+	}
 }
 
 func (c Config) Bounds() TraceBounds {

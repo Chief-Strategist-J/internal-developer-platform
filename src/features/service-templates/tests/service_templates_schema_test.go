@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES SCHEMA & ERROR MAPPING TES
 
  1. Role:
     - Verifies exhaustive DomainErrorKind -> sharedErrors.ApplicationError mapping against the
-      problem catalog (AP-04).
+    problem catalog (AP-04).
     - Verifies PublishDTOToDomain / InstantiateDTOToDomain anti-corruption mappings and
-      contracts/openapi/service-templates/v1/openapi.yaml 3.1.0 parity.
+    contracts/openapi/service-templates/v1/openapi.yaml 3.1.0 parity.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */

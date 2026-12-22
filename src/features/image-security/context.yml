@@ -8,7 +8,10 @@ provides:
   - image-security
 exposes:
   - ImageSecurityBridgeProvider
-asks: []
+  - RegistryLookupProvider
+asks:
+  - secrets-management
+  - deployment-orchestrator
 
 events:
   produces: []
@@ -31,6 +34,14 @@ ports:
     adapters: [postgres]
   - name: quarantines
     adapters: [postgres]
+  - name: registries
+    adapters: [postgres]
+  - name: oci-registry
+    adapters: [http]
+  - name: registry-secrets
+    adapters: [bridge]
+  - name: registry-usage
+    adapters: [bridge]
   - name: outbox
     adapters: [postgres]
   - name: k8s-inventory
@@ -48,6 +59,8 @@ integrations:
   - workload-image-security-bridge
   - image-security-k8s-inventory
   - image-security-gcp-artifact-analysis
+  - image-security-oci-registry
+  - image-security-secrets-management
 
 entities:
   - entity: image_scans
@@ -346,6 +359,152 @@ entities:
       - text: "Outbox events append atomically with scan, VEX, and quarantine mutations and are immutable after publication (DM-43)"
         enforced_by: trg_image_security_outbox_immutable
     owner: "@platform-core"
+
+  - entity: registries
+    owner_feature: image-security
+    criticality: high
+    nature: entity
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: registries
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_registries_pk, is_registries_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_registries_pk, is_registries_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [is_registries_tenant_name_uk, is_registries_name_fmt_ck]
+        mutability: mutable
+        data_class: internal
+      - name: type
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_registries_type_ck]
+        mutability: immutable
+        data_class: internal
+      - name: url
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [is_registries_url_ck]
+        mutability: mutable
+        data_class: internal
+      - name: auth_type
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_registries_auth_type_ck]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: UNVERIFIED
+        normalize: none
+        constraints: [is_registries_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [is_registries_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "At most one default container registry exists per tenant"
+        enforced_by: idx_is_registries_single_default
+      - text: "Identity columns tenant_id, id, created_at are immutable"
+        enforced_by: trg_is_registries_immutable_identity
+    owner: "@platform-security"
+
+  - entity: images
+    owner_feature: image-security
+    criticality: high
+    nature: entity
+    schema: image_security
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: images
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_images_pk, is_images_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_images_pk, is_images_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: registry_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_images_registry_fk, is_images_reg_repo_digest_uk]
+        mutability: immutable
+        data_class: internal
+      - name: repository
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [is_images_reg_repo_digest_uk, is_images_repo_ck]
+        mutability: immutable
+        data_class: internal
+      - name: digest
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [is_images_reg_repo_digest_uk, is_images_digest_sha256_ck]
+        mutability: immutable
+        data_class: internal
+      - name: scan_status
+        type: varchar(32)
+        null: no
+        default: NOT_SCANNED
+        normalize: none
+        constraints: [is_images_scan_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every cataloged image digest belongs to an active or existing registry via ON DELETE RESTRICT"
+        enforced_by: is_images_registry_fk
+      - text: "Identity columns tenant_id, id, created_at are immutable"
+        enforced_by: trg_is_images_immutable_identity
+    owner: "@platform-security"
 
 deviations: []
 waivers: []

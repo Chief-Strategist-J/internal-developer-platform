@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATOR ECOSYSTEM GOVERNANCE BRIDGE (X-
 
  1. Role:
     - Bridges deployment-orchestrator pre-deploy and post-deploy governance hooks to all
-      remaining active platform modules (regime, DR, health, catalog, environment,
-      provisioning, workload, gitops, strategies, autoscaling, cost-allocation).
+    remaining active platform modules (regime, DR, health, catalog, environment,
+    provisioning, workload, gitops, strategies, autoscaling, cost-allocation).
  2. Invariants:
     - Root index imports only (X-05); OTel client span per call; zero inline comments below header.
 */
@@ -16,8 +16,8 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
-	"internal-developer-platform/src/features/autoscaling"
 	automatedrollback "internal-developer-platform/src/features/automated-rollback"
+	"internal-developer-platform/src/features/autoscaling"
 	"internal-developer-platform/src/features/cost-allocation"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"

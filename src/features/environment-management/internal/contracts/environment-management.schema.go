@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT SCHEMA VALIDATION (V.
 
  1. Role:
     - Anti-corruption validation for project onboarding, environment class, environment type,
-      environment creation, preview, flow, promotion, and PAM access commands.
+    environment creation, preview, flow, promotion, and PAM access commands.
  2. Invariants:
     - Zero inline comments below this header; functions <= 30 lines.
 */

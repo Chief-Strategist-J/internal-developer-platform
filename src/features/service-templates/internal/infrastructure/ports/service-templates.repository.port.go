@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES REPOSITORY PORT
 
  1. Role:
     - Declares the persistence boundary for template versions, scaffold requests, service lineage,
-      upgrade PRs, and transactional outbox events.
+    upgrade PRs, and transactional outbox events.
  2. Invariants:
     - Atomic *WithOutbox methods persist entity mutations and outbox events in one transaction.
     - No SQL or database/sql types leak across this port.

@@ -136,10 +136,9 @@ func ContractChain(cfg config.APIConfig, next http.Handler) http.Handler {
 	requestIDRegexp.Store(compileRequestIDPattern(cfg.RequestID.Format))
 	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
 	return recoverMiddleware(corsMiddleware(cfg.CORS, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := attachIngressContext(r, deadlineForRequest(cfg.Deadlines, r))
+		req, cancel, admitted := admit(w, r, cfg, preAuthLimiter, deadlineForRequest(cfg.Deadlines, r))
 		defer cancel()
-		req := r.WithContext(ctx)
-		if rejectChainViolations(w, req, cfg, preAuthLimiter) {
+		if !admitted {
 			return
 		}
 		req.Body = http.MaxBytesReader(w, req.Body, cfg.Limits.MaxBodyBytes)
@@ -152,10 +151,9 @@ func WebhookChain(cfg config.APIConfig, verifier func(*http.Request) error, next
 	preAuthLimiter := newRateLimiter(cfg.RateLimit.PreAuthRPS, cfg.RateLimit.PreAuthBurst)
 	webhookDL := time.Duration(cfg.Deadlines.WebhookSeconds) * time.Second
 	return recoverMiddleware(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		ctx, cancel := attachIngressContext(r, webhookDL)
+		req, cancel, admitted := admit(w, r, cfg, preAuthLimiter, webhookDL)
 		defer cancel()
-		req := r.WithContext(ctx)
-		if rejectChainViolations(w, req, cfg, preAuthLimiter) {
+		if !admitted {
 			return
 		}
 		req.Body = http.MaxBytesReader(w, req.Body, cfg.Limits.MaxBodyBytes)
@@ -167,6 +165,22 @@ func WebhookChain(cfg config.APIConfig, verifier func(*http.Request) error, next
 		}
 		next.ServeHTTP(w, req)
 	}))
+}
+
+func admit(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter, timeout time.Duration) (req *http.Request, cancel context.CancelFunc, admitted bool) {
+	instrument.Step(r.Context(), "middleware.deadline", func(context.Context) string {
+		var ctx context.Context
+		ctx, cancel = attachIngressContext(r, timeout)
+		req = r.WithContext(ctx)
+		return ""
+	})
+	instrument.Step(req.Context(), "middleware.limits", func(ctx context.Context) string {
+		if admitted = !rejectChainViolations(w, req.WithContext(ctx), cfg, limiter); !admitted {
+			return instrument.ErrorTypeClient
+		}
+		return ""
+	})
+	return req, cancel, admitted
 }
 
 func writeWebhookAuthError(w http.ResponseWriter, r *http.Request, err error) {
@@ -291,6 +305,7 @@ func recoverMiddleware(next http.Handler) http.Handler {
 				WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, "internal server error")
 			}
 		}()
+		instrument.Step(r.Context(), "middleware.recover", func(context.Context) string { return "" })
 		next.ServeHTTP(w, r)
 	})
 }

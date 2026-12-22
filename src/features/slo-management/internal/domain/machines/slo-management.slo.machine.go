@@ -30,12 +30,12 @@ type sloTransitionKey struct {
 }
 
 var sloTransitionTable = map[sloTransitionKey]contracts.SLOStatus{
-	{contracts.SLOStatusDraft, EventActivateSLO}:   contracts.SLOStatusActive,
-	{contracts.SLOStatusDraft, EventRetireSLO}:     contracts.SLOStatusRetired,
-	{contracts.SLOStatusActive, EventFreezeSLO}:    contracts.SLOStatusFrozen,
-	{contracts.SLOStatusActive, EventRetireSLO}:    contracts.SLOStatusRetired,
-	{contracts.SLOStatusFrozen, EventUnfreezeSLO}:  contracts.SLOStatusActive,
-	{contracts.SLOStatusFrozen, EventRetireSLO}:    contracts.SLOStatusRetired,
+	{contracts.SLOStatusDraft, EventActivateSLO}:  contracts.SLOStatusActive,
+	{contracts.SLOStatusDraft, EventRetireSLO}:    contracts.SLOStatusRetired,
+	{contracts.SLOStatusActive, EventFreezeSLO}:   contracts.SLOStatusFrozen,
+	{contracts.SLOStatusActive, EventRetireSLO}:   contracts.SLOStatusRetired,
+	{contracts.SLOStatusFrozen, EventUnfreezeSLO}: contracts.SLOStatusActive,
+	{contracts.SLOStatusFrozen, EventRetireSLO}:   contracts.SLOStatusRetired,
 }
 
 func TransitionSLOStatus(

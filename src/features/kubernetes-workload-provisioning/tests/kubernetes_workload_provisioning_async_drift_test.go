@@ -10,10 +10,10 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/adapters"
-	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
-	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
 )
 
 type stubAsyncDriftPort struct {

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES WORKFLOW & ADAPTER TESTS
 
  1. Role:
     - Tests pure instantiation and upgrade workflows, sandboxed Go text/template rendering
-      (missingkey=error, YAML validation, path containment), and 3-way merge conflict preservation.
+    (missingkey=error, YAML validation, path containment), and 3-way merge conflict preservation.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */

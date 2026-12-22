@@ -11,6 +11,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE PUBLIC EXPORT BARREL 
 package infrastructureascode
 
 import (
+	"context"
+
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
 )
@@ -27,3 +29,28 @@ const (
 	SCMProviderGitHub = contracts.SCMProviderGitHub
 	SCMProviderGitLab = contracts.SCMProviderGitLab
 )
+
+type PlanChangeSummary struct {
+	Address      string
+	ResourceType string
+	Action       string
+	Attributes   map[string]string
+}
+
+type PlanBridgeSummary struct {
+	PlanID      string
+	WorkspaceID string
+	TenantID    string
+	Environment string
+	Expired     bool
+	Superseded  bool
+	Changes     []PlanChangeSummary
+}
+
+type TerraformPlanBridgeProvider interface {
+	GetPlanForPolicyCheck(ctx context.Context, tenantID, planID string) (PlanBridgeSummary, error)
+}
+
+type TFPolicyCheckBridge interface {
+	CheckPlanPolicies(ctx context.Context, tenantID, planID string) (status string, findings []any, err error)
+}

@@ -112,7 +112,7 @@ func TestEnvironmentManagement_EndToEndTraceTreeAndOriginError(t *testing.T) {
 			sawServiceSpan = true
 			foundFile, foundLine := false, false
 			for _, a := range sp.Attributes() {
-				if a.Key == "code.file.path" && strings.HasPrefix(a.Value.AsString(), "internal-developer-platform/") {
+				if a.Key == "code.file.path" && strings.HasPrefix(a.Value.AsString(), "src/") {
 					foundFile = true
 				}
 				if a.Key == "code.line.number" && a.Value.AsInt64() > 0 {

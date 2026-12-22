@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT SERVICE & INTEGRATION CONTRAC
 
  1. Role:
     - Tests BuildModule fail-closed config/DB invariants, FailClosedPrometheusAdapter &
-      FailClosedNotifierAdapter, HTTPPrometheusQueryAdapter resilience (retry, circuit breaker,
-      malformed/empty PromQL fail-closed), HTTPIncidentNotifierAdapter I-43/I-44 behavior,
-      transactional outbox persistence, optimistic CAS, and split advisory vs enforce budget gate.
+    FailClosedNotifierAdapter, HTTPPrometheusQueryAdapter resilience (retry, circuit breaker,
+    malformed/empty PromQL fail-closed), HTTPIncidentNotifierAdapter I-43/I-44 behavior,
+    transactional outbox persistence, optimistic CAS, and split advisory vs enforce budget gate.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.
 */
@@ -108,7 +108,7 @@ func TestIntegration_NotifierRateLimit429AndAmbiguous5xx(t *testing.T) {
 	adp, err := adapters.NewHTTPIncidentNotifierAdapter(adapters.NotifierConfig{
 		PagerDutyEndpoint: srv.URL, PagerDutyRoutingKey: "rk", JiraEndpoint: srv.URL, JiraAPIToken: "jt", JiraProjectKey: "SRE",
 		RequestTimeout: 2 * time.Second,
-		Resilience: resilience.ResilienceConfig{MaxConcurrentRequests: 4, FailureThreshold: 2, RecoveryTimeout: time.Minute, HalfOpenMaxRequests: 1},
+		Resilience:     resilience.ResilienceConfig{MaxConcurrentRequests: 4, FailureThreshold: 2, RecoveryTimeout: time.Minute, HalfOpenMaxRequests: 1},
 	})
 	if err != nil {
 		t.Fatalf("new notifier adapter: %v", err)

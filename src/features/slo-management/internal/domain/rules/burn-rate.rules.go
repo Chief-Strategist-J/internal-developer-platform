@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: MULTI-WINDOW MULTI-BURN-RATE ALERT RULES (TI
 
  1. Role:
     - Evaluates Google SRE Multi-Window Multi-Burn-Rate pairs using fixed-point milli-burn rates:
-      * Critical (14.4x): Long1h >= Critical.BurnRateMilli && Short5m >= Critical.BurnRateMilli -> PagerDuty (5m SLA)
-      * Severe (6x): Long6h >= Severe.BurnRateMilli && Short30m >= Severe.BurnRateMilli -> PagerDuty (15m SLA)
-      * Slow (1x): SlowLong >= Slow.BurnRateMilli && SlowShort >= Slow.BurnRateMilli -> Jira sprint ticket
+    * Critical (14.4x): Long1h >= Critical.BurnRateMilli && Short5m >= Critical.BurnRateMilli -> PagerDuty (5m SLA)
+    * Severe (6x): Long6h >= Severe.BurnRateMilli && Short30m >= Severe.BurnRateMilli -> PagerDuty (15m SLA)
+    * Slow (1x): SlowLong >= Slow.BurnRateMilli && SlowShort >= Slow.BurnRateMilli -> Jira sprint ticket
     - Suppresses burn-rate paging when LowVolumeDeferred is true (Case 01).
  2. Invariants:
     - Pure domain rules: zero I/O, <= 30 non-blank lines, <= 5 params, zero inline comments.

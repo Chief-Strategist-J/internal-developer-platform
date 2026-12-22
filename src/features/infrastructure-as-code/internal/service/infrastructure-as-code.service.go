@@ -39,15 +39,18 @@ const (
 )
 
 type ServiceDeps struct {
-	Repo    ports.RepositoryPort
-	Engine  ports.EnginePort
-	Pricing ports.PricingPort
-	SCM     ports.SCMPort
-	State   ports.StatePort
-	Publish ports.PublisherPort
-	Policy  contracts.Policy
-	Now     func() time.Time
-	NewID   func(prefix string) string
+	Repo            ports.RepositoryPort
+	Engine          ports.EnginePort
+	Pricing         ports.PricingPort
+	SCM             ports.SCMPort
+	State           ports.StatePort
+	Publish         ports.PublisherPort
+	ProgRepo        ports.ProgramRepositoryPort
+	ConnVerifier    ports.CloudConnectionVerifierPort
+	PlanPolicyCheck ports.TFPlanPolicyCheckPort
+	Policy          contracts.Policy
+	Now             func() time.Time
+	NewID           func(prefix string) string
 }
 
 type InfrastructureAsCodeService struct {
@@ -56,6 +59,10 @@ type InfrastructureAsCodeService struct {
 
 func NewInfrastructureAsCodeService(deps ServiceDeps) *InfrastructureAsCodeService {
 	return &InfrastructureAsCodeService{deps: deps}
+}
+
+func (s *InfrastructureAsCodeService) SetPlanPolicyCheckPort(p ports.TFPlanPolicyCheckPort) {
+	s.deps.PlanPolicyCheck = p
 }
 
 func (s *InfrastructureAsCodeService) Policy() contracts.Policy {

@@ -9,7 +9,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR INDEX (V.3 role 13, 
 */
 package deploymentorchestrator
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 type SecurityGateRequest struct {
 	TenantID        string
@@ -125,6 +128,80 @@ type DeployRunSummary struct {
 type DeployRunProvider interface {
 	GetRunSummary(ctx context.Context, tenantID, runID string) (DeployRunSummary, bool, error)
 	PreviousReadyRun(ctx context.Context, tenantID, runID string) (DeployRunSummary, bool, error)
+}
+
+type AppCatalogSummary struct {
+	ID          string
+	Name        string
+	DisplayName string
+	Status      string
+}
+
+type AppCatalogBridgeProvider interface {
+	GetApplicationSummary(ctx context.Context, tenantID, appID string) (AppCatalogSummary, bool, error)
+	GetEnvironmentTarget(ctx context.Context, tenantID, appID, envName string) (targetType, targetID, namespace string, ok bool, err error)
+}
+
+type RegistryUsageProvider interface {
+	IsRegistryReferenced(ctx context.Context, tenantID, registryID string) (bool, error)
+}
+
+type DockerContainerWorkload struct {
+	HostID        string
+	ContainerID   string
+	Name          string
+	Image         string
+	State         string
+	AppID         string
+	ComposeProjID string
+}
+
+type DockerDeployContainerInput struct {
+	TenantID  string
+	ActorID   string
+	HostID    string
+	Name      string
+	ImageRepo string
+	ImageTag  string
+	Digest    string
+	Command   []string
+	Labels    map[string]string
+}
+
+type DockerLogLineItem struct {
+	Sequence  int64
+	Timestamp time.Time
+	Stream    string
+	Source    string
+	Message   string
+}
+
+type DockerContainerActionInput struct {
+	TenantID    string
+	ActorID     string
+	HostID      string
+	ContainerID string
+	Action      string
+}
+
+type DockerRuntimeBridge interface {
+	ListAllDockerWorkloads(ctx context.Context, tenantID string) ([]DockerContainerWorkload, error)
+	HostExists(ctx context.Context, tenantID, hostID string) (bool, error)
+	DeployAppContainer(ctx context.Context, req DockerDeployContainerInput) error
+	ExecuteContainerAction(ctx context.Context, req DockerContainerActionInput) error
+	StreamContainerLogs(ctx context.Context, tenantID, hostID, containerID string, tail int) ([]DockerLogLineItem, error)
+}
+
+type AppSourceBridge interface {
+	FetchFileFromRepo(ctx context.Context, tenantID, repoID, ref, path string) (content string, commitSHA string, err error)
+}
+
+type RegistryLookupBridge interface {
+	RegistryExists(ctx context.Context, tenantID, registryID string) (bool, error)
+}
+
+type AppAuditBridge interface {
+	RecordAuditAction(ctx context.Context, tenantID, actorID, action, resourceID string)
 }
 
 func NewModule(deps ModuleDeps) *DeploymentOrchestratorModule {

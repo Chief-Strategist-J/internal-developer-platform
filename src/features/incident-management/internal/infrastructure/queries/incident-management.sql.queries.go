@@ -70,6 +70,20 @@ const (
 	ORDER BY id
 	LIMIT $3`
 
+	FlowListIncidentsByService = `SELECT ` + incidentColumns + `
+	FROM incident_management.incidents
+	WHERE tenant_id = $1
+	  AND (service = $2 OR ($3 <> '' AND service = $3))
+	  AND (
+		$4 = ''
+		OR ($4 = 'OPEN' AND state IN ('declared', 'on_call_paged'))
+		OR ($4 = 'ACKNOWLEDGED' AND state = 'acknowledged')
+		OR ($4 = 'RESOLVED' AND state = 'resolved')
+	  )
+	  AND id > $5
+	ORDER BY id
+	LIMIT $6`
+
 	FlowAppendTimeline = `INSERT INTO incident_management.incident_timeline
 	(tenant_id, id, incident_id, kind, alert_key, detail, occurred_at)
 	VALUES ($1, $2, $3, $4, $5, $6::jsonb, $7)

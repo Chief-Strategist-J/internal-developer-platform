@@ -458,3 +458,119 @@ entities:
     invariants:
       - text: "Saga locks serialize conflicting PROVISION and DECOMMISSION operations per service_key"
         enforced_by: ssp_saga_state_ck
+  - entity: cloud_resources
+    owner_feature: self-service-provisioning
+    criticality: high
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: cloud_resources
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_resources_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_resources_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud resource inventory entries use composite PK and FORCE RLS tenant isolation (SSP-10)"
+        enforced_by: tenant_isolation
+  - entity: cloud_resource_history
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: ledger
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: cloud_resources
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_resource_history_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_resource_history_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud resource history ledger binds each entry via restricted FK and RLS (SSP-10)"
+        enforced_by: tenant_isolation
+  - entity: cloud_operations
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: cloud_operations
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_operations_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_operations_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Async cloud discovery and power operations isolate tenants via FORCE RLS (SSP-11)"
+        enforced_by: tenant_isolation
+  - entity: cluster_infrastructure_links
+    owner_feature: self-service-provisioning
+    criticality: high
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: cluster_infrastructure_links
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cluster_infrastructure_links_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cluster_infrastructure_links_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cluster infrastructure registration links isolate tenants via FORCE RLS (SSP-12)"
+        enforced_by: tenant_isolation

@@ -52,8 +52,8 @@ type CodeLocation struct {
 }
 
 type ErrorMeta struct {
-	Type        string `json:"type,omitempty"`
-	Fingerprint string `json:"fingerprint,omitempty"`
+	Type         string `json:"type,omitempty"`
+	Fingerprint  string `json:"fingerprint,omitempty"`
 	OriginSpanID string `json:"origin_span_id,omitempty"`
 }
 
@@ -128,7 +128,10 @@ func buildCanonicalEntry(ctx context.Context, service string, level LogLevel, ms
 		Level:     string(level),
 		Service:   service,
 		Message:   msg,
-		TenantID:  ExtractTenantID(ctx),
+
+		ServiceVersion: serviceVersion,
+		BuildRevision:  buildRevision,
+		TenantID:       ExtractTenantID(ctx),
 	}
 	if span := trace.SpanFromContext(ctx); span != nil && span.SpanContext().IsValid() {
 		entry.TraceID = span.SpanContext().TraceID().String()

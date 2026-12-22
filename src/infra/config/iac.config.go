@@ -1,7 +1,22 @@
 package config
 
 type CostAllocationConfig struct {
-	OperatorTenantID string `yaml:"operator_tenant_id"`
+	OperatorTenantID        string  `yaml:"operator_tenant_id"`
+	MaxTrendPoints          int     `yaml:"max_trend_points"`
+	DefaultGranularity      string  `yaml:"default_granularity"`
+	ForecastDefaultDays     int     `yaml:"forecast_default_horizon_days"`
+	ForecastMaxDays         int     `yaml:"forecast_max_horizon_days"`
+	MaxThresholdsPerBudget  int     `yaml:"max_thresholds_per_budget"`
+	MaxChannelsPerBudget    int     `yaml:"max_channels_per_budget"`
+	ThresholdMinPercent     int     `yaml:"threshold_min_percent"`
+	ThresholdMaxPercent     int     `yaml:"threshold_max_percent"`
+	ExportFreshnessMaxHours int     `yaml:"export_freshness_max_hours"`
+	BillingTimeoutSeconds   int     `yaml:"billing_timeout_seconds"`
+	DefaultCurrency         string  `yaml:"default_currency"`
+	ForecastDailyGrowthRate float64 `yaml:"forecast_daily_growth_rate"`
+	ForecastConfidencePct   int     `yaml:"forecast_confidence_percent"`
+	ForecastBandPercent     int     `yaml:"forecast_band_percent"`
+	BillingMaxResponseBytes int64   `yaml:"billing_max_response_bytes"`
 }
 
 type IaCKillSwitchConfig struct {
@@ -10,6 +25,7 @@ type IaCKillSwitchConfig struct {
 	SCM       bool `yaml:"scm"`
 	State     bool `yaml:"state"`
 	Publisher bool `yaml:"publisher"`
+	Regions   bool `yaml:"regions"`
 }
 
 type IaCRunnerConfig struct {
@@ -122,27 +138,28 @@ type IaCBackendConfig struct {
 }
 
 type IaCConfig struct {
-	StateBackends map[string]IaCBackendConfig `yaml:"state_backends"`
-	Engine        string                      `yaml:"engine"`
-	KillSwitch    IaCKillSwitchConfig         `yaml:"kill_switch"`
-	Runner        IaCRunnerConfig             `yaml:"runner"`
-	StackRootPath string                      `yaml:"stack_root_path"`
-	StackFileName string                      `yaml:"stack_file_name"`
-	Plan          IaCPlanConfig               `yaml:"plan"`
-	Cost          IaCCostConfig               `yaml:"cost"`
-	StateMaxDrop  int                         `yaml:"state_max_drop"`
-	AWSSessionMax int                         `yaml:"aws_session_max_seconds"`
-	Drift         IaCDriftConfig              `yaml:"drift"`
-	LockMaxAge    int                         `yaml:"lock_max_age_seconds"`
-	IdleWindow    int                         `yaml:"idle_window_seconds"`
-	TTLHours      map[string]int              `yaml:"ttl_hours"`
-	EnvClasses    map[string]string           `yaml:"env_classes"`
-	Regions       map[string][]string         `yaml:"regions"`
-	Flows         []string                    `yaml:"registered_flows"`
-	Approvals     IaCApprovalsConfig          `yaml:"approvals"`
-	Policy        IaCPolicyConfig             `yaml:"policy"`
-	Catalog       []IaCModuleConfig           `yaml:"catalog"`
-	Runtime       IaCRuntimeConfig            `yaml:"runtime"`
-	Outbox        IaCOutboxConfig             `yaml:"outbox"`
-	Identity      IaCIdentityConfig           `yaml:"identity"`
+	StateBackends    map[string]IaCBackendConfig `yaml:"state_backends"`
+	Engine           string                      `yaml:"engine"`
+	TerraformVersion string                      `yaml:"terraform_version"`
+	KillSwitch       IaCKillSwitchConfig         `yaml:"kill_switch"`
+	Runner           IaCRunnerConfig             `yaml:"runner"`
+	StackRootPath    string                      `yaml:"stack_root_path"`
+	StackFileName    string                      `yaml:"stack_file_name"`
+	Plan             IaCPlanConfig               `yaml:"plan"`
+	Cost             IaCCostConfig               `yaml:"cost"`
+	StateMaxDrop     int                         `yaml:"state_max_drop"`
+	AWSSessionMax    int                         `yaml:"aws_session_max_seconds"`
+	Drift            IaCDriftConfig              `yaml:"drift"`
+	LockMaxAge       int                         `yaml:"lock_max_age_seconds"`
+	IdleWindow       int                         `yaml:"idle_window_seconds"`
+	TTLHours         map[string]int              `yaml:"ttl_hours"`
+	EnvClasses       map[string]string           `yaml:"env_classes"`
+	Regions          map[string][]string         `yaml:"regions"`
+	Flows            []string                    `yaml:"registered_flows"`
+	Approvals        IaCApprovalsConfig          `yaml:"approvals"`
+	Policy           IaCPolicyConfig             `yaml:"policy"`
+	Catalog          []IaCModuleConfig           `yaml:"catalog"`
+	Runtime          IaCRuntimeConfig            `yaml:"runtime"`
+	Outbox           IaCOutboxConfig             `yaml:"outbox"`
+	Identity         IaCIdentityConfig           `yaml:"identity"`
 }

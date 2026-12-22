@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261222151000"
+feature: identity-integration
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: identity_integration.identity_outbox
+    mode: ROW EXCLUSIVE
+    note: updates unpublished rows only; no table rewrite
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: inline, unpublished rows only
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

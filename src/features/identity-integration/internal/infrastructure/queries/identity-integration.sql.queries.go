@@ -170,7 +170,7 @@ const (
 
 	InsertOutboxEvent = `
 		INSERT INTO identity_integration.identity_outbox (tenant_id, id, topic, payload)
-		VALUES ($1, $2, $3, $4)`
+		VALUES ($1, $2, $3, json_build_object('userId', $4::text)::text)`
 
 	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`

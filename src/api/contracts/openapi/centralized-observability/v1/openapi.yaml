@@ -18,7 +18,7 @@ paths:
         - {name: q, in: query, description: Literal substring, schema: {type: string, maxLength: 256}}
         - {name: from, in: query, schema: {type: string, format: date-time}}
         - {name: to, in: query, schema: {type: string, format: date-time}}
-        - {name: limit, in: query, schema: {type: integer, minimum: 1}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 200}}
         - {name: cursor, in: query, schema: {type: string}}
       responses:
         '200':
@@ -76,6 +76,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "Get application health: OK."
@@ -94,6 +99,25 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+        "400":
+          description: "Validation failed or invalid query or header."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
         "401":
           description: "Not signed in."
           content:
@@ -213,6 +237,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/apps/{appId}/metrics:
     get:
       summary: "Get application metrics"
@@ -251,10 +294,16 @@ paths:
           description: "Resolution in seconds."
           schema:
             type: "integer"
-            minimum: 0
+            minimum: 1
+            maximum: 86400
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "Get application metrics: OK."
@@ -411,6 +460,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/apps/{appId}/logs:
     get:
       summary: "Stream application logs"
@@ -454,6 +522,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "Stream application logs: OK."
@@ -557,6 +630,25 @@ paths:
               $ref: "#/components/headers/Traceparent"
           x-problem-codes:
             - "NOT_FOUND"
+        "406":
+          description: "Requested response media type not acceptable."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "NOT_ACCEPTABLE"
         "429":
           description: "Rate limited."
           content:
@@ -618,6 +710,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/apps/{appId}/alerts:
     get:
       summary: "List application alerts"
@@ -645,6 +756,11 @@ paths:
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "List application alerts: OK."
@@ -802,6 +918,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/docker/hosts/{hostId}/metrics:
     get:
       summary: "Get Docker host metrics"
@@ -833,10 +968,16 @@ paths:
           description: "Resolution in seconds."
           schema:
             type: "integer"
-            minimum: 0
+            minimum: 1
+            maximum: 86400
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/XTenantId"
+        - $ref: "#/components/parameters/XUserId"
+        - $ref: "#/components/parameters/XClientId"
+        - $ref: "#/components/parameters/XAuditActorId"
+        - $ref: "#/components/parameters/XApiVersion"
       responses:
         "200":
           description: "Get Docker host metrics: OK."
@@ -993,6 +1134,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}
@@ -1006,16 +1166,16 @@ components:
       - title
       - status
       - detail
+      - instance
       - code
       - retryable
       - traceId
       - requestId
-      - correlationId
       properties:
         type:
           type: string
           description: "URI identifying the problem type."
-          example: https://idp.internal/problems/cursor-invalid
+          example: https://errors.platform.internal/problems/cursor-invalid
         title:
           type: string
           description: "Short human-readable summary. Untrusted text, never render as markup."
@@ -1065,6 +1225,11 @@ components:
           items:
             type: object
             description: "One violation."
+            additionalProperties: false
+            required:
+              - pointer
+              - detail
+              - rule
             properties:
               field:
                 type: string
@@ -1649,3 +1814,39 @@ components:
       schema:
         type: "string"
         pattern: "^host_[0-9a-f]{26}$"
+    XTenantId:
+      name: "X-Tenant-Id"
+      in: "header"
+      required: false
+      description: "Optional caller-asserted tenant id. Never a source of identity; if sent, must match the verified token tenant or 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+    XUserId:
+      name: "X-User-Id"
+      in: "header"
+      required: false
+      description: "Optional caller-asserted user id. Never a source of identity; if sent, must match the verified principal or 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+    XClientId:
+      name: "X-Client-Id"
+      in: "header"
+      required: false
+      description: "Optional caller-asserted client id. Never a source of identity; if sent, must match the verified credential or 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+    XAuditActorId:
+      name: "X-Audit-Actor-Id"
+      in: "header"
+      required: false
+      description: "Optional caller-asserted audit actor id. Never a source of identity; if sent, must match the verified principal or 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+    XApiVersion:
+      name: "X-Api-Version"
+      in: "header"
+      required: false
+      description: "Optional API version header. Not needed; if sent, must equal the path version (v1) or 400 API_VERSION_MISMATCH."
+      schema:
+        type: "string"
+        example: "v1"

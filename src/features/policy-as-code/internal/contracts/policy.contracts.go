@@ -148,7 +148,7 @@ func (p PolicyRecord) validateEnums() error {
 		return errors.NewValidationError("invalid policy source")
 	}
 	switch p.EnforcementPoint {
-	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD:
+	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD, EnforcementPointTFP:
 	default:
 		return errors.NewValidationError("invalid enforcement point")
 	}
@@ -322,7 +322,7 @@ func (v PolicyViolationRecord) validateEnums() error {
 		return errors.NewValidationError("invalid violation severity")
 	}
 	switch v.EnforcementPoint {
-	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD:
+	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD, EnforcementPointTFP:
 		return nil
 	default:
 		return errors.NewValidationError("invalid enforcement point")

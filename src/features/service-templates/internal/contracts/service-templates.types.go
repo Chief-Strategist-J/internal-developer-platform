@@ -253,36 +253,36 @@ func (c ServiceTemplatesPolicyConfig) validateWorkloadDefaults() error {
 }
 
 type TemplateVersion struct {
-	ID                  string
-	PublicID            string
-	TenantID            string
-	TemplateID          string
-	Name                string
-	Runtime             string
-	Variant             TemplateVariant
-	SemVer              string
-	CommitSHA           string
-	TagSignature        string
-	SignedByKeyID       string
-	ReviewedByPlatform  bool
-	ReviewedBySecurity  bool
-	OwnerGroup          string
-	AllowedGroups       []string
-	RepoURL             string
-	OwnedPaths          []string
-	RequestedUnsafe     []string
-	TemplateFiles       []RenderedFile
-	ParameterSchema     []ParameterSpec
-	Fixtures            []TemplateFixture
-	PolicySHA           string
-	Status              TemplateVersionStatus
-	SecretScanClean     bool
-	SandboxBuildPassed  bool
-	GoldenPathEvidence  GoldenPathEvidence
-	PeerTemplatePaths   []string
-	Version             int64
-	CreatedAt           time.Time
-	UpdatedAt           time.Time
+	ID                 string
+	PublicID           string
+	TenantID           string
+	TemplateID         string
+	Name               string
+	Runtime            string
+	Variant            TemplateVariant
+	SemVer             string
+	CommitSHA          string
+	TagSignature       string
+	SignedByKeyID      string
+	ReviewedByPlatform bool
+	ReviewedBySecurity bool
+	OwnerGroup         string
+	AllowedGroups      []string
+	RepoURL            string
+	OwnedPaths         []string
+	RequestedUnsafe    []string
+	TemplateFiles      []RenderedFile
+	ParameterSchema    []ParameterSpec
+	Fixtures           []TemplateFixture
+	PolicySHA          string
+	Status             TemplateVersionStatus
+	SecretScanClean    bool
+	SandboxBuildPassed bool
+	GoldenPathEvidence GoldenPathEvidence
+	PeerTemplatePaths  []string
+	Version            int64
+	CreatedAt          time.Time
+	UpdatedAt          time.Time
 }
 
 type InstantiateCommand struct {

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: GCP PROJECT ONBOARDING HTTP ADAPTER (V.3 rol
 
  1. Role:
     - Production HTTP/REST client for GCP Resource Manager v3, Service Usage v1, and Cloud Billing v1
-      wrapped with ResilienceExecutor (bulkhead, circuit breaker, bounded retry with jitter).
+    wrapped with ResilienceExecutor (bulkhead, circuit breaker, bounded retry with jitter).
  2. Invariants:
     - Fail-closed when unconfigured, erroring, or kill-switched (I-06, I-15).
     - Blocks HTTP redirects (I-146) and caps response body to 4 MiB (I-147).

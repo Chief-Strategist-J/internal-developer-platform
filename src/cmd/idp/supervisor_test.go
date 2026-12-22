@@ -4,8 +4,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP CLI & SUPERVISOR TESTS
  1. Role:
     - Verifies forward targets for Grafana, ArgoCD, Developer Portal, and Platform API.
     - Validates bounded telemetry pipeline non-blocking drops, backoff jitter bounds,
-      TunnelPort probe monitoring cancellation, CLISettings loading, and OB v4.0
-      W3C traceparent HTTP propagation + code location attributes.
+    TunnelPort probe monitoring cancellation, CLISettings loading, and OB v4.0
+    W3C traceparent HTTP propagation + code location attributes.
 */
 package main
 

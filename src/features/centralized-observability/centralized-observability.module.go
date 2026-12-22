@@ -13,12 +13,14 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY MODULE (V.3 role 1
 package centralizedobservability
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/centralized-observability/internal/api/rest/v1"
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
@@ -26,13 +28,17 @@ import (
 )
 
 type ModuleDeps struct {
-	Config         Config
-	RBACMiddleware *middleware.RBACMiddleware
-	LokiClient     *http.Client
-	TempoClient    *http.Client
+	Config           Config
+	RBACMiddleware   *middleware.RBACMiddleware
+	LokiClient       *http.Client
+	TempoClient      *http.Client
+	PrometheusClient *http.Client
+	AppLookup        ObsAppLookupBridge
+	DockerMetrics    DockerHostMetricsBridge
 }
 
 type CentralizedObservabilityModule struct {
+	svc    *service.ObservabilityService
 	router *restv1.ObservabilityRouter
 	kill   *contracts.KillSwitch
 }
@@ -51,9 +57,56 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 		adapters.NewTempoAdapter(cfg.TempoURL, orDefault(deps.TempoClient, cfg), opts),
 		cfg.Bounds(),
 	)
+	configurePromAndBridges(svc, cfg, deps, opts)
 	kill := contracts.NewKillSwitch(cfg.Enabled)
 	handler := restv1.NewObservabilityHandler(svc, cfg.Limits())
-	return &CentralizedObservabilityModule{router: restv1.NewObservabilityRouter(handler, deps.RBACMiddleware, kill), kill: kill}, nil
+	return &CentralizedObservabilityModule{svc: svc, router: restv1.NewObservabilityRouter(handler, deps.RBACMiddleware, kill), kill: kill}, nil
+}
+
+func configurePromAndBridges(svc *service.ObservabilityService, cfg Config, deps ModuleDeps, opts adapters.VendorOptions) {
+	var prom ports.MetricsAlertStore
+	if cfg.PrometheusURL != "" || deps.PrometheusClient != nil {
+		prom = adapters.NewPrometheusAdapter(cfg.PrometheusURL, orDefault(deps.PrometheusClient, cfg), opts)
+	}
+	var dockerBridge ports.DockerHostMetricsPort
+	if deps.DockerMetrics != nil {
+		dockerBridge = &dockerMetricsAdapter{b: deps.DockerMetrics}
+	}
+	svc.ConfigureAppObservability(prom, deps.AppLookup, dockerBridge, cfg.Limits())
+}
+
+func (m *CentralizedObservabilityModule) SetAppLookupBridge(b ObsAppLookupBridge) {
+	m.svc.SetObsAppLookup(b)
+}
+
+func (m *CentralizedObservabilityModule) SetDockerMetricsBridge(b DockerHostMetricsBridge) {
+	if b == nil {
+		m.svc.SetDockerHostMetrics(nil)
+		return
+	}
+	m.svc.SetDockerHostMetrics(&dockerMetricsAdapter{b: b})
+}
+
+type dockerMetricsAdapter struct{ b DockerHostMetricsBridge }
+
+func (d *dockerMetricsAdapter) GetDockerHostStats(ctx context.Context, tenantID, hostID string) ([]contracts.MetricSeries, error) {
+	in, err := d.b.GetDockerHostStats(ctx, tenantID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contracts.MetricSeries, 0, len(in))
+	for _, s := range in {
+		out = append(out, contracts.MetricSeries{Name: s.Name, Unit: s.Unit, Points: convertMetricPts(s.Points)})
+	}
+	return out, nil
+}
+
+func convertMetricPts(in []DockerMetricPoint) []contracts.MetricPoint {
+	out := make([]contracts.MetricPoint, 0, len(in))
+	for _, p := range in {
+		out = append(out, contracts.MetricPoint{Timestamp: p.Timestamp, Value: p.Value})
+	}
+	return out
 }
 
 func orDefault(client *http.Client, cfg Config) *http.Client {

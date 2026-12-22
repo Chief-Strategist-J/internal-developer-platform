@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES TEST FIXTURES & STUBS
 
  1. Role:
     - Provides test-only in-memory TemplateRepositoryPort, stub SCM/CI/Workload/Clock/IDGen ports,
-      and compliant Golden Path template fixtures.
+    and compliant Golden Path template fixtures.
  2. Invariants:
     - Lives strictly under tests/ and is never compiled into production binaries.
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
@@ -334,7 +334,7 @@ func compliantTemplateInput() contracts.TemplateVersion {
 		CommitSHA: "abcdef1234567890", TagSignature: "sig-ok", SignedByKeyID: "key-platform-1",
 		ReviewedByPlatform: true, ReviewedBySecurity: true, OwnerGroup: "platform-team",
 		AllowedGroups: []string{"payments-team", "platform-team"},
-		RepoURL: "https://git.internal/platform/tpl-go-service.git", OwnedPaths: []string{"deploy/", "cmd/"},
+		RepoURL:       "https://git.internal/platform/tpl-go-service.git", OwnedPaths: []string{"deploy/", "cmd/"},
 		TemplateFiles: []contracts.RenderedFile{
 			{Path: "README.md", Content: "# {{.serviceName}}\nowner: {{.ownerGroup}}"},
 			{Path: "deploy/app.yaml", Content: "apiVersion: apps/v1\nkind: Rollout\nmetadata:\n  name: {{.serviceName}}\n"},

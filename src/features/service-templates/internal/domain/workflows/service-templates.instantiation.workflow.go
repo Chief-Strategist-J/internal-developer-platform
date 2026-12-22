@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE INSTANTIATION WORKFLOW (§4, ADR-001
 
  1. Role:
     - Pure domain workflow executing pre-materialization validation, deterministic UUIDv5
-      idempotency-key synthesis, LineageManifest construction, and WorkloadHandoffSpec synthesis.
+    idempotency-key synthesis, LineageManifest construction, and WorkloadHandoffSpec synthesis.
     - Guarantees templates never provision infrastructure directly (T-1, P0-02).
  2. Invariants:
     - Zero I/O, zero time.Now(), zero rand; deterministic UUIDv5 from tenant_id + "/" + service_name.

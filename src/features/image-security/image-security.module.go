@@ -41,6 +41,9 @@ type ModuleDeps struct {
 	Scanner               ports.ImageSecurityScannerPort
 	Verifier              ports.AttestationVerifierPort
 	Waivers               ports.SecurityWaiverRepositoryPort
+	RegistrySecrets       RegistrySecretsBridge
+	RegistryUsage         RegistryUsageBridge
+	OCIRegistry           ports.OCIRegistryPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
@@ -58,6 +61,7 @@ type imageStoreSet struct {
 	inventory  ports.RuntimeInventoryRepositoryPort
 	vex        ports.DigestVEXRepositoryPort
 	quarantine ports.DigestQuarantineRepositoryPort
+	registries ports.RegistryRepositoryPort
 }
 
 func BuildModule(deps ModuleDeps) *ImageSecurityModule {
@@ -117,7 +121,7 @@ func wireImageStores(deps ModuleDeps) imageStoreSet {
 	if waivers == nil {
 		waivers = pgRepo
 	}
-	return imageStoreSet{waivers: waivers, scans: pgRepo, inventory: pgRepo, vex: pgRepo, quarantine: pgRepo}
+	return imageStoreSet{waivers: waivers, scans: pgRepo, inventory: pgRepo, vex: pgRepo, quarantine: pgRepo, registries: pgRepo}
 }
 
 func configureImageService(svc *service.ImageSecurityService, deps ModuleDeps, verifier ports.AttestationVerifierPort, stores imageStoreSet, timeout time.Duration) {
@@ -126,6 +130,7 @@ func configureImageService(svc *service.ImageSecurityService, deps ModuleDeps, v
 		maxExTTL = time.Duration(deps.Config.ImageSecurity.ExceptionMaxTTLDays) * 24 * time.Hour
 	}
 	svc.SetVEXAndQuarantineStores(stores.vex, stores.quarantine, maxExTTL)
+	configureRegistryDeps(svc, deps, stores)
 	if verifier != nil {
 		svc.SetVerifier(verifier)
 	}
@@ -231,6 +236,63 @@ func (m *ImageSecurityModule) RegisterRoutes(mux *http.ServeMux) {
 
 func (m *ImageSecurityModule) BridgeProvider() ImageSecurityBridgeProvider {
 	return &imageSecurityBridgeProvider{svc: m.svc}
+}
+
+func (m *ImageSecurityModule) RegistryLookup() RegistryLookupProvider {
+	return &registryLookupBridge{svc: m.svc}
+}
+
+func (m *ImageSecurityModule) SetRegistryUsageBridge(usage RegistryUsageBridge) {
+	var adapted ports.RegistryUsagePort
+	if usage != nil {
+		adapted = usage
+	}
+	m.svc.SetRegistryUsage(adapted)
+}
+
+func configureRegistryDeps(svc *service.ImageSecurityService, deps ModuleDeps, stores imageStoreSet) {
+	var regCfg config.ImageSecurityRegistryConfig
+	if deps.Config != nil {
+		regCfg = deps.Config.ImageSecurity.Registry
+	}
+	oci := deps.OCIRegistry
+	if oci == nil {
+		oci = adapters.NewOCIHTTPRegistryAdapter(time.Duration(regCfg.RegistryTestTimeoutSeconds)*time.Second, regCfg.RegistryMaxResponseBytes)
+	}
+	var secBridge ports.RegistrySecretsPort
+	if deps.RegistrySecrets != nil {
+		secBridge = &secretsBridgeAdapter{b: deps.RegistrySecrets}
+	}
+	var usageBridge ports.RegistryUsagePort
+	if deps.RegistryUsage != nil {
+		usageBridge = deps.RegistryUsage
+	}
+	svc.ConfigureRegistryDependencies(stores.registries, oci, secBridge, usageBridge, regCfg)
+}
+
+type secretsBridgeAdapter struct{ b RegistrySecretsBridge }
+
+func (s *secretsBridgeAdapter) StoreRegistrySecret(ctx context.Context, tenantID, registryID string, creds ports.RegistrySecretPayload) (string, error) {
+	return s.b.StoreRegistrySecret(ctx, tenantID, registryID, RegistrySecretPayload{Username: creds.Username, Secret: creds.Secret})
+}
+
+func (s *secretsBridgeAdapter) ReadRegistrySecret(ctx context.Context, tenantID, credentialRef string) (ports.RegistrySecretPayload, error) {
+	out, err := s.b.ReadRegistrySecret(ctx, tenantID, credentialRef)
+	return ports.RegistrySecretPayload{Username: out.Username, Secret: out.Secret}, err
+}
+
+func (s *secretsBridgeAdapter) DeleteRegistrySecret(ctx context.Context, tenantID, credentialRef string) error {
+	return s.b.DeleteRegistrySecret(ctx, tenantID, credentialRef)
+}
+
+type registryLookupBridge struct{ svc *service.ImageSecurityService }
+
+func (r *registryLookupBridge) GetRegistrySummary(ctx context.Context, tenantID, registryID string) (RegistrySummary, error) {
+	reg, err := r.svc.GetRegistry(ctx, tenantID, registryID)
+	if err != nil {
+		return RegistrySummary{}, err
+	}
+	return RegistrySummary{ID: reg.ID, Name: reg.Name, URL: reg.URL, Status: string(reg.Status)}, nil
 }
 
 type imageSecurityBridgeProvider struct {

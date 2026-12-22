@@ -134,6 +134,7 @@ func configure[S any](bootCtx *bootContext, spec ServiceSpec[S], logger *observa
 }
 
 func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec[S], logger *observability.Logger) (*composedApp[S], int) {
+	observability.SetBuildInfo(spec.Identity().Version, config.BuildRevision())
 	_, tpShutdown, err := observability.InitTracer(spec.Identity().Name, cfg.Observability.OTLPEndpoint)
 	if err != nil {
 		logger.Error(ctx, "failed to initialize tracer provider", observability.String("error", err.Error()))
@@ -212,7 +213,7 @@ func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec Service
 	if spec.RegisterApiRoutes != nil {
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
-	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, publicMux)))
+	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, observability.Routed(publicMux))))
 	adminWrapped := middleware.Recover(observability.IngressTelemetryMiddleware(adminMux))
 	ht := time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second
 	it := time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second

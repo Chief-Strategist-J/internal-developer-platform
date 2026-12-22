@@ -7,7 +7,21 @@ connectors:
     namespace: traces.spanmetrics
     # Span names carry raw URL paths, which would be unbounded series.
     exclude_dimensions: [span.name]
+    # RED per route template and per error kind (OB-71).
+    dimensions:
+      - name: http.route
+      - name: error.type
   servicegraph: {}
+  # Layer-2 redaction hits are a defect in the producing service (OB-80).
+  count/dlp:
+    spans:
+      dlp.redacted.spans:
+        conditions:
+          - 'IsMatch(String(attributes), "REDACTED_SECRET")'
+    spanevents:
+      dlp.redacted.spanevents:
+        conditions:
+          - 'IsMatch(String(attributes), "REDACTED_SECRET")'
 
 processors:
   memory_limiter:
@@ -40,6 +54,11 @@ processors:
           key: error.type
           values: [".+"]
           enabled_regex_matching: true
+      - name: debug
+        type: string_attribute
+        string_attribute:
+          key: debug.depth
+          values: [D3]
       - name: slow
         type: latency
         latency:
@@ -48,6 +67,7 @@ processors:
         type: probabilistic
         probabilistic:
           sampling_percentage: 5
+  deltatocumulative: {}
   batch/traces:
     send_batch_size: 1000
     timeout: 5s
@@ -56,13 +76,17 @@ service:
   pipelines:
     traces:
       processors: [memory_limiter, transform/redact]
-      exporters: [forward, spanmetrics, servicegraph]
+      exporters: [forward, spanmetrics, servicegraph, count/dlp]
     traces/sampled:
       receivers: [forward]
       processors: [tail_sampling, batch/traces]
       exporters: [otlp/tempo]
     metrics/spans:
       receivers: [spanmetrics, servicegraph]
+      exporters: [prometheus]
+    metrics/dlp:
+      receivers: [count/dlp]
+      processors: [deltatocumulative]
       exporters: [prometheus]
     logs:
       processors: [memory_limiter, transform/redact, batch]

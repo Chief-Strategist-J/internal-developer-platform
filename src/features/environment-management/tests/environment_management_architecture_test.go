@@ -165,6 +165,13 @@ var allowedEnvMgmtFiles = map[string]bool{
 	"environment-management.controlplane.http.adapter.go":   true,
 	"environment-management.registry.queries.go":            true,
 	"environment-management.reaper.lifecycle.go":            true,
+	"environment-management.app_env.types.go":               true,
+	"environment-management.app_env.rules.go":               true,
+	"environment-management.app_env.ports.go":               true,
+	"environment-management.app_env.queries.go":             true,
+	"environment-management.postgres.app_env.adapter.go":    true,
+	"environment-management.app_env.service.go":             true,
+	"environment-management.app_env.handler.go":             true,
 }
 
 func TestEnvironmentManagementArchitecture_ClosedFileSet(t *testing.T) {

@@ -305,7 +305,13 @@ prepare_backend() {
 prepare_portal() {
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
   export DEV_BOOTSTRAP_SECRET="${DEV_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET 2>/dev/null || true)}"
-  if [[ "${DEPS:-local}" == "local" ]]; then forward_observability; fi
+  if [[ "${DEPS:-local}" == "local" ]]; then
+    forward_observability
+    if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
+      export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+    fi
+  fi
+  export APP_BUILD_REVISION="${APP_BUILD_REVISION:-$(git -C "${REPO_ROOT}" rev-parse HEAD)}"
   export DEV_TOOL_GRAFANA_URL="${DEV_TOOL_GRAFANA_URL:-http://localhost:${LOCAL_GRAFANA_PORT:-3000}}"
   export DEV_TOOL_GRAFANA_USER="${DEV_TOOL_GRAFANA_USER:-$(grafana_env GF_SECURITY_ADMIN_USER)}"
   export DEV_TOOL_GRAFANA_USER="${DEV_TOOL_GRAFANA_USER:-admin}"

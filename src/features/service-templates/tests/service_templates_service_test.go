@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES ORCHESTRATOR SERVICE TESTS
 
  1. Role:
     - Tests ServiceTemplatesService end-to-end across PublishTemplate, InstantiateService,
-      ObserveWorkloadHandoff, TriggerFleetUpgrade, ResolveUpgradePR, and BuildModule fail-closed.
+    ObserveWorkloadHandoff, TriggerFleetUpgrade, ResolveUpgradePR, and BuildModule fail-closed.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */
@@ -114,8 +114,8 @@ func buildSampleInstantiateCmd(tplVerID string, serviceName string) contracts.In
 		TenantID: "tenant-alpha", TemplateVerID: tplVerID, ServiceName: serviceName,
 		Namespace: serviceName + "-prod", OwnerGroup: "payments-team", RequestedBy: "dev-alice",
 		CallerGroups: []string{"payments-team"}, CostCenter: "cc-payments", Environment: "prod",
-		ImageRef: "registry.internal/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-		Answers:  []contracts.TemplateAnswer{{Key: "serviceName", Value: serviceName}, {Key: "ownerGroup", Value: "payments-team"}},
+		ImageRef:        "registry.internal/app@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+		Answers:         []contracts.TemplateAnswer{{Key: "serviceName", Value: serviceName}, {Key: "ownerGroup", Value: "payments-team"}},
 		BotSigningKeyID: "bot-key-1",
 	}
 }

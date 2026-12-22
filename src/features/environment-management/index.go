@@ -23,6 +23,16 @@ type ArtifactAttestationBridge interface {
 	VerifyArtifactForPromotion(ctx context.Context, tenantID, digest, targetClass string) (bool, string, error)
 }
 
+type AppEnvSecretsBridge interface {
+	StoreSecretVar(ctx context.Context, tenantID, secretName, plaintext string) (string, error)
+	RotateSecretVar(ctx context.Context, tenantID, secretRef, newPlaintext string) (string, error)
+	RevokeSecretVar(ctx context.Context, tenantID, secretRef string) error
+}
+
+type EnvAppLookupBridge interface {
+	ApplicationExists(ctx context.Context, tenantID, appID string) (bool, error)
+}
+
 func NewModule(deps ModuleDeps) *EnvironmentManagementModule {
 	return BuildModule(deps)
 }

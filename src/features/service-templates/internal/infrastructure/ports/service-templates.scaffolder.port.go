@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SCAFFOLDER & BLOCKER ISOLATION PORTS
 
  1. Role:
     - Isolates pending decisions (D-SCM, D-CI, D-TPL, D-LANG, D-SEC) and cross-system boundaries
-      (CEL policy evaluation, Workload API handoff, 3-way merge, Clock, ID generation) behind typed interfaces.
+    (CEL policy evaluation, Workload API handoff, 3-way merge, Clock, ID generation) behind typed interfaces.
  2. Invariants:
     - Strictly typed Go structs only; zero untyped maps or interface{}.
     - Zero comments below package declaration.

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATOR <-> SLO MANAGEMENT BRIDGE (X-03
 
  1. Role:
     - Evaluates SLO error-budget exhaustion and freeze gate (slo-management.budget-gate.port)
-      before deployment-orchestrator promotes a FEATURE release.
+    before deployment-orchestrator promotes a FEATURE release.
  2. Invariants:
     - Root index imports only (X-05); zero internal/ imports.
     - Fail-closed when provider is nil, erroring, or kill-switched (I-06); zero retries (X-06).

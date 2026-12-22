@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CEL ADMISSION & GOLDEN PATH POLICY ADAPTER (
 
  1. Role:
     - Implements ports.PolicyEvaluatorPort using src/infra/clients/admission.CELEvaluator
-      and domain/rules.EvaluateGoldenPathCompliance at the enforced policy SHA.
+    and domain/rules.EvaluateGoldenPathCompliance at the enforced policy SHA.
  2. Invariants:
     - Fails closed if CEL evaluator initialization fails or any violation is detected.
     - Zero comments below the package declaration; <= 30 lines and <= 5 params per function.

@@ -4,9 +4,12 @@ info:
   version: 1.0.0
   description: Tenant isolation contract. The tenant is taken from the verified bearer
     credential (X-Tenant-Id is optional and must match it, else 403 TENANT_MISMATCH).
-    Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only). A resource of another tenant
-    is indistinguishable from a missing one (404 NOT_FOUND, never 403 on cross-tenant
-    access). Every stored entity carries an immutable tenant owner; events carry tenantId.
+    Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column,
+    compared with current_setting('app.current_tenant_id', true); an unset or empty
+    setting means platform scope (all tenants, platform operators only). A resource
+    of another tenant is indistinguishable from a missing one (404 NOT_FOUND, never
+    403 on cross-tenant access). Every stored entity carries an immutable tenant owner;
+    events carry tenantId.
 security:
 - bearerAuth: []
 paths:
@@ -28,17 +31,19 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: Idempotency-Key
         in: header
         required: true
         schema:
           type: string
           maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '201':
           description: Cluster provisioning initiated
@@ -46,6 +51,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GKEClusterRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
@@ -70,6 +86,85 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
       requestBody:
         required: true
         content:
@@ -92,11 +187,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: limit
         in: query
         required: false
@@ -115,6 +205,13 @@ paths:
         description: When set, returns that single cluster record instead of a page.
         schema:
           type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Cluster page, or the single record when clusterId is given.
@@ -124,6 +221,17 @@ paths:
                 oneOf:
                 - $ref: '#/components/schemas/GKEClusterRecordListResponse'
                 - $ref: '#/components/schemas/GKEClusterRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
@@ -136,16 +244,124 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
   /api/v1/clusters/gcp-connection:
     put:
       summary: Register or replace the tenant GCP connection
       description: Stores the GCP project, Container API base URL and credential the
-        tenant uses for real GKE provisioning. The credential is written to
-        secrets-management and only its reference is persisted; it is never returned.
-        Without a saved connection POST /api/v1/clusters answers 503.
+        tenant uses for real GKE provisioning. The credential is written to secrets-management
+        and only its reference is persisted; it is never returned. Without a saved
+        connection POST /api/v1/clusters answers 503.
       operationId: putGcpConnection
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      - $ref: '#/components/parameters/IfMatchRequired'
       requestBody:
         required: true
         content:
@@ -159,6 +375,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GCPConnectionResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
@@ -171,12 +398,136 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '412':
+          description: Resource version changed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - PRECONDITION_FAILED
+        '428':
+          description: If-Match header is required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - PRECONDITION_REQUIRED
     get:
       summary: Read the tenant GCP connection
       description: Returns the saved connection without the credential.
       operationId: getGcpConnection
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Connection
@@ -184,12 +535,123 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GCPConnectionResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '404':
           description: No connection saved
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
   /api/v1/clusters/{id}:
     get:
       summary: Get provisioned cluster by ID
@@ -209,16 +671,18 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: id
         in: path
         required: true
         schema:
           type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Cluster found
@@ -226,6 +690,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GKEClusterRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '404':
           description: Not found
           content:
@@ -238,13 +713,113 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
   /api/v1/clusters/posture:
     post:
       summary: Evaluate cluster security posture
-      description: Evaluates compliance posture of the stored cluster named by the clusterId
-        query parameter. Deprecated in favour of GET (the evaluation is read-only and
-        needs no Idempotency-Key); the backend serves GET today. The request has no
-        body; any body sent is ignored.
+      description: Evaluates compliance posture of the stored cluster named by the
+        clusterId query parameter. Deprecated in favour of GET (the evaluation is
+        read-only and needs no Idempotency-Key); the backend serves GET today. The
+        request has no body; any body sent is ignored.
       deprecated: true
       operationId: evaluateClusterPosture
       parameters:
@@ -259,11 +834,6 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: clusterId
         in: query
         required: true
@@ -271,6 +841,13 @@ paths:
           any body sent is ignored.
         schema:
           type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Posture evaluated
@@ -278,12 +855,123 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClusterPostureReportResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
     get:
       summary: Evaluate cluster security posture
       description: Read-only evaluation of GKE-SEC-01..09 for the stored cluster named
@@ -301,16 +989,18 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: clusterId
         in: query
         required: true
         schema:
           type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Posture evaluated
@@ -318,6 +1008,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClusterPostureReportResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
@@ -330,6 +1031,106 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
   /api/v1/cloud-resources:
     post:
       summary: Provision cloud backing resource
@@ -347,17 +1148,19 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: Idempotency-Key
         in: header
         required: true
         schema:
           type: string
           maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -371,6 +1174,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/WorkloadIdentityManifestResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
@@ -383,9 +1197,115 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
     get:
       summary: List cloud resources
-      description: 'Discovered and Terraform-managed cloud resources of the tenant. This contract adds the read side; the existing POST provisions backing resources and remains unchanged. There is no generic mutate endpoint: durable changes go through Terraform workspaces. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Discovered and Terraform-managed cloud resources of the tenant.
+        This contract adds the read side; the existing POST provisions backing resources
+        and remains unchanged. There is no generic mutate endpoint: durable changes
+        go through Terraform workspaces. Tenant-scoped: the tenant is taken from the
+        verified credential and every row is isolated by Postgres row-level security;
+        an entity of another tenant answers 404 NOT_FOUND exactly as if it did not
+        exist.'
       operationId: listCloudResources
       tags:
       - self-service-provisioning
@@ -432,6 +1352,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -456,7 +1380,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: &ssx0_1
+          headers: &id001
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -474,7 +1398,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssx0_1
+          headers: *id001
           x-problem-codes:
           - UNAUTHENTICATED
         '403':
@@ -483,17 +1407,18 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssx0_1
+          headers: *id001
           x-problem-codes:
           - FORBIDDEN
           - TENANT_MISMATCH
         '404':
-          description: Resource not found, or owned by another tenant (existence is never disclosed).
+          description: Resource not found, or owned by another tenant (existence is
+            never disclosed).
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssx0_1
+          headers: *id001
           x-problem-codes:
           - NOT_FOUND
         '429':
@@ -502,7 +1427,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: &ssx0_2
+          headers: &id002
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -521,7 +1446,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssx0_1
+          headers: *id001
           x-problem-codes:
           - INTERNAL_ERROR
         '503':
@@ -530,7 +1455,7 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssx0_2
+          headers: *id002
           x-problem-codes:
           - DEPENDENCY_UNAVAILABLE
   /api/v1/cloud-resources/{id}:
@@ -550,16 +1475,18 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: id
         in: path
         required: true
         schema:
           type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Cloud resource found
@@ -567,6 +1494,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '404':
           description: Not found
           content:
@@ -579,6 +1517,106 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
     delete:
       summary: Delete cloud backing resource
       description: Deprovisions a cloud backing resource idempotently.
@@ -595,16 +1633,19 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: id
         in: path
         required: true
         schema:
           type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      - $ref: '#/components/parameters/IfMatchRequired'
       responses:
         '200':
           description: Cloud resource deleted
@@ -612,6 +1653,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '404':
           description: Not found
           content:
@@ -624,6 +1676,144 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+        '412':
+          description: Resource version changed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - PRECONDITION_FAILED
+        '428':
+          description: If-Match header is required.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - PRECONDITION_REQUIRED
   /api/v1/cloud-resources/reconcile:
     post:
       summary: Reconcile cloud resources
@@ -641,17 +1831,19 @@ paths:
         required: false
         schema:
           type: string
-      - name: Authorization
-        in: header
-        required: false
-        schema:
-          type: string
       - name: Idempotency-Key
         in: header
         required: true
         schema:
           type: string
           maxLength: 128
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -666,22 +1858,147 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/LedgerReconciliationReportResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '202':
           description: Reconciliation triggered
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/LedgerReconciliationReportResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
         '400':
           description: Validation error
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limit exceeded.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Internal error.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: Dependency unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
   /api/v1/cloud-resources/{resourceId}/relationships:
     get:
       summary: List resource relationships
-      description: 'Inbound and outbound relationships of a resource. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Inbound and outbound relationships of a resource. Tenant-scoped:
+        the tenant is taken from the verified credential and every row is isolated
+        by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND
+        exactly as if it did not exist.'
       operationId: listCloudResourceRelationships
       tags:
       - self-service-provisioning
@@ -704,6 +2021,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -711,7 +2032,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResourceRelationshipListResponse'
-          headers: &ssa3
+          headers: &id005
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -722,13 +2043,13 @@ paths:
               $ref: '#/components/headers/CacheControl'
             traceparent:
               $ref: '#/components/headers/Traceparent'
-        '400': &ssa4
+        '400': &id006
           description: Validation failed or invalid query/header.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: &ssa1
+          headers: &id003
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -737,35 +2058,37 @@ paths:
               $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
               $ref: '#/components/headers/CacheControl'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
           x-problem-codes:
           - VALIDATION_FAILED
           - CURSOR_INVALID
-        '401': &ssa5
+        '401': &id007
           description: Not signed in.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - UNAUTHENTICATED
-        '403': &ssa6
+        '403': &id008
           description: Permission denied.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - FORBIDDEN
           - TENANT_MISMATCH
-        '429': &ssa7
+        '429': &id009
           description: Rate limit exceeded; honour Retry-After.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: &ssa2
+          headers: &id004
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -778,28 +2101,50 @@ paths:
               $ref: '#/components/headers/RetryAfter'
           x-problem-codes:
           - RATE_LIMITED
-        '500': &ssa8
+        '500': &id010
           description: Unexpected failure; report traceId to support.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - INTERNAL_ERROR
-        '503': &ssa9
+        '503': &id011
           description: Dependency unavailable.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa2
+          headers: *id004
           x-problem-codes:
           - DEPENDENCY_UNAVAILABLE
+        '404':
+          description: Resource not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - NOT_FOUND
   /api/v1/cloud-resources/{resourceId}/history:
     get:
       summary: List resource history
-      description: 'Discovery, change, status and Terraform history of a resource. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Discovery, change, status and Terraform history of a resource.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listCloudResourceHistory
       tags:
       - self-service-provisioning
@@ -822,6 +2167,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -829,17 +2178,39 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResourceHistoryEntryListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '429': *id009
+        '500': *id010
+        '503': *id011
+        '404':
+          description: Resource not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - NOT_FOUND
   /api/v1/cloud-resources/{resourceId}/tags:
     get:
       summary: Get resource tags
-      description: 'Current provider tags (labels on GCP). Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Current provider tags (labels on GCP). Tenant-scoped: the tenant
+        is taken from the verified credential and every row is isolated by Postgres
+        row-level security; an entity of another tenant answers 404 NOT_FOUND exactly
+        as if it did not exist.'
       operationId: getCloudResourceTags
       tags:
       - self-service-provisioning
@@ -861,6 +2232,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -868,7 +2243,7 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResourceTagsResponse'
-          headers: &ssa10
+          headers: &id012
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -883,34 +2258,38 @@ paths:
               $ref: '#/components/headers/ETag'
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': &ssa11
+          headers: *id012
+        '400': &id013
           description: Validation failed or invalid query/header.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - VALIDATION_FAILED
-        '401': *ssa5
-        '403': *ssa6
-        '404': &ssa12
-          description: Resource not found, or owned by another tenant (existence is never disclosed).
+        '401': *id007
+        '403': *id008
+        '404': &id014
+          description: Resource not found, or owned by another tenant (existence is
+            never disclosed).
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - NOT_FOUND
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud-resources/{resourceId}/metrics:
     get:
       summary: Get resource metrics
-      description: 'Recent provider metrics for the resource. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Recent provider metrics for the resource. Tenant-scoped: the tenant
+        is taken from the verified credential and every row is isolated by Postgres
+        row-level security; an entity of another tenant answers 404 NOT_FOUND exactly
+        as if it did not exist.'
       operationId: getCloudResourceMetrics
       tags:
       - self-service-provisioning
@@ -944,6 +2323,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -951,21 +2334,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResourceMetricsResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud-resources/{resourceId}/terraform:
     get:
       summary: Get the Terraform link of a resource
-      description: 'Shows whether the resource is managed by a Terraform workspace and its address. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Shows whether the resource is managed by a Terraform workspace
+        and its address. Tenant-scoped: the tenant is taken from the verified credential
+        and every row is isolated by Postgres row-level security; an entity of another
+        tenant answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: getCloudResourceTerraformLink
       tags:
       - self-service-provisioning
@@ -987,6 +2373,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -994,21 +2384,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ResourceTerraformLinkResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud-resources/{resourceId}/refresh:
     post:
       summary: Refresh a resource from the provider
-      description: 'Re-reads the resource from the cloud and updates the inventory. Returns 202 with an operation; completion also emits resource.changed when something differs. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Re-reads the resource from the cloud and updates the inventory.
+        Returns 202 with an operation; completion also emits resource.changed when
+        something differs. Tenant-scoped: the tenant is taken from the verified credential
+        and every row is isolated by Postgres row-level security; an entity of another
+        tenant answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: refreshCloudResource
       tags:
       - self-service-provisioning
@@ -1030,14 +2424,19 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '202':
-          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          description: Accepted; the long-running work continues asynchronously. Location
+            points at the resource to poll.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: &ssa15
+          headers: &id017
             X-Trace-Id:
               $ref: '#/components/headers/XTraceId'
             X-Request-Id:
@@ -1050,46 +2449,52 @@ paths:
               $ref: '#/components/headers/Traceparent'
             Location:
               $ref: '#/components/headers/Location'
-        '400': &ssa16
+            ETag:
+              $ref: '#/components/headers/ETag'
+        '400': &id018
           description: Validation failed or invalid query/header.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - VALIDATION_FAILED
           - IDEMPOTENCY_KEY_MISSING
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '409': &ssa17
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '409': &id019
           description: Resource state conflict.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - STATE_CONFLICT
           - IDEMPOTENCY_IN_PROGRESS
-        '422': &ssa18
+        '422': &id020
           description: Business or policy rule violated.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - RULE_VIOLATED
           - IDEMPOTENCY_KEY_REUSED
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud-operations/{operationId}:
     get:
       summary: Get a cloud operation
-      description: 'Polls an operation returned with 202 (resource refresh, instance start/stop, cluster reconnect). Added so that every 202 in this contract has a pollable resource. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Polls an operation returned with 202 (resource refresh, instance
+        start/stop, cluster reconnect). Added so that every 202 in this contract has
+        a pollable resource. Tenant-scoped: the tenant is taken from the verified
+        credential and every row is isolated by Postgres row-level security; an entity
+        of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: getCloudOperation
       tags:
       - self-service-provisioning
@@ -1111,6 +2516,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1118,21 +2527,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/accounts:
     get:
       summary: List AWS accounts
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsAccounts
       tags:
       - self-service-provisioning
@@ -1142,11 +2554,12 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - &ssa13
+      - &id015
         name: connectionId
         in: query
         required: false
-        description: Limit to one cloud connection; default all AWS connections of the tenant.
+        description: Limit to one cloud connection; default all AWS connections of
+          the tenant.
         schema:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,128}$
@@ -1156,6 +2569,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1163,18 +2580,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsAccountListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/regions:
     get:
       summary: List AWS regions
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsRegions
       tags:
       - self-service-provisioning
@@ -1184,12 +2604,16 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
+      - *id015
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1197,18 +2621,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudRegionListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ec2/instances:
     get:
       summary: List EC2 instances
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsEc2Instances
       tags:
       - self-service-provisioning
@@ -1218,8 +2645,8 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - &ssa14
+      - *id015
+      - &id016
         name: region
         in: query
         required: false
@@ -1237,6 +2664,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1244,18 +2675,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsEc2InstanceListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ecs/clusters:
     get:
       summary: List ECS clusters
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsEcsClusters
       tags:
       - self-service-provisioning
@@ -1265,13 +2699,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1279,18 +2717,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsEcsClusterListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/eks/clusters:
     get:
       summary: List EKS clusters
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsEksClusters
       tags:
       - self-service-provisioning
@@ -1300,13 +2741,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1314,18 +2759,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsEksClusterListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/rds/instances:
     get:
       summary: List RDS instances
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsRdsInstances
       tags:
       - self-service-provisioning
@@ -1335,13 +2783,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1349,18 +2801,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsRdsInstanceListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/s3/buckets:
     get:
       summary: List S3 buckets
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsS3Buckets
       tags:
       - self-service-provisioning
@@ -1370,13 +2825,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1384,18 +2843,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsS3BucketListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ecr/repositories:
     get:
       summary: List ECR repositories
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsEcrRepositories
       tags:
       - self-service-provisioning
@@ -1405,13 +2867,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1419,18 +2885,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsEcrRepositoryListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/vpcs:
     get:
       summary: List VPCs
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsVpcs
       tags:
       - self-service-provisioning
@@ -1440,13 +2909,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1454,18 +2927,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsVpcListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/load-balancers:
     get:
       summary: List load balancers
-      description: 'Live-synchronised read-only inventory from the connected AWS accounts. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected AWS accounts.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listAwsLoadBalancers
       tags:
       - self-service-provisioning
@@ -1475,13 +2951,17 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa13
-      - *ssa14
+      - *id015
+      - *id016
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1489,18 +2969,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsLoadBalancerListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ec2/instances/{instanceId}:
     get:
       summary: Get an EC2 instance
-      description: 'One EC2 instance. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'One EC2 instance. Tenant-scoped: the tenant is taken from the
+        verified credential and every row is isolated by Postgres row-level security;
+        an entity of another tenant answers 404 NOT_FOUND exactly as if it did not
+        exist.'
       operationId: getAwsEc2Instance
       tags:
       - self-service-provisioning
@@ -1536,6 +3019,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1543,21 +3030,24 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsEc2InstanceResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ecs/clusters/{clusterId}/services:
     get:
       summary: List ECS services of a cluster
-      description: 'clusterId is the ECS cluster name (not the ARN). Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'clusterId is the ECS cluster name (not the ARN). Tenant-scoped:
+        the tenant is taken from the verified credential and every row is isolated
+        by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND
+        exactly as if it did not exist.'
       operationId: listAwsEcsServices
       tags:
       - self-service-provisioning
@@ -1594,6 +3084,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1601,18 +3095,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/AwsEcsServiceListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ec2/instances/{instanceId}/start:
     post:
       summary: Start an EC2 instance
-      description: 'Starts a stopped instance. Operational action only: durable configuration changes (instance type, tags, networking) must go through a Terraform workspace plan and apply; changes made outside Terraform to a managed resource show up as drift. Returns 202 with an operation; start is valid from STOPPED and stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Starts a stopped instance. Operational action only: durable configuration
+        changes (instance type, tags, networking) must go through a Terraform workspace
+        plan and apply; changes made outside Terraform to a managed resource show
+        up as drift. Returns 202 with an operation; start is valid from STOPPED and
+        stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant
+        is taken from the verified credential and every row is isolated by Postgres
+        row-level security; an entity of another tenant answers 404 NOT_FOUND exactly
+        as if it did not exist.'
       operationId: startAwsEc2Instance
       tags:
       - self-service-provisioning
@@ -1634,6 +3135,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -1642,25 +3147,33 @@ paths:
               $ref: ../../../json-schema/self-service-provisioning/v1/cloud-operation.json#/$defs/AwsInstanceActionRequest
       responses:
         '202':
-          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          description: Accepted; the long-running work continues asynchronously. Location
+            points at the resource to poll.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: *ssa15
-        '400': *ssa16
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '409': *ssa17
-        '422': *ssa18
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id017
+        '400': *id018
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '409': *id019
+        '422': *id020
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/aws/ec2/instances/{instanceId}/stop:
     post:
       summary: Stop an EC2 instance
-      description: 'Stops a running instance. Operational action only: durable configuration changes (instance type, tags, networking) must go through a Terraform workspace plan and apply; changes made outside Terraform to a managed resource show up as drift. Returns 202 with an operation; start is valid from STOPPED and stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Stops a running instance. Operational action only: durable configuration
+        changes (instance type, tags, networking) must go through a Terraform workspace
+        plan and apply; changes made outside Terraform to a managed resource show
+        up as drift. Returns 202 with an operation; start is valid from STOPPED and
+        stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant
+        is taken from the verified credential and every row is isolated by Postgres
+        row-level security; an entity of another tenant answers 404 NOT_FOUND exactly
+        as if it did not exist.'
       operationId: stopAwsEc2Instance
       tags:
       - self-service-provisioning
@@ -1682,6 +3195,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -1690,25 +3207,29 @@ paths:
               $ref: ../../../json-schema/self-service-provisioning/v1/cloud-operation.json#/$defs/AwsInstanceActionRequest
       responses:
         '202':
-          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          description: Accepted; the long-running work continues asynchronously. Location
+            points at the resource to poll.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: *ssa15
-        '400': *ssa16
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '409': *ssa17
-        '422': *ssa18
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id017
+        '400': *id018
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '409': *id019
+        '422': *id020
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/projects:
     get:
       summary: List GCP projects
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpProjects
       tags:
       - self-service-provisioning
@@ -1718,11 +3239,12 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - &ssa19
+      - &id021
         name: connectionId
         in: query
         required: false
-        description: Limit to one cloud connection; default all GCP connections of the tenant.
+        description: Limit to one cloud connection; default all GCP connections of
+          the tenant.
         schema:
           type: string
           pattern: ^[A-Za-z0-9._:-]{1,128}$
@@ -1732,6 +3254,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1739,18 +3265,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpProjectListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/regions:
     get:
       summary: List GCP regions
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpRegions
       tags:
       - self-service-provisioning
@@ -1760,12 +3289,16 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - $ref: '#/components/parameters/Traceparent'
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1773,18 +3306,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudRegionListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/compute/instances:
     get:
       summary: List Compute Engine instances
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpComputeInstances
       tags:
       - self-service-provisioning
@@ -1794,7 +3330,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -1812,6 +3348,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1819,18 +3359,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpComputeInstanceListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/gke/clusters:
     get:
       summary: List GKE clusters
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpGkeClusters
       tags:
       - self-service-provisioning
@@ -1840,7 +3383,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -1852,6 +3395,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1859,18 +3406,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpGkeClusterListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/cloud-run/services:
     get:
       summary: List Cloud Run services
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpCloudRunServices
       tags:
       - self-service-provisioning
@@ -1880,7 +3430,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -1892,6 +3442,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1899,18 +3453,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpCloudRunServiceListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/cloud-sql/instances:
     get:
       summary: List Cloud SQL instances
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpCloudSqlInstances
       tags:
       - self-service-provisioning
@@ -1920,7 +3477,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -1932,6 +3489,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1939,18 +3500,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpCloudSqlInstanceListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/storage/buckets:
     get:
       summary: List Cloud Storage buckets
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpStorageBuckets
       tags:
       - self-service-provisioning
@@ -1960,7 +3524,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -1972,6 +3536,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -1979,18 +3547,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpStorageBucketListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/artifact-registry/repositories:
     get:
       summary: List Artifact Registry repositories
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpArtifactRegistryRepositories
       tags:
       - self-service-provisioning
@@ -2000,7 +3571,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -2012,6 +3583,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -2019,18 +3594,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpArtifactRegistryRepositoryListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/networks:
     get:
       summary: List VPC networks
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpNetworks
       tags:
       - self-service-provisioning
@@ -2040,7 +3618,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -2052,6 +3630,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -2059,18 +3641,21 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpNetworkListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/load-balancers:
     get:
       summary: List load balancers
-      description: 'Live-synchronised read-only inventory from the connected GCP projects. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Live-synchronised read-only inventory from the connected GCP projects.
+        Tenant-scoped: the tenant is taken from the verified credential and every
+        row is isolated by Postgres row-level security; an entity of another tenant
+        answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: listGcpLoadBalancers
       tags:
       - self-service-provisioning
@@ -2080,7 +3665,7 @@ paths:
       x-tenant-scoped: true
       parameters:
       - $ref: '#/components/parameters/TenantHeader'
-      - *ssa19
+      - *id021
       - name: region
         in: query
         required: false
@@ -2092,6 +3677,10 @@ paths:
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/Limit'
       - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -2099,18 +3688,20 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpLoadBalancerListResponse'
-          headers: *ssa3
-        '400': *ssa4
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id005
+        '400': *id006
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/compute/instances/{instanceId}:
     get:
       summary: Get a Compute Engine instance
-      description: 'One instance. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'One instance. Tenant-scoped: the tenant is taken from the verified
+        credential and every row is isolated by Postgres row-level security; an entity
+        of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: getGcpComputeInstance
       tags:
       - self-service-provisioning
@@ -2147,6 +3738,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -2154,21 +3749,28 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/GcpComputeInstanceResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/compute/instances/{instanceId}/start:
     post:
       summary: Start a Compute Engine instance
-      description: 'Starts a stopped instance. Operational action only: durable configuration changes (instance type, tags, networking) must go through a Terraform workspace plan and apply; changes made outside Terraform to a managed resource show up as drift. Returns 202 with an operation; start is valid from STOPPED and stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Starts a stopped instance. Operational action only: durable configuration
+        changes (instance type, tags, networking) must go through a Terraform workspace
+        plan and apply; changes made outside Terraform to a managed resource show
+        up as drift. Returns 202 with an operation; start is valid from STOPPED and
+        stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant
+        is taken from the verified credential and every row is isolated by Postgres
+        row-level security; an entity of another tenant answers 404 NOT_FOUND exactly
+        as if it did not exist.'
       operationId: startGcpComputeInstance
       tags:
       - self-service-provisioning
@@ -2190,6 +3792,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -2198,25 +3804,33 @@ paths:
               $ref: ../../../json-schema/self-service-provisioning/v1/cloud-operation.json#/$defs/GcpInstanceActionRequest
       responses:
         '202':
-          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          description: Accepted; the long-running work continues asynchronously. Location
+            points at the resource to poll.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: *ssa15
-        '400': *ssa16
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '409': *ssa17
-        '422': *ssa18
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id017
+        '400': *id018
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '409': *id019
+        '422': *id020
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/cloud/gcp/compute/instances/{instanceId}/stop:
     post:
       summary: Stop a Compute Engine instance
-      description: 'Stops a running instance. Operational action only: durable configuration changes (instance type, tags, networking) must go through a Terraform workspace plan and apply; changes made outside Terraform to a managed resource show up as drift. Returns 202 with an operation; start is valid from STOPPED and stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Stops a running instance. Operational action only: durable configuration
+        changes (instance type, tags, networking) must go through a Terraform workspace
+        plan and apply; changes made outside Terraform to a managed resource show
+        up as drift. Returns 202 with an operation; start is valid from STOPPED and
+        stop from RUNNING, otherwise 409 STATE_CONFLICT. Tenant-scoped: the tenant
+        is taken from the verified credential and every row is isolated by Postgres
+        row-level security; an entity of another tenant answers 404 NOT_FOUND exactly
+        as if it did not exist.'
       operationId: stopGcpComputeInstance
       tags:
       - self-service-provisioning
@@ -2238,6 +3852,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -2246,25 +3864,32 @@ paths:
               $ref: ../../../json-schema/self-service-provisioning/v1/cloud-operation.json#/$defs/GcpInstanceActionRequest
       responses:
         '202':
-          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          description: Accepted; the long-running work continues asynchronously. Location
+            points at the resource to poll.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: *ssa15
-        '400': *ssa16
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '409': *ssa17
-        '422': *ssa18
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id017
+        '400': *id018
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '409': *id019
+        '422': *id020
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/clusters/register-from-infrastructure:
     post:
       summary: Register a cluster created by infrastructure
-      description: 'Registers the Kubernetes cluster (EKS or GKE) that an infrastructure project created. A raw kubeconfig is never accepted: access uses the cloud connection identity. Creates a record in the existing cluster registry (see /clusters) and emits cluster.registered-from-infrastructure. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Registers the Kubernetes cluster (EKS or GKE) that an infrastructure
+        project created. A raw kubeconfig is never accepted: access uses the cloud
+        connection identity. Creates a record in the existing cluster registry (see
+        /clusters) and emits cluster.registered-from-infrastructure. Tenant-scoped:
+        the tenant is taken from the verified credential and every row is isolated
+        by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND
+        exactly as if it did not exist.'
       operationId: registerClusterFromInfrastructure
       tags:
       - self-service-provisioning
@@ -2278,6 +3903,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       requestBody:
         required: true
         content:
@@ -2291,18 +3920,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClusterInfrastructureLinkResponse'
-          headers: *ssa15
-        '400': *ssa16
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
+          headers: *id017
+        '400': *id018
+        '401': *id007
+        '403': *id008
+        '404': *id014
         '409':
           description: Resource state conflict.
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - STATE_CONFLICT
           - DUPLICATE_RESOURCE
@@ -2313,18 +3942,21 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-          headers: *ssa1
+          headers: *id003
           x-problem-codes:
           - RULE_VIOLATED
           - IDEMPOTENCY_KEY_REUSED
           - IAC_CONNECTION_INVALID
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/clusters/{clusterId}/infrastructure:
     get:
       summary: Get the infrastructure behind a cluster
-      description: 'Project, workspace and cloud resource a cluster was registered from. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Project, workspace and cloud resource a cluster was registered
+        from. Tenant-scoped: the tenant is taken from the verified credential and
+        every row is isolated by Postgres row-level security; an entity of another
+        tenant answers 404 NOT_FOUND exactly as if it did not exist.'
       operationId: getClusterInfrastructure
       tags:
       - self-service-provisioning
@@ -2346,6 +3978,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -2353,21 +3989,25 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClusterInfrastructureLinkResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/clusters/{clusterId}/reconnect:
     post:
       summary: Reconnect a registered cluster
-      description: 'Re-establishes connectivity using the cloud connection identity. Returns 202 with an operation (kind CLUSTER_RECONNECT). Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Re-establishes connectivity using the cloud connection identity.
+        Returns 202 with an operation (kind CLUSTER_RECONNECT). Tenant-scoped: the
+        tenant is taken from the verified credential and every row is isolated by
+        Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND
+        exactly as if it did not exist.'
       operationId: reconnectCluster
       tags:
       - self-service-provisioning
@@ -2389,27 +4029,35 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '202':
-          description: Accepted; the long-running work continues asynchronously. Location points at the resource to poll.
+          description: Accepted; the long-running work continues asynchronously. Location
+            points at the resource to poll.
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/CloudOperationResponse'
-          headers: *ssa15
-        '400': *ssa16
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '409': *ssa17
-        '422': *ssa18
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id017
+        '400': *id018
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '409': *id019
+        '422': *id020
+        '429': *id009
+        '500': *id010
+        '503': *id011
   /api/v1/clusters/{clusterId}/connection-status:
     get:
       summary: Get cluster connection status
-      description: 'Current connectivity state. Tenant-scoped: the tenant is taken from the verified credential and every row is isolated by Postgres row-level security; an entity of another tenant answers 404 NOT_FOUND exactly as if it did not exist.'
+      description: 'Current connectivity state. Tenant-scoped: the tenant is taken
+        from the verified credential and every row is isolated by Postgres row-level
+        security; an entity of another tenant answers 404 NOT_FOUND exactly as if
+        it did not exist.'
       operationId: getClusterConnectionStatus
       tags:
       - self-service-provisioning
@@ -2431,6 +4079,10 @@ paths:
       - $ref: '#/components/parameters/RequestId'
       - $ref: '#/components/parameters/CorrelationId'
       - $ref: '#/components/parameters/IfNoneMatch'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
         '200':
           description: Success.
@@ -2438,17 +4090,17 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ClusterConnectionStatusResponse'
-          headers: *ssa10
+          headers: *id012
         '304':
           description: Not modified.
-          headers: *ssa10
-        '400': *ssa11
-        '401': *ssa5
-        '403': *ssa6
-        '404': *ssa12
-        '429': *ssa7
-        '500': *ssa8
-        '503': *ssa9
+          headers: *id012
+        '400': *id013
+        '401': *id007
+        '403': *id008
+        '404': *id014
+        '429': *id009
+        '500': *id010
+        '503': *id011
 components:
   schemas:
     GenericEnvelope:
@@ -2500,6 +4152,7 @@ components:
       - traceId
       - requestId
       - correlationId
+      - instance
       properties:
         type:
           type: string
@@ -2541,8 +4194,8 @@ components:
           type: boolean
         errors:
           type: array
-          description: Per-field failures. Canonical members are pointer, detail
-            and rule.
+          description: Per-field failures. Canonical members are pointer, detail and
+            rule.
           items:
             type: object
             properties:
@@ -2562,6 +4215,11 @@ components:
                 type: string
                 deprecated: true
                 description: Legacy alias of detail; never emitted by the server.
+            additionalProperties: false
+            required:
+            - pointer
+            - detail
+            - rule
     ResponseMeta:
       type: object
       additionalProperties: false
@@ -4081,11 +5739,13 @@ components:
       description: Success envelope carrying ClusterConnectionStatus.
   headers:
     XTraceId:
-      description: W3C trace id of the request; equals meta.traceId on success and traceId in problem bodies.
+      description: W3C trace id of the request; equals meta.traceId on success and
+        traceId in problem bodies.
       schema:
         type: string
     XRequestId:
-      description: Request id echoed or generated by the platform; equals meta.requestId / problem requestId.
+      description: Request id echoed or generated by the platform; equals meta.requestId
+        / problem requestId.
       schema:
         type: string
         pattern: ^[A-Za-z0-9._:-]{1,128}$
@@ -4105,15 +5765,19 @@ components:
         enum:
         - no-store
     ETag:
-      description: Strong validator. Versioned resources (cluster) use the record version quoted, e.g. "3"; other reads use a quoted content hash (16 hex chars). Send back in If-Match (cluster mutations) or If-None-Match (reads).
+      description: Strong validator. Versioned resources (cluster) use the record
+        version quoted, e.g. "3"; other reads use a quoted content hash (16 hex chars).
+        Send back in If-Match (cluster mutations) or If-None-Match (reads).
       schema:
         type: string
     Location:
-      description: Path of the created resource; set on 201.
+      description: Canonical URI of the created resource (201) or async operation
+        (202).
       schema:
         type: string
     RetryAfter:
-      description: Seconds to wait before retrying; set on 429 and 503.
+      description: Seconds to wait before retrying (set on 409 IDEMPOTENCY_IN_PROGRESS,
+        429, and 503).
       schema:
         type: integer
         minimum: 0
@@ -4122,7 +5786,13 @@ components:
       name: X-Tenant-Id
       in: header
       required: false
-      description: "Tenant the caller acts for. Optional and redundant with the bearer credential, which always determines the tenant; when sent it must equal the credential tenant, otherwise 403 TENANT_MISMATCH. Another tenant's resource is answered as 404 NOT_FOUND, never 403. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only)."
+      description: Tenant the caller acts for. Optional and redundant with the bearer
+        credential, which always determines the tenant; when sent it must equal the
+        credential tenant, otherwise 403 TENANT_MISMATCH. Another tenant's resource
+        is answered as 404 NOT_FOUND, never 403. Storage enforces isolation with FORCE
+        ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id',
+        true); an unset or empty setting means platform scope (all tenants, platform
+        operators only).
       schema:
         type: string
         minLength: 1
@@ -4140,31 +5810,36 @@ components:
       name: cursor
       in: query
       required: false
-      description: Opaque cursor from meta.page.nextCursor of the previous page. Must be sent with unchanged filters.
+      description: Opaque cursor from meta.page.nextCursor of the previous page. Must
+        be sent with unchanged filters.
       schema:
         type: string
     IfMatch:
       name: If-Match
       in: header
       required: false
-      description: Strong ETag of the resource version being changed (from the ETag header of the last read). Stale value is 412; missing value is 428.
-      schema:
+      description: Strong ETag of the resource version being changed (from the ETag
+        header of the last read). Stale value is 412; missing value is 428.
+      schema: &id022
         type: string
     IfNoneMatch:
       name: If-None-Match
       in: header
       required: false
-      description: ETag of the cached representation; an unchanged resource answers 304 with no body.
+      description: ETag of the cached representation; an unchanged resource answers
+        304 with no body.
       schema:
         type: string
     IdempotencyKey:
       name: Idempotency-Key
       in: header
       required: true
-      description: Client-generated key (max 128 chars) that makes the mutation safe to retry; reuse with a different body is rejected.
+      description: Client-generated key (max 128 chars) that makes the mutation safe
+        to retry; reuse with a different body is rejected.
       schema:
         type: string
         maxLength: 128
+        minLength: 1
     Traceparent:
       name: traceparent
       in: header
@@ -4176,7 +5851,8 @@ components:
       name: X-Request-Id
       in: header
       required: false
-      description: 'Caller request id, 1-128 chars of A-Z a-z 0-9 . _ : - ; generated when absent.'
+      description: 'Caller request id, 1-128 chars of A-Z a-z 0-9 . _ : - ; generated
+        when absent.'
       schema:
         type: string
         pattern: ^[A-Za-z0-9._:-]{1,128}$
@@ -4184,13 +5860,80 @@ components:
       name: X-Correlation-Id
       in: header
       required: false
-      description: Caller correlation id, same format as X-Request-Id; generated when absent.
+      description: Caller correlation id, same format as X-Request-Id; generated when
+        absent.
       schema:
         type: string
         pattern: ^[A-Za-z0-9._:-]{1,128}$
+    XTenantId:
+      name: X-Tenant-Id
+      in: header
+      required: false
+      description: Diagnostic tenant identifier. Never trusted as a source; if sent,
+        must equal the verified credential tenant (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: default
+    XUserId:
+      name: X-User-Id
+      in: header
+      required: false
+      description: Diagnostic user identifier. Never trusted; if sent, must equal
+        the verified credential subject (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: usr_01j00000000000000000000001
+    XClientId:
+      name: X-Client-Id
+      in: header
+      required: false
+      description: Diagnostic client identifier. Never trusted; if sent, must equal
+        the verified credential client (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: idp-portal
+    XAuditActorId:
+      name: X-Audit-Actor-Id
+      in: header
+      required: false
+      description: Diagnostic audit actor identifier. Never trusted; if sent, must
+        equal the verified credential actor (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: usr_01j00000000000000000000001
+    XApiVersion:
+      name: X-Api-Version
+      in: header
+      required: false
+      description: Optional API version assertion. If sent, must match the route major
+        version v1 (400 API_VERSION_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 16
+      example: v1
+    IfMatchRequired:
+      name: If-Match
+      in: header
+      required: true
+      description: Strong ETag of the resource version being changed (from the ETag
+        header of the last read). Stale value is 412; missing value is 428.
+      schema: *id022
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: "Verified platform credential. The tenant is derived from the credential, never from the body. Storage enforces isolation with FORCE ROW LEVEL SECURITY on the tenant_id column, compared with current_setting('app.current_tenant_id', true); an unset or empty setting means platform scope (all tenants, platform operators only). See info.description."
+      description: Verified platform credential. The tenant is derived from the credential,
+        never from the body. Storage enforces isolation with FORCE ROW LEVEL SECURITY
+        on the tenant_id column, compared with current_setting('app.current_tenant_id',
+        true); an unset or empty setting means platform scope (all tenants, platform
+        operators only). See info.description.

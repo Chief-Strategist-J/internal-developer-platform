@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT <-> COST ALLOCATION B
 
  1. Role:
     - Implements environmentmanagement.TenantBillingBridge using costallocation.CostBridgeProvider
-      via root index imports only so environment-management resolves per-tenant GCP billing accounts
-      without cross-feature internal imports.
+    via root index imports only so environment-management resolves per-tenant GCP billing accounts
+    without cross-feature internal imports.
  2. Invariants:
     - Fail-closed when CostAllocation provider is nil, erroring, or kill-switched.
     - Enforces caller deadline budget / derived hop timeout (I-04) and emits OTel + metrics (I-10, I-120).

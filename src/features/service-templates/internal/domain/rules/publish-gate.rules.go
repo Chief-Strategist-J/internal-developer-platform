@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: TEMPLATE PUBLISHING GATE RULES (§3, P0-01..
 
  1. Role:
     - Evaluates all §3 publishing gates deterministically before a TemplateVersion enters ACTIVE:
-      signed tag + allowed platform key, platform & security review, clean secret scan & clean repo URL,
-      allowlisted unsafe features, symlink/traversal containment, non-overlapping add-on paths (E-14),
-      pinned policy SHA parity, fixture coverage, Golden Path compliance, and sandbox CI pass.
+    signed tag + allowed platform key, platform & security review, clean secret scan & clean repo URL,
+    allowlisted unsafe features, symlink/traversal containment, non-overlapping add-on paths (E-14),
+    pinned policy SHA parity, fixture coverage, Golden Path compliance, and sandbox CI pass.
  2. Invariants:
     - Pure domain logic: zero I/O, zero time.Now(), <= 30 lines and <= 5 params per function.
     - Zero comments below the package declaration.

@@ -7,7 +7,8 @@ aliases: []
 
 provides: []
 exposes: []
-asks: []
+asks:
+  - deployment-orchestrator
 
 events:
   produces: []
@@ -65,7 +66,7 @@ deviations:
     note: "Tenant GUC app.current_tenant_id varchar, as secrets-management ADR-D4"
 waivers: []
 
-integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie, incident-management-postgres]
+integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie, incident-management-postgres, incident-management-deployment-orchestrator]
 
 entities:
   - entity: webhook_inbox

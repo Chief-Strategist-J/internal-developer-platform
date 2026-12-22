@@ -4,11 +4,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SCAFFOLD AUTHORIZATION, PARAMETER & PATH CON
  1. Role:
     - Enforces template invocation authorization (caller in AllowedGroups AND OwnerGroup).
     - Validates DNS-label naming, reserved names, tenant uniqueness, schema-typed answers,
-      strict undefined missing variables, shell-metacharacter injection (E-01), template expression
-      injection (E-02), and symlink/path-traversal containment (E-03).
+    strict undefined missing variables, shell-metacharacter injection (E-01), template expression
+    injection (E-02), and symlink/path-traversal containment (E-03).
  2. Invariants:
     - Rejects authorization failures with DomainErrForbidden (403), uniqueness collisions with
-      DomainErrDuplicate (409), and parameter/injection errors with DomainErrValidation/DomainErrRuleViolated.
+    DomainErrDuplicate (409), and parameter/injection errors with DomainErrValidation/DomainErrRuleViolated.
     - Zero I/O, <= 30 lines and <= 5 params per function, zero comments below package.
 */
 package rules

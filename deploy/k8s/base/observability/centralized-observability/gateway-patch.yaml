@@ -4,6 +4,11 @@ metadata:
   name: otel-collector
 spec:
   template:
+    metadata:
+      annotations:
+        # The collector's own dropped and refused span counters (OB-73).
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8888"
     spec:
       containers:
         - name: otel-collector
@@ -11,6 +16,9 @@ spec:
             - --config=/etc/otelcol-contrib/config.yaml
             - --config=/etc/otel-dlp/redaction.yaml
             - --config=/etc/otel-dlp/gateway.yaml
+          ports:
+            - name: self-metrics
+              containerPort: 8888
           resources:
             requests:
               cpu: 100m

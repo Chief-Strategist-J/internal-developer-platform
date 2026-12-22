@@ -119,7 +119,8 @@ source "${SCRIPT_DIR}/features/automated-rollback.curl.sh"
 
 # Contract-first suites that run against any API_BASE (they only need RBAC_BOOTSTRAP_SECRET and jq).
 for suite in cluster-management cost-allocation infrastructure-as-code incident-management secrets-management platform-audit-trail \
-  source-control-integration slo-management service-templates centralized-observability contract-gap-fill; do
+  source-control-integration slo-management service-templates centralized-observability contract-gap-fill \
+  image-security-registries service-catalog-domains policy-as-code-tfp self-service-cloud docker-hosts; do
   API_BASE="http://127.0.0.1:${CLI_PORT}" RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET}" \
     bash "${SCRIPT_DIR}/features/${suite}.curl.sh"
 done

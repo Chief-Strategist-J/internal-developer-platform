@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SHARED BRIDGE CALL EXECUTOR (X-03, GO-INT-00
 
  1. Role:
     - Centralizes fail-closed bridge guards (kill switch, nil provider, deadline budget, derived hop timeout),
-      OTel client spans, and integration metric recording for cross-module bridges.
+    OTel client spans, and integration metric recording for cross-module bridges.
  2. Invariants:
     - Always fails closed when provider unavailable, disabled, or deadline insufficient; zero inline comments below header.
 */

@@ -28,6 +28,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -120,6 +121,7 @@ type WorkloadModule struct {
 	router     *restv1.KubernetesWorkloadRouter
 	cluster    *restv1.ClusterInfoRouter
 	docker     *restv1.DockerRouter
+	dockerSvc  *service.DockerService
 	lifecycles []kernel.Lifecycle
 }
 
@@ -130,7 +132,8 @@ func BuildModule(deps ModuleDeps) *WorkloadModule {
 	wireServiceGuards(svc, deps)
 	handler := restv1.NewKubernetesWorkloadHandler(svc)
 	router := restv1.NewKubernetesWorkloadRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps), docker: buildDockerRouter(deps), lifecycles: clusterRelayLifecycles(deps)}
+	dockerRouter, dockerSvc := buildDockerRouter(deps)
+	return &WorkloadModule{svc: svc, handler: handler, router: router, cluster: buildClusterInfoRouter(deps), docker: dockerRouter, dockerSvc: dockerSvc, lifecycles: clusterRelayLifecycles(deps)}
 }
 
 func wireK8sClientAdapter(deps ModuleDeps) ports.K8sClientPort {
@@ -287,9 +290,9 @@ func (a *dockerSecretPortAdapter) Resolve(ctx context.Context, tenantID string, 
 	return a.bridge.ResolveDockerSecret(ctx, tenantID, DockerSecretRef{Path: ref.Path, PublicID: ref.PublicID, Key: ref.Key, Version: ref.Version})
 }
 
-func buildDockerRouter(deps ModuleDeps) *restv1.DockerRouter {
+func buildDockerRouter(deps ModuleDeps) (*restv1.DockerRouter, *service.DockerService) {
 	if deps.Config == nil || deps.DB == nil {
-		return nil
+		return nil, nil
 	}
 	params := dockerParams(deps.Config)
 	svc := service.NewDockerService(adapters.NewPostgresDockerHostAdapter(deps.DB), adapters.NewDockerEngineAdapter(params), params).
@@ -305,7 +308,115 @@ func buildDockerRouter(deps ModuleDeps) *restv1.DockerRouter {
 	if deps.DockerVolumeApproval != nil {
 		svc.WithVolumeApproval(deps.DockerVolumeApproval)
 	}
-	return restv1.NewDockerRouter(restv1.NewDockerHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	return restv1.NewDockerRouter(restv1.NewDockerHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware), svc
+}
+
+func (m *WorkloadModule) DockerBridgeProvider() DockerBridgeProvider {
+	return &kwpDockerBridge{svc: m.dockerSvc}
+}
+
+type kwpDockerBridge struct {
+	svc *service.DockerService
+}
+
+func (p *kwpDockerBridge) HostExists(ctx context.Context, tenantID, hostID string) (bool, error) {
+	if p.svc == nil {
+		return false, nil
+	}
+	_, err := p.svc.GetHost(ctx, tenantID, hostID)
+	if err != nil {
+		if sharedErrors.IsNotFoundError(err) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, nil
+}
+
+func (p *kwpDockerBridge) ListAllContainers(ctx context.Context, tenantID string) ([]DockerContainerSummary, error) {
+	if p.svc == nil {
+		return nil, nil
+	}
+	hosts, err := p.svc.ListHosts(ctx, tenantID, contracts.DockerHostFilter{})
+	if err != nil {
+		return nil, err
+	}
+	var out []DockerContainerSummary
+	for _, h := range hosts.Items {
+		page, cErr := p.svc.ListContainers(ctx, tenantID, h.ID, service.DockerContainerFilter{})
+		if cErr != nil {
+			continue
+		}
+		for _, c := range page.Items {
+			out = append(out, DockerContainerSummary{
+				HostID: h.ID, ContainerID: c.ID, Name: c.Name,
+				Image: c.Image.Repository, State: c.State, AppID: c.AppID, ComposeProjID: c.Labels["com.docker.compose.project"],
+			})
+		}
+	}
+	return out, nil
+}
+
+func (p *kwpDockerBridge) DeployContainer(ctx context.Context, req DockerDeployRequest) error {
+	if p.svc == nil {
+		return sharedErrors.NewDownstreamUnavailableError("docker runtime is unavailable")
+	}
+	who := service.CreateActor{TenantID: req.TenantID, ActorID: req.ActorID}
+	_, err := p.svc.CreateContainer(ctx, who, req.HostID, contracts.CreateContainerRequest{
+		Name:    req.Name,
+		Image:   contracts.ImageRef{Repository: req.ImageRepo, Tag: req.ImageTag, Digest: req.Digest},
+		Command: req.Command,
+		Labels:  req.Labels,
+	})
+	return err
+}
+
+func (p *kwpDockerBridge) ExecuteContainerAction(ctx context.Context, req DockerContainerActionRequest) error {
+	if p.svc == nil {
+		return sharedErrors.NewDownstreamUnavailableError("docker runtime is unavailable")
+	}
+	who := service.CreateActor{TenantID: req.TenantID, ActorID: req.ActorID}
+	switch req.Action {
+	case "up", "start":
+		_, err := p.svc.StartContainer(ctx, who, req.HostID, req.ContainerID)
+		return err
+	case "down", "stop":
+		_, err := p.svc.StopContainer(ctx, who, req.HostID, req.ContainerID, contracts.StopContainerRequest{})
+		return err
+	case "restart":
+		_, err := p.svc.RestartContainer(ctx, who, req.HostID, req.ContainerID, contracts.StopContainerRequest{})
+		return err
+	}
+	return nil
+}
+
+func (p *kwpDockerBridge) StreamContainerLogs(ctx context.Context, tenantID, hostID, containerID string, tail int) ([]DockerLogLineSummary, error) {
+	if p.svc == nil {
+		return nil, nil
+	}
+	page, err := p.svc.ContainerLogs(ctx, tenantID, hostID, containerID, service.DockerLogRequest{Tail: &tail})
+	if err != nil {
+		return nil, err
+	}
+	out := make([]DockerLogLineSummary, 0, len(page.Items))
+	for _, l := range page.Items {
+		out = append(out, DockerLogLineSummary{Sequence: l.Sequence, Timestamp: l.Timestamp, Stream: l.Stream, Source: l.Source, Message: l.Message})
+	}
+	return out, nil
+}
+
+func (p *kwpDockerBridge) GetHostStats(ctx context.Context, tenantID, hostID string) ([]DockerHostMetricSeries, error) {
+	if p.svc == nil {
+		return nil, nil
+	}
+	st, err := p.svc.HostStats(ctx, tenantID, hostID)
+	if err != nil {
+		return nil, err
+	}
+	return []DockerHostMetricSeries{
+		{Name: "docker_host_memory_total_bytes", Unit: "bytes", Points: []DockerMetricPoint{{Timestamp: st.CollectedAt, Value: float64(st.MemoryTotalBytes)}}},
+		{Name: "docker_host_container_count", Unit: "count", Points: []DockerMetricPoint{{Timestamp: st.CollectedAt, Value: float64(st.ContainerCount)}}},
+	}, nil
 }
 
 func dockerParams(cfg *config.AppConfig) contracts.DockerParams {

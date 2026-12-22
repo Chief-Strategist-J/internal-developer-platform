@@ -3,11 +3,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT ARCHITECTURE COMPLIANCE TESTS
 
  1. Role:
     - Enforces v3.0 / v4.0 static architecture invariants across src/features/slo-management/:
-      * G-02: zero cross-feature imports.
-      * G-07: zero os.Getenv / os.LookupEnv in production files.
-      * G-11 / V.2: zero goroutines, tickers, or time.Now in domain/, service/, contracts/.
-      * DM-01: zero net/http, database/sql, os, or infra imports in domain/ and contracts/*.types.go.
-      * CMT-0 / LEN-30 / PARAM-5: zero inline comments below package, <= 30 lines, <= 5 params across all Go files.
+    * G-02: zero cross-feature imports.
+    * G-07: zero os.Getenv / os.LookupEnv in production files.
+    * G-11 / V.2: zero goroutines, tickers, or time.Now in domain/, service/, contracts/.
+    * DM-01: zero net/http, database/sql, os, or infra imports in domain/ and contracts/*.types.go.
+    * CMT-0 / LEN-30 / PARAM-5: zero inline comments below package, <= 30 lines, <= 5 params across all Go files.
  2. Invariants:
     - Walks src/features/slo-management/ via go/parser and go/ast; zero inline comments below package.
 */

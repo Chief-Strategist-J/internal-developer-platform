@@ -311,3 +311,85 @@ entities:
     invariants:
       - text: "Production and dual-control PAM grants enforce approver != requester before GCP PAM issuance (EM-05)"
         enforced_by: em_access_requests_pk
+  - entity: app_env_states
+    owner_feature: environment-management
+    criticality: high
+    nature: entity
+    schema: environment_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: app_env_states
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_app_env_states_pk]
+        mutability: immutable
+        data_class: internal
+      - name: app_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [em_app_env_states_pk, em_app_env_states_app_ck]
+        mutability: immutable
+        data_class: internal
+      - name: environment
+        type: varchar(31)
+        null: no
+        default: none
+        normalize: none
+        constraints: [em_app_env_states_pk, em_app_env_states_env_ck]
+        mutability: immutable
+        data_class: internal
+      - name: revision
+        type: bigint
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [em_app_env_states_rev_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Optimistic concurrency revision stays non-negative with FORCE RLS"
+        enforced_by: em_app_env_states_rev_ck
+  - entity: app_env_variables
+    owner_feature: environment-management
+    criticality: critical
+    nature: entity
+    schema: environment_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: app_env_states
+    fields:
+      - name: var_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [em_app_env_vars_pk, em_app_env_vars_key_ck]
+        mutability: immutable
+        data_class: internal
+      - name: is_secret
+        type: boolean
+        null: no
+        default: "false"
+        normalize: none
+        constraints: [em_app_env_vars_no_plaintext_secret_ck]
+        mutability: mutable
+        data_class: internal
+      - name: plain_value
+        type: text
+        null: yes
+        default: none
+        normalize: none
+        constraints: [em_app_env_vars_no_plaintext_secret_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Plaintext secret values are never persisted in environment_management database rows"
+        enforced_by: em_app_env_vars_no_plaintext_secret_ck

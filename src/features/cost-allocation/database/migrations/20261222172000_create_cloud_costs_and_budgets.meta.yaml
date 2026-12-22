@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20261222172000"
+feature: cost-allocation
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: cost_allocation.cloud_cost_records
+    mode: ACCESS_EXCLUSIVE
+    note: create new tenant-isolated cloud cost records table
+  - object: cost_allocation.cloud_budgets
+    mode: ACCESS_EXCLUSIVE
+    note: create new tenant-isolated cloud budgets table
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+notes: "Adds cloud_cost_records and cloud_budgets tables with strict composite PKs and FORCE ROW LEVEL SECURITY."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

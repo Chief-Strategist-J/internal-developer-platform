@@ -20,6 +20,9 @@ cd "${REPO_ROOT}"
 IMG="$(kubectl -n "${NAMESPACE}" get deployment "${DEPLOYMENT}" -o jsonpath='{.spec.template.spec.containers[0].image}')"
 [ -n "${IMG}" ] || { echo "DEPLOY_FAILED: no image found on deployment ${DEPLOYMENT}" >&2; exit 1; }
 
+echo "== delete old local build of ${IMG}"
+if docker image inspect "${IMG}" >/dev/null 2>&1; then docker image rm "${IMG}"; fi
+
 echo "== build ${IMG}"
 DOCKER_BUILDKIT=1 docker build -f "${DOCKERFILE}" -t "${IMG}" .
 NEW_ID="$(docker image inspect "${IMG}" --format '{{.Id}}')"

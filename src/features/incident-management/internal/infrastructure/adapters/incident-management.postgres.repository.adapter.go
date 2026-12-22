@@ -280,6 +280,10 @@ func (a *PostgresAdapter) ListIncidents(ctx context.Context, q contracts.ListQue
 	return selectRows(ctx, "db.select incidents", queries.FlowListIncidents, scanIncident, q.TenantID, q.AfterID, q.Limit)
 }
 
+func (a *PostgresAdapter) ListIncidentsByService(ctx context.Context, q contracts.AppIncidentQuery) ([]contracts.Incident, error) {
+	return selectRows(ctx, "db.select incidents", queries.FlowListIncidentsByService, scanIncident, q.TenantID, q.AppID, q.AppName, q.Status, q.AfterID, q.Limit)
+}
+
 func (a *PostgresAdapter) AppendTimeline(ctx context.Context, e contracts.TimelineEntry) error {
 	detail := e.Detail
 	if detail == nil {

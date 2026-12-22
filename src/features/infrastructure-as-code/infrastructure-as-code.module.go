@@ -14,9 +14,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE MODULE COMPOSITION RO
 package infrastructureascode
 
 import (
+	"context"
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -45,6 +47,7 @@ type ModuleDeps struct {
 }
 
 type InfrastructureAsCodeModule struct {
+	svc        *service.InfrastructureAsCodeService
 	router     *restv1.InfrastructureAsCodeRouter
 	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
@@ -75,13 +78,65 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 	}
 	policy := policyFromConfig(cfg.IaC)
 	out := resolveOutbound(cfg, deps.SCMTargets, deps.ResilienceCfg)
+	pgRepo := adapters.NewPostgresRepositoryAdapter(deps.DB)
+	connVerifier := resolveConnVerifier(cfg, deps.Config)
 	svc := service.NewInfrastructureAsCodeService(service.ServiceDeps{
-		Repo: resolveRepository(deps.DB), Engine: out.engine, Pricing: out.pricing, SCM: out.scm, State: out.state, Publish: out.publisher,
+		Repo: pgRepo, ProgRepo: pgRepo, ConnVerifier: connVerifier, Engine: out.engine, Pricing: out.pricing,
+		SCM: out.scm, State: out.state, Publish: out.publisher,
 		Policy: policy, Now: time.Now, NewID: newID,
 	})
 	handler := restv1.NewInfrastructureAsCodeHandler(svc, seconds(cfg.IaC.Runtime.SSEPollSeconds))
 	router := restv1.NewInfrastructureAsCodeRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &InfrastructureAsCodeModule{router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, cfg.IaC, out.publisher)}
+	return &InfrastructureAsCodeModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, cfg.IaC, out.publisher)}
+}
+
+func resolveConnVerifier(cfg, orig *config.AppConfig) ports.CloudConnectionVerifierPort {
+	if orig == nil {
+		return nil
+	}
+	return adapters.NewCloudConnectionHTTPAdapter(cfg.AWS.STSEndpoint, cfg.EnvironmentManagement.ResourceManagerBaseURL, seconds(cfg.AWS.RequestTimeoutSecond))
+}
+
+func (m *InfrastructureAsCodeModule) PlanBridge() TerraformPlanBridgeProvider {
+	return &iacPlanBridge{svc: m.svc}
+}
+
+func (m *InfrastructureAsCodeModule) SetPlanPolicyCheckBridge(b TFPolicyCheckBridge) {
+	if m == nil || m.svc == nil || b == nil {
+		return
+	}
+	m.svc.SetPlanPolicyCheckPort(b)
+}
+
+type iacPlanBridge struct {
+	svc *service.InfrastructureAsCodeService
+}
+
+func (b *iacPlanBridge) GetPlanForPolicyCheck(ctx context.Context, tenantID, planID string) (PlanBridgeSummary, error) {
+	plan, ch, err := b.svc.GetTerraformPlanForBridge(ctx, tenantID, planID)
+	if err != nil {
+		return PlanBridgeSummary{}, err
+	}
+	out := PlanBridgeSummary{
+		PlanID: plan.PlanID, WorkspaceID: plan.WorkspaceID, TenantID: plan.TenantID,
+		Expired:    !plan.ExpiresAt.IsZero() && time.Now().UTC().After(plan.ExpiresAt),
+		Superseded: plan.Status == "SUPERSEDED" || plan.SupersededByPlanID != "",
+		Changes:    make([]PlanChangeSummary, 0, len(ch)),
+	}
+	for _, item := range ch {
+		out.Changes = append(out.Changes, PlanChangeSummary{
+			Address: item.Address, ResourceType: item.ResourceType, Action: item.Action, Attributes: stringifyAttrs(item.Attributes),
+		})
+	}
+	return out, nil
+}
+
+func stringifyAttrs(in map[string]any) map[string]string {
+	out := make(map[string]string, len(in))
+	for k, v := range in {
+		out[k] = fmt.Sprint(v)
+	}
+	return out
 }
 
 func resolveRepository(pool *sql.DB) ports.RepositoryPort {
@@ -221,6 +276,6 @@ func policyFromConfig(c config.IaCConfig) contracts.Policy {
 		DriftInterval: seconds(c.Drift.IntervalSeconds), DriftSLA: seconds(c.Drift.SLASeconds), DriftSecuritySLA: seconds(c.Drift.SecuritySLASeconds),
 		StateMaxDrop: c.StateMaxDrop, SessionMax: seconds(c.AWSSessionMax), PerCloudLimit: c.Runtime.PerCloudConcurrency,
 		RoleTemplate: c.Identity.RoleTemplate, AccountTemplate: c.Identity.ServiceAccountTemplate, AWSAudience: c.Identity.AWSAudience,
-		Engine: c.Engine, Backends: backendsFromConfig(c.StateBackends),
+		Engine: c.Engine, TerraformVersion: c.TerraformVersion, Backends: backendsFromConfig(c.StateBackends),
 	}
 }

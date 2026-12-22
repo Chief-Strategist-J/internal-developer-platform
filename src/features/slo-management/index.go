@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT FEATURE INDEX (V.3 role 13, X
 
  1. Public Surface:
     - Exports only SLOManagementModule, BuildModule, ModuleDeps, PolicyConfig, BurnWindowRule,
-      FreezeMode, DeploymentType, PromQLConfig, NotifierConfig, and SLOBudgetGateProvider.
+    FreezeMode, DeploymentType, PromQLConfig, NotifierConfig, and SLOBudgetGateProvider.
     - Keeps internal domain, service, ports, and adapters encapsulated behind internal/.
  2. Invariants:
     - Zero comments below the package declaration.

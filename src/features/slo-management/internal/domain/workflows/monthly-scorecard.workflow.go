@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: MONTHLY EXECUTIVE SCORECARD WORKFLOW (TIER 4
 
  1. Role:
     - Aggregates latest SLI evaluations across all tenant services for a YYYY-MM period,
-      classifying GREEN (met) vs RED (breached, reliability sprint mandated).
+    classifying GREEN (met) vs RED (breached, reliability sprint mandated).
  2. Invariants:
     - Pure domain workflow: zero I/O, zero time.Now(), <= 30 non-blank lines, <= 5 params, zero inline comments.
 */

@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY STATE MACHINES (V.3 role 05)
     - Enforces valid lifecycle transitions for human users and sessions.
  2. Invariants:
     - Suspended users cannot directly re-activate without admin re-onboarding;
-      revoked sessions are terminal (ID-06); zero inline comments below header.
+    revoked sessions are terminal (ID-06); zero inline comments below header.
 */
 package machines
 

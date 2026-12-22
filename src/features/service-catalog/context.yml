@@ -4,13 +4,16 @@ owners: "@platform-core"
 status: active
 aliases: []
 
-provides: []
+provides:
+  - service-catalog
 exposes: []
 
 asks:
   - capability: authz
     reason: "Route authorization for service registration"
     fallback: fail-closed
+  - deployment-orchestrator
+  - secrets-management
 
 events:
   produces: []
@@ -30,6 +33,20 @@ persistence:
 ports:
   - name: repository
     adapters: [postgres]
+  - name: dns_verifier
+    adapters: [netdns]
+  - name: tls_issuer
+    adapters: [http]
+  - name: app_lookup
+    adapters: [bridge]
+  - name: secret_ref
+    adapters: [bridge]
+
+integrations:
+  - service-catalog-deployment-orchestrator
+  - service-catalog-secrets-management
+  - service-catalog-dns-verifier
+  - service-catalog-tls-issuer
 
 lifecycles: []
 
@@ -87,3 +104,85 @@ entities:
     invariants:
       - text: "Service descriptors enforce composite (tenant_id, id) identity and monotonic version optimistic concurrency (SC-01)"
         enforced_by: service_descriptors_pkey
+  - entity: app_domains
+    owner_feature: service-catalog
+    criticality: high
+    nature: entity
+    schema: service_catalog
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: app_domains
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [sc_domains_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [sc_domains_pk, sc_domains_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: hostname
+        type: varchar(253)
+        null: no
+        default: none
+        normalize: lower_trim
+        constraints: [sc_domains_hostname_uk]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'PENDING_VERIFICATION'"
+        normalize: none
+        constraints: [sc_domains_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Hostname is globally unique across tenant domains"
+        enforced_by: sc_domains_hostname_uk
+  - entity: ssl_certificates
+    owner_feature: service-catalog
+    criticality: high
+    nature: entity
+    schema: service_catalog
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: app_domains
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [sc_ssl_pk, sc_ssl_domain_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [sc_ssl_pk, sc_ssl_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'NONE'"
+        normalize: none
+        constraints: [sc_ssl_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Each domain holds at most one active certificate record referencing app_domains via ON DELETE RESTRICT"
+        enforced_by: sc_ssl_domain_fk

@@ -1,0 +1,31 @@
+format: idp-migration-meta/1
+migration: "20261222173000"
+feature: self-service-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: self_service_provisioning.cloud_resources
+    mode: ACCESS_EXCLUSIVE
+    note: create cloud resources catalog table
+  - object: self_service_provisioning.cloud_resource_history
+    mode: ACCESS_EXCLUSIVE
+    note: create cloud resource history ledger table
+  - object: self_service_provisioning.cloud_operations
+    mode: ACCESS_EXCLUSIVE
+    note: create async cloud operations table
+  - object: self_service_provisioning.cluster_infrastructure_links
+    mode: ACCESS_EXCLUSIVE
+    note: create cluster infrastructure links table
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+notes: "Adds cloud resource discovery, history, operations, and cluster infrastructure link tables with FORCE RLS."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

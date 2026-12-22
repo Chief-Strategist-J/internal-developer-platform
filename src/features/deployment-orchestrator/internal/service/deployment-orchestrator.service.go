@@ -24,6 +24,7 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -49,6 +50,12 @@ type DeploymentOrchestratorService struct {
 	activityPolicy  *contracts.WorkflowActivityPolicy
 	build           buildDeps
 	plans           ports.StrategyPlanPort
+	appRepo         ports.AppCatalogRepositoryPort
+	dockerRuntime   ports.DockerRuntimePort
+	appSource       ports.AppSourceControlPort
+	regLookup       ports.RegistryLookupPort
+	appAudit        ports.AppAuditPort
+	appCfg          config.DeploymentOrchestratorConfig
 }
 
 func NewDeploymentOrchestratorService(
@@ -84,10 +91,41 @@ func (s *DeploymentOrchestratorService) WithInventory(inventory ports.WorkloadIn
 }
 
 func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
-	if s.inventory == nil {
-		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("kubernetes inventory is disabled")
+	if s.inventory == nil && s.dockerRuntime == nil {
+		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("workload inventory is disabled")
 	}
-	return s.inventory.ListWorkloads(ctx, tenantID)
+	var out contracts.WorkloadInventory
+	if s.inventory != nil {
+		k8sInv, err := s.inventory.ListWorkloads(ctx, tenantID)
+		if err != nil && s.dockerRuntime == nil {
+			return contracts.WorkloadInventory{}, err
+		}
+		out = k8sInv
+	}
+	if s.dockerRuntime != nil {
+		out.Workloads = appendDockerWorkloads(ctx, s.dockerRuntime, tenantID, out.Workloads)
+	}
+	if out.ScannedAt.IsZero() {
+		out.ScannedAt = time.Now().UTC()
+	}
+	return out, nil
+}
+
+func appendDockerWorkloads(ctx context.Context, dr ports.DockerRuntimePort, tenantID string, base []contracts.Workload) []contracts.Workload {
+	items, err := dr.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return base
+	}
+	for _, c := range items {
+		ready := int32(0)
+		if strings.EqualFold(c.State, "running") {
+			ready = 1
+		}
+		base = append(base, contracts.Workload{
+			Namespace: "docker/" + c.HostID, Name: c.Name, Image: c.Image, Desired: 1, Ready: ready, Managed: c.AppID != "" || c.ComposeProjID != "",
+		})
+	}
+	return base
 }
 
 func (s *DeploymentOrchestratorService) invalidateInventory(ctx context.Context, tenantID string) {

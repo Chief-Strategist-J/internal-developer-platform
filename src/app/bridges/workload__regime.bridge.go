@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: WORKLOAD <-> PLATFORM REGIME BRIDGE (X-03, G
 
  1. Role:
     - Implements kubernetes-workload-provisioning's RegimeGuardBridge using platform-regime's
-      RegimeBridgeProvider via root index imports only.
+    RegimeBridgeProvider via root index imports only.
  2. Invariants:
     - Fail-closed when regime provider is nil, erroring, or kill-switched (I-06, I-15).
     - Enforces caller deadline budget / derived hop timeout (I-04).

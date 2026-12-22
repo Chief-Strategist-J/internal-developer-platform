@@ -31,6 +31,9 @@ func (s *InfrastructureAsCodeService) ModulePrice(ctx context.Context, who contr
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
+	if !rules.IsSemVer(version) {
+		return nil, sharederrors.NewValidationError("module version must follow semantic versioning")
+	}
 	mod, err := rules.FindModule(s.deps.Policy, name, version)
 	if err != nil {
 		return nil, sharederrors.NewNotFoundError("module version not found")

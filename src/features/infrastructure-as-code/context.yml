@@ -6,11 +6,15 @@ status: active
 mode: stateless_hexagonal
 provides:
   - infrastructure-as-code
-exposes: []
+exposes:
+  - TerraformPlanBridgeProvider
 asks:
   - capability: authz
     reason: "Authorizes every /api/v1/iac endpoint through RBAC middleware; approver roles are read from the verified principal"
     fallback: fail-closed
+  - policy-as-code
+  - secrets-management
+  - deployment-orchestrator
 events:
   produces:
     - iac.run.requested.v1
@@ -37,6 +41,10 @@ ports:
     adapters: [unconfigured]
   - name: publisher
     adapters: [webhook]
+  - name: cloud-connection
+    adapters: [http]
+  - name: program-repository
+    adapters: [postgres]
 roles:
   - rules
   - machine
@@ -780,3 +788,82 @@ entities:
     invariants:
       - text: "An event is written in the same transaction as its state change and marked published only after a publisher accepted it (G-09)"
         enforced_by: iac_outbox_type_ck
+  - entity: cloud_connections
+    owner_feature: infrastructure-as-code
+    criticality: high
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: cloud_connections
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_conn_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_conn_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud connections restrict providers to AWS and GCP under FORCE RLS"
+        enforced_by: iac_conn_provider_ck
+  - entity: terraform_workspaces
+    owner_feature: infrastructure-as-code
+    criticality: high
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: terraform_workspaces
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_ws_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [iac_ws_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Workspaces support catalog templates or user repositories and isolate state per tenant"
+        enforced_by: iac_ws_env_fk
+  - entity: workspace_variables
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: terraform_workspaces
+    fields:
+      - name: var_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [iac_ws_vars_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Sensitive workspace variables never persist plaintext values in Postgres"
+        enforced_by: iac_ws_vars_no_plaintext_secret_ck

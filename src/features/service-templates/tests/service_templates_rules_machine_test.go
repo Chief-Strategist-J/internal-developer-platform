@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES RULES & STATE MACHINE TEST
 
  1. Role:
     - Unit tests all 3 state machines (TemplateVersionStatus, ScaffoldRequestStatus, UpgradePRStatus)
-      and all domain rules (§2 Golden Path, §3 Publishing Gates, §4 Parameter/Injection/Path, §5 Upgrades).
+    and all domain rules (§2 Golden Path, §3 Publishing Gates, §4 Parameter/Injection/Path, §5 Upgrades).
  2. Invariants:
     - Hermetic, deterministic, zero I/O, zero comments below package, <= 30 lines per func.
 */

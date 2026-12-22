@@ -29,6 +29,25 @@ call 400 GET "${I}?cursor=forged.cursor"
 call 200 GET "${I}?limit=5"
 expect_envelope
 
+echo "== per-application incidents"
+INC_MISS_APP="app_$(printf '%s' "${RUN}" | sha256sum | cut -c1-26)"
+unauth GET "/api/v1/apps/${INC_MISS_APP}/incidents"
+call 400 GET "/api/v1/apps/not-an-app-id/incidents"
+expect_problem
+call 400 GET "/api/v1/apps/${INC_MISS_APP}/incidents?status=INVALID"
+expect_problem
+call "200 404" GET "/api/v1/apps/${INC_MISS_APP}/incidents"
+
+call "201 403" POST /api/v1/apps "{\"name\":\"inc-app-${RUN}\",\"displayName\":\"Incident App\"}"
+if [[ "${CODE}" == "201" ]]; then
+  INC_REAL_APP="$(field '.data.id // empty')"
+  if [[ -n "${INC_REAL_APP}" ]]; then
+    call 200 GET "/api/v1/apps/${INC_REAL_APP}/incidents?limit=10"
+    expect_envelope
+    expect '.data.items | type == "array"' "app incidents returns items array"
+  fi
+fi
+
 if [[ -z "${INCIDENT_WEBHOOK_TOKEN:-}" ]]; then
   note "INCIDENT_WEBHOOK_TOKEN is not set: the webhook ingestion, acknowledge and resolve flow was skipped"
   cc_finish

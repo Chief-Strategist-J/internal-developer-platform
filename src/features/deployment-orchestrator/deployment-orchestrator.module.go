@@ -60,6 +60,10 @@ type ModuleDeps struct {
 	BuildEntitlement      BuildEntitlementBridge
 	ImageGate             ImageGateBridge
 	StrategyPlans         StrategyPlanBridge
+	DockerRuntime         DockerRuntimeBridge
+	AppSource             AppSourceBridge
+	RegistryLookup        RegistryLookupBridge
+	AppAudit              AppAuditBridge
 }
 
 type DeploymentOrchestratorModule struct {
@@ -93,6 +97,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	}
 	wireBuild(svc, deps)
 	wireStrategyPlans(svc, deps)
+	wireAppCatalog(svc, repo, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, buildWorkerLifecycles(svc, deps)...), chainErr: rt.chainErr}
 }
@@ -348,6 +353,174 @@ func (m *DeploymentOrchestratorModule) VerifyChainOrder() error                {
 
 func (m *DeploymentOrchestratorModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)
+}
+
+func (m *DeploymentOrchestratorModule) AppCatalogProvider() AppCatalogBridgeProvider {
+	return &appCatalogBridge{svc: m.svc}
+}
+
+func (m *DeploymentOrchestratorModule) RegistryUsageProvider() RegistryUsageProvider {
+	return &registryUsageBridge{svc: m.svc}
+}
+
+func (m *DeploymentOrchestratorModule) SetDockerRuntimeBridge(b DockerRuntimeBridge) {
+	if b == nil {
+		return
+	}
+	m.svc.SetDockerRuntime(&dockerRuntimeAdapter{b: b})
+}
+
+func (m *DeploymentOrchestratorModule) SetRegistryLookupBridge(b RegistryLookupBridge) {
+	if b == nil {
+		return
+	}
+	m.svc.SetRegistryLookup(b)
+}
+
+func wireAppCatalog(svc *service.DeploymentOrchestratorService, repo ports.OrchestratorRepositoryPort, deps ModuleDeps) {
+	appRepo, _ := repo.(ports.AppCatalogRepositoryPort)
+	var cfg config.DeploymentOrchestratorConfig
+	if deps.Config != nil {
+		cfg = deps.Config.DeploymentOrchestrator
+	}
+	var dr ports.DockerRuntimePort
+	if deps.DockerRuntime != nil {
+		dr = &dockerRuntimeAdapter{b: deps.DockerRuntime}
+	}
+	var src ports.AppSourceControlPort
+	if deps.AppSource != nil {
+		src = &appSourceAdapter{b: deps.AppSource}
+	}
+	svc.ConfigureAppCatalog(service.AppServiceDeps{
+		AppRepo: appRepo, DockerRuntime: dr, AppSource: src,
+		RegLookup: deps.RegistryLookup, AppAudit: deps.AppAudit, Config: cfg,
+	})
+}
+
+type dockerRuntimeAdapter struct{ b DockerRuntimeBridge }
+
+func (d *dockerRuntimeAdapter) ListAllDockerWorkloads(ctx context.Context, tenantID string) ([]ports.DockerContainerWorkload, error) {
+	in, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ports.DockerContainerWorkload, 0, len(in))
+	for _, c := range in {
+		out = append(out, ports.DockerContainerWorkload{
+			HostID: c.HostID, ContainerID: c.ContainerID, Name: c.Name,
+			Image: c.Image, State: c.State, AppID: c.AppID, ComposeProjID: c.ComposeProjID,
+		})
+	}
+	return out, nil
+}
+
+func (d *dockerRuntimeAdapter) HostExists(ctx context.Context, tenantID, hostID string) (bool, error) {
+	return d.b.HostExists(ctx, tenantID, hostID)
+}
+
+func (d *dockerRuntimeAdapter) DeployAppToDocker(ctx context.Context, tenantID string, dep contracts.ApplicationDeployment) error {
+	actorID := ""
+	if dep.RequestedBy != nil {
+		actorID = dep.RequestedBy.ID
+	}
+	return d.b.DeployAppContainer(ctx, DockerDeployContainerInput{
+		TenantID: tenantID, ActorID: actorID, HostID: dep.Target.HostID, Name: dep.AppID + "-" + dep.Environment,
+		ImageRepo: dep.Image.Repository, ImageTag: dep.Image.Tag, Digest: dep.Image.Digest, Command: dep.Runtime.Command,
+		Labels: map[string]string{"idp.app_id": dep.AppID, "idp.deployment_id": dep.ID},
+	})
+}
+
+func (d *dockerRuntimeAdapter) ExecuteComposeAction(ctx context.Context, tenantID string, proj contracts.ComposeProject, action string, services []string) error {
+	items, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	allowed := map[string]bool{}
+	for _, s := range services {
+		allowed[s] = true
+	}
+	for _, c := range items {
+		if c.ComposeProjID != proj.ID || (len(allowed) > 0 && !allowed[c.Name]) {
+			continue
+		}
+		if aErr := d.b.ExecuteContainerAction(ctx, DockerContainerActionInput{
+			TenantID: tenantID, HostID: proj.HostID, ContainerID: c.ContainerID, Action: action,
+		}); aErr != nil {
+			return aErr
+		}
+	}
+	return nil
+}
+
+func (d *dockerRuntimeAdapter) ListComposeContainers(ctx context.Context, tenantID, projectID string) ([]contracts.ComposeService, error) {
+	items, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var out []contracts.ComposeService
+	for _, c := range items {
+		if c.ComposeProjID != projectID {
+			continue
+		}
+		out = append(out, contracts.ComposeService{Name: c.Name, Status: c.State, ContainerIDs: []string{c.ContainerID}})
+	}
+	return out, nil
+}
+
+func (d *dockerRuntimeAdapter) StreamComposeLogs(ctx context.Context, tenantID, hostID, serviceName string, tail int) ([]contracts.LogLine, error) {
+	raw, err := d.b.StreamContainerLogs(ctx, tenantID, hostID, serviceName, tail)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contracts.LogLine, 0, len(raw))
+	for _, l := range raw {
+		out = append(out, contracts.LogLine{Sequence: l.Sequence, Timestamp: l.Timestamp, Stream: l.Stream, Source: l.Source, Message: l.Message})
+	}
+	return out, nil
+}
+
+type appSourceAdapter struct{ b AppSourceBridge }
+
+func (a *appSourceAdapter) FetchFileFromRepo(ctx context.Context, tenantID, repoID, ref, path string) (ports.AppSourceFileResult, error) {
+	c, sha, err := a.b.FetchFileFromRepo(ctx, tenantID, repoID, ref, path)
+	return ports.AppSourceFileResult{Content: c, CommitSHA: sha}, err
+}
+
+type appCatalogBridge struct {
+	svc *service.DeploymentOrchestratorService
+}
+
+func (b *appCatalogBridge) GetApplicationSummary(ctx context.Context, tenantID, appID string) (AppCatalogSummary, bool, error) {
+	app, err := b.svc.GetApplication(ctx, tenantID, appID)
+	if err != nil {
+		return AppCatalogSummary{}, false, nil
+	}
+	return AppCatalogSummary{ID: app.ID, Name: app.Name, DisplayName: app.DisplayName, Status: app.Status}, true, nil
+}
+
+func (b *appCatalogBridge) GetEnvironmentTarget(ctx context.Context, tenantID, appID, envName string) (string, string, string, bool, error) {
+	envs, err := b.svc.ListAppEnvironments(ctx, tenantID, appID, 200, "")
+	if err != nil {
+		return "", "", "", false, err
+	}
+	for _, e := range envs {
+		if e.Name != envName {
+			continue
+		}
+		if e.Target.Type == "DOCKER" {
+			return "DOCKER", e.Target.HostID, "", true, nil
+		}
+		return "KUBERNETES", e.Target.ClusterID, e.Target.Namespace, true, nil
+	}
+	return "", "", "", false, nil
+}
+
+type registryUsageBridge struct {
+	svc *service.DeploymentOrchestratorService
+}
+
+func (r *registryUsageBridge) IsRegistryReferenced(ctx context.Context, tenantID, registryID string) (bool, error) {
+	return r.svc.IsRegistryReferenced(ctx, tenantID, registryID)
 }
 
 func mapReportsToStages(reports []EcosystemStageReport) []contracts.StageResult {

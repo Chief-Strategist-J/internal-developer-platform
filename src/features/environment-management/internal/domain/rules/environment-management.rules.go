@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT DOMAIN RULES (V.3 rol
 
  1. Role:
     - Pure, stateless invariant enforcement for EM-01 through EM-15 and EC-E01 through EC-E15:
-      region subset validation, opaque project ID generation, tenant quota, adoption audit,
-      posture baseline verification, cross-env flow rules, preview TTL bounds, promotion gates,
-      emergency break-glass path, PAM access bounds, and dynamic config resolution with hardcoding checks.
+    region subset validation, opaque project ID generation, tenant quota, adoption audit,
+    posture baseline verification, cross-env flow rules, preview TTL bounds, promotion gates,
+    emergency break-glass path, PAM access bounds, and dynamic config resolution with hardcoding checks.
  2. Invariants:
     - Zero I/O, zero time.Now(), zero inline comments below this header, <= 30 lines per function.
 */
@@ -24,30 +24,30 @@ import (
 )
 
 var (
-	ErrRegionNotAllowed     = errors.New("region not allowed for environment class")
-	ErrQuotaExceeded        = errors.New("tenant quota exceeded for environment class")
-	ErrRequesterForbidden   = errors.New("requester not permitted by environment class approver rules")
-	ErrAdoptionFolderDeny   = errors.New("adopted project must reside under an allowed folder")
-	ErrInvalidFlowKind      = errors.New("cross-environment flow kind forbidden between classes")
-	ErrFlowExpiryRequired   = errors.New("cross-environment flow requires positive TTL")
-	ErrFlowScopeRequired    = errors.New("cross-environment flow requires services, methods, and identities")
-	ErrTTLBeyondMax         = errors.New("preview TTL exceeds class ttl_max")
-	ErrPromotionSourceDeny  = errors.New("source environment type not in target promotion_from")
-	ErrPromotionTenantDeny  = errors.New("promotion requires matching tenant and app")
-	ErrPromotionDigestOnly  = errors.New("promotion requires immutable sha256 digest")
-	ErrPromotionSoakNotMet  = errors.New("artifact soak duration below cfg.promo.soak")
-	ErrPromotionAttestFail  = errors.New("artifact attestation invalid for target environment class")
-	ErrPromotionVulnBlock   = errors.New("open PRIO-0/1 vulnerabilities without approved exception")
-	ErrPromotionFreeze      = errors.New("change freeze active; emergency path with two break-glass approvals required")
-	ErrApproverSameAsReq    = errors.New("approver cannot be the same as requester")
-	ErrPlanHashMismatch     = errors.New("approval plan_hash does not match promotion plan_hash")
-	ErrAccessDurationBounds = errors.New("access request duration must be positive and bounded")
-	ErrUnresolvedTemplate   = errors.New("unresolved configuration placeholder")
-	ErrCrossEnvHardcoding   = errors.New("configuration contains literal referencing another environment without active flow")
-	ErrRetentionRequired    = errors.New("retention decision required before retirement")
+	ErrRegionNotAllowed       = errors.New("region not allowed for environment class")
+	ErrQuotaExceeded          = errors.New("tenant quota exceeded for environment class")
+	ErrRequesterForbidden     = errors.New("requester not permitted by environment class approver rules")
+	ErrAdoptionFolderDeny     = errors.New("adopted project must reside under an allowed folder")
+	ErrInvalidFlowKind        = errors.New("cross-environment flow kind forbidden between classes")
+	ErrFlowExpiryRequired     = errors.New("cross-environment flow requires positive TTL")
+	ErrFlowScopeRequired      = errors.New("cross-environment flow requires services, methods, and identities")
+	ErrTTLBeyondMax           = errors.New("preview TTL exceeds class ttl_max")
+	ErrPromotionSourceDeny    = errors.New("source environment type not in target promotion_from")
+	ErrPromotionTenantDeny    = errors.New("promotion requires matching tenant and app")
+	ErrPromotionDigestOnly    = errors.New("promotion requires immutable sha256 digest")
+	ErrPromotionSoakNotMet    = errors.New("artifact soak duration below cfg.promo.soak")
+	ErrPromotionAttestFail    = errors.New("artifact attestation invalid for target environment class")
+	ErrPromotionVulnBlock     = errors.New("open PRIO-0/1 vulnerabilities without approved exception")
+	ErrPromotionFreeze        = errors.New("change freeze active; emergency path with two break-glass approvals required")
+	ErrApproverSameAsReq      = errors.New("approver cannot be the same as requester")
+	ErrPlanHashMismatch       = errors.New("approval plan_hash does not match promotion plan_hash")
+	ErrAccessDurationBounds   = errors.New("access request duration must be positive and bounded")
+	ErrUnresolvedTemplate     = errors.New("unresolved configuration placeholder")
+	ErrCrossEnvHardcoding     = errors.New("configuration contains literal referencing another environment without active flow")
+	ErrRetentionRequired      = errors.New("retention decision required before retirement")
 	ErrBillingAccountRequired = errors.New("active tenant billing account required before project provisioning")
 	ErrAccessSelfApproval     = errors.New("access request approver cannot be same as requester")
-	ErrDataClassRegionDeny  = errors.New("data classification restricted from requested region")
+	ErrDataClassRegionDeny    = errors.New("data classification restricted from requested region")
 )
 
 func ValidateDataClassesForRegions(dataClasses []string, regions []string) error {

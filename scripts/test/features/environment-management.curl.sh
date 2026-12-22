@@ -333,4 +333,64 @@ if command -v kubectl >/dev/null 2>&1 && kubectl get deploy platform-api -n dev 
   pass "Zero x509 unknown authority errors in platform-api logs (last 20s)"
 fi
 
+echo "=== 6. App Environment Variables, Config & Secret Rotation ==="
+TOKEN="$(token_for em-curl-admin)"
+do_curl POST "/api/v1/secrets/tenant-key" "idem-seckey-${RUN_ID}" "{\"keyUri\":\"dev://${TENANT_ID}\"}"
+[[ "${CURL_CODE}" == "201" || "${CURL_CODE}" == "409" ]] || fail "POST /api/v1/secrets/tenant-key unexpected HTTP ${CURL_CODE}: ${CURL_BODY}"
+pass "POST /api/v1/secrets/tenant-key ready (HTTP ${CURL_CODE})"
+
+do_curl POST "/api/v1/apps" "idem-app-env-${RUN_ID}" \
+  "{\"name\":\"em-app-${RUN_ID}\",\"displayName\":\"EM Env Test App\",\"ownerTeam\":\"team-platform\"}"
+assert_status "201" "${CURL_CODE}" "POST /api/v1/apps (register app for env vars)" "${CURL_BODY}"
+EM_APP_ID="$(echo "${CURL_BODY}" | python3 -c "import sys,json; print(json.load(sys.stdin)['data']['id'])")"
+EM_ENV_BASE="/api/v1/apps/${EM_APP_ID}/environments/staging"
+
+do_curl GET "/api/v1/apps/app_00000000000000000000000000/environments/staging/variables" ""
+assert_status "404" "${CURL_CODE}" "GET app env variables for unknown app (404)" "${CURL_BODY}"
+
+do_curl GET "${EM_ENV_BASE}/variables" ""
+assert_status "200" "${CURL_CODE}" "GET app env variables (initial)" "${CURL_BODY}"
+assert_trace_id "${CURL_BODY}" "${LAST_TRACE_ID}" "GET app env variables"
+
+do_curl PUT "${EM_ENV_BASE}/variables" "idem-appenv-badjson-${RUN_ID}" "{\"variables\":[],\"unexpected\":true}" "If-Match: \"0\""
+assert_status "400" "${CURL_CODE}" "PUT app env variables unknown JSON field (400)" "${CURL_BODY}"
+
+APP_SECRET_VAL="em-secret-val-${RUN_ID}"
+do_curl PUT "${EM_ENV_BASE}/variables" "idem-appenv-put-${RUN_ID}" \
+  "{\"variables\":[{\"key\":\"LOG_LEVEL\",\"value\":\"info\"},{\"key\":\"API_TOKEN\",\"secret\":true,\"value\":\"${APP_SECRET_VAL}\"}]}" "If-Match: \"0\""
+assert_status "200" "${CURL_CODE}" "PUT app env variables" "${CURL_BODY}"
+if [[ "${CURL_BODY}" == *"${APP_SECRET_VAL}"* ]]; then
+  fail "PUT app env variables echoed plaintext secret"
+fi
+pass "PUT app env variables masked secret value"
+
+do_curl GET "${EM_ENV_BASE}/variables" ""
+assert_status "200" "${CURL_CODE}" "GET app env variables (persisted)" "${CURL_BODY}"
+if [[ "${CURL_BODY}" == *"${APP_SECRET_VAL}"* ]]; then
+  fail "GET app env variables leaked plaintext secret"
+fi
+
+do_curl POST "${EM_ENV_BASE}/variables/rotate" "idem-appenv-rot-${RUN_ID}" "{\"keys\":[\"API_TOKEN\"]}"
+assert_status "202" "${CURL_CODE}" "POST app env variables rotate" "${CURL_BODY}"
+assert_trace_id "${CURL_BODY}" "${LAST_TRACE_ID}" "POST app env variables rotate"
+
+do_curl POST "${EM_ENV_BASE}/variables/rotate" "idem-appenv-rot-miss-${RUN_ID}" "{\"keys\":[\"MISSING_SECRET\"]}"
+assert_status "404" "${CURL_CODE}" "POST app env variables rotate missing key (404)" "${CURL_BODY}"
+
+do_curl DELETE "${EM_ENV_BASE}/variables/LOG_LEVEL" "idem-appenv-del-${RUN_ID}" "" "If-Match: \"1\""
+assert_status "200" "${CURL_CODE}" "DELETE app env variable LOG_LEVEL" "${CURL_BODY}"
+
+do_curl DELETE "${EM_ENV_BASE}/variables/NO_SUCH_KEY" "idem-appenv-del-miss-${RUN_ID}" "" "If-Match: \"2\""
+assert_status "404" "${CURL_CODE}" "DELETE missing app env variable (404)" "${CURL_BODY}"
+
+do_curl GET "${EM_ENV_BASE}/config" ""
+assert_status "200" "${CURL_CODE}" "GET app env config" "${CURL_BODY}"
+
+do_curl PATCH "${EM_ENV_BASE}/config" "idem-appenv-cfg-${RUN_ID}" \
+  "{\"requiresApproval\":true,\"autoRollbackOnFailure\":true,\"featureFlags\":{\"canary\":true},\"runtime\":{\"replicas\":2}}" "If-Match: \"0\""
+assert_status "200" "${CURL_CODE}" "PATCH app env config" "${CURL_BODY}"
+
+do_curl GET "${EM_ENV_BASE}/variables" "" "" "X-Tenant-Id: other-${RUN_ID}"
+assert_status "403" "${CURL_CODE}" "GET app env variables cross-tenant mismatch (403)" "${CURL_BODY}"
+
 echo "=== ALL ENVIRONMENT-MANAGEMENT ENDPOINTS & TRACING EXERCISED SUCCESSFULLY ==="

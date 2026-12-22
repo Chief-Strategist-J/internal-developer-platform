@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT REPOSITORY PORT
 
  1. Role:
     - Declares the persistence boundary for tenant_ref, SLO definitions, append-only evaluations,
-      alert dispatches, error budget freezes, VP/Director overrides, monthly scorecards, and outbox events.
+    alert dispatches, error budget freezes, VP/Director overrides, monthly scorecards, and outbox events.
  2. Invariants:
     - Zero database/sql types leak across this port.
     - All mutating commands use atomic *WithOutbox persistence and optimistic version checks.
@@ -19,14 +19,14 @@ import (
 )
 
 type PersistEvaluationInput struct {
-	SLO             contracts.SLODefinition
-	SLOChanged      bool
-	ExpectedSLOVer  int64
-	Evaluation      contracts.SLOEvaluation
-	Freeze          *contracts.ErrorBudgetFreeze
-	RecoverFreezeID string
+	SLO              contracts.SLODefinition
+	SLOChanged       bool
+	ExpectedSLOVer   int64
+	Evaluation       contracts.SLOEvaluation
+	Freeze           *contracts.ErrorBudgetFreeze
+	RecoverFreezeID  string
 	RecoverFreezeVer int64
-	OutboxEvents    []contracts.OutboxEvent
+	OutboxEvents     []contracts.OutboxEvent
 }
 
 type SLORepositoryPort interface {

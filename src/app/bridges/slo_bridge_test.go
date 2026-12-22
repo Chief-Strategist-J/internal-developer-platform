@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATOR SLO BRIDGE TESTS (X-03, I-06)
 
  1. Purpose:
     - Verifies fail-closed bridge defaults, kill-switch behavior, and pre-deploy governance
-      blocking/allowance across OrchestratorEcosystemBridge and OrchestratorSLOBridge.
+    blocking/allowance across OrchestratorEcosystemBridge and OrchestratorSLOBridge.
  2. Invariants:
     - Zero inline comments below header; <= 30 lines and <= 5 params per function.
 */

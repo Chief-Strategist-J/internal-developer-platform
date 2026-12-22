@@ -2,10 +2,11 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED POSTGRES IDEMPOTENCY QUERIES
 
 1. Purpose:
-   - Holds all SQL statements operating on platform.idempotency_record so middleware contains zero inline SQL.
+  - Holds all SQL statements operating on platform.idempotency_record so middleware contains zero inline SQL.
+
 2. Invariants:
-   - Uses fenced conditional updates (WHERE fence = $N) per AP-41.
-   - Zero inline comments inside function bodies (C-01).
+  - Uses fenced conditional updates (WHERE fence = $N) per AP-41.
+  - Zero inline comments inside function bodies (C-01).
 */
 package queries
 

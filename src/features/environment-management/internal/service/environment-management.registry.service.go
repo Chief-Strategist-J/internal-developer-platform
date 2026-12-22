@@ -32,14 +32,18 @@ import (
 )
 
 type EnvironmentRegistryService struct {
-	edge         ports.EdgeSettingsStore
-	repo         ports.EnvironmentRegistryRepositoryPort
-	controlPlane ports.ControlPlanePort
-	billing      ports.TenantBillingPort
-	attestation  ports.ArtifactAttestationPort
-	clock        ports.ClockPort
-	ids          ports.IDGeneratorPort
-	settings     contracts.RegistrySettings
+	edge          ports.EdgeSettingsStore
+	repo          ports.EnvironmentRegistryRepositoryPort
+	controlPlane  ports.ControlPlanePort
+	billing       ports.TenantBillingPort
+	attestation   ports.ArtifactAttestationPort
+	clock         ports.ClockPort
+	ids           ports.IDGeneratorPort
+	settings      contracts.RegistrySettings
+	appEnvRepo    ports.AppEnvRepositoryPort
+	appEnvSecrets ports.AppEnvSecretsPort
+	envAppLookup  ports.EnvAppLookupPort
+	appEnvParams  contracts.AppEnvParams
 }
 
 func NewEnvironmentRegistryService(repo ports.EnvironmentRegistryRepositoryPort) *EnvironmentRegistryService {

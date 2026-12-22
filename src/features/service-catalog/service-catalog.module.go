@@ -13,16 +13,25 @@ import (
 	"context"
 	"database/sql"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/service-catalog/internal/api/rest/v1"
+	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-catalog/internal/service"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	Config                *config.AppConfig
+	AppLookup             AppLookupBridge
+	SecretRefVerifier     SecretRefVerifierBridge
+	DNSVerifier           ports.DNSVerifierPort
+	TLSIssuer             ports.TLSCertIssuerPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
@@ -36,6 +45,7 @@ type ServiceCatalogModule struct {
 func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
 	repo := adapters.NewPostgresServiceCatalogAdapter(deps.DB)
 	svc := service.NewServiceCatalogService(repo)
+	configureDomainServices(svc, repo, deps)
 	handler := restv1.NewServiceCatalogHandler(svc)
 	router := restv1.NewServiceCatalogRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &ServiceCatalogModule{
@@ -43,6 +53,32 @@ func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
 		handler: handler,
 		router:  router,
 	}
+}
+
+func configureDomainServices(svc *service.ServiceCatalogService, repo *adapters.PostgresServiceCatalogAdapter, deps ModuleDeps) {
+	var scCfg config.ServiceCatalogConfig
+	if deps.Config != nil {
+		scCfg = deps.Config.ServiceCatalog
+	}
+	dns := deps.DNSVerifier
+	if dns == nil {
+		dns = adapters.NewNetDNSVerifierAdapter(time.Duration(scCfg.DNSVerifyTimeoutSeconds) * time.Second)
+	}
+	tls := deps.TLSIssuer
+	if tls == nil {
+		tls = adapters.NewHTTPTLSCertIssuerAdapter(scCfg.ACMEIssuerURL, time.Duration(scCfg.ACMEIssuerTimeoutSeconds)*time.Second)
+	}
+	svc.ConfigureDomainDependencies(repo, dns, tls, deps.AppLookup, catalogContracts.DomainParams{
+		DNSRecordPrefix: scCfg.DNSRecordPrefix, MaxDomainsPerApp: scCfg.MaxDomainsPerApp,
+		CertRenewalWindowDays: scCfg.CertRenewalWindowDays, AsyncOperationPathPrefix: scCfg.AsyncOperationPathPrefix,
+	})
+	if deps.SecretRefVerifier != nil {
+		svc.SetSecretRefVerifier(deps.SecretRefVerifier)
+	}
+}
+
+func (m *ServiceCatalogModule) SetAppLookupBridge(b AppLookupBridge) {
+	m.svc.SetAppLookup(b)
 }
 
 func (m *ServiceCatalogModule) Name() string                         { return "service-catalog" }

@@ -23,9 +23,13 @@ import (
 )
 
 type ObservabilityService struct {
-	logs   ports.LogStore
-	traces ports.TraceStore
-	bounds contracts.TraceBounds
+	logs      ports.LogStore
+	traces    ports.TraceStore
+	bounds    contracts.TraceBounds
+	appLimits contracts.Limits
+	prom      ports.MetricsAlertStore
+	appLookup ports.ObsAppLookupPort
+	docker    ports.DockerHostMetricsPort
 }
 
 func NewObservabilityService(logs ports.LogStore, traces ports.TraceStore, bounds contracts.TraceBounds) *ObservabilityService {

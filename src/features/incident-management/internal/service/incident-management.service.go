@@ -13,12 +13,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"regexp"
+	"strings"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/machines"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 type Deps struct {
@@ -29,12 +32,17 @@ type Deps struct {
 }
 
 type IncidentService struct {
-	repo    ports.Repository
-	pager   ports.Pager
-	rt      contracts.Runtime
-	cfg     contracts.Config
-	tokens  []contracts.WebhookToken
-	targets map[string]contracts.Target
+	repo      ports.Repository
+	pager     ports.Pager
+	rt        contracts.Runtime
+	cfg       contracts.Config
+	tokens    []contracts.WebhookToken
+	targets   map[string]contracts.Target
+	appLookup ports.IncidentAppLookupPort
+}
+
+func (s *IncidentService) SetAppLookup(l ports.IncidentAppLookupPort) {
+	s.appLookup = l
 }
 
 func NewIncidentService(d Deps) *IncidentService {
@@ -193,4 +201,50 @@ func (s *IncidentService) List(ctx context.Context, q contracts.ListQuery) ([]co
 		})
 	})
 	return out, err
+}
+
+var incidentAppIDRe = regexp.MustCompile(`^app_[0-9a-f]{26}$`)
+
+func (s *IncidentService) ListByApp(ctx context.Context, q contracts.AppIncidentQuery) ([]contracts.Incident, error) {
+	var out []contracts.Incident
+	err := s.observe(ctx, "list_by_app", func(ctx context.Context) error {
+		if err := validateAppIncQuery(&q); err != nil {
+			return err
+		}
+		if s.appLookup != nil {
+			name, ok, err := s.appLookup.GetAppName(ctx, q.TenantID, q.AppID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return sharedErrors.NewNotFoundError("application not found")
+			}
+			q.AppName = name
+		}
+		return s.runListByAppTx(ctx, q, &out)
+	})
+	return out, err
+}
+
+func validateAppIncQuery(q *contracts.AppIncidentQuery) error {
+	if !incidentAppIDRe.MatchString(strings.TrimSpace(q.AppID)) {
+		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+	}
+	q.Status = strings.ToUpper(strings.TrimSpace(q.Status))
+	if q.Status != "" && q.Status != "OPEN" && q.Status != "ACKNOWLEDGED" && q.Status != "RESOLVED" {
+		return sharedErrors.NewValidationError("status must be OPEN, ACKNOWLEDGED, or RESOLVED")
+	}
+	return nil
+}
+
+func (s *IncidentService) runListByAppTx(ctx context.Context, q contracts.AppIncidentQuery, out *[]contracts.Incident) error {
+	store, ok := s.repo.(ports.AppIncidentStore)
+	if !ok {
+		return nil
+	}
+	return s.repo.RunTenant(ctx, q.TenantID, func(ctx context.Context) error {
+		found, err := store.ListIncidentsByService(ctx, q)
+		*out = found
+		return err
+	})
 }

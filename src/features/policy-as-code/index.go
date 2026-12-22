@@ -17,3 +17,48 @@ type ActiveWorkloadException struct {
 type PolicyBridgeProvider interface {
 	GetActiveExceptionForWorkload(ctx context.Context, tenantID string, namespace string, workloadName string) (*ActiveWorkloadException, error)
 }
+
+type TFPResourceInput struct {
+	Address      string
+	ResourceType string
+	Action       string
+	Attributes   map[string]string
+}
+
+type TFPPlanInput struct {
+	PlanID      string
+	WorkspaceID string
+	TenantID    string
+	Environment string
+	Expired     bool
+	Superseded  bool
+	Resources   []TFPResourceInput
+}
+
+type TerraformPlanLookupBridge interface {
+	GetTerraformPlan(ctx context.Context, tenantID, planID string) (TFPPlanInput, error)
+}
+
+type TFPEvaluationOutcomeItem struct {
+	PolicyID        string
+	PolicyName      string
+	Severity        string
+	LifecycleState  string
+	Outcome         string
+	Blocking        bool
+	ResourceAddress string
+	Message         string
+}
+
+type TFPEvaluationResult struct {
+	Status  string
+	Results []TFPEvaluationOutcomeItem
+}
+
+type TFPPolicyCheckBridgeProvider interface {
+	CheckPlanPolicies(ctx context.Context, tenantID, planID string) (TFPEvaluationResult, error)
+}
+
+func NewModule(deps ModuleDeps) *PolicyAsCodeModule {
+	return BuildModule(deps)
+}

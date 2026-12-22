@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ALERT DISPATCH STATE MACHINE (I-43)
 
  1. Role:
     - Enforces deterministic DispatchStatus transitions for PagerDuty/Jira burn-rate notifications:
-      PENDING -> DISPATCHED | PENDING_CONFIRMATION | FAILED_TERMINAL; PENDING_CONFIRMATION -> DISPATCHED | FAILED_TERMINAL;
-      DISPATCHED -> RESOLVED.
+    PENDING -> DISPATCHED | PENDING_CONFIRMATION | FAILED_TERMINAL; PENDING_CONFIRMATION -> DISPATCHED | FAILED_TERMINAL;
+    DISPATCHED -> RESOLVED.
  2. Invariants:
     - RESOLVED and FAILED_TERMINAL are terminal.
     - Pure domain logic: zero I/O, <= 30 non-blank lines, <= 5 params, zero inline comments.

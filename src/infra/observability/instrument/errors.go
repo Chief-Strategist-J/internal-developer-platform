@@ -14,6 +14,8 @@ import (
 	"fmt"
 	"runtime"
 	"strings"
+
+	"internal-developer-platform/src/infra/observability"
 )
 
 type OriginError struct {
@@ -40,6 +42,12 @@ func (e *OriginError) Unwrap() error {
 	return e.Cause
 }
 
+func (e *OriginError) Kind() string { return e.Type }
+
+func (e *OriginError) Origin() (string, string, string, int) {
+	return e.Stack, e.Function, e.File, e.Line
+}
+
 func captureStack(skip int) (string, string, string, int) {
 	pcs := make([]uintptr, 16)
 	n := runtime.Callers(skip+1, pcs)
@@ -53,7 +61,7 @@ func captureStack(skip int) (string, string, string, int) {
 	first := true
 	for {
 		f, more := frames.Next()
-		rel := repoRelative(f.File)
+		rel := observability.RepoRelative(f.File)
 		if first {
 			topFn = f.Function
 			topFile = rel

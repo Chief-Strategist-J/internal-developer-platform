@@ -3345,6 +3345,601 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
+  - id: image-security-oci-registry
+    class: outbound
+    status: active
+    owner_feature: image-security
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "POST /api/v1/registries/{registryId}/test verifies OCI Distribution v2 reachability and credentials."
+    port: "image-security.oci_registry.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "per-tenant registry credential resolved from secrets-management"
+    secrets: ["image-security/registries"]
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml (image_security.registry.registry_test_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "10s", formula: M-119a, source: "decision: config/default.yaml (image_security.registry.registry_test_timeout_seconds)" }
+    idempotency: "registry-test:<tenant_id>:<registry_id>"
+    degradation: fail-closed
+    kill_switch: "enable_image_security_oci_registry"
+    runbook: "docs/features/image-security/production-runbook.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: image-security-secrets-management
+    class: cross-feature
+    status: active
+    owner_feature: image-security
+    provider_feature: secrets-management
+    owner_team: "@platform-security"
+    oncall: platform-security-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Stores and resolves write-only container registry credentials in secrets-management."
+    bridge: "src/app/bridges/image_security__secrets.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [secret]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "registry-secret:<tenant_id>:<registry_id>"
+    degradation: fail-closed
+    kill_switch: "enable_image_security_secrets_bridge"
+    runbook: "docs/features/image-security/production-runbook.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: deployment-orchestrator-docker-engine
+    class: control-plane
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: kubernetes-workload-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Deploys, inspects, cancels, and manages Docker Compose applications on registered Docker hosts."
+    port: "deployment-orchestrator.docker.port"
+    bridge: "src/app/bridges/orchestrator__docker_hosts.bridge.go"
+    adapters: [bridge, http]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "30s", formula: M-42, source: "decision: config/default.yaml (deployment_orchestrator.docker_execute_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "30s", formula: M-119a, source: "decision: config/default.yaml (deployment_orchestrator.docker_execute_timeout_seconds)" }
+    idempotency: "app-deploy:<tenant_id>:<deployment_id>"
+    degradation: fail-closed
+    kill_switch: "enable_deployment_orchestrator_docker"
+    runbook: "docs/features/deployment-orchestrator/production-runbook.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: deployment-orchestrator-source-control
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: source-control-integration
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves repository ownership, branch commit SHA, and compose files from registered source-control repositories."
+    bridge: "src/app/bridges/orchestrator__sourcebuild.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-119a, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "read-only:<tenant_id>:<repository_id>:<ref>"
+    degradation: fail-closed
+    kill_switch: "enable_deployment_orchestrator_source_control"
+    runbook: "docs/features/deployment-orchestrator/production-runbook.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: deployment-orchestrator-audit-trail
+    class: cross-feature
+    status: active
+    owner_feature: deployment-orchestrator
+    provider_feature: platform-audit-trail
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Reads application activity timelines from platform-audit-trail."
+    bridge: "src/app/bridges/orchestrator__audit.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<app_id>"
+    degradation: fail-open
+    kill_switch: "enable_deployment_orchestrator_audit"
+    runbook: "docs/features/deployment-orchestrator/production-runbook.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: service-catalog-deployment-orchestrator
+    class: cross-feature
+    status: active
+    owner_feature: service-catalog
+    provider_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies application existence and tenant ownership before domain and SSL mutations."
+    bridge: "src/app/bridges/catalog__apps.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<app_id>"
+    degradation: fail-closed
+    kill_switch: "enable_service_catalog_apps_bridge"
+    runbook: "docs/features/service-catalog/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: service-catalog-secrets-management
+    class: cross-feature
+    status: active
+    owner_feature: service-catalog
+    provider_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Validates custom TLS certificate references in secrets-management."
+    bridge: "src/app/bridges/catalog__secrets.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<secret_ref>"
+    degradation: fail-closed
+    kill_switch: "enable_service_catalog_secrets_bridge"
+    runbook: "docs/features/service-catalog/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: service-catalog-dns-verifier
+    class: outbound
+    status: active
+    owner_feature: service-catalog
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Performs DNS TXT/CNAME ownership checks on POST /api/v1/apps/{appId}/domains/{domainId}/verify."
+    port: "service-catalog.dns_verifier.port"
+    adapters: [dns]
+    trust_zone: Z3
+    data_classes_sent: [public]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml (service_catalog.dns_verify_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "10s", formula: M-119a, source: "decision: config/default.yaml (service_catalog.dns_verify_timeout_seconds)" }
+    idempotency: "dns-verify:<tenant_id>:<domain_id>"
+    degradation: fail-closed
+    kill_switch: "enable_service_catalog_dns_verifier"
+    runbook: "docs/features/service-catalog/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: service-catalog-tls-issuer
+    class: outbound
+    status: active
+    owner_feature: service-catalog
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Issues and renews TLS certificates via configured ACME/cert-manager issuer."
+    port: "service-catalog.tls_issuer.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    has_external_state: true
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-119a, source: "decision: integration-policy.yml (slo.latency)" }
+    idempotency: "tls-issue:<tenant_id>:<domain_id>"
+    degradation: fail-closed
+    kill_switch: "enable_service_catalog_tls_issuer"
+    runbook: "docs/features/service-catalog/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: environment-management-secrets-management
+    class: cross-feature
+    status: active
+    owner_feature: environment-management
+    provider_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Stores and rotates write-only secret environment variables in secrets-management."
+    bridge: "src/app/bridges/env__secrets.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [secret]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "env-secret:<tenant_id>:<app_id>:<env>:<key>"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_secrets_bridge"
+    runbook: "docs/runbooks/environment-management.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: environment-management-deployment-orchestrator
+    class: cross-feature
+    status: active
+    owner_feature: environment-management
+    provider_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies application existence and triggers redeploy after secret rotation."
+    bridge: "src/app/bridges/env__apps.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "env-app:<tenant_id>:<app_id>"
+    degradation: fail-closed
+    kill_switch: "enable_env_mgmt_apps_bridge"
+    runbook: "docs/runbooks/environment-management.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: centralized-observability-prometheus
+    class: runtime-infra
+    status: active
+    owner_feature: centralized-observability
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Queries application and Docker host metrics from Prometheus."
+    port: "centralized-observability.metrics.port"
+    adapters: [prometheus]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-119a, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds)" }
+    idempotency: "read-only:<tenant_id>:<target_id>"
+    degradation: fail-closed
+    kill_switch: "enable_centralized_observability"
+    runbook: "docs/features/centralized-observability/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: centralized-observability-deployment-orchestrator
+    class: cross-feature
+    status: active
+    owner_feature: centralized-observability
+    provider_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves app existence, environments, and runtime health for application observability routes."
+    bridge: "src/app/bridges/observability__apps.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<app_id>"
+    degradation: fail-closed
+    kill_switch: "enable_centralized_observability"
+    runbook: "docs/features/centralized-observability/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: centralized-observability-workload-provisioning
+    class: cross-feature
+    status: active
+    owner_feature: centralized-observability
+    provider_feature: kubernetes-workload-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Verifies Docker host existence and reads host stats for host metrics."
+    bridge: "src/app/bridges/observability__docker_hosts.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<host_id>"
+    degradation: fail-closed
+    kill_switch: "enable_centralized_observability"
+    runbook: "docs/features/centralized-observability/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: policy-as-code-infrastructure-as-code
+    class: cross-feature
+    status: active
+    owner_feature: policy-as-code
+    provider_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Fetches Terraform plan resources and stores TFP policy evaluation outcomes."
+    bridge: "src/app/bridges/policy__iac.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "policy-check:<tenant_id>:<plan_id>"
+    degradation: fail-closed
+    kill_switch: "enable_policy_iac_bridge"
+    runbook: "docs/features/policy-as-code/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: incident-management-deployment-orchestrator
+    class: cross-feature
+    status: active
+    owner_feature: incident-management
+    provider_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves application service name and tenant ownership for /api/v1/apps/{appId}/incidents."
+    bridge: "src/app/bridges/incident__apps.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<app_id>"
+    degradation: fail-closed
+    kill_switch: "enable_incident_apps_bridge"
+    runbook: "docs/features/incident-management/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: cost-allocation-aws-billing
+    class: outbound
+    status: active
+    owner_feature: cost-allocation
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Queries AWS Cost Explorer and AWS Budgets when AWS billing is queried for a tenant."
+    port: "cost-allocation.aws_billing.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "AWS STS Web Identity / per-tenant connection"
+    secrets: ["cost-allocation/aws"]
+    egress_hosts: ["ce.us-east-1.amazonaws.com:443", "budgets.amazonaws.com:443"]
+    has_external_state: false
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (cost_allocation.billing_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      limits.rps: { value: 4, formula: M-76, source: "vendor_doc: https://docs.aws.amazon.com/awsaccountbilling/latest/aboutv2/billing-limits.html (80% of 5/s)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-119a, source: "decision: config/default.yaml (cost_allocation.billing_timeout_seconds)" }
+    idempotency: "read-only:<tenant_id>:<from>:<to>"
+    degradation: fail-closed
+    kill_switch: "enable_cost_allocation_aws_billing"
+    runbook: "docs/features/cost-allocation/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: self-service-provisioning-cloud-discovery
+    class: control-plane
+    status: active
+    owner_feature: self-service-provisioning
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Discovers AWS and GCP cloud inventory and controls compute instances using per-tenant connections."
+    port: "self-service-provisioning.cloud_discovery.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "per-tenant GCP OAuth / AWS STS credential from secrets-management"
+    secrets: ["self-service/cloud"]
+    egress_hosts: ["sts.amazonaws.com:443", "compute.googleapis.com:443", "container.googleapis.com:443", "run.googleapis.com:443", "sqladmin.googleapis.com:443"]
+    has_external_state: true
+    parameters:
+      timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (self_service.discovery_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+      retry.budget_ratio: { value: 0.10, formula: M-58, source: "decision: integration-policy.yml (retry.budget_ratio)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-119a, source: "decision: config/default.yaml (self_service.discovery_timeout_seconds)" }
+    idempotency: "cloud-op:<tenant_id>:<resource_id>"
+    degradation: fail-closed
+    kill_switch: "enable_self_service_cloud_discovery"
+    runbook: "docs/features/self-service-provisioning/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: self-service-provisioning-iac-bridge
+    class: cross-feature
+    status: active
+    owner_feature: self-service-provisioning
+    provider_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Links cloud resources and registered clusters with Terraform workspaces and runs."
+    bridge: "src/app/bridges/self_service__iac.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "read-only:<tenant_id>:<resource_id>"
+    degradation: fail-closed
+    kill_switch: "enable_self_service_iac_bridge"
+    runbook: "docs/features/self-service-provisioning/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: infrastructure-as-code-policy-as-code
+    class: cross-feature
+    status: active
+    owner_feature: infrastructure-as-code
+    provider_feature: policy-as-code
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Evaluates TFP policy rules against Terraform plans before approval or apply."
+    bridge: "src/app/bridges/iac__policy.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "iac-policy:<tenant_id>:<plan_id>"
+    degradation: fail-closed
+    kill_switch: "enable_iac_policy_bridge"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: infrastructure-as-code-secrets-management
+    class: cross-feature
+    status: active
+    owner_feature: infrastructure-as-code
+    provider_feature: secrets-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Resolves vault:// cloud connection credentials and sensitive Terraform workspace variables."
+    bridge: "src/app/bridges/iac__secrets.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [secret]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "iac-secret:<tenant_id>:<workspace_id>"
+    degradation: fail-closed
+    kill_switch: "enable_iac_secrets_bridge"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
+  - id: infrastructure-as-code-deployment-orchestrator
+    class: cross-feature
+    status: active
+    owner_feature: infrastructure-as-code
+    provider_feature: deployment-orchestrator
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Validates app existence and active deployment references for /api/v1/apps/{appId}/infrastructure-targets."
+    bridge: "src/app/bridges/iac__apps.bridge.go"
+    adapters: [bridge]
+    trust_zone: Z0
+    data_classes_sent: [internal]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "5s", formula: M-42, source: "decision: integration-policy.yml (step.min_remaining)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "5s", formula: M-119a, source: "decision: integration-policy.yml (step.min_remaining)" }
+    idempotency: "iac-app-target:<tenant_id>:<app_id>"
+    degradation: fail-closed
+    kill_switch: "enable_iac_apps_bridge"
+    runbook: "docs/features/infrastructure-as-code/adr.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
 processes:
   - id: "deployment-orchestrator.deploy-workload"
     status: active

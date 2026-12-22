@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT STATE MACHINES (V.3 r
 
  1. Role:
     - Deterministic transition tables for OnboardingStatus, EnvironmentState, EphemeralPreview,
-      CrossEnvFlow, and Promotion lifecycles.
+    CrossEnvFlow, and Promotion lifecycles.
  2. Invariants:
     - Pure functions, zero I/O, zero inline comments below this header, <= 30 lines per function.
 */

@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/domain/machines"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
@@ -41,6 +42,11 @@ type ImageSecurityService struct {
 	inventory       ports.RuntimeInventoryRepositoryPort
 	vex             ports.DigestVEXRepositoryPort
 	quarantines     ports.DigestQuarantineRepositoryPort
+	regRepo         ports.RegistryRepositoryPort
+	ociRegistry     ports.OCIRegistryPort
+	regSecrets      ports.RegistrySecretsPort
+	regUsage        ports.RegistryUsagePort
+	regCfg          config.ImageSecurityRegistryConfig
 	trustedBuilders []string
 	repoAllowlist   []string
 	maxExceptionTTL time.Duration

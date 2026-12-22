@@ -130,6 +130,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
 		DB: db, SCMTargets: iacSCMTargets(cfg, out), Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 	})
+	wirePostBuildBridges(cfg, out)
 	finalizeRegistry(db, out)
 	return out, nil
 }
@@ -233,17 +234,24 @@ func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 }
 
 func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
 	out.RegimeModule = platformregime.BuildModule(platformregime.ModuleDeps{DB: db, Baseline: &regimeBaseline, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
-	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{
+		DB: db, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
+		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
 	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
 		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
 		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()),
 		Broker:            mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
-	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{
+		DB: db, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
+		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
 	out.HealthModule = healthchecks.BuildModule(db, cfg.Redis.Address, time.Duration(cfg.Redis.TimeoutSeconds)*time.Second)
 	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 }
@@ -264,7 +272,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		Broker:         mw.broker,
 	})
 	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
-		DB: db, K8sClient: resolveLocalKubeClientset(cfg, mw.resCfg), RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, Config: cfg, K8sClient: resolveLocalKubeClientset(cfg, mw.resCfg), RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		GCPAllowedAPIBaseURLs: cfg.GCP.AllowedAPIBaseURLs,
 		GCPCredentials:        bridges.NewSelfServiceSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		Broker:                mw.broker,
@@ -285,17 +293,20 @@ func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw shared
 		DeployHistory: bridges.NewRollbackDeployHistoryBridge(deployRunProvider(out)),
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
-		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
 		OperatorTenantID: cfg.CostAllocation.OperatorTenantID,
 	})
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 		DB: db, Config: cfg, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
 		AttestationBridge: bridges.NewEnvImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		AppEnvSecrets:     bridges.NewEnvAppSecretsBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware:    mw.rbacMW, IdempotencyMiddleware: mw.idempMW, Broker: mw.broker,
 	})
 }
 
 func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	eco := &bridges.OrchestratorEcosystemBridge{
 		Regime: out.RegimeModule.BridgeProvider(), DR: out.DRModule.BridgeProvider(), Health: out.HealthModule.BridgeProvider(),
 		Catalog: out.CatalogModule.BridgeProvider(), Environment: out.EnvironmentMgmtModule.BridgeProvider(),
@@ -311,10 +322,45 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
 		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
 		Ecosystem:    eco, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
-		StrategyPlans: bridges.NewOrchestratorStrategyPlanBridge(strategyPlanProvider(out)),
-		ImageBuilder:  resolveImageBuilder(cfg, mw.resCfg, out),
-		CIBuild:       &bridges.OrchestratorCIBuilder{Source: sourceBuildProvider(out), Cfg: cfg.Build},
+		StrategyPlans:  bridges.NewOrchestratorStrategyPlanBridge(strategyPlanProvider(out)),
+		ImageBuilder:   resolveImageBuilder(cfg, mw.resCfg, out),
+		CIBuild:        &bridges.OrchestratorCIBuilder{Source: sourceBuildProvider(out), Cfg: cfg.Build},
+		DockerRuntime:  bridges.NewOrchestratorDockerBridge(out.WorkloadModule.DockerBridgeProvider(), hop),
+		AppSource:      bridges.NewOrchestratorAppSourceBridge(sourceBuildProvider(out), cfg.Build.MaxArchiveBytes, hop),
+		RegistryLookup: bridges.NewOrchestratorRegistryLookupBridge(out.ImageSecModule.RegistryLookup(), hop),
+		AppAudit:       bridges.OrchestratorAppAuditBridge{},
 	})
+}
+
+func appCatalogProvider(out *PlatformServices) func() deploymentorchestrator.AppCatalogBridgeProvider {
+	return func() deploymentorchestrator.AppCatalogBridgeProvider {
+		if out.OrchestratorModule == nil {
+			return nil
+		}
+		return out.OrchestratorModule.AppCatalogProvider()
+	}
+}
+
+func registryUsageProvider(out *PlatformServices) func() deploymentorchestrator.RegistryUsageProvider {
+	return func() deploymentorchestrator.RegistryUsageProvider {
+		if out.OrchestratorModule == nil {
+			return nil
+		}
+		return out.OrchestratorModule.RegistryUsageProvider()
+	}
+}
+
+func wirePostBuildBridges(cfg *config.AppConfig, out *PlatformServices) {
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
+	appLookup := bridges.NewOrchestratorAppLookupBridge(appCatalogProvider(out), hop)
+	out.CatalogModule.SetAppLookupBridge(appLookup)
+	out.EnvironmentMgmtModule.SetEnvAppLookupBridge(appLookup)
+	out.ObservabilityModule.SetAppLookupBridge(appLookup)
+	out.IncidentModule.SetAppLookupBridge(appLookup)
+	out.ObservabilityModule.SetDockerMetricsBridge(bridges.NewObservabilityDockerMetricsBridge(out.WorkloadModule.DockerBridgeProvider(), hop))
+	out.ImageSecModule.SetRegistryUsageBridge(bridges.NewImageSecurityUsageBridge(registryUsageProvider(out), hop))
+	out.PolicyModule.SetTerraformPlanBridge(bridges.NewPolicyTerraformPlanBridge(out.InfrastructureAsCodeModule.PlanBridge(), hop))
+	out.InfrastructureAsCodeModule.SetPlanPolicyCheckBridge(bridges.NewIaCPolicyCheckBridge(out.PolicyModule.TFPCheckBridge(), hop))
 }
 
 func deployRunProvider(out *PlatformServices) bridges.DeployRunProviderFunc {

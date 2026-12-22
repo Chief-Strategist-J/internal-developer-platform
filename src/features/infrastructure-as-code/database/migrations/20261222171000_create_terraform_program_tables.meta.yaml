@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261222171000"
+feature: infrastructure-as-code
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: infrastructure_as_code program tables (cloud_connections through infrastructure_targets)
+    mode: access_exclusive_brief
+    note: creates Terraform/cloud-program tables with forced RLS, ON DELETE RESTRICT FKs, and secret plaintext guard
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

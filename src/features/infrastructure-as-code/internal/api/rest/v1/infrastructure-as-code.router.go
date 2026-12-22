@@ -140,13 +140,14 @@ func (r *InfrastructureAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
 		http.MethodGet: r.guard(authz.ActionRead, r.h.GetSettings()),
 		http.MethodPut: r.mutate(PathSettings, authz.ActionWrite, r.h.PutSettings()),
 	}.serve)
+	r.registerProgramRoutes(mux)
 }
 
 func (r *InfrastructureAsCodeRouter) KernelRoutes() []kernel.Route {
 	route := func(method, pattern string, h http.HandlerFunc) kernel.Route {
 		return kernel.Route{Method: method, Pattern: pattern, Handler: h}
 	}
-	return []kernel.Route{
+	base := []kernel.Route{
 		route(http.MethodGet, PathModules, r.h.Modules()), route(http.MethodGet, PathModules+"/", r.h.ModulePrice()),
 		route(http.MethodPost, PathRequestsPlan, r.h.PlanPreview()), route(http.MethodPost, PathRequests, r.h.CreateRun()),
 		route(http.MethodGet, PathRuns, r.h.ListRuns()), route(http.MethodGet, PathRuns+"/", r.h.GetRun()),
@@ -156,4 +157,5 @@ func (r *InfrastructureAsCodeRouter) KernelRoutes() []kernel.Route {
 		route(http.MethodGet, PathDrift, r.h.ListDrift()), route(http.MethodPost, PathDrift+"/", r.h.ResolveDrift()),
 		route(http.MethodGet, PathSettings, r.h.GetSettings()), route(http.MethodPut, PathSettings, r.h.PutSettings()),
 	}
+	return append(base, r.programKernelRoutes()...)
 }

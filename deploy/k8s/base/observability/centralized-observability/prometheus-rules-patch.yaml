@@ -21,3 +21,17 @@ data:
               severity: warning
             annotations:
               summary: "{{ $labels.job }} {{ $labels.pod }} is near the series cap; the whole scrape fails above it"
+          # Telemetry is dropped rather than blocking requests, so every drop must be seen (OB-73).
+          - alert: CollectorDroppingSpans
+            expr: >-
+              increase(otelcol_receiver_refused_spans[5m]) > 0
+              or increase(otelcol_processor_refused_spans[5m]) > 0
+              or increase(otelcol_processor_dropped_spans[5m]) > 0
+              or increase(otelcol_exporter_enqueue_failed_spans[5m]) > 0
+              or increase(otelcol_exporter_send_failed_spans[5m]) > 0
+              or increase(otelcol_processor_tail_sampling_sampling_trace_dropped_too_early[5m]) > 0
+            for: 2m
+            labels:
+              severity: warning
+            annotations:
+              summary: "{{ $labels.pod }} is dropping spans"

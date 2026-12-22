@@ -919,6 +919,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AppIdPath"
         - $ref: "#/components/parameters/EnvironmentNamePath"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/UserIdHeader"
+        - $ref: "#/components/parameters/ClientIdHeader"
+        - $ref: "#/components/parameters/AuditActorIdHeader"
+        - $ref: "#/components/parameters/ApiVersionHeader"
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
@@ -942,6 +947,26 @@ paths:
               $ref: "#/components/headers/Traceparent"
             ETag:
               $ref: "#/components/headers/ETag"
+        "400":
+          description: "Validation failed or invalid query, header or cursor."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1000,6 +1025,25 @@ paths:
               $ref: "#/components/headers/Traceparent"
           x-problem-codes:
             - "NOT_FOUND"
+        "415":
+          description: "Unsupported Content-Type media type."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNSUPPORTED_MEDIA_TYPE"
         "429":
           description: "Rate limited."
           content:
@@ -1061,6 +1105,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
     put:
       summary: "Replace environment variables"
       description: "Replaces the whole variable set. Secret values are write-only: they are stored in secrets-management and only a reference is kept. Keys with the reserved PLATFORM_ prefix answer 422 RULE_VIOLATED. Running workloads keep old values until redeployed (pendingRedeploy true). If-Match with the revision is required. Emits environment-management.config.variables_changed.v1 (keys only, never values). Tenant scope: the tenant comes from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH); storage isolation is Postgres row-level security, so a resource of another tenant answers 404 NOT_FOUND exactly like a missing one and lists contain only the caller tenant rows."
@@ -1074,6 +1137,11 @@ paths:
         - $ref: "#/components/parameters/EnvironmentNamePath"
         - $ref: "#/components/parameters/IfMatchRequired"
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/UserIdHeader"
+        - $ref: "#/components/parameters/ClientIdHeader"
+        - $ref: "#/components/parameters/AuditActorIdHeader"
+        - $ref: "#/components/parameters/ApiVersionHeader"
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
@@ -1123,6 +1191,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1198,6 +1267,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -1221,6 +1292,25 @@ paths:
               $ref: "#/components/headers/Traceparent"
           x-problem-codes:
             - "PRECONDITION_FAILED"
+        "415":
+          description: "Unsupported Content-Type media type."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNSUPPORTED_MEDIA_TYPE"
         "422":
           description: "Rule violated; errors[].rule names the rule."
           content:
@@ -1321,6 +1411,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/apps/{appId}/environments/{environment}/variables/{key}:
     delete:
       summary: "Delete an environment variable"
@@ -1336,6 +1445,11 @@ paths:
         - $ref: "#/components/parameters/VariableKeyPath"
         - $ref: "#/components/parameters/IfMatchRequired"
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/UserIdHeader"
+        - $ref: "#/components/parameters/ClientIdHeader"
+        - $ref: "#/components/parameters/AuditActorIdHeader"
+        - $ref: "#/components/parameters/ApiVersionHeader"
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
@@ -1379,6 +1493,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1454,6 +1569,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -1477,6 +1594,25 @@ paths:
               $ref: "#/components/headers/Traceparent"
           x-problem-codes:
             - "PRECONDITION_FAILED"
+        "415":
+          description: "Unsupported Content-Type media type."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNSUPPORTED_MEDIA_TYPE"
         "422":
           description: "Rule violated; errors[].rule names the rule."
           content:
@@ -1577,6 +1713,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/apps/{appId}/environments/{environment}/variables/rotate:
     post:
       summary: "Rotate secret environment variables"
@@ -1590,6 +1745,11 @@ paths:
         - $ref: "#/components/parameters/AppIdPath"
         - $ref: "#/components/parameters/EnvironmentNamePath"
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/UserIdHeader"
+        - $ref: "#/components/parameters/ClientIdHeader"
+        - $ref: "#/components/parameters/AuditActorIdHeader"
+        - $ref: "#/components/parameters/ApiVersionHeader"
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
@@ -1639,6 +1799,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1714,10 +1875,31 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
             - "IDEMPOTENCY_IN_PROGRESS"
+        "415":
+          description: "Unsupported Content-Type media type."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNSUPPORTED_MEDIA_TYPE"
         "422":
           description: "Rule violated; errors[].rule names the rule."
           content:
@@ -1799,6 +1981,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
   /api/v1/apps/{appId}/environments/{environment}/config:
     get:
       summary: "Get environment configuration"
@@ -1811,6 +2012,11 @@ paths:
       parameters:
         - $ref: "#/components/parameters/AppIdPath"
         - $ref: "#/components/parameters/EnvironmentNamePath"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/UserIdHeader"
+        - $ref: "#/components/parameters/ClientIdHeader"
+        - $ref: "#/components/parameters/AuditActorIdHeader"
+        - $ref: "#/components/parameters/ApiVersionHeader"
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
@@ -1834,6 +2040,26 @@ paths:
               $ref: "#/components/headers/Traceparent"
             ETag:
               $ref: "#/components/headers/ETag"
+        "400":
+          description: "Validation failed or invalid query, header or cursor."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "VALIDATION_FAILED"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -1892,6 +2118,25 @@ paths:
               $ref: "#/components/headers/Traceparent"
           x-problem-codes:
             - "NOT_FOUND"
+        "415":
+          description: "Unsupported Content-Type media type."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNSUPPORTED_MEDIA_TYPE"
         "429":
           description: "Rate limited."
           content:
@@ -1953,6 +2198,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
     patch:
       summary: "Update environment configuration"
       description: "JSON merge patch. If-Match required. Takes effect on the next deployment. Tenant scope: the tenant comes from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH); storage isolation is Postgres row-level security, so a resource of another tenant answers 404 NOT_FOUND exactly like a missing one and lists contain only the caller tenant rows."
@@ -1966,6 +2230,11 @@ paths:
         - $ref: "#/components/parameters/EnvironmentNamePath"
         - $ref: "#/components/parameters/IfMatchRequired"
         - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TenantHeader"
+        - $ref: "#/components/parameters/UserIdHeader"
+        - $ref: "#/components/parameters/ClientIdHeader"
+        - $ref: "#/components/parameters/AuditActorIdHeader"
+        - $ref: "#/components/parameters/ApiVersionHeader"
         - $ref: "#/components/parameters/Traceparent"
         - $ref: "#/components/parameters/RequestId"
         - $ref: "#/components/parameters/CorrelationId"
@@ -2015,6 +2284,7 @@ paths:
           x-problem-codes:
             - "VALIDATION_FAILED"
             - "IDEMPOTENCY_KEY_MISSING"
+            - "API_VERSION_MISMATCH"
         "401":
           description: "Not signed in."
           content:
@@ -2090,6 +2360,8 @@ paths:
               $ref: "#/components/headers/CacheControl"
             traceparent:
               $ref: "#/components/headers/Traceparent"
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "STATE_CONFLICT"
             - "DUPLICATE_RESOURCE"
@@ -2113,6 +2385,25 @@ paths:
               $ref: "#/components/headers/Traceparent"
           x-problem-codes:
             - "PRECONDITION_FAILED"
+        "415":
+          description: "Unsupported Content-Type media type."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "UNSUPPORTED_MEDIA_TYPE"
         "422":
           description: "Rule violated; errors[].rule names the rule."
           content:
@@ -2213,6 +2504,25 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+        "504":
+          description: "Request deadline exceeded before any effect started."
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+          headers:
+            X-Trace-Id:
+              $ref: "#/components/headers/XTraceId"
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            X-Correlation-Id:
+              $ref: "#/components/headers/XCorrelationId"
+            Cache-Control:
+              $ref: "#/components/headers/CacheControl"
+            traceparent:
+              $ref: "#/components/headers/Traceparent"
+          x-problem-codes:
+            - "DEADLINE_EXCEEDED"
 components:
   schemas:
     CreateEnvironmentRequest:
@@ -2365,6 +2675,7 @@ components:
       - title
       - status
       - detail
+      - instance
       - code
       - retryable
       - traceId
@@ -2405,6 +2716,7 @@ components:
           type: array
           items:
             type: object
+            additionalProperties: false
             properties:
               field:
                 type: string
@@ -2981,11 +3293,55 @@ components:
       schema:
         type: "string"
     RetryAfter:
-      description: "Seconds to wait before retrying; set on 429 and 503."
+      description: "Seconds to wait before retrying; set on 429, 503, and in-progress 409."
       schema:
         type: "integer"
         minimum: 0
   parameters:
+    TenantHeader:
+      name: "X-Tenant-Id"
+      in: "header"
+      required: false
+      description: "Tenant the caller acts for. Optional and never a source of identity; when sent it must equal the verified credential tenant, otherwise 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    UserIdHeader:
+      name: "X-User-Id"
+      in: "header"
+      required: false
+      description: "User the caller acts as. Optional and never a source of identity; when sent it must equal the verified credential user, otherwise 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    ClientIdHeader:
+      name: "X-Client-Id"
+      in: "header"
+      required: false
+      description: "Client application identifier. Optional and never a source of identity; when sent it must equal the verified credential client, otherwise 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    AuditActorIdHeader:
+      name: "X-Audit-Actor-Id"
+      in: "header"
+      required: false
+      description: "Audit actor identifier. Optional and never a source of identity; when sent it must equal the verified credential actor, otherwise 403 TENANT_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
+        maxLength: 128
+    ApiVersionHeader:
+      name: "X-Api-Version"
+      in: "header"
+      required: false
+      description: "Optional API version header; when sent it must equal the path major version, otherwise 400 API_VERSION_MISMATCH."
+      schema:
+        type: "string"
+        minLength: 1
     IdempotencyKey:
       name: "Idempotency-Key"
       in: "header"
@@ -2993,6 +3349,7 @@ components:
       description: "Client-generated key (max 128 chars) that makes the mutation safe to retry; reuse with a different body is rejected."
       schema:
         type: "string"
+        minLength: 1
         maxLength: 128
     CorrelationId:
       name: "X-Correlation-Id"

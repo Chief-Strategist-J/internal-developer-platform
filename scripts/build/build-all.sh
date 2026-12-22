@@ -24,6 +24,7 @@ build_service() {
     docker build \
         -f "${ROOT_DIR}/${dockerfile}" \
         -t "${image_name}" \
+        --build-arg "APP_BUILD_REVISION=$(git -C "${ROOT_DIR}" rev-parse HEAD)" \
         "${ROOT_DIR}"
 }
 

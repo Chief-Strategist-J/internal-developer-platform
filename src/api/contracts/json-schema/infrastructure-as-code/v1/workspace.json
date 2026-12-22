@@ -10,8 +10,6 @@
     "projectId",
     "environmentId",
     "name",
-    "templateId",
-    "templateVersion",
     "connectionId",
     "provider",
     "region",
@@ -135,6 +133,18 @@
     },
     "archivedAt": {
       "$ref": "common.json#/$defs/Timestamp"
+    },
+    "repositoryId": {
+      "type": "string",
+      "maxLength": 128
+    },
+    "ref": {
+      "type": "string",
+      "maxLength": 255
+    },
+    "workingDir": {
+      "type": "string",
+      "maxLength": 512
     }
   },
   "x-tenant-isolation": {

@@ -28,8 +28,10 @@ import (
 )
 
 type PolicyAsCodeService struct {
-	repo  ports.PolicyRepositoryPort
-	clock kernel.Clock
+	repo    ports.PolicyRepositoryPort
+	clock   kernel.Clock
+	tfpPlan ports.TerraformPlanPort
+	tfpRepo ports.TFPCheckRepositoryPort
 }
 
 func NewPolicyAsCodeService(repo ports.PolicyRepositoryPort) *PolicyAsCodeService {

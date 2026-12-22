@@ -2,7 +2,7 @@
 
 Source of truth: `src/api/contracts/openapi/<feature>/v1/openapi.yaml` (586 operations, 25 features). "Covered" for the older suites is matched by path only (method not checked); new suites are matched by method and path. Generated statically: nothing was run.
 
-Legend: `new` = suite added in `scripts/test/features/` by this change; `existing` = covered by an older suite or `scripts/check/dev-api-smoke.sh`; `backend not implemented` = Docker, Terraform, cloud-connection and Docker-application operations that the owner confirmed have no backend (no scripts written, see `docs/processes/pending-work.md` section 8).
+Legend: `new` = suite added in `scripts/test/features/` by this change; `existing` = covered by an older suite or `scripts/check/dev-api-smoke.sh`; `backend implemented; curl pending` = backend endpoints are mounted and migrated (see `docs/processes/pending-work.md`), curl scripts/runs are still pending.
 
 ## Summary
 
@@ -10,26 +10,26 @@ Legend: `new` = suite added in `scripts/test/features/` by this change; `existin
 |---|---|---|---|---|---|---|
 | automated-rollback | 10 | 10/10 | 7 | 3 | 0 | 0 |
 | autoscaling | 1 | 1/1 | 1 | 0 | 0 | 0 |
-| centralized-observability | 7 | 2/2 | 0 | 2 | 5 | 0 |
-| cost-allocation | 15 | 4/4 | 0 | 4 | 11 | 0 |
-| deployment-orchestrator | 41 | 4/4 | 3 | 1 | 37 | 0 |
+| centralized-observability | 7 | 2/7 | 0 | 2 | 0 | 5 curl pending |
+| cost-allocation | 15 | 4/15 | 0 | 4 | 0 | 11 curl pending |
+| deployment-orchestrator | 41 | 4/41 | 3 | 1 | 0 | 37 curl pending |
 | deployment-strategies | 5 | 5/5 | 4 | 1 | 0 | 0 |
 | disaster-recovery | 21 | 21/21 | 20 | 1 | 0 | 0 |
-| environment-management | 41 | 35/35 | 33 | 2 | 6 | 0 |
+| environment-management | 41 | 35/41 | 33 | 2 | 0 | 6 curl pending |
 | gitops-reconciliation | 9 | 9/9 | 9 | 0 | 0 | 0 |
 | health-checks | 2 | 2/2 | 2 | 0 | 0 | 0 |
 | identity-integration | 33 | 33/33 | 32 | 1 | 0 | 0 |
-| image-security | 20 | 12/12 | 12 | 0 | 8 | 0 |
-| incident-management | 5 | 4/4 | 0 | 4 | 1 | 0 |
-| infrastructure-as-code | 65 | 0/0 | 0 | 0 | 65 | 0 |
-| kubernetes-workload-provisioning | 123 | 87/87 | 6 | 81 | 36 | 0 |
+| image-security | 20 | 12/20 | 12 | 0 | 0 | 8 curl pending |
+| incident-management | 5 | 4/5 | 0 | 4 | 0 | 1 curl pending |
+| infrastructure-as-code | 65 | 0/65 | 0 | 0 | 0 | 65 curl pending |
+| kubernetes-workload-provisioning | 123 | 87/123 | 6 | 81 | 0 | 36 curl pending |
 | platform-audit-trail | 1 | 1/1 | 0 | 1 | 0 | 0 |
 | platform-regime | 2 | 2/2 | 2 | 0 | 0 | 0 |
-| policy-as-code | 12 | 11/11 | 11 | 0 | 1 | 0 |
+| policy-as-code | 12 | 11/12 | 11 | 0 | 0 | 1 curl pending |
 | role-based-access-control | 21 | 21/21 | 17 | 4 | 0 | 0 |
 | secrets-management | 11 | 11/11 | 6 | 5 | 0 | 0 |
-| self-service-provisioning | 50 | 7/7 | 4 | 3 | 43 | 0 |
-| service-catalog | 9 | 1/1 | 1 | 0 | 8 | 0 |
+| self-service-provisioning | 50 | 7/50 | 4 | 3 | 0 | 43 curl pending |
+| service-catalog | 9 | 1/9 | 1 | 0 | 0 | 8 curl pending |
 | service-templates | 11 | 11/11 | 0 | 11 | 0 | 0 |
 | slo-management | 12 | 12/12 | 0 | 12 | 0 | 0 |
 | source-control-integration | 61 | 61/61 | 0 | 61 | 0 | 0 |
@@ -45,7 +45,7 @@ Covered column = covered / implemented operations (total minus backend not imple
 | cluster-management | kubernetes-workload-provisioning `/cluster/*`, `/clusters/{id}/*` | CLUSTER_ID, CLUSTER_ALLOW_NODE_MUTATION |
 | source-control-integration | source-control-integration | SCM_GITHUB_TOKEN+SCM_GITHUB_REPO, SCM_GITLAB_TOKEN+SCM_GITLAB_REPO, SCM_ALLOW_REPO_WRITES |
 | slo-management, service-templates (TEMPLATE_* signed release), centralized-observability, incident-management (INCIDENT_WEBHOOK_TOKEN), secrets-management, platform-audit-trail, cost-allocation | same-named features | RBAC_BOOTSTRAP_SECRET, API_URL/API_BASE, TENANT_ID |
-| infrastructure-as-code | implemented `/api/v1/iac/*` (from `openapi/v1.yaml`) | IAC_MODULE, IAC_CLOUD |
+| infrastructure-as-code | 65 | 0/65 | 0 | 0 | 0 | 65 curl pending |
 | contract-gap-fill | rollback reasons/targets, strategies catalog, SCIM group patch, DR approve, JIT revoke, preview edge settings, GCP connection, deployment rollback | GCP_PROJECT_ID, GCP_CREDENTIAL |
 
 Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL` or `API_BASE`. Registered in `scripts/test/test.curl-api.sh`.
@@ -79,11 +79,11 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 |---|---|---|
 | GET | `/api/v1/observability/logs` | covered: centralized-observability |
 | GET | `/api/v1/observability/traces/{traceId}` | covered: centralized-observability |
-| GET | `/api/v1/apps/{appId}/health` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/metrics` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/logs` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/alerts` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/metrics` | backend not implemented |
+| GET | `/api/v1/apps/{appId}/health` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/metrics` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/logs` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/alerts` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/metrics` | backend implemented; curl pending |
 
 ### cost-allocation
 
@@ -93,17 +93,17 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | GET | `/api/v1/cost-allocation/runs/{id}` | covered: cost-allocation |
 | POST | `/api/v1/cost-allocation/runs/{id}:replay` | covered: cost-allocation |
 | POST | `/api/v1/cost-allocation/runs/{id}:publish` | covered: cost-allocation |
-| GET | `/api/v1/cloud-costs/overview` | backend not implemented |
-| GET | `/api/v1/cloud-costs/accounts` | backend not implemented |
-| GET | `/api/v1/cloud-costs/projects` | backend not implemented |
-| GET | `/api/v1/cloud-costs/resources` | backend not implemented |
-| GET | `/api/v1/cloud-costs/services` | backend not implemented |
-| GET | `/api/v1/cloud-costs/trends` | backend not implemented |
-| GET | `/api/v1/cloud-costs/forecasts` | backend not implemented |
-| GET | `/api/v1/cloud-costs/budgets` | backend not implemented |
-| POST | `/api/v1/cloud-costs/budgets` | backend not implemented |
-| PATCH | `/api/v1/cloud-costs/budgets/{budgetId}` | backend not implemented |
-| DELETE | `/api/v1/cloud-costs/budgets/{budgetId}` | backend not implemented |
+| GET | `/api/v1/cloud-costs/overview` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/accounts` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/projects` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/resources` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/services` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/trends` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/forecasts` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-costs/budgets` | backend implemented; curl pending |
+| POST | `/api/v1/cloud-costs/budgets` | backend implemented; curl pending |
+| PATCH | `/api/v1/cloud-costs/budgets/{budgetId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/cloud-costs/budgets/{budgetId}` | backend implemented; curl pending |
 
 ### deployment-orchestrator
 
@@ -111,45 +111,45 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 |---|---|---|
 | POST | `/api/v1/deployments` | covered: existing suite |
 | GET | `/api/v1/deployments` | covered: existing suite |
-| GET | `/api/v1/deployments/workloads` | backend not implemented |
+| GET | `/api/v1/deployments/workloads` | backend implemented; curl pending |
 | POST | `/api/v1/deployments/{id}/rollback` | covered: contract-gap-fill |
 | GET | `/api/v1/deployments/{id}` | covered: existing suite |
-| POST | `/api/v1/apps` | backend not implemented |
-| GET | `/api/v1/apps` | backend not implemented |
-| GET | `/api/v1/apps/{appId}` | backend not implemented |
-| PATCH | `/api/v1/apps/{appId}` | backend not implemented |
-| DELETE | `/api/v1/apps/{appId}` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/overview` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/activity` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/configuration` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/storage` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/environments` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/environments` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/builds` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/builds` | backend not implemented |
-| GET | `/api/v1/builds/{buildId}` | backend not implemented |
-| GET | `/api/v1/builds/{buildId}/logs` | backend not implemented |
-| POST | `/api/v1/builds/{buildId}/cancel` | backend not implemented |
-| POST | `/api/v1/builds/{buildId}/retry` | backend not implemented |
-| GET | `/api/v1/builds/{buildId}/artifacts` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/deployments` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/deployments` | backend not implemented |
-| GET | `/api/v1/deployments/{id}/status` | backend not implemented |
-| GET | `/api/v1/deployments/{id}/logs` | backend not implemented |
-| GET | `/api/v1/deployments/{id}/events` | backend not implemented |
-| GET | `/api/v1/deployments/{id}/diff` | backend not implemented |
-| POST | `/api/v1/deployments/{id}/cancel` | backend not implemented |
-| POST | `/api/v1/compose/projects` | backend not implemented |
-| GET | `/api/v1/compose/projects` | backend not implemented |
-| GET | `/api/v1/compose/projects/{projectId}` | backend not implemented |
-| POST | `/api/v1/compose/projects/{projectId}/deploy` | backend not implemented |
-| POST | `/api/v1/compose/projects/{projectId}/up` | backend not implemented |
-| POST | `/api/v1/compose/projects/{projectId}/down` | backend not implemented |
-| POST | `/api/v1/compose/projects/{projectId}/restart` | backend not implemented |
-| POST | `/api/v1/compose/projects/{projectId}/validate` | backend not implemented |
-| GET | `/api/v1/compose/projects/{projectId}/services` | backend not implemented |
-| GET | `/api/v1/compose/projects/{projectId}/logs` | backend not implemented |
-| GET | `/api/v1/compose/projects/{projectId}/config` | backend not implemented |
+| POST | `/api/v1/apps` | backend implemented; curl pending |
+| GET | `/api/v1/apps` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/apps/{appId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/apps/{appId}` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/overview` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/activity` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/configuration` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/storage` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/environments` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/environments` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/builds` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/builds` | backend implemented; curl pending |
+| GET | `/api/v1/builds/{buildId}` | backend implemented; curl pending |
+| GET | `/api/v1/builds/{buildId}/logs` | backend implemented; curl pending |
+| POST | `/api/v1/builds/{buildId}/cancel` | backend implemented; curl pending |
+| POST | `/api/v1/builds/{buildId}/retry` | backend implemented; curl pending |
+| GET | `/api/v1/builds/{buildId}/artifacts` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/deployments` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/deployments` | backend implemented; curl pending |
+| GET | `/api/v1/deployments/{id}/status` | backend implemented; curl pending |
+| GET | `/api/v1/deployments/{id}/logs` | backend implemented; curl pending |
+| GET | `/api/v1/deployments/{id}/events` | backend implemented; curl pending |
+| GET | `/api/v1/deployments/{id}/diff` | backend implemented; curl pending |
+| POST | `/api/v1/deployments/{id}/cancel` | backend implemented; curl pending |
+| POST | `/api/v1/compose/projects` | backend implemented; curl pending |
+| GET | `/api/v1/compose/projects` | backend implemented; curl pending |
+| GET | `/api/v1/compose/projects/{projectId}` | backend implemented; curl pending |
+| POST | `/api/v1/compose/projects/{projectId}/deploy` | backend implemented; curl pending |
+| POST | `/api/v1/compose/projects/{projectId}/up` | backend implemented; curl pending |
+| POST | `/api/v1/compose/projects/{projectId}/down` | backend implemented; curl pending |
+| POST | `/api/v1/compose/projects/{projectId}/restart` | backend implemented; curl pending |
+| POST | `/api/v1/compose/projects/{projectId}/validate` | backend implemented; curl pending |
+| GET | `/api/v1/compose/projects/{projectId}/services` | backend implemented; curl pending |
+| GET | `/api/v1/compose/projects/{projectId}/logs` | backend implemented; curl pending |
+| GET | `/api/v1/compose/projects/{projectId}/config` | backend implemented; curl pending |
 
 ### deployment-strategies
 
@@ -226,12 +226,12 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | POST | `/v1/promotions/{id}:approve` | covered: existing suite |
 | POST | `/v1/promotions/{id}:rollout` | covered: existing suite |
 | GET | `/v1/promotions/{id}` | covered: existing suite |
-| GET | `/api/v1/apps/{appId}/environments/{environment}/variables` | backend not implemented |
-| PUT | `/api/v1/apps/{appId}/environments/{environment}/variables` | backend not implemented |
-| DELETE | `/api/v1/apps/{appId}/environments/{environment}/variables/{key}` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/environments/{environment}/variables/rotate` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/environments/{environment}/config` | backend not implemented |
-| PATCH | `/api/v1/apps/{appId}/environments/{environment}/config` | backend not implemented |
+| GET | `/api/v1/apps/{appId}/environments/{environment}/variables` | backend implemented; curl pending |
+| PUT | `/api/v1/apps/{appId}/environments/{environment}/variables` | backend implemented; curl pending |
+| DELETE | `/api/v1/apps/{appId}/environments/{environment}/variables/{key}` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/environments/{environment}/variables/rotate` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/environments/{environment}/config` | backend implemented; curl pending |
+| PATCH | `/api/v1/apps/{appId}/environments/{environment}/config` | backend implemented; curl pending |
 
 ### gitops-reconciliation
 
@@ -308,14 +308,14 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | POST | `/api/v1/image-security/vex` | covered: existing suite |
 | POST | `/api/v1/image-security/quarantine` | covered: existing suite |
 | POST | `/api/v1/image-security/rescans:trigger` | covered: existing suite |
-| POST | `/api/v1/registries` | backend not implemented |
-| GET | `/api/v1/registries` | backend not implemented |
-| GET | `/api/v1/registries/{registryId}` | backend not implemented |
-| PATCH | `/api/v1/registries/{registryId}` | backend not implemented |
-| DELETE | `/api/v1/registries/{registryId}` | backend not implemented |
-| POST | `/api/v1/registries/{registryId}/test` | backend not implemented |
-| GET | `/api/v1/images` | backend not implemented |
-| GET | `/api/v1/images/{imageId}` | backend not implemented |
+| POST | `/api/v1/registries` | backend implemented; curl pending |
+| GET | `/api/v1/registries` | backend implemented; curl pending |
+| GET | `/api/v1/registries/{registryId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/registries/{registryId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/registries/{registryId}` | backend implemented; curl pending |
+| POST | `/api/v1/registries/{registryId}/test` | backend implemented; curl pending |
+| GET | `/api/v1/images` | backend implemented; curl pending |
+| GET | `/api/v1/images/{imageId}` | backend implemented; curl pending |
 
 ### incident-management
 
@@ -325,77 +325,77 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | GET | `/api/v1/incidents` | covered: incident-management |
 | POST | `/api/v1/incidents:acknowledge` | covered: incident-management |
 | POST | `/api/v1/incidents:resolve` | covered: incident-management |
-| GET | `/api/v1/apps/{appId}/incidents` | backend not implemented |
+| GET | `/api/v1/apps/{appId}/incidents` | backend implemented; curl pending |
 
 ### infrastructure-as-code
 
 | Method | Path | Status |
 |---|---|---|
-| GET | `/api/v1/iac/regions` | backend not implemented |
-| POST | `/api/v1/cloud-connections` | backend not implemented |
-| GET | `/api/v1/cloud-connections` | backend not implemented |
-| GET | `/api/v1/cloud-connections/{connectionId}` | backend not implemented |
-| PATCH | `/api/v1/cloud-connections/{connectionId}` | backend not implemented |
-| DELETE | `/api/v1/cloud-connections/{connectionId}` | backend not implemented |
-| POST | `/api/v1/cloud-connections/{connectionId}/validate` | backend not implemented |
-| GET | `/api/v1/cloud-connections/{connectionId}/identity` | backend not implemented |
-| GET | `/api/v1/cloud-connections/{connectionId}/regions` | backend not implemented |
-| GET | `/api/v1/cloud-connections/{connectionId}/quotas` | backend not implemented |
-| GET | `/api/v1/cloud-connections/{connectionId}/services` | backend not implemented |
-| GET | `/api/v1/infrastructure-templates` | backend not implemented |
-| POST | `/api/v1/infrastructure-templates` | backend not implemented |
-| GET | `/api/v1/infrastructure-templates/{templateId}` | backend not implemented |
-| PATCH | `/api/v1/infrastructure-templates/{templateId}` | backend not implemented |
-| GET | `/api/v1/infrastructure-templates/{templateId}/versions` | backend not implemented |
-| GET | `/api/v1/infrastructure-templates/{templateId}/schema` | backend not implemented |
-| POST | `/api/v1/infrastructure-templates/{templateId}/validate` | backend not implemented |
-| GET | `/api/v1/terraform-modules` | backend not implemented |
-| GET | `/api/v1/terraform-modules/{moduleId}` | backend not implemented |
-| GET | `/api/v1/terraform-modules/{moduleId}/versions` | backend not implemented |
-| POST | `/api/v1/infrastructure-projects` | backend not implemented |
-| GET | `/api/v1/infrastructure-projects` | backend not implemented |
-| GET | `/api/v1/infrastructure-projects/{projectId}` | backend not implemented |
-| PATCH | `/api/v1/infrastructure-projects/{projectId}` | backend not implemented |
-| DELETE | `/api/v1/infrastructure-projects/{projectId}` | backend not implemented |
-| GET | `/api/v1/infrastructure-projects/{projectId}/environments` | backend not implemented |
-| POST | `/api/v1/infrastructure-projects/{projectId}/environments` | backend not implemented |
-| GET | `/api/v1/infrastructure-projects/{projectId}/resources` | backend not implemented |
-| GET | `/api/v1/infrastructure-projects/{projectId}/outputs` | backend not implemented |
-| GET | `/api/v1/infrastructure-projects/{projectId}/history` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces` | backend not implemented |
-| GET | `/api/v1/terraform/workspaces` | backend not implemented |
-| GET | `/api/v1/terraform/workspaces/{workspaceId}` | backend not implemented |
-| PATCH | `/api/v1/terraform/workspaces/{workspaceId}` | backend not implemented |
-| DELETE | `/api/v1/terraform/workspaces/{workspaceId}` | backend not implemented |
-| GET | `/api/v1/terraform/workspaces/{workspaceId}/variables` | backend not implemented |
-| PUT | `/api/v1/terraform/workspaces/{workspaceId}/variables` | backend not implemented |
-| DELETE | `/api/v1/terraform/workspaces/{workspaceId}/variables/{key}` | backend not implemented |
-| GET | `/api/v1/terraform/workspaces/{workspaceId}/state` | backend not implemented |
-| GET | `/api/v1/terraform/workspaces/{workspaceId}/state/versions` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces/{workspaceId}/refresh` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces/{workspaceId}/init` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces/{workspaceId}/validate` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces/{workspaceId}/drift-detection` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces/{workspaceId}/plan` | backend not implemented |
-| POST | `/api/v1/terraform/workspaces/{workspaceId}/destroy-plan` | backend not implemented |
-| GET | `/api/v1/terraform/plans/{planId}` | backend not implemented |
-| GET | `/api/v1/terraform/plans/{planId}/changes` | backend not implemented |
-| POST | `/api/v1/terraform/plans/{planId}/approve` | backend not implemented |
-| POST | `/api/v1/terraform/plans/{planId}/reject` | backend not implemented |
-| POST | `/api/v1/terraform/plans/{planId}/apply` | backend not implemented |
-| POST | `/api/v1/terraform/plans/{planId}/destroy-apply` | backend not implemented |
-| GET | `/api/v1/terraform/runs/{runId}` | backend not implemented |
-| GET | `/api/v1/terraform/runs/{runId}/logs` | backend not implemented |
-| GET | `/api/v1/terraform/runs/{runId}/events` | backend not implemented |
-| POST | `/api/v1/terraform/runs/{runId}/cancel` | backend not implemented |
-| POST | `/api/v1/terraform/runs/{runId}/retry` | backend not implemented |
-| GET | `/api/v1/terraform/drift-reports` | backend not implemented |
-| GET | `/api/v1/terraform/drift-reports/{reportId}` | backend not implemented |
-| POST | `/api/v1/terraform/drift-reports/{reportId}/reconcile` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/infrastructure-targets` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/infrastructure-targets` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/infrastructure-targets/{targetId}` | backend not implemented |
-| DELETE | `/api/v1/apps/{appId}/infrastructure-targets/{targetId}` | backend not implemented |
+| GET | `/api/v1/iac/regions` | backend implemented; curl pending |
+| POST | `/api/v1/cloud-connections` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-connections` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-connections/{connectionId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/cloud-connections/{connectionId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/cloud-connections/{connectionId}` | backend implemented; curl pending |
+| POST | `/api/v1/cloud-connections/{connectionId}/validate` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-connections/{connectionId}/identity` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-connections/{connectionId}/regions` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-connections/{connectionId}/quotas` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-connections/{connectionId}/services` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-templates` | backend implemented; curl pending |
+| POST | `/api/v1/infrastructure-templates` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-templates/{templateId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/infrastructure-templates/{templateId}` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-templates/{templateId}/versions` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-templates/{templateId}/schema` | backend implemented; curl pending |
+| POST | `/api/v1/infrastructure-templates/{templateId}/validate` | backend implemented; curl pending |
+| GET | `/api/v1/terraform-modules` | backend implemented; curl pending |
+| GET | `/api/v1/terraform-modules/{moduleId}` | backend implemented; curl pending |
+| GET | `/api/v1/terraform-modules/{moduleId}/versions` | backend implemented; curl pending |
+| POST | `/api/v1/infrastructure-projects` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-projects` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-projects/{projectId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/infrastructure-projects/{projectId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/infrastructure-projects/{projectId}` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-projects/{projectId}/environments` | backend implemented; curl pending |
+| POST | `/api/v1/infrastructure-projects/{projectId}/environments` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-projects/{projectId}/resources` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-projects/{projectId}/outputs` | backend implemented; curl pending |
+| GET | `/api/v1/infrastructure-projects/{projectId}/history` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/workspaces` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/workspaces/{workspaceId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/terraform/workspaces/{workspaceId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/terraform/workspaces/{workspaceId}` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/workspaces/{workspaceId}/variables` | backend implemented; curl pending |
+| PUT | `/api/v1/terraform/workspaces/{workspaceId}/variables` | backend implemented; curl pending |
+| DELETE | `/api/v1/terraform/workspaces/{workspaceId}/variables/{key}` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/workspaces/{workspaceId}/state` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/workspaces/{workspaceId}/state/versions` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces/{workspaceId}/refresh` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces/{workspaceId}/init` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces/{workspaceId}/validate` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces/{workspaceId}/drift-detection` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces/{workspaceId}/plan` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/workspaces/{workspaceId}/destroy-plan` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/plans/{planId}` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/plans/{planId}/changes` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/plans/{planId}/approve` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/plans/{planId}/reject` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/plans/{planId}/apply` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/plans/{planId}/destroy-apply` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/runs/{runId}` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/runs/{runId}/logs` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/runs/{runId}/events` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/runs/{runId}/cancel` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/runs/{runId}/retry` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/drift-reports` | backend implemented; curl pending |
+| GET | `/api/v1/terraform/drift-reports/{reportId}` | backend implemented; curl pending |
+| POST | `/api/v1/terraform/drift-reports/{reportId}/reconcile` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/infrastructure-targets` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/infrastructure-targets` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/infrastructure-targets/{targetId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/apps/{appId}/infrastructure-targets/{targetId}` | backend implemented; curl pending |
 
 ### kubernetes-workload-provisioning
 
@@ -488,42 +488,42 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | GET | `/api/v1/clusters/{clusterId}/secrets` | covered: cluster-management |
 | POST | `/api/v1/clusters/{clusterId}/secrets` | covered: cluster-management |
 | GET | `/api/v1/clusters/{clusterId}/secrets/{namespace}/{name}` | covered: cluster-management |
-| POST | `/api/v1/docker/hosts` | backend not implemented |
-| GET | `/api/v1/docker/hosts` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}` | backend not implemented |
-| PATCH | `/api/v1/docker/hosts/{hostId}` | backend not implemented |
-| DELETE | `/api/v1/docker/hosts/{hostId}` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/connect` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/info` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/version` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/stats` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/events` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/containers` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/containers` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}` | backend not implemented |
-| DELETE | `/api/v1/docker/hosts/{hostId}/containers/{containerId}` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/start` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/stop` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/restart` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/kill` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/rename` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/logs` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/stats` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/top` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/inspect` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/networks` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/networks` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/networks/{networkId}` | backend not implemented |
-| DELETE | `/api/v1/docker/hosts/{hostId}/networks/{networkId}` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/networks/{networkId}/connect` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/networks/{networkId}/disconnect` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/volumes` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/volumes` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/volumes/{volumeId}` | backend not implemented |
-| DELETE | `/api/v1/docker/hosts/{hostId}/volumes/{volumeId}` | backend not implemented |
-| GET | `/api/v1/docker/hosts/{hostId}/images` | backend not implemented |
-| POST | `/api/v1/docker/hosts/{hostId}/images/pull` | backend not implemented |
-| DELETE | `/api/v1/docker/hosts/{hostId}/images/{imageId}` | backend not implemented |
+| POST | `/api/v1/docker/hosts` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}` | backend implemented; curl pending |
+| PATCH | `/api/v1/docker/hosts/{hostId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/docker/hosts/{hostId}` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/connect` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/info` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/version` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/stats` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/events` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/containers` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/containers` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/docker/hosts/{hostId}/containers/{containerId}` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/start` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/stop` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/restart` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/kill` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/rename` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/logs` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/stats` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/top` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/containers/{containerId}/inspect` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/networks` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/networks` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/networks/{networkId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/docker/hosts/{hostId}/networks/{networkId}` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/networks/{networkId}/connect` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/networks/{networkId}/disconnect` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/volumes` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/volumes` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/volumes/{volumeId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/docker/hosts/{hostId}/volumes/{volumeId}` | backend implemented; curl pending |
+| GET | `/api/v1/docker/hosts/{hostId}/images` | backend implemented; curl pending |
+| POST | `/api/v1/docker/hosts/{hostId}/images/pull` | backend implemented; curl pending |
+| DELETE | `/api/v1/docker/hosts/{hostId}/images/{imageId}` | backend implemented; curl pending |
 
 ### platform-audit-trail
 
@@ -553,7 +553,7 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | POST | `/api/v1/policies/admission/evaluate` | covered: existing suite |
 | POST | `/api/v1/policies/audit-scan` | covered: existing suite |
 | POST | `/api/v1/policies/exceptions/reconcile` | covered: existing suite |
-| POST | `/api/v1/terraform/plans/{planId}/policy-check` | backend not implemented |
+| POST | `/api/v1/terraform/plans/{planId}/policy-check` | backend implemented; curl pending |
 
 ### role-based-access-control
 
@@ -608,63 +608,63 @@ Every suite needs `curl`, `jq`, `RBAC_BOOTSTRAP_SECRET`; base URL from `API_URL`
 | GET | `/api/v1/clusters/{id}` | covered: cluster-management |
 | POST | `/api/v1/clusters/posture` | covered: existing suite |
 | GET | `/api/v1/clusters/posture` | covered: existing suite |
-| POST | `/api/v1/cloud-resources` | backend not implemented |
-| GET | `/api/v1/cloud-resources` | backend not implemented |
-| GET | `/api/v1/cloud-resources/{id}` | backend not implemented |
-| DELETE | `/api/v1/cloud-resources/{id}` | backend not implemented |
-| POST | `/api/v1/cloud-resources/reconcile` | backend not implemented |
-| GET | `/api/v1/cloud-resources/{resourceId}/relationships` | backend not implemented |
-| GET | `/api/v1/cloud-resources/{resourceId}/history` | backend not implemented |
-| GET | `/api/v1/cloud-resources/{resourceId}/tags` | backend not implemented |
-| GET | `/api/v1/cloud-resources/{resourceId}/metrics` | backend not implemented |
-| GET | `/api/v1/cloud-resources/{resourceId}/terraform` | backend not implemented |
-| POST | `/api/v1/cloud-resources/{resourceId}/refresh` | backend not implemented |
-| GET | `/api/v1/cloud-operations/{operationId}` | backend not implemented |
-| GET | `/api/v1/cloud/aws/accounts` | backend not implemented |
-| GET | `/api/v1/cloud/aws/regions` | backend not implemented |
-| GET | `/api/v1/cloud/aws/ec2/instances` | backend not implemented |
-| GET | `/api/v1/cloud/aws/ecs/clusters` | backend not implemented |
-| GET | `/api/v1/cloud/aws/eks/clusters` | backend not implemented |
-| GET | `/api/v1/cloud/aws/rds/instances` | backend not implemented |
-| GET | `/api/v1/cloud/aws/s3/buckets` | backend not implemented |
-| GET | `/api/v1/cloud/aws/ecr/repositories` | backend not implemented |
-| GET | `/api/v1/cloud/aws/vpcs` | backend not implemented |
-| GET | `/api/v1/cloud/aws/load-balancers` | backend not implemented |
-| GET | `/api/v1/cloud/aws/ec2/instances/{instanceId}` | backend not implemented |
-| GET | `/api/v1/cloud/aws/ecs/clusters/{clusterId}/services` | backend not implemented |
-| POST | `/api/v1/cloud/aws/ec2/instances/{instanceId}/start` | backend not implemented |
-| POST | `/api/v1/cloud/aws/ec2/instances/{instanceId}/stop` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/projects` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/regions` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/compute/instances` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/gke/clusters` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/cloud-run/services` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/cloud-sql/instances` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/storage/buckets` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/artifact-registry/repositories` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/networks` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/load-balancers` | backend not implemented |
-| GET | `/api/v1/cloud/gcp/compute/instances/{instanceId}` | backend not implemented |
-| POST | `/api/v1/cloud/gcp/compute/instances/{instanceId}/start` | backend not implemented |
-| POST | `/api/v1/cloud/gcp/compute/instances/{instanceId}/stop` | backend not implemented |
-| POST | `/api/v1/clusters/register-from-infrastructure` | backend not implemented |
-| GET | `/api/v1/clusters/{clusterId}/infrastructure` | backend not implemented |
-| POST | `/api/v1/clusters/{clusterId}/reconnect` | backend not implemented |
-| GET | `/api/v1/clusters/{clusterId}/connection-status` | backend not implemented |
+| POST | `/api/v1/cloud-resources` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources/{id}` | backend implemented; curl pending |
+| DELETE | `/api/v1/cloud-resources/{id}` | backend implemented; curl pending |
+| POST | `/api/v1/cloud-resources/reconcile` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources/{resourceId}/relationships` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources/{resourceId}/history` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources/{resourceId}/tags` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources/{resourceId}/metrics` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-resources/{resourceId}/terraform` | backend implemented; curl pending |
+| POST | `/api/v1/cloud-resources/{resourceId}/refresh` | backend implemented; curl pending |
+| GET | `/api/v1/cloud-operations/{operationId}` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/accounts` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/regions` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/ec2/instances` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/ecs/clusters` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/eks/clusters` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/rds/instances` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/s3/buckets` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/ecr/repositories` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/vpcs` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/load-balancers` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/ec2/instances/{instanceId}` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/aws/ecs/clusters/{clusterId}/services` | backend implemented; curl pending |
+| POST | `/api/v1/cloud/aws/ec2/instances/{instanceId}/start` | backend implemented; curl pending |
+| POST | `/api/v1/cloud/aws/ec2/instances/{instanceId}/stop` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/projects` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/regions` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/compute/instances` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/gke/clusters` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/cloud-run/services` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/cloud-sql/instances` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/storage/buckets` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/artifact-registry/repositories` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/networks` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/load-balancers` | backend implemented; curl pending |
+| GET | `/api/v1/cloud/gcp/compute/instances/{instanceId}` | backend implemented; curl pending |
+| POST | `/api/v1/cloud/gcp/compute/instances/{instanceId}/start` | backend implemented; curl pending |
+| POST | `/api/v1/cloud/gcp/compute/instances/{instanceId}/stop` | backend implemented; curl pending |
+| POST | `/api/v1/clusters/register-from-infrastructure` | backend implemented; curl pending |
+| GET | `/api/v1/clusters/{clusterId}/infrastructure` | backend implemented; curl pending |
+| POST | `/api/v1/clusters/{clusterId}/reconnect` | backend implemented; curl pending |
+| GET | `/api/v1/clusters/{clusterId}/connection-status` | backend implemented; curl pending |
 
 ### service-catalog
 
 | Method | Path | Status |
 |---|---|---|
 | POST | `/api/v1/services` | covered: existing suite |
-| GET | `/api/v1/apps/{appId}/domains` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/domains` | backend not implemented |
-| PATCH | `/api/v1/apps/{appId}/domains/{domainId}` | backend not implemented |
-| DELETE | `/api/v1/apps/{appId}/domains/{domainId}` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/domains/{domainId}/verify` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/domains/{domainId}/ssl/issue` | backend not implemented |
-| GET | `/api/v1/apps/{appId}/domains/{domainId}/ssl` | backend not implemented |
-| POST | `/api/v1/apps/{appId}/domains/{domainId}/ssl/renew` | backend not implemented |
+| GET | `/api/v1/apps/{appId}/domains` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/domains` | backend implemented; curl pending |
+| PATCH | `/api/v1/apps/{appId}/domains/{domainId}` | backend implemented; curl pending |
+| DELETE | `/api/v1/apps/{appId}/domains/{domainId}` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/domains/{domainId}/verify` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/domains/{domainId}/ssl/issue` | backend implemented; curl pending |
+| GET | `/api/v1/apps/{appId}/domains/{domainId}/ssl` | backend implemented; curl pending |
+| POST | `/api/v1/apps/{appId}/domains/{domainId}/ssl/renew` | backend implemented; curl pending |
 
 ### service-templates
 

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY HTTP IDP & WIF ADAPTERS (V.3 role 0
 
  1. Role:
     - Outbound OIDC code exchange, directory roster client, and GCP WIF token exchange
-      with deadline budgets, rate limit, bounded retries, no redirects, and 4 MiB body cap.
+    with deadline budgets, rate limit, bounded retries, no redirects, and 4 MiB body cap.
  2. Invariants:
     - Fail-closed when unconfigured or kill-switched; zero inline comments below header.
 */

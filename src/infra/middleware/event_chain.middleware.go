@@ -24,7 +24,6 @@ import (
 const (
 	eventSpecVersion = "1.0"
 	eventMajorSuffix = ".v1"
-	eventSpanName    = "middleware.event_chain"
 )
 
 var ErrEventRejected = errors.New("event rejected by the ingress chain")
@@ -46,16 +45,16 @@ func checkEnvelope(env EventEnvelope) error {
 	return nil
 }
 
-func RunEventChain(ctx context.Context, env EventEnvelope, deadline time.Duration, next func(context.Context) error) (err error) {
-	defer func() {
-		if recovered := recover(); recovered != nil {
-			err = fmt.Errorf("event handler panic: %v", recovered)
-		}
-	}()
+func RunEventChain(ctx context.Context, env EventEnvelope, deadline time.Duration, next func(context.Context) error) error {
 	ctx, cancel := context.WithTimeout(ctx, deadline)
 	defer cancel()
-	origin := map[string]string{"traceparent": env.Traceparent}
-	return instrument.LinkedRootSpan(ctx, eventSpanName, origin, func(ctx context.Context) error {
+	ctx = instrument.ExtractMap(ctx, map[string]string{"traceparent": env.Traceparent})
+	return instrument.ConsumerSpan(ctx, "process "+env.Type, func(ctx context.Context) (err error) {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				err = fmt.Errorf("event handler panic: %v", recovered)
+			}
+		}()
 		if rejected := checkEnvelope(env); rejected != nil {
 			return rejected
 		}

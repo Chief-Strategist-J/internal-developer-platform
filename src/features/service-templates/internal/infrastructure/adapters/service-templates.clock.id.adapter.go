@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SYSTEM CLOCK & UUID GENERATOR ADAPTERS
 
  1. Role:
     - Isolates time.Now() and uuid.New() behind ports.ClockPort and ports.IDGeneratorPort
-      so domain and service packages remain pure of direct wall-clock and randomness calls.
+    so domain and service packages remain pure of direct wall-clock and randomness calls.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */
