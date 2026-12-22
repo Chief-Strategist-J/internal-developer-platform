@@ -1,0 +1,24 @@
+-- migration:      20261222100000
+-- description:    restore the setting-only reaper scan policies
+-- author:         platform-core
+-- date:           2026-12-22T00:00:00Z
+-- reversible:     YES
+-- lock_impact:    LOW (policy DDL only)
+-- replica_impact: NONE (policy DDL only)
+-- compatibility:  n_minus_1
+-- contract_rev:   2.0
+-- lock_timeout:   3s
+-- recipe:         RLS
+
+SET lock_timeout = '3s';
+SET statement_timeout = '10s';
+
+DROP POLICY IF EXISTS do_runs_reaper_scan ON deployment_orchestrator.deployment_runs;
+CREATE POLICY do_runs_reaper_scan ON deployment_orchestrator.deployment_runs
+    FOR SELECT
+    USING (current_setting('app.reaper_scan', true) = 'on');
+
+DROP POLICY IF EXISTS do_process_outcome_reaper_scan ON deployment_orchestrator.process_outcome;
+CREATE POLICY do_process_outcome_reaper_scan ON deployment_orchestrator.process_outcome
+    FOR SELECT
+    USING (current_setting('app.reaper_scan', true) = 'on');

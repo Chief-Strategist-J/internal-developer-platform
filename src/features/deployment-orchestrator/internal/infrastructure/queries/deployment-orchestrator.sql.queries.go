@@ -114,7 +114,7 @@ const (
 		ORDER BY created_at DESC, id DESC
 		LIMIT 1`
 
-	EnableReaperScan = `SELECT set_config('app.reaper_scan', 'on', true)`
+	EnableReaperScan = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.reaper_scan', 'on', true)`
 
 	ListRunsAwaitingOutcome = `
 		SELECT r.id, r.tenant_id, r.service_name, r.namespace, r.environment,
