@@ -56,6 +56,8 @@ The contracts are the files in `../llm-obs-policies/rules/contracts-by-task/`; e
 - **GATE-5 Prove.** Before saying done, list each declared rule ID as `met` (file:line or test run), `not met` or `not applicable` (reason). No evidence means `not met`.
 - **GATE-6 Report.** Any `not met`, unread file or unrun check goes first in your reply.
 
+A citation of a file named `vN.N-<name>-contract.md` means the folder `<name>/`.
+
 | Code | When the request mentions | Read | Also load when |
 |---|---|---|---|
 | TASK-00 | every task | contract-harmonization/001,002 | - |

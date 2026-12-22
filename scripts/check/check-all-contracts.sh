@@ -328,6 +328,16 @@ for f in sorted(glob.glob("src/**/*.go", recursive=True)):
         else:
             depth += code.count("{") - code.count("}")
 
+# No new fakes: only the types already listed in the baseline may exist, and the list only shrinks.
+fake_type = re.compile(r"^type\s+(\w*(?:[Ff]ake|[Mm]ock|[Ss]tub|[Ii]n[Mm]emory)\w*)", re.MULTILINE)
+with open("scripts/check/test-fakes-baseline.txt", encoding="utf-8") as fh:
+    allowed_fakes = set(fh.read().split("\n"))
+for path in sorted(glob.glob("src/**/*.go", recursive=True)):
+    with open(path, encoding="utf-8") as fh:
+        for name in fake_type.findall(fh.read()):
+            if f"{path} {name}" not in allowed_fakes:
+                violations.append(f"NO-FAKES: {path} declares {name}; use the real system")
+
 if violations:
     print(f"check-all-contracts FAILED ({len(violations)} violation(s)):", file=sys.stderr)
     for v in violations:
