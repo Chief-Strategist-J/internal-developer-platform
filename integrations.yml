@@ -21,7 +21,7 @@ integrations:
     direction: outbound
     channel: share
     port: "cost-allocation.billing-export.port"
-    adapters: [fake]
+    adapters: []
     trust_zone: Z2
     data_classes_sent: [internal]
     data_region: null
@@ -201,7 +201,7 @@ integrations:
     ask_justification: "Canary rollout must abort immediately before shifting production traffic if DR workload fencing is active (Invariant P0-12)."
     port: "deployment-strategies.dr.port"
     bridge: "src/app/bridges/deployment__dr.bridge.go"
-    adapters: [bridge, fake]
+    adapters: [bridge]
     trust_zone: Z0
     data_classes_sent: [internal]
     data_region: "in-process"
@@ -242,7 +242,7 @@ integrations:
     direction: outbound
     channel: reconcile
     port: "deployment-strategies.orchestrator.port"
-    adapters: [argo-rollouts, fake]
+    adapters: [argo-rollouts]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -301,7 +301,7 @@ integrations:
     direction: outbound
     channel: reconcile
     port: "deployment-strategies.traffic.port"
-    adapters: [mesh, fake]
+    adapters: [mesh]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -361,7 +361,7 @@ integrations:
     channel: ask
     ask_justification: "Metric gate must evaluate error rate and latency SLOs at each canary step before promoting traffic (Invariant P0-04)."
     port: "deployment-strategies.analysis.port"
-    adapters: [prometheus, fake]
+    adapters: [prometheus]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -1705,7 +1705,7 @@ integrations:
     direction: outbound
     channel: reconcile
     port: "automated-rollback.rollout.port"
-    adapters: [argo-rollouts, fake]
+    adapters: [argo-rollouts]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -1747,7 +1747,7 @@ integrations:
     direction: outbound
     channel: reconcile
     port: "automated-rollback.gitops.port"
-    adapters: [argocd, fake]
+    adapters: [argocd]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -1787,7 +1787,7 @@ integrations:
     channel: ask
     ask_justification: "Live canary abort must immediately open a signed revert PR so Git matches running stable revision (RB-04, D-RB-REVERT)."
     port: "automated-rollback.git-revert.port"
-    adapters: [github, gitlab, fake]
+    adapters: [github, gitlab]
     trust_zone: Z2
     data_classes_sent: [internal]
     data_region: "global-saas"
@@ -1822,7 +1822,7 @@ integrations:
     channel: ask
     ask_justification: "Canary supervision and pre-scale-down drain verification require live canary-vs-stable error/latency/request-rate queries (RB-01, RB-03, RB-07)."
     port: "automated-rollback.signals.port"
-    adapters: [prometheus, fake]
+    adapters: [prometheus]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -1893,7 +1893,7 @@ integrations:
     channel: ask
     ask_justification: "Authorizes automated-rollback HTTP endpoints, post-promotion rollbacks, and human breaker resets via RBAC middleware."
     port: "authz.Authorizer"
-    adapters: [bridge, fake]
+    adapters: [bridge]
     trust_zone: Z0
     data_classes_sent: [internal]
     data_region: "in-process"
@@ -1921,7 +1921,7 @@ integrations:
     direction: outbound
     channel: share
     port: "automated-rollback.forensic-store.port"
-    adapters: [s3, gcs, fake]
+    adapters: [s3, gcs]
     trust_zone: Z1
     data_classes_sent: [personal]
     data_region: "declared by rollback.forensics.endpoint (unset: fail-closed)"
@@ -1951,7 +1951,7 @@ integrations:
     channel: ask
     ask_justification: "Forensic capture needs recent traces from Tempo and a CPU or heap profile read from one canary pod at abort time; neither can be projected ahead of the abort (RB-10)."
     port: "automated-rollback.forensic-telemetry.port"
-    adapters: [tempo-pprof, fake]
+    adapters: [tempo-pprof]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -1981,7 +1981,7 @@ integrations:
     channel: ask
     ask_justification: "Disabling a feature flag during an abort is an immediate action whose outcome is needed before the abort continues to scale-down (D-RB-FLAGS)."
     port: "automated-rollback.feature-flags.port"
-    adapters: [fail-closed, fake]
+    adapters: [fail-closed]
     trust_zone: Z1
     data_classes_sent: [internal]
     data_region: "cluster-local"
@@ -2013,7 +2013,7 @@ integrations:
     ask_justification: "Deployment orchestrator must reject deployments of rolled-back SHAs (RB-05) or services with an OPEN repeat-rollback breaker (RB-06)."
     port: "deployment-orchestrator.rollback-guard.port"
     bridge: "src/app/bridges/orchestrator__rollback.bridge.go"
-    adapters: [bridge, fake]
+    adapters: [bridge]
     trust_zone: Z0
     data_classes_sent: [internal]
     data_region: "in-process"
@@ -2210,7 +2210,7 @@ integrations:
     channel: ask
     ask_justification: "A plan cannot pass the cost gate without the current price of what it is about to create (D-COST-GATE)."
     port: "infrastructure-as-code.pricing.port"
-    adapters: [gcp-billing-catalog, aws-price-list, catalog, fake]
+    adapters: [gcp-billing-catalog, aws-price-list, catalog]
     trust_zone: Z2
     data_classes_sent: [internal]
     identity: "gcp: workload identity; aws: STS web identity"
@@ -2245,7 +2245,7 @@ integrations:
     channel: ask
     ask_justification: "The user picks a region from what the cloud account offers right now."
     port: "infrastructure-as-code.regions.port"
-    adapters: [gcp-compute, aws-account, fake]
+    adapters: [gcp-compute, aws-account]
     trust_zone: Z2
     data_classes_sent: [internal]
     identity: "gcp: workload identity; aws: STS web identity"
@@ -2278,7 +2278,7 @@ integrations:
     direction: outbound
     channel: reconcile
     port: "infrastructure-as-code.state.port"
-    adapters: [gcs, s3, fake]
+    adapters: [gcs, s3]
     trust_zone: Z1
     data_classes_sent: [internal]
     identity: "gcp: workload identity; aws: STS web identity (session capped by iac.aws_session_max_seconds)"
@@ -2310,7 +2310,7 @@ integrations:
     direction: outbound
     channel: reconcile
     port: "infrastructure-as-code.scm.port"
-    adapters: [github, gitlab, fake]
+    adapters: [github, gitlab]
     trust_zone: Z2
     data_classes_sent: [internal]
     identity: "bot token for the configured repository only"
@@ -2344,7 +2344,7 @@ integrations:
     channel: ask
     ask_justification: "The run cannot advance without the plan, apply or verification result."
     port: "infrastructure-as-code.engine.port"
-    adapters: [runner-http, fake]
+    adapters: [runner-http]
     trust_zone: Z1
     data_classes_sent: [internal]
     identity: "workload:idp-iac-runner-client"

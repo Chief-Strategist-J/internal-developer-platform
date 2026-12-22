@@ -131,6 +131,8 @@ if integ_doc is not None:
             if chn not in VALID_CHANNELS:
                 violations.append(f"I-00: integrations.yml {eid} invalid channel '{chn}'")
             validate_param_block(f"integrations.yml {eid}", entry.get("parameters"))
+            if any(re.search(r"(?i)fake|mock|stub|in-?memory", str(a)) for a in entry.get("adapters") or []):
+                violations.append(f"NO-FAKES: integrations.yml {eid} registers a fake adapter")
             deg = entry.get("degradation")
             if deg not in VALID_DEGRADATIONS:
                 violations.append(f"H-104: integrations.yml {eid} invalid degradation '{deg}'")
