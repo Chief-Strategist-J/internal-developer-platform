@@ -90,7 +90,7 @@ func TestAutomatedRollback_EndToEndGoldenSpanTreeAndOriginError(t *testing.T) {
 			expected[sp.Name()] = true
 			hasFile, hasLine := false, false
 			for _, a := range sp.Attributes() {
-				if a.Key == "code.file.path" && strings.HasPrefix(a.Value.AsString(), "internal-developer-platform/") {
+				if a.Key == "code.file.path" && strings.HasPrefix(a.Value.AsString(), "src/") {
 					hasFile = true
 				}
 				if a.Key == "code.line.number" && a.Value.AsInt64() > 0 {
