@@ -45,12 +45,19 @@ All coding agents (Claude, Gemini, Codex, Copilot) MUST enforce these rules befo
 - Never write in-memory, fake, stub or mock adapters or repositories in production code. Adapters talk to the real backing system (Postgres, NATS, Kubernetes, Docker, cloud APIs). If one already exists, delete it first. No fakes anywhere, tests included: every test uses the real database, broker and APIs.
 - Contract order when rules conflict: integration, then data, then API, then domain. The harmonization contract settles any conflict between them.
 
+## Trigger: `deploy agent`
+
+Whenever the user says `"deploy agent"`, OR whenever you internally spawn, invoke, or delegate work to any subagent or swarm worker in any repository:
+1. **Mandatory Read Gate:** Read `../llm-obs-policies/rules/contracts/agent-contract/v1.0-decomposition-contract/v1.0-decomposition-contract.md` and `v1.0-part-ix-multi-agent-delegation-and-handoff.md` before invoking any subagent or swarm worker.
+2. **Decompose First:** Break the task into explicit sub-problems with typed interfaces, dependency order, and verification criteria per `v1.0-part-iv-interfaces-between-sub-problems.md` and `v1.0-part-vi-solving-and-verifying-each-piece.md` before calling `invoke_subagent` or `swarm`.
+3. **Attest:** State the decomposition graph and handoff contracts before spawning agents.
+
 ## Contracts by task
 
 The contracts are the files in `../llm-obs-policies/rules/contracts/contracts-by-task/`; edit the part that holds the rule. Run these gates before any change. A word such as "api" selects its TASK code; do not wait to be told which files apply.
 
 - **GATE-1 Match.** Compare the request with the triggers below. Take every TASK code that matches, and check its "also load when" condition. TASK-13 applies before you say work is done. If nothing matches, ask.
-- **GATE-2 Read.** Take the TASK-00 files and every file of each matched task (`api/001` means `api/001-*.md`, `api/*` means the whole folder) and read them as `llm-obs-policies/rules/contracts/contracts-by-task/TASKS.md` says: every heading and rule line, and in full every section that holds a rule that applies or might apply. For TASK-14 read the files in full. A summary does not count, and a matched line without its section does not count.
+- **GATE-2 Read.** Take the TASK-00 files and every file of each matched task (`api/001` means `api/001-*.md`, `api/*` means the whole folder) and read them as `../llm-obs-policies/rules/contracts/contracts-by-task/TASKS.md` says: every heading and rule line, and in full every section that holds a rule that applies or might apply. For `TASK-03` endpoints, see also `../llm-obs-policies/rules/contracts/contracts-by-task/build-api-endpoint.md` (checklist only; if it differs from a cited rule, the rule wins). For TASK-14 read the files in full. A summary does not count, and a matched line without its section does not count.
 - **GATE-3 Declare.** Before editing, state the TASK codes, the file codes read, and the rule IDs and inline codes (such as `[API-001.01]`) that apply to this change. An inline code labels a line that uses must, never, forbidden or required; obey it where it states a rule. Codes are permanent: a new rule takes the next free number in its file.
 - **GATE-4 Obey.** Every MUST and MUST NOT applies. If two rules disagree, contract-harmonization wins; if it does not settle it, stop and ask. Never invent a value: ask.
 - **GATE-5 Prove.** Before saying done, list each declared rule ID as `met` (file:line or test run), `not met` or `not applicable` (reason). No evidence means `not met`.
