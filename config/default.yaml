@@ -869,7 +869,7 @@ source_control_integration:
       endpoints: {}
 
 centralized_observability:
-  enable_centralized_observability: false # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
+  enable_centralized_observability: true # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
   loki_url: "" # env LOKI_URL, required when enabled
   tempo_url: "" # env TEMPO_URL, required when enabled
   prometheus_url: "" # env PROMETHEUS_URL, optional unless prometheus metrics/alerts queried
@@ -878,15 +878,15 @@ centralized_observability:
   default_app_log_limit: 200 # source: OpenAPI getAppLogs fetch window cap
   request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request (15s); the caller deadline still wins when shorter
   max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147, 4 MiB)
-  # needs-owner-input: no owner-sourced value exists for the keys below. Left unset (0) on purpose; the feature refuses to start enabled until they are declared with a source in integrations.yml.
-  default_lookback_seconds: 0
-  max_lookback_seconds: 0
-  max_search_length: 0
-  max_service_length: 0
-  max_spans: 0
-  max_attributes_per_span: 0
-  max_attribute_value_bytes: 0
-  max_bottlenecks: 0
+  # source: owner approval 2026-12-23.
+  default_lookback_seconds: 3600
+  max_lookback_seconds: 604800
+  max_search_length: 256
+  max_service_length: 253
+  max_spans: 5000
+  max_attributes_per_span: 64
+  max_attribute_value_bytes: 4096
+  max_bottlenecks: 10
 
 # Saved copies of slow external reads (cluster workloads, repository lists).
 snapshot:

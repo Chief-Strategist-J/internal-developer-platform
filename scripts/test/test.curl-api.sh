@@ -31,6 +31,8 @@ export RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-real-curl-bootstrap-secre
 export GITOPS_WEBHOOK_SECRET="${GITOPS_WEBHOOK_SECRET:-real-curl-gitops-webhook-secret}"
 export APP_ENV="${APP_ENV:-development}"
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
+export LOKI_URL="${LOKI_URL:-http://127.0.0.1:${LOCAL_LOKI_PORT:-3100}}"
+export TEMPO_URL="${TEMPO_URL:-http://127.0.0.1:${LOCAL_TEMPO_PORT:-3200}}"
 export KUBECONFIG="${KUBECONFIG:-$HOME/.kube/config}"
 
 CALLER_DATABASE_URL="${DATABASE_URL:-}"

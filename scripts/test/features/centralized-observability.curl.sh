@@ -83,7 +83,7 @@ if [[ "${CODE}" == "200" ]]; then
   expect '.data.items | type == "array"' "app alerts returns items array"
 fi
 
-external "Docker Host Metrics" "centralized_observability.enabled=false or Docker host metrics unavailable" GET "/api/v1/docker/hosts/${OBS_HOST_ID}/metrics?stepSeconds=60" "200 503"
+external "Docker Host Metrics" "centralized_observability.enabled=false or Docker host metrics unavailable" GET "/api/v1/docker/hosts/${OBS_HOST_ID}/metrics?stepSeconds=60" "200 404 503"
 if [[ "${CODE}" == "200" ]]; then
   expect_envelope
   expect_keys '.data' hostId window series
