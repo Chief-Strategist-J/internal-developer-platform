@@ -960,6 +960,9 @@ data:
 
     image_security:
       scanner_mode: "self-hosted"
+      enforcement: "report" # owner decision 2026-12-23: scan and warn, never stop a deployment; "block" refuses failing images
+      trivy_binary: "/usr/local/bin/trivy" # env IMAGE_SECURITY_TRIVY_BINARY, scripts/run/dev.sh sets it
+      self_hosted_scanner_url: "http://trivy-scanner.dev.svc:4954" # Trivy server, env IMAGE_SECURITY_SCANNER_URL
       scanner_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
       scan_max_age_hours: 24 # decision: daily image rescan SLA
       exception_max_ttl_days: 30 # decision: integration-policy.yml policy.waiver.max_duration

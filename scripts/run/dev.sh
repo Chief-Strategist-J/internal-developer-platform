@@ -428,11 +428,38 @@ prepare_local_dependencies() {
     local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 0 "${PROBE_HTTP}"
     export TEMPO_URL="http://127.0.0.1:${tempo_port}"
   fi
+  prepare_image_scanner
   if [[ -z "${ARGOCD_SERVER_URL:-}" ]] && tool_wanted argocd && local_dependency "ArgoCD" "${ARGOCD_NAMESPACE}" "argocd-server" "${argocd_port}" 80 0 "${PROBE_HTTP}" && port_listening "${argocd_port}"; then
     export ARGOCD_SERVER_URL="http://127.0.0.1:${argocd_port}"
   fi
   if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
     export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+  fi
+}
+
+# Image checks use the Trivy server in the cluster; the client is copied from that server's own image.
+prepare_image_scanner() {
+  local port="${LOCAL_TRIVY_PORT:-4954}" bin="${IMAGE_SECURITY_TRIVY_BINARY:-}" image cid
+  if [[ -z "${bin}" ]]; then
+    bin="$(command -v trivy || echo "${HOME}/.local/bin/trivy")"
+  fi
+  if [[ ! -x "${bin}" ]]; then
+    image="$(kubectl -n "${NAMESPACE}" get deploy trivy-scanner -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+    if [[ -z "${image}" ]]; then
+      echo "[WARN] No Trivy server in the cluster: images are not scanned." >&2
+      return 0
+    fi
+    log_info "Installing the Trivy client from ${image} to ${bin}..."
+    mkdir -p "$(dirname "${bin}")"
+    cid="$(docker create "${image}")"
+    docker cp "${cid}:/usr/local/bin/trivy" - | tar -xO >"${bin}.tmp"
+    docker rm "${cid}" >/dev/null
+    chmod +x "${bin}.tmp" && mv "${bin}.tmp" "${bin}"
+  fi
+  export IMAGE_SECURITY_TRIVY_BINARY="${bin}"
+  if [[ -z "${IMAGE_SECURITY_SCANNER_URL:-}" ]]; then
+    local_dependency "Trivy" "${NAMESPACE}" "trivy-scanner" "${port}" 4954 0 "${PROBE_HTTP}"
+    export IMAGE_SECURITY_SCANNER_URL="http://127.0.0.1:${port}"
   fi
 }
 

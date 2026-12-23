@@ -810,7 +810,11 @@ func executeDeployHTTP(client *http.Client, req *http.Request) (deployRun, error
 		return deployRun{}, fmt.Errorf("decode deploy response (%d): %s", resp.StatusCode, string(raw))
 	}
 	if resp.StatusCode >= 300 || !parsed.Success {
-		return parsed.Data, fmt.Errorf("deployment failed (%d): %s", resp.StatusCode, parsed.Error)
+		reason := parsed.Error
+		if reason == "" {
+			reason = string(raw)
+		}
+		return parsed.Data, fmt.Errorf("deployment failed (%d): %s", resp.StatusCode, reason)
 	}
 	return parsed.Data, nil
 }

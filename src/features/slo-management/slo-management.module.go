@@ -71,6 +71,9 @@ func (a *budgetGateBridgeAdapter) CheckDeploymentBudgetGate(ctx context.Context,
 		if stderrors.As(err, &domErr) && domErr.Kind == contracts.DomainErrForbidden {
 			return out, nil
 		}
+		if domErr != nil && domErr.Kind == contracts.DomainErrNotFound {
+			return BudgetGateDecision{Allowed: true, ReasonCode: "SLO-NOT-DEFINED", Reason: "no SLO is defined for this service"}, nil
+		}
 		return out, err
 	}
 	return out, nil

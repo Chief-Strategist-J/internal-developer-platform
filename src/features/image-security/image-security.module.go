@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	infradb "internal-developer-platform/src/infra/db"
+	"log/slog"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -50,6 +51,7 @@ type ModuleDeps struct {
 }
 
 type ImageSecurityModule struct {
+	reportOnly bool
 	svc        *service.ImageSecurityService
 	router     *restv1.ImageSecurityRouter
 	routes     []kernel.Route
@@ -78,7 +80,8 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	}
 	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: resolveScanMaxAge(deps),
 		exclusive: infradb.NewExclusive(deps.DB, "image-security.runtime-inventory-rescan")}
-	return &ImageSecurityModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc}}
+	reportOnly := deps.Config != nil && deps.Config.ImageSecurity.Enforcement == enforcementReport
+	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc}}
 }
 
 func resolveScannerTimeout(deps ModuleDeps) time.Duration {
@@ -104,6 +107,9 @@ func resolveScannerPair(deps ModuleDeps, timeout time.Duration) (ports.ImageSecu
 		}
 	}
 	scanner, verifier := deps.Scanner, deps.Verifier
+	if scanner == nil && deps.Config != nil && deps.Config.ImageSecurity.TrivyBinary != "" {
+		scanner = adapters.NewTrivyScannerAdapter(deps.Config.ImageSecurity.TrivyBinary, scannerURL, timeout)
+	}
 	if scanner == nil {
 		httpAdapter := adapters.NewHTTPScannerAdapter(scannerURL, timeout)
 		scanner = httpAdapter
@@ -249,7 +255,7 @@ func (m *ImageSecurityModule) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (m *ImageSecurityModule) BridgeProvider() ImageSecurityBridgeProvider {
-	return &imageSecurityBridgeProvider{svc: m.svc}
+	return &imageSecurityBridgeProvider{svc: m.svc, reportOnly: m.reportOnly}
 }
 
 func (m *ImageSecurityModule) RegistryLookup() RegistryLookupProvider {
@@ -309,8 +315,11 @@ func (r *registryLookupBridge) GetRegistrySummary(ctx context.Context, tenantID,
 	return RegistrySummary{ID: reg.ID, Name: reg.Name, URL: reg.URL, Status: string(reg.Status)}, nil
 }
 
+const enforcementReport = "report"
+
 type imageSecurityBridgeProvider struct {
-	svc *service.ImageSecurityService
+	svc        *service.ImageSecurityService
+	reportOnly bool
 }
 
 func (p *imageSecurityBridgeProvider) AssessWorkloadImage(ctx context.Context, req AdmissionCheckRequest) (AdmissionCheckResult, error) {
@@ -320,6 +329,9 @@ func (p *imageSecurityBridgeProvider) AssessWorkloadImage(ctx context.Context, r
 		ImageRepository: req.ImageRepository,
 		ImageDigest:     req.ImageDigest,
 	})
+	if p.reportOnly && (err != nil || !verdict.Admitted) {
+		verdict, err = reportOnlyVerdict(ctx, req, verdict, err), nil
+	}
 	return AdmissionCheckResult{
 		Admitted:    verdict.Admitted,
 		ScanStatus:  string(verdict.ScanStatus),
@@ -327,6 +339,16 @@ func (p *imageSecurityBridgeProvider) AssessWorkloadImage(ctx context.Context, r
 		Violations:  verdict.SlotViolations,
 		Findings:    toAdmissionFindings(verdict.Findings),
 	}, err
+}
+
+func reportOnlyVerdict(ctx context.Context, req AdmissionCheckRequest, verdict contracts.ImageAdmissionVerdict, cause error) contracts.ImageAdmissionVerdict {
+	reason := verdict.BlockReason
+	if cause != nil && reason == "" {
+		reason = cause.Error()
+	}
+	slog.WarnContext(ctx, "image admitted in report-only mode", "repository", req.ImageRepository, "digest", req.ImageDigest, "reason", reason)
+	verdict.Admitted, verdict.BlockReason = true, reason
+	return verdict
 }
 
 func toAdmissionFindings(in []contracts.AdmissionFinding) []AdmissionFinding {

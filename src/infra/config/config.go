@@ -335,6 +335,8 @@ type IdentityConfig struct {
 type ImageSecurityConfig struct {
 	ScannerMode             string                      `yaml:"scanner_mode"`
 	SelfHostedScannerURL    string                      `yaml:"self_hosted_scanner_url"`
+	TrivyBinary             string                      `yaml:"trivy_binary"`
+	Enforcement             string                      `yaml:"enforcement"`
 	GCPProjectID            string                      `yaml:"gcp_project_id"`
 	GCPContainerAnalysisURL string                      `yaml:"gcp_container_analysis_url"`
 	GCPBearerToken          string                      `yaml:"gcp_bearer_token"`
@@ -1013,6 +1015,9 @@ func applySecurityEnvOverrides(cfg *AppConfig) {
 		{"SOURCE_CONTROL_TENANT_ALLOWED_HOSTS", &cfg.SourceControl.TenantAllowedHosts},
 		{"SOURCE_CONTROL_LEGACY_TENANT_ID", &cfg.SourceControl.LegacyImportTenantID},
 		{"SOURCE_CONTROL_PUBLIC_BASE_URL", &cfg.SourceControl.PublicBaseURL},
+		{"IMAGE_SECURITY_SCANNER_URL", &cfg.ImageSecurity.SelfHostedScannerURL},
+		{"IMAGE_SECURITY_TRIVY_BINARY", &cfg.ImageSecurity.TrivyBinary},
+		{"IMAGE_SECURITY_ENFORCEMENT", &cfg.ImageSecurity.Enforcement},
 		{"SOURCE_CONTROL_LOCAL_WORKSPACE_ROOT", &cfg.SourceControl.LocalWorkspaceRoot},
 	})
 }
