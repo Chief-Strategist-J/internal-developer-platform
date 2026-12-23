@@ -87,7 +87,7 @@ ADMIN_TOKEN=$(curl --noproxy '*' -s -X POST "http://127.0.0.1:${CLI_PORT}/api/v1
 export ADMIN_TOKEN
 
 # shellcheck disable=SC1091
-source "${SCRIPT_DIR}/../lib/autoscaling.curl.sh"
+source "${SCRIPT_DIR}/lib/autoscaling.curl.sh"
 run_autoscaling_checks
 
 if [[ ${RUN_ARGOCD} -eq 1 ]]; then

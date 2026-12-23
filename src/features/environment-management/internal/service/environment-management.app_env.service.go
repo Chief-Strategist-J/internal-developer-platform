@@ -253,10 +253,10 @@ func generateRotatedSecret(spec *contracts.SecretGenSpec, params contracts.AppEn
 		length = params.SecretGenMaxLen
 	}
 	const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
-	out := make([]byte, length)
-	for i := range out {
+	var out []byte
+	for len(out) < length {
 		n, _ := rand.Int(rand.Reader, big.NewInt(int64(len(alpha))))
-		out[i] = alpha[n.Int64()]
+		out = append(out, alpha[n.Int64()])
 	}
 	return string(out)
 }
