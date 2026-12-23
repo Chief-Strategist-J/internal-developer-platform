@@ -17,6 +17,7 @@ import (
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (s *IncidentService) ProcessInbox(ctx context.Context) error {
@@ -31,9 +32,18 @@ func (s *IncidentService) ProcessInbox(ctx context.Context) error {
 		}
 		var failed []error
 		for _, d := range pending {
-			failed = append(failed, s.processOne(ctx, d))
+			failed = append(failed, itemSpan(ctx, contracts.SpanDeliveryItem, func(ctx context.Context) error {
+				return s.processOne(ctx, d)
+			}))
 		}
 		return stderrors.Join(failed...)
+	})
+}
+
+func itemSpan(ctx context.Context, name string, fn func(context.Context) error) error {
+	return instrument.Span(ctx, name, func(ctx context.Context) error {
+		err := fn(ctx)
+		return instrument.Originate(contracts.ErrorType(err), err)
 	})
 }
 

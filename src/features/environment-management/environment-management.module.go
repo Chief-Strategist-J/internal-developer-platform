@@ -96,11 +96,19 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	}
 	configureAppEnvService(deps, regSvc, regRepo)
 	regSvc.SetEdgeSettingsStore(edgeStore)
-	sink := adapters.OutboxSink{Alerts: cp, Rows: regRepo}
+	sink := adapters.OutboxSink{Rows: regRepo}
+	if hasAlertDestination(deps) {
+		sink.Alerts = cp
+	}
 	if deps.Broker != nil {
 		sink.Broker = deps.Broker
 	}
 	return assembleEnvironmentModule(deps, svc, regSvc, settings, sink), nil
+}
+
+// Without a CI runner URL every alert fails closed, which would leave outbox rows unpublished forever.
+func hasAlertDestination(deps ModuleDeps) bool {
+	return deps.ControlPlane != nil || (deps.Config != nil && !hasEmptyString(deps.Config.EnvironmentManagement.CIRunnerBaseURL))
 }
 
 func configureAppEnvService(deps ModuleDeps, regSvc *service.EnvironmentRegistryService, regRepo ports.EnvironmentRegistryRepositoryPort) {

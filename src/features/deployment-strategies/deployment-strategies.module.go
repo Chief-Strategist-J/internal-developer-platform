@@ -209,7 +209,7 @@ type planLookupProvider struct {
 func (p *planLookupProvider) GetPlanSummary(ctx context.Context, tenantID, planID string) (PlanSummary, bool, error) {
 	plan, err := p.svc.GetPlan(ctx, tenantID, planID)
 	if err != nil {
-		if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode == http.StatusNotFound {
+		if appErr, ok := errors.AsApplicationError(err); ok && appErr.StatusCode == http.StatusNotFound {
 			return PlanSummary{}, false, nil
 		}
 		return PlanSummary{}, false, err

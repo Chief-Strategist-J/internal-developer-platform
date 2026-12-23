@@ -92,24 +92,26 @@ func (s *DeploymentOrchestratorService) WithInventory(inventory ports.WorkloadIn
 }
 
 func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
-	if s.inventory == nil && s.dockerRuntime == nil {
-		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("workload inventory is disabled")
-	}
-	var out contracts.WorkloadInventory
-	if s.inventory != nil {
-		k8sInv, err := s.inventory.ListWorkloads(ctx, tenantID)
-		if err != nil && s.dockerRuntime == nil {
-			return contracts.WorkloadInventory{}, err
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_workloads.service", func(ctx context.Context) (contracts.WorkloadInventory, error) {
+		if s.inventory == nil && s.dockerRuntime == nil {
+			return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("workload inventory is disabled")
 		}
-		out = k8sInv
-	}
-	if s.dockerRuntime != nil {
-		out.Workloads = appendDockerWorkloads(ctx, s.dockerRuntime, tenantID, out.Workloads)
-	}
-	if out.ScannedAt.IsZero() {
-		out.ScannedAt = time.Now().UTC()
-	}
-	return out, nil
+		var out contracts.WorkloadInventory
+		if s.inventory != nil {
+			k8sInv, err := s.inventory.ListWorkloads(ctx, tenantID)
+			if err != nil && s.dockerRuntime == nil {
+				return contracts.WorkloadInventory{}, err
+			}
+			out = k8sInv
+		}
+		if s.dockerRuntime != nil {
+			out.Workloads = appendDockerWorkloads(ctx, s.dockerRuntime, tenantID, out.Workloads)
+		}
+		if out.ScannedAt.IsZero() {
+			out.ScannedAt = time.Now().UTC()
+		}
+		return out, nil
+	})
 }
 
 func appendDockerWorkloads(ctx context.Context, dr ports.DockerRuntimePort, tenantID string, base []contracts.Workload) []contracts.Workload {
@@ -348,24 +350,28 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {
-	if strings.TrimSpace(tenantID) == "" {
-		return nil, sharedErrors.NewValidationError("tenant_id is required")
-	}
-	run, err := s.repo.GetRunByID(ctx, tenantID, runID)
-	if err != nil {
-		return nil, err
-	}
-	if run == nil {
-		return nil, sharedErrors.NewNotFoundError("deployment run not found")
-	}
-	return run, nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_run.service", func(ctx context.Context) (*contracts.DeploymentRun, error) {
+		if strings.TrimSpace(tenantID) == "" {
+			return nil, sharedErrors.NewValidationError("tenant_id is required")
+		}
+		run, err := s.repo.GetRunByID(ctx, tenantID, runID)
+		if err != nil {
+			return nil, err
+		}
+		if run == nil {
+			return nil, sharedErrors.NewNotFoundError("deployment run not found")
+		}
+		return run, nil
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {
-	if strings.TrimSpace(tenantID) == "" {
-		return nil, sharedErrors.NewValidationError("tenant_id is required")
-	}
-	return s.repo.ListRuns(ctx, tenantID)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_runs.service", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
+		if strings.TrimSpace(tenantID) == "" {
+			return nil, sharedErrors.NewValidationError("tenant_id is required")
+		}
+		return s.repo.ListRuns(ctx, tenantID)
+	})
 }
 
 func generateRunID() string {

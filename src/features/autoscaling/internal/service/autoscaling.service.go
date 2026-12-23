@@ -6,7 +6,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOSCALING SERVICE (V.3 role 06)
      bounded plan context, strict-parses the input, runs the pure guardrail rules and returns the evaluation.
    - Explains itself in the trace (VIII.2): the span carries autoscaling.allowed, the violation count, the
      violated invariants and codes, and one "invariant.violated" event per violation; a rejected input
-     carries autoscaling.validation.rejected and the reason. Pure rules never open spans.
+     carries autoscaling.validation.rejected and the reason. Schema and rules get D2 wrapper spans here;
+     pure code itself never opens spans.
 2. Invariants:
    - Holds no mutable state; performs no IO beyond span recording.
    - Malformed input is a validation error; a rule violation is a normal, successful Evaluation.
@@ -24,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/autoscaling/internal/contracts"
 	"internal-developer-platform/src/features/autoscaling/internal/domain/rules"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -42,16 +44,43 @@ func (s *AutoscalingService) EvaluatePlan(ctx context.Context, input contracts.E
 			if err := ctx.Err(); err != nil {
 				return contracts.Evaluation{}, err
 			}
-			if err := contracts.EvaluateInputSchema(input); err != nil {
+			if err := validatePlan(ctx, input); err != nil {
 				observability.AnnotateSpan(ctx,
 					attribute.Bool("autoscaling.validation.rejected", true),
 					attribute.String("autoscaling.validation.reason", err.Error()))
-				return contracts.Evaluation{}, errors.NewValidationError(err.Error())
+				return contracts.Evaluation{}, err
 			}
-			evaluation := rules.EvaluateAll(input)
+			evaluation, err := decidePlan(ctx, input)
 			annotateEvaluation(ctx, evaluation)
-			return evaluation, nil
+			return evaluation, err
 		})
+}
+
+func validatePlan(ctx context.Context, input contracts.EvaluatePlanInput) error {
+	spec := instrument.RoleSpanSpec{Feature: "autoscaling", Role: "schema", Op: "from_api", MinDepth: instrument.D2}
+	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		if err := contracts.EvaluateInputSchema(input); err != nil {
+			instrument.AddEvent(ctx, "validation.result", attribute.String("outcome", "rejected"))
+			return errors.NewValidationError(err.Error())
+		}
+		instrument.AddEvent(ctx, "validation.result", attribute.String("outcome", "accepted"))
+		return nil
+	})
+}
+
+func decidePlan(ctx context.Context, input contracts.EvaluatePlanInput) (contracts.Evaluation, error) {
+	var evaluation contracts.Evaluation
+	spec := instrument.RoleSpanSpec{Feature: "autoscaling", Role: "rules", Op: "evaluate_all", MinDepth: instrument.D2}
+	err := instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		evaluation = rules.EvaluateAll(input)
+		invariants, _ := mapEvaluationToSummary(evaluation)
+		instrument.AddEvent(ctx, "rule.decision",
+			attribute.String("rule.table", "autoscaling"),
+			attribute.String("rule.id", invariants),
+			attribute.Bool("decision", evaluation.Allowed))
+		return nil
+	})
+	return evaluation, err
 }
 
 func mapPlanToAttributes(input contracts.EvaluatePlanInput) []attribute.KeyValue {

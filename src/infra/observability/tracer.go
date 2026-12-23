@@ -104,7 +104,10 @@ func (t *Tracer) StartClientSpan(ctx context.Context, spanName string, attrs ...
 }
 
 func RecordError(span trace.Span, err error) {
-	recordError(context.Background(), span, err)
+	if span == nil {
+		return
+	}
+	recordError(ledgerContext(span), span, err)
 }
 
 func recordError(ctx context.Context, span trace.Span, err error) {
@@ -118,12 +121,12 @@ func recordError(ctx context.Context, span trace.Span, err error) {
 			attribute.String(attrErrorType, ErrorKind(err)),
 			attribute.Int("app.status_code", appErr.StatusCode),
 			attribute.String("app.error_code", appErr.CanonicalCode),
-			attribute.String("app.error_message", appErr.Message),
+			attribute.String("app.error_message", redactURLs(appErr.Message)),
 		)
 		return
 	}
 	RecordOrigin(ctx, span, err)
-	span.SetAttributes(attribute.String("error.message", err.Error()))
+	span.SetAttributes(attribute.String("error.message", redactURLs(err.Error())))
 	if stdErrors.As(err, &appErr) {
 		span.SetAttributes(describeApplicationError(appErr)...)
 	}

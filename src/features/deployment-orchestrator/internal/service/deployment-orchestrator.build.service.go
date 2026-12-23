@@ -172,44 +172,50 @@ func failStage(res *contracts.StageResult, msg string, err error) {
 }
 
 func (s *DeploymentOrchestratorService) ClaimPendingBuilds(ctx context.Context, limit int) ([]contracts.DeploymentRun, error) {
-	queue, ok := s.repo.(ports.BuildQueuePort)
-	if !ok || s.build.settings.BatchSize <= 0 || limit <= 0 {
-		return nil, nil
-	}
-	reclaim := time.Now().UTC().Add(-s.build.settings.ClaimLease)
-	runs, err := queue.ListRunsAwaitingBuild(ctx, reclaim, min(limit, s.build.settings.BatchSize))
-	if err != nil {
-		return nil, err
-	}
-	claimed := make([]contracts.DeploymentRun, 0, len(runs))
-	var errs []error
-	for _, run := range runs {
-		at := time.Now().UTC().Truncate(time.Microsecond)
-		won, claimErr := queue.ClaimBuild(ctx, run.TenantID, run.ID, at, reclaim)
-		errs = append(errs, claimErr)
-		if claimErr == nil && won {
-			run.BuildClaimedAt = at
-			claimed = append(claimed, run)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.claim_pending_builds.service", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
+		queue, ok := s.repo.(ports.BuildQueuePort)
+		if !ok || s.build.settings.BatchSize <= 0 || limit <= 0 {
+			return nil, nil
 		}
-	}
-	return claimed, errors.Join(errs...)
+		reclaim := time.Now().UTC().Add(-s.build.settings.ClaimLease)
+		runs, err := queue.ListRunsAwaitingBuild(ctx, reclaim, min(limit, s.build.settings.BatchSize))
+		if err != nil {
+			return nil, err
+		}
+		claimed := make([]contracts.DeploymentRun, 0, len(runs))
+		var errs []error
+		for _, run := range runs {
+			at := time.Now().UTC().Truncate(time.Microsecond)
+			won, claimErr := queue.ClaimBuild(ctx, run.TenantID, run.ID, at, reclaim)
+			errs = append(errs, claimErr)
+			if claimErr == nil && won {
+				run.BuildClaimedAt = at
+				claimed = append(claimed, run)
+			}
+		}
+		return claimed, errors.Join(errs...)
+	})
 }
 
 func (s *DeploymentOrchestratorService) ProcessPendingBuilds(ctx context.Context) (int, error) {
-	runs, err := s.ClaimPendingBuilds(ctx, s.build.settings.BatchSize)
-	errs := []error{err}
-	for _, run := range runs {
-		errs = append(errs, s.AdvanceBuild(ctx, run))
-	}
-	return len(runs), errors.Join(errs...)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.process_pending_builds.service", func(ctx context.Context) (int, error) {
+		runs, err := s.ClaimPendingBuilds(ctx, s.build.settings.BatchSize)
+		errs := []error{err}
+		for _, run := range runs {
+			errs = append(errs, s.AdvanceBuild(ctx, run))
+		}
+		return len(runs), errors.Join(errs...)
+	})
 }
 
 func (s *DeploymentOrchestratorService) AdvanceBuild(ctx context.Context, run contracts.DeploymentRun) error {
-	queue, ok := s.repo.(ports.BuildQueuePort)
-	if !ok {
-		return nil
-	}
-	return s.advanceBuild(ctx, queue, run)
+	return instrument.Span(ctx, "deployment-orchestrator.advance_build.service", func(ctx context.Context) error {
+		queue, ok := s.repo.(ports.BuildQueuePort)
+		if !ok {
+			return nil
+		}
+		return s.advanceBuild(ctx, queue, run)
+	})
 }
 
 func (s *DeploymentOrchestratorService) advanceBuild(ctx context.Context, queue ports.BuildQueuePort, run contracts.DeploymentRun) error {

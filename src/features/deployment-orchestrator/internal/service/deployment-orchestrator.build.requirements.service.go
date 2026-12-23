@@ -15,6 +15,7 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -38,6 +39,15 @@ func (s *DeploymentOrchestratorService) effectiveImagePrefix(ctx context.Context
 }
 
 func (s *DeploymentOrchestratorService) BuildSettingsView(ctx context.Context, tenantID string) contracts.BuildSettingsView {
+	var out contracts.BuildSettingsView
+	_ = instrument.Span(ctx, "deployment-orchestrator.build_settings_view.service", func(ctx context.Context) error {
+		out = s.buildSettingsView(ctx, tenantID)
+		return nil
+	})
+	return out
+}
+
+func (s *DeploymentOrchestratorService) buildSettingsView(ctx context.Context, tenantID string) contracts.BuildSettingsView {
 	tenant, _ := s.tenantBuildSettings(ctx, tenantID)
 	prefix, source := s.effectiveImagePrefix(ctx, tenantID)
 	return contracts.BuildSettingsView{
@@ -95,19 +105,21 @@ func onOff(on bool) string {
 }
 
 func (s *DeploymentOrchestratorService) UpdateBuildSettings(ctx context.Context, tenantID string, req contracts.UpdateBuildSettingsRequest) (contracts.BuildSettingsView, error) {
-	store, ok := s.repo.(ports.BuildSettingsPort)
-	if !ok {
-		return contracts.BuildSettingsView{}, sharedErrors.NewInternalError(contracts.MsgBuildGateOff)
-	}
-	if req.ImageRepositoryPrefix == "" {
-		return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixRequired)
-	}
-	if !rules.ValidImagePrefix(req.ImageRepositoryPrefix) {
-		return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixInvalid)
-	}
-	err := store.SaveBuildSettings(ctx, contracts.TenantBuildSettings{TenantID: tenantID, ImageRepositoryPrefix: req.ImageRepositoryPrefix, Version: req.Version})
-	if err != nil {
-		return contracts.BuildSettingsView{}, err
-	}
-	return s.BuildSettingsView(ctx, tenantID), nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.update_build_settings.service", func(ctx context.Context) (contracts.BuildSettingsView, error) {
+		store, ok := s.repo.(ports.BuildSettingsPort)
+		if !ok {
+			return contracts.BuildSettingsView{}, sharedErrors.NewInternalError(contracts.MsgBuildGateOff)
+		}
+		if req.ImageRepositoryPrefix == "" {
+			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixRequired)
+		}
+		if !rules.ValidImagePrefix(req.ImageRepositoryPrefix) {
+			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixInvalid)
+		}
+		err := store.SaveBuildSettings(ctx, contracts.TenantBuildSettings{TenantID: tenantID, ImageRepositoryPrefix: req.ImageRepositoryPrefix, Version: req.Version})
+		if err != nil {
+			return contracts.BuildSettingsView{}, err
+		}
+		return s.BuildSettingsView(ctx, tenantID), nil
+	})
 }

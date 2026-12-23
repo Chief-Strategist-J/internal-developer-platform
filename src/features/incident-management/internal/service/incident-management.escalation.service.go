@@ -38,7 +38,9 @@ func (s *IncidentService) Escalate(ctx context.Context) error {
 			if ctx.Err() != nil || s.rt.Clock.Now().Add(budget).After(leaseUntil) {
 				break
 			}
-			failed = append(failed, s.escalateOne(ctx, inc))
+			failed = append(failed, itemSpan(ctx, contracts.SpanEscalateItem, func(ctx context.Context) error {
+				return s.escalateOne(ctx, inc)
+			}))
 		}
 		return stderrors.Join(failed...)
 	})

@@ -23,6 +23,7 @@ import (
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
 	"internal-developer-platform/src/infra/clients/imagebuild"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -34,6 +35,11 @@ const (
 	ciConclusionOK   = "success"
 	ciDispatchKeyFmt = "idp-ci-dispatch-"
 	maxImageDocBytes = 4096
+
+	spanBuildFetchSource = "bridge.orchestrator_build.fetch_source"
+	spanBuildImage       = "bridge.orchestrator_build.docker_build"
+	spanBuildImport      = "bridge.orchestrator_build.docker_import"
+	spanBuildRemove      = "bridge.orchestrator_build.docker_remove"
 )
 
 var errSourceUnavailable = errors.New("source control build capability is unavailable")
@@ -58,6 +64,12 @@ type OrchestratorImageBuilder struct {
 }
 
 func (b *OrchestratorImageBuilder) FetchSource(ctx context.Context, in deploymentorchestrator.BuildInput) (string, error) {
+	return instrument.ClientSpanResult(ctx, spanBuildFetchSource, func(ctx context.Context) (string, error) {
+		return b.fetchSource(ctx, in)
+	})
+}
+
+func (b *OrchestratorImageBuilder) fetchSource(ctx context.Context, in deploymentorchestrator.BuildInput) (string, error) {
 	sb := b.Source()
 	if sb == nil {
 		return "", errSourceUnavailable
@@ -89,8 +101,10 @@ func imageRepository(prefix, service string) string {
 
 func (b *OrchestratorImageBuilder) Build(ctx context.Context, in deploymentorchestrator.BuildInput, workDir string) (deploymentorchestrator.BuiltImage, string, error) {
 	tag := b.imageTag(in)
-	res, err := imagebuild.Build(ctx, imagebuild.BuildSpec{WorkDir: workDir, ContextDir: in.ContextDir, Dockerfile: in.Dockerfile, Target: in.Target, Tag: tag},
-		imagebuild.BuildLimits{Timeout: time.Duration(b.Cfg.DockerTimeoutSeconds) * time.Second, MaxLogBytes: b.Cfg.MaxLogBytes})
+	res, err := instrument.ClientSpanResult(ctx, spanBuildImage, func(ctx context.Context) (imagebuild.BuildResult, error) {
+		return imagebuild.Build(ctx, imagebuild.BuildSpec{WorkDir: workDir, ContextDir: in.ContextDir, Dockerfile: in.Dockerfile, Target: in.Target, Tag: tag},
+			imagebuild.BuildLimits{Timeout: time.Duration(b.Cfg.DockerTimeoutSeconds) * time.Second, MaxLogBytes: b.Cfg.MaxLogBytes})
+	})
 	if err != nil {
 		return deploymentorchestrator.BuiltImage{Repository: tag}, res.LogTail, markDaemonTransient(err, res.LogTail)
 	}
@@ -101,7 +115,9 @@ func (b *OrchestratorImageBuilder) Import(ctx context.Context, img deploymentorc
 	if b.Cfg.ClusterNodeContainer == "" {
 		return nil
 	}
-	return imagebuild.Import(ctx, img.Repository, b.Cfg.ClusterNodeContainer)
+	return instrument.ClientSpan(ctx, spanBuildImport, func(ctx context.Context) error {
+		return imagebuild.Import(ctx, img.Repository, b.Cfg.ClusterNodeContainer)
+	})
 }
 
 func (b *OrchestratorImageBuilder) importedAndDisposable() bool {
@@ -113,7 +129,9 @@ func (b *OrchestratorImageBuilder) Cleanup(ctx context.Context, workDir string, 
 		_ = os.RemoveAll(workDir)
 	}
 	if img.Repository != "" && (dropImage || b.importedAndDisposable()) {
-		_ = imagebuild.Remove(ctx, img.Repository)
+		_ = instrument.ClientSpan(ctx, spanBuildRemove, func(ctx context.Context) error {
+			return imagebuild.Remove(ctx, img.Repository)
+		})
 	}
 }
 

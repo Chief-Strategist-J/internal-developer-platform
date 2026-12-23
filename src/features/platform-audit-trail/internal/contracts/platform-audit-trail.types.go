@@ -70,6 +70,14 @@ const (
 	SpanEventsHandler      = FeatureName + ".events.handler"
 	InboundActorPrefix     = "system:"
 	SubscribeRetryInterval = 5 * time.Second
+	SpanConsumerRun        = FeatureName + ".lifecycle.event_consumer.run"
+	RoleRules              = "rules"
+	RoleSchema             = "schema"
+	OpRedaction            = "redaction"
+	OpValidate             = "validate"
+	EventRuleDecision      = "rule.decision"
+	AttrRedacted           = "audit.redacted"
+	AttrTier               = "audit.tier"
 	InboxRetention         = 30 * 24 * time.Hour
 	CodeAppendOnly         = "AUDIT_APPEND_ONLY"
 	CodeDuplicateEvent     = "AUDIT_EVENT_DUPLICATE"

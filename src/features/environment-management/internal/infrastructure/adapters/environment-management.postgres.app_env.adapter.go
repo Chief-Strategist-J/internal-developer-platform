@@ -45,10 +45,15 @@ func appendAppEnvOutbox(ctx context.Context, tx *sql.Tx, tenantID string, evt po
 		return nil
 	}
 	b, _ := json.Marshal(evt.Payload)
-	_, err := tx.ExecContext(ctx, queries.QueryAppendOutbox,
-		uuid.NewString(), tenantID, "app_environment", evt.AggregateID, 1,
-		evt.EventType, "v1", string(b), "{}", time.Now().UTC(), nil)
-	return err
+	return instrument.Span(ctx, contracts.SpanOutboxAppend, func(spanCtx context.Context) error {
+		carrier := map[string]string{}
+		instrument.InjectMap(spanCtx, carrier)
+		headers, _ := json.Marshal(carrier)
+		_, err := tx.ExecContext(spanCtx, queries.QueryAppendOutbox,
+			uuid.NewString(), tenantID, "app_environment", evt.AggregateID, 1,
+			evt.EventType, "v1", string(b), string(headers), time.Now().UTC(), nil)
+		return err
+	})
 }
 
 func (a *PostgresRegistryAdapter) AppendOutboxEvent(ctx context.Context, tenantID string, evt ports.AppEnvOutboxEvent) error {

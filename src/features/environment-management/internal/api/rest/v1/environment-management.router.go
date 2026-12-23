@@ -90,8 +90,8 @@ func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 		return
 	}
 	mux.HandleFunc(constants.EndpointPreviewEdgeSettings, r.platformAdmin(r.scoped(r.regHandler.HandlePreviewEdgeSettings)))
-	mux.HandleFunc(r.routePath("env_classes", constants.EndpointEnvClasses), r.methodSplit(r.regHandler.HandleEnvClasses))
-	mux.HandleFunc(r.routePath("env_types", constants.EndpointEnvTypes), r.methodSplit(r.regHandler.HandleEnvTypes))
+	mux.HandleFunc(r.routePath("env_classes", constants.EndpointEnvClasses), r.methodSplit(traced(r.regHandler.HandleEnvClasses)))
+	mux.HandleFunc(r.routePath("env_types", constants.EndpointEnvTypes), r.methodSplit(traced(r.regHandler.HandleEnvTypes)))
 	mux.HandleFunc(r.routePath("environments_plan", constants.EndpointEnvironmentsPlan), r.guard(authz.ActionRead, r.scoped(r.regHandler.HandlePlanEnvironment)))
 	mux.HandleFunc(r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(r.scoped(r.regHandler.HandleBootstrapGCP)))))
 	mux.HandleFunc(r.routePath("environments", constants.EndpointEnvironments), r.methodSplit(r.scoped(r.regHandler.HandleEnvironments)))
@@ -106,8 +106,8 @@ func (r *EnvironmentManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 
 func (r *EnvironmentManagementRouter) registerAppEnvRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointAppEnvVariables, r.varsCollectionHandler())
-	mux.HandleFunc(constants.EndpointAppEnvVariableByKey, r.guardMethod(http.MethodDelete, r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandleDeleteAppEnvVariable))))
-	mux.HandleFunc(constants.EndpointAppEnvVariablesRotate, r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandleRotateAppEnvSecrets))))
+	mux.HandleFunc(constants.EndpointAppEnvVariableByKey, r.guardMethod(http.MethodDelete, r.guard(authz.ActionWrite, r.wrapUnsafe(traced(r.regHandler.HandleDeleteAppEnvVariable)))))
+	mux.HandleFunc(constants.EndpointAppEnvVariablesRotate, r.guardMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(traced(r.regHandler.HandleRotateAppEnvSecrets)))))
 	mux.HandleFunc(constants.EndpointAppEnvConfig, r.configCollectionHandler())
 }
 
@@ -115,9 +115,9 @@ func (r *EnvironmentManagementRouter) varsCollectionHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			r.guard(authz.ActionRead, r.regHandler.HandleListAppEnvVariables)(w, req)
+			r.guard(authz.ActionRead, traced(r.regHandler.HandleListAppEnvVariables))(w, req)
 		case http.MethodPut:
-			r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandlePutAppEnvVariables))(w, req)
+			r.guard(authz.ActionWrite, r.wrapUnsafe(traced(r.regHandler.HandlePutAppEnvVariables)))(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
 		}
@@ -128,9 +128,9 @@ func (r *EnvironmentManagementRouter) configCollectionHandler() http.HandlerFunc
 	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			r.guard(authz.ActionRead, r.regHandler.HandleGetAppEnvConfig)(w, req)
+			r.guard(authz.ActionRead, traced(r.regHandler.HandleGetAppEnvConfig))(w, req)
 		case http.MethodPatch:
-			r.guard(authz.ActionWrite, r.wrapUnsafe(r.regHandler.HandlePatchAppEnvConfig))(w, req)
+			r.guard(authz.ActionWrite, r.wrapUnsafe(traced(r.regHandler.HandlePatchAppEnvConfig)))(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPatch)
 		}
@@ -142,6 +142,10 @@ func (r *EnvironmentManagementRouter) platformAdmin(next http.HandlerFunc) http.
 		return next
 	}
 	return r.rbacMiddle.RequirePermission(authz.ResourceAll, authz.ActionAll, next)
+}
+
+func traced(next http.HandlerFunc) http.HandlerFunc {
+	return instrument.TracedHandler(contracts.SpanHandlerRequest, next)
 }
 
 func (r *EnvironmentManagementRouter) scoped(next http.HandlerFunc) http.HandlerFunc {
@@ -160,8 +164,8 @@ func (r *EnvironmentManagementRouter) guardMethod(method string, next http.Handl
 
 func (r *EnvironmentManagementRouter) KernelRoutes() []kernel.Route {
 	routes := []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointProjectsInitialize, Handler: http.HandlerFunc(r.handler.HandleInitializeProject)},
-		{Method: http.MethodGet, Pattern: constants.EndpointProjects, Handler: http.HandlerFunc(r.handler.HandleListProjects)},
+		{Method: http.MethodPost, Pattern: constants.EndpointProjectsInitialize, Handler: http.HandlerFunc(traced(r.handler.HandleInitializeProject))},
+		{Method: http.MethodGet, Pattern: constants.EndpointProjects, Handler: http.HandlerFunc(traced(r.handler.HandleListProjects))},
 	}
 	if r.regHandler == nil {
 		return routes
@@ -174,12 +178,12 @@ func (r *EnvironmentManagementRouter) registryKernelRoutes() []kernel.Route {
 	out := []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointPreviewEdgeSettings, Handler: edge},
 		{Method: http.MethodPut, Pattern: constants.EndpointPreviewEdgeSettings, Handler: edge},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(r.regHandler.HandleEnvClasses)},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(r.regHandler.HandleEnvTypes)},
+		{Method: http.MethodGet, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvClasses))},
+		{Method: http.MethodPost, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvClasses))},
+		{Method: http.MethodPatch, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvClasses))},
+		{Method: http.MethodGet, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvTypes))},
+		{Method: http.MethodPost, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvTypes))},
+		{Method: http.MethodPatch, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvTypes))},
 		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPlan, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePlanEnvironment))},
 		{Method: http.MethodPost, Pattern: r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleBootstrapGCP))},
 		{Method: http.MethodGet, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironments))},
@@ -203,11 +207,11 @@ func (r *EnvironmentManagementRouter) previewFlowAppKernelRoutes() []kernel.Rout
 		{Method: http.MethodPost, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlowByID))},
 		{Method: http.MethodGet, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePromotionByID))},
 		{Method: http.MethodPost, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePromotionByID))},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvVariables, Handler: http.HandlerFunc(r.regHandler.HandleListAppEnvVariables)},
-		{Method: http.MethodPut, Pattern: constants.EndpointAppEnvVariables, Handler: http.HandlerFunc(r.regHandler.HandlePutAppEnvVariables)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointAppEnvVariableByKey, Handler: http.HandlerFunc(r.regHandler.HandleDeleteAppEnvVariable)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAppEnvVariablesRotate, Handler: http.HandlerFunc(r.regHandler.HandleRotateAppEnvSecrets)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvConfig, Handler: http.HandlerFunc(r.regHandler.HandleGetAppEnvConfig)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointAppEnvConfig, Handler: http.HandlerFunc(r.regHandler.HandlePatchAppEnvConfig)},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvVariables, Handler: http.HandlerFunc(traced(r.regHandler.HandleListAppEnvVariables))},
+		{Method: http.MethodPut, Pattern: constants.EndpointAppEnvVariables, Handler: http.HandlerFunc(traced(r.regHandler.HandlePutAppEnvVariables))},
+		{Method: http.MethodDelete, Pattern: constants.EndpointAppEnvVariableByKey, Handler: http.HandlerFunc(traced(r.regHandler.HandleDeleteAppEnvVariable))},
+		{Method: http.MethodPost, Pattern: constants.EndpointAppEnvVariablesRotate, Handler: http.HandlerFunc(traced(r.regHandler.HandleRotateAppEnvSecrets))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvConfig, Handler: http.HandlerFunc(traced(r.regHandler.HandleGetAppEnvConfig))},
+		{Method: http.MethodPatch, Pattern: constants.EndpointAppEnvConfig, Handler: http.HandlerFunc(traced(r.regHandler.HandlePatchAppEnvConfig))},
 	}
 }

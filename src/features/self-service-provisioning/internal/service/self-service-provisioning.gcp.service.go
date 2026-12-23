@@ -16,7 +16,13 @@ import (
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	spanSvcPutGCPConnection = "self_service.service.put_gcp_connection"
+	spanSvcGetGCPConnection = "self_service.service.get_gcp_connection"
 )
 
 const gcpCredentialSecretName = "self-service-provisioning/gcp-connection"
@@ -57,6 +63,12 @@ func (s *SelfServiceProvisioningService) validateGCPConnection(req *contracts.GC
 }
 
 func (s *SelfServiceProvisioningService) PutGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest) (*contracts.GCPConnection, error) {
+	return instrument.SpanResult(ctx, spanSvcPutGCPConnection, func(ctx context.Context) (*contracts.GCPConnection, error) {
+		return s.putGCPConnection(ctx, tenantID, req)
+	})
+}
+
+func (s *SelfServiceProvisioningService) putGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest) (*contracts.GCPConnection, error) {
 	if s.gcpConnections == nil || s.gcpCredentials == nil {
 		return nil, errors.NewDownstreamUnavailableError("gcp connection store is not configured")
 	}
@@ -77,6 +89,12 @@ func (s *SelfServiceProvisioningService) PutGCPConnection(ctx context.Context, t
 }
 
 func (s *SelfServiceProvisioningService) GetGCPConnection(ctx context.Context, tenantID string) (*contracts.GCPConnection, error) {
+	return instrument.SpanResult(ctx, spanSvcGetGCPConnection, func(ctx context.Context) (*contracts.GCPConnection, error) {
+		return s.getGCPConnection(ctx, tenantID)
+	})
+}
+
+func (s *SelfServiceProvisioningService) getGCPConnection(ctx context.Context, tenantID string) (*contracts.GCPConnection, error) {
 	if s.gcpConnections == nil {
 		return nil, errors.NewDownstreamUnavailableError("gcp connection store is not configured")
 	}

@@ -22,8 +22,10 @@ import (
 	"path"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -99,11 +101,13 @@ func (t scmTransport) call(ctx context.Context, r scmRequest) (int, error) {
 		}
 	}
 	status := 0
-	err := t.exec.Execute(ctx, r.method == http.MethodGet, func(callCtx context.Context) error {
-		var err error
-		status, err = t.roundTrip(callCtx, r, raw)
-		return err
-	})
+	err := instrument.ClientSpan(ctx, r.method+" "+contracts.PeerSCM, func(ctx context.Context) error {
+		return t.exec.Execute(ctx, r.method == http.MethodGet, func(callCtx context.Context) error {
+			var err error
+			status, err = t.roundTrip(callCtx, r, raw)
+			return err
+		})
+	}, attribute.String(contracts.AttrPeerService, contracts.PeerSCM))
 	return status, err
 }
 
@@ -116,6 +120,7 @@ func (t scmTransport) roundTrip(ctx context.Context, r scmRequest, raw []byte) (
 	for k, v := range r.headers {
 		req.Header.Set(k, v)
 	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := t.client.Do(req)
 	if err != nil {
 		return 0, unavailable("scm unreachable", err)

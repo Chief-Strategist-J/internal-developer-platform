@@ -18,15 +18,23 @@ import (
 	"context"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/workflows"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const maxDriveSteps = 16
 
 func (s *InfrastructureAsCodeService) Drive(ctx context.Context, run contracts.Run) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanRunDrive, func(ctx context.Context) (contracts.Run, error) {
+		return s.drive(ctx, run)
+	}, attribute.String(contracts.AttrRunID, run.PublicID))
+}
+
+func (s *InfrastructureAsCodeService) drive(ctx context.Context, run contracts.Run) (contracts.Run, error) {
 	for i := 0; i < maxDriveSteps; i++ {
 		next, err := s.Advance(ctx, run)
 		if err != nil || next.Status == run.Status && next.Version == run.Version {
@@ -38,6 +46,12 @@ func (s *InfrastructureAsCodeService) Drive(ctx context.Context, run contracts.R
 }
 
 func (s *InfrastructureAsCodeService) Advance(ctx context.Context, run contracts.Run) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"advance", func(ctx context.Context) (contracts.Run, error) {
+		return s.advance(ctx, run)
+	})
+}
+
+func (s *InfrastructureAsCodeService) advance(ctx context.Context, run contracts.Run) (contracts.Run, error) {
 	switch workflows.StepFor(run.Status) {
 	case workflows.StepStart:
 		return s.start(ctx, run)

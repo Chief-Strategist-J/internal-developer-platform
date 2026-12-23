@@ -15,6 +15,12 @@ import (
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
+)
+
+const (
+	spanSidecarEvaluate = "http.rbac.sidecar.evaluate"
+	spanSidecarHealth   = "http.rbac.sidecar.health_check"
 )
 
 type HTTPSidecarPDPAdapter struct {
@@ -49,6 +55,12 @@ type cedarResponse struct {
 }
 
 func (a *HTTPSidecarPDPAdapter) EvaluateSidecar(ctx context.Context, req rbacContracts.SidecarDecisionRequest) (rbacContracts.SidecarDecisionResult, error) {
+	return instrument.ClientSpanResult(ctx, spanSidecarEvaluate, func(ctx context.Context) (rbacContracts.SidecarDecisionResult, error) {
+		return a.postSidecarDecision(ctx, req)
+	})
+}
+
+func (a *HTTPSidecarPDPAdapter) postSidecarDecision(ctx context.Context, req rbacContracts.SidecarDecisionRequest) (rbacContracts.SidecarDecisionResult, error) {
 	body, err := a.marshalSidecarBody(req)
 	if err != nil {
 		return rbacContracts.SidecarDecisionResult{}, err
@@ -58,6 +70,7 @@ func (a *HTTPSidecarPDPAdapter) EvaluateSidecar(ctx context.Context, req rbacCon
 		return rbacContracts.SidecarDecisionResult{}, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	instrument.InjectHTTPHeaders(ctx, httpReq.Header)
 	resp, err := a.httpClient.Do(httpReq)
 	if err != nil {
 		return rbacContracts.SidecarDecisionResult{}, err
@@ -117,11 +130,16 @@ func (a *HTTPSidecarPDPAdapter) decodeSidecarResponse(resp *http.Response) (rbac
 }
 
 func (a *HTTPSidecarPDPAdapter) HealthCheck(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, spanSidecarHealth, a.getSidecarHealth)
+}
+
+func (a *HTTPSidecarPDPAdapter) getSidecarHealth(ctx context.Context) error {
 	base := strings.TrimRight(a.config.Endpoint, "/")
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/health", nil)
 	if err != nil {
 		return err
 	}
+	instrument.InjectHTTPHeaders(ctx, httpReq.Header)
 	resp, err := a.httpClient.Do(httpReq)
 	if err != nil {
 		return err

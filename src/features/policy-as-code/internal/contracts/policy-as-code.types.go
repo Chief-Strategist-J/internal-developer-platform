@@ -62,3 +62,18 @@ type PolicyCheckResult struct {
 	EvaluatedAt time.Time               `json:"evaluatedAt"`
 	Results     []PolicyCheckResultItem `json:"results"`
 }
+
+const (
+	SpanHandlerCheckTerraformPlan = "policy.handler.check_terraform_plan"
+	SpanServiceGetActiveException = "policy.service.get_active_exception_for_workload"
+	SpanRulesCELExpression        = "policy.rules.cel_rule_expression"
+	SpanRulesExceptionEligibility = "policy.rules.exception_eligibility"
+	SpanRulesTFPPlanID            = "policy.rules.tfp_plan_id"
+	SpanRulesTFPEvaluation        = "policy.rules.tfp_evaluation"
+	SpanMachineTransition         = "policy.machine.transition"
+	SpanWorkflowAdmission         = "policy.workflow.admission_evaluation"
+	SpanWorkflowAuditScan         = "policy.workflow.audit_scan"
+	SpanPortTerraformPlan         = "policy.port.terraform_plan"
+	SpanOutboxAppend              = "policy.outbox.append"
+	EventOutboxAppended           = "outbox.appended"
+)

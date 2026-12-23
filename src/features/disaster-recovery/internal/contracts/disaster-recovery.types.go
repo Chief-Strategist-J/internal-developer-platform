@@ -11,6 +11,15 @@ import (
 	"time"
 )
 
+const (
+	SpanCLIRequest        = " idp disaster_recovery"
+	SpanWorkflowFailover  = "disaster_recovery.workflow.failover"
+	SpanMachineTransition = "disaster_recovery.machine.transition"
+	SpanRuleDeclaration   = "disaster_recovery.rules.two_person_declaration"
+	SpanRuleFailover      = "disaster_recovery.rules.two_person_failover"
+	SpanRuleFailback      = "disaster_recovery.rules.failback_prerequisites"
+)
+
 type DRPlanStatus string
 
 const (

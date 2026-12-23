@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -34,25 +35,27 @@ func (s *DeploymentOrchestratorService) WithOutcomeRecovery(window time.Duration
 }
 
 func (s *DeploymentOrchestratorService) RecoverStaleOutcomes(ctx context.Context) (int, error) {
-	lister, hasLister := s.repo.(ports.OutcomeRecoveryPort)
-	ledger, hasLedger := s.repo.(ports.OrchestrationDurabilityPort)
-	if !hasLister || !hasLedger || s.recoveryWindow <= 0 || s.recoveryBatch <= 0 {
-		return 0, nil
-	}
-	runs, err := lister.ListRunsAwaitingOutcome(ctx, time.Now().UTC().Add(-s.recoveryWindow), s.recoveryBatch)
-	if err != nil {
-		return 0, err
-	}
-	recovered := 0
-	var errs []error
-	for _, run := range runs {
-		if recErr := s.recoverRunOutcome(ctx, ledger, run); recErr != nil {
-			errs = append(errs, recErr)
-			continue
+	return instrument.SpanResult(ctx, "deployment-orchestrator.recover_stale_outcomes.service", func(ctx context.Context) (int, error) {
+		lister, hasLister := s.repo.(ports.OutcomeRecoveryPort)
+		ledger, hasLedger := s.repo.(ports.OrchestrationDurabilityPort)
+		if !hasLister || !hasLedger || s.recoveryWindow <= 0 || s.recoveryBatch <= 0 {
+			return 0, nil
 		}
-		recovered++
-	}
-	return recovered, errors.Join(errs...)
+		runs, err := lister.ListRunsAwaitingOutcome(ctx, time.Now().UTC().Add(-s.recoveryWindow), s.recoveryBatch)
+		if err != nil {
+			return 0, err
+		}
+		recovered := 0
+		var errs []error
+		for _, run := range runs {
+			if recErr := s.recoverRunOutcome(ctx, ledger, run); recErr != nil {
+				errs = append(errs, recErr)
+				continue
+			}
+			recovered++
+		}
+		return recovered, errors.Join(errs...)
+	})
 }
 
 type atomicRunOutcomeRepo interface {

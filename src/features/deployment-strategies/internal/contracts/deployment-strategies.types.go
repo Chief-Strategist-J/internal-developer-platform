@@ -153,3 +153,17 @@ type ExecutionStatusUpdate struct {
 	ErrorMsg        string
 	ExpectedVersion int64
 }
+
+const (
+	FeatureName               = "deployment_strategies"
+	SpanServicePrefix         = FeatureName + ".service."
+	SpanWorkflowProgression   = FeatureName + ".workflow.canary_rollout.step_progression"
+	SpanArgoAttempt           = FeatureName + ".argo.attempt"
+	SpanMeshAttempt           = FeatureName + ".mesh.attempt"
+	SpanPrometheusAttempt     = FeatureName + ".prometheus.attempt"
+	RoleRules                 = "rules"
+	RoleMachine               = "machine"
+	OpExpandContractMigration = "expand_contract_migration"
+	OpMachineTransition       = "transition"
+	AttrAttemptNumber         = "attempt.number"
+)

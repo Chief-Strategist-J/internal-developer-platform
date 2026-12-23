@@ -61,9 +61,14 @@ func insertDomainOutboxInTx(ctx context.Context, tx *sql.Tx, tenantID string, ev
 	if evt.EventType == "" {
 		return nil
 	}
-	b, _ := json.Marshal(evt.Payload)
-	_, err := tx.ExecContext(ctx, catalogQueries.InsertDomainOutbox, uuid.NewString(), tenantID, evt.AggregateType, evt.AggregateID, evt.EventType, string(b))
-	return mapDomainSQLError(err)
+	return instrument.ClientSpan(ctx, "db.insert outbox", func(ctx context.Context) error {
+		b, _ := json.Marshal(evt.Payload)
+		carrier := map[string]string{}
+		instrument.InjectMap(ctx, carrier)
+		headers, _ := json.Marshal(carrier)
+		_, err := tx.ExecContext(ctx, catalogQueries.InsertDomainOutbox, uuid.NewString(), tenantID, evt.AggregateType, evt.AggregateID, evt.EventType, string(b), string(headers))
+		return mapDomainSQLError(err)
+	})
 }
 
 func jsonStringOrNull(v any, fallback string) string {

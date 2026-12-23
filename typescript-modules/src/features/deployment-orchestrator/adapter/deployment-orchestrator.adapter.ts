@@ -10,9 +10,9 @@ export function decodeRun(wire: DeploymentRunModel): DeploymentRunModel {
 }
 
 export interface DeploymentOrchestratorApiPort {
-  triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
-  listDeployments(tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel[], Error>>;
-  getDeploymentById(id: string, tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel, Error>>;
+  triggerDeployment(input: DeployRunRequestModel, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
+  listDeployments(tenantId: string, token: string): Promise<Result<DeploymentRunModel[], Error>>;
+  getDeploymentById(id: string, tenantId: string, token: string): Promise<Result<DeploymentRunModel, Error>>;
   rollbackDeployment(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
   getBuildOptions(token: string): Promise<Result<BuildOptionsWire, Error>>;
   getBuildSettings(token: string): Promise<Result<BuildSettingsWire, Error>>;
@@ -26,15 +26,14 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     this.baseUrl = baseUrl;
   }
 
-  public async triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
+  public async triggerDeployment(input: DeployRunRequestModel, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
     try {
       const response = await fetch(`${this.baseUrl}/api/v1/deployments`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "Idempotency-Key": idempotencyKey ?? newIdempotencyKey(),
-          "X-Trace-Id": traceId ?? "00-fe-orchestrator-deploy"
+          "Idempotency-Key": idempotencyKey ?? newIdempotencyKey()
         },
         body: JSON.stringify(input)
       });
@@ -104,13 +103,12 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     }
   }
 
-  public async listDeployments(tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel[], Error>> {
+  public async listDeployments(tenantId: string, token: string): Promise<Result<DeploymentRunModel[], Error>> {
     try {
       const { response, body } = await fetchAllPages(`${this.baseUrl}/api/v1/deployments?tenant_id=${encodeURIComponent(tenantId || "default")}`, {
         method: "GET",
         headers: {
-          "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-orchestrator-list"
+          "Authorization": `Bearer ${token}`
         }
       });
       if (!response.ok) {
@@ -123,13 +121,12 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     }
   }
 
-  public async getDeploymentById(id: string, tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel, Error>> {
+  public async getDeploymentById(id: string, tenantId: string, token: string): Promise<Result<DeploymentRunModel, Error>> {
     try {
       const response = await fetch(`${this.baseUrl}/api/v1/deployments/${encodeURIComponent(id)}?tenant_id=${encodeURIComponent(tenantId || "default")}`, {
         method: "GET",
         headers: {
-          "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-orchestrator-get"
+          "Authorization": `Bearer ${token}`
         }
       });
       const envelope = await response.json() as { data?: DeploymentRunModel; error?: string };

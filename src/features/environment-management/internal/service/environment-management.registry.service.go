@@ -74,6 +74,12 @@ func (s *EnvironmentRegistryService) SetAttestationPort(att ports.ArtifactAttest
 }
 
 func (s *EnvironmentRegistryService) UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) (contracts.EnvironmentClass, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"upsert_env_class", func(ctx context.Context) (contracts.EnvironmentClass, error) {
+		return s.upsertEnvClass(ctx, c)
+	})
+}
+
+func (s *EnvironmentRegistryService) upsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) (contracts.EnvironmentClass, error) {
 	if err := contracts.ValidateUpsertEnvClass(c); err != nil {
 		return contracts.EnvironmentClass{}, err
 	}
@@ -103,10 +109,22 @@ func nextVersion(v int) int {
 }
 
 func (s *EnvironmentRegistryService) ListEnvClasses(ctx context.Context) ([]contracts.EnvironmentClass, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_env_classes", func(ctx context.Context) ([]contracts.EnvironmentClass, error) {
+		return s.listEnvClasses(ctx)
+	})
+}
+
+func (s *EnvironmentRegistryService) listEnvClasses(ctx context.Context) ([]contracts.EnvironmentClass, error) {
 	return s.repo.ListEnvClasses(ctx)
 }
 
 func (s *EnvironmentRegistryService) UpsertEnvType(ctx context.Context, t contracts.EnvironmentType) (contracts.EnvironmentType, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"upsert_env_type", func(ctx context.Context) (contracts.EnvironmentType, error) {
+		return s.upsertEnvType(ctx, t)
+	})
+}
+
+func (s *EnvironmentRegistryService) upsertEnvType(ctx context.Context, t contracts.EnvironmentType) (contracts.EnvironmentType, error) {
 	if err := contracts.ValidateUpsertEnvType(t); err != nil {
 		return contracts.EnvironmentType{}, err
 	}
@@ -132,6 +150,12 @@ func (s *EnvironmentRegistryService) UpsertEnvType(ctx context.Context, t contra
 }
 
 func (s *EnvironmentRegistryService) ListEnvTypes(ctx context.Context) ([]contracts.EnvironmentType, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_env_types", func(ctx context.Context) ([]contracts.EnvironmentType, error) {
+		return s.listEnvTypes(ctx)
+	})
+}
+
+func (s *EnvironmentRegistryService) listEnvTypes(ctx context.Context) ([]contracts.EnvironmentType, error) {
 	return s.repo.ListEnvTypes(ctx)
 }
 
@@ -628,14 +652,32 @@ func emitTypedRegistryEvent[T any](ctx context.Context, s *EnvironmentRegistrySe
 }
 
 func (s *EnvironmentRegistryService) GetEnvironment(ctx context.Context, envUID string) (contracts.Environment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_environment", func(ctx context.Context) (contracts.Environment, error) {
+		return s.getEnvironment(ctx, envUID)
+	})
+}
+
+func (s *EnvironmentRegistryService) getEnvironment(ctx context.Context, envUID string) (contracts.Environment, error) {
 	return s.repo.GetEnvironment(ctx, envUID)
 }
 
 func (s *EnvironmentRegistryService) ListEnvironments(ctx context.Context, tenantRef string) ([]contracts.Environment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_environments", func(ctx context.Context) ([]contracts.Environment, error) {
+		return s.listEnvironments(ctx, tenantRef)
+	})
+}
+
+func (s *EnvironmentRegistryService) listEnvironments(ctx context.Context, tenantRef string) ([]contracts.Environment, error) {
 	return s.repo.ListEnvironments(ctx, tenantRef)
 }
 
 func (s *EnvironmentRegistryService) UpdateEnvironment(ctx context.Context, envUID string, req contracts.UpdateEnvironmentRequest) (contracts.Environment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"update_environment", func(ctx context.Context) (contracts.Environment, error) {
+		return s.updateEnvironment(ctx, envUID, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) updateEnvironment(ctx context.Context, envUID string, req contracts.UpdateEnvironmentRequest) (contracts.Environment, error) {
 	env, envClass, err := s.loadUpdatableEnvAndClass(ctx, envUID, req)
 	if err != nil {
 		return contracts.Environment{}, err
@@ -730,6 +772,12 @@ func (s *EnvironmentRegistryService) applyRegionAdditions(ctx context.Context, e
 }
 
 func (s *EnvironmentRegistryService) ReAuditEnvironment(ctx context.Context, envUID string, in *contracts.AdoptionAuditInput) (contracts.Environment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"re_audit_environment", func(ctx context.Context) (contracts.Environment, error) {
+		return s.reAuditEnvironment(ctx, envUID, in)
+	})
+}
+
+func (s *EnvironmentRegistryService) reAuditEnvironment(ctx context.Context, envUID string, in *contracts.AdoptionAuditInput) (contracts.Environment, error) {
 	env, err := s.repo.GetEnvironment(ctx, envUID)
 	if err != nil {
 		return contracts.Environment{}, err
@@ -907,6 +955,12 @@ func (s *EnvironmentRegistryService) buildPreviewRecord(req contracts.CreatePrev
 }
 
 func (s *EnvironmentRegistryService) ExtendPreview(ctx context.Context, id string, req contracts.ExtendPreviewRequest) (contracts.EphemeralPreview, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"extend_preview", func(ctx context.Context) (contracts.EphemeralPreview, error) {
+		return s.extendPreview(ctx, id, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) extendPreview(ctx context.Context, id string, req contracts.ExtendPreviewRequest) (contracts.EphemeralPreview, error) {
 	preview, err := s.repo.GetPreview(ctx, id)
 	if err != nil {
 		return contracts.EphemeralPreview{}, err
@@ -932,6 +986,12 @@ func (s *EnvironmentRegistryService) ExtendPreview(ctx context.Context, id strin
 }
 
 func (s *EnvironmentRegistryService) DeletePreview(ctx context.Context, id string) (contracts.EphemeralPreview, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"delete_preview", func(ctx context.Context) (contracts.EphemeralPreview, error) {
+		return s.deletePreview(ctx, id)
+	})
+}
+
+func (s *EnvironmentRegistryService) deletePreview(ctx context.Context, id string) (contracts.EphemeralPreview, error) {
 	preview, err := s.repo.GetPreview(ctx, id)
 	if err != nil {
 		return contracts.EphemeralPreview{}, err
@@ -986,6 +1046,13 @@ func (s *EnvironmentRegistryService) finalizePreviewRetirement(ctx context.Conte
 }
 
 func (s *EnvironmentRegistryService) CleanupOrphanPreviewEdge(ctx context.Context, previewID string) {
+	_ = instrument.Span(ctx, contracts.SpanServicePrefix+"cleanup_orphan_preview_edge", func(ctx context.Context) error {
+		s.cleanupOrphanPreviewEdge(ctx, previewID)
+		return nil
+	})
+}
+
+func (s *EnvironmentRegistryService) cleanupOrphanPreviewEdge(ctx context.Context, previewID string) {
 	if s.controlPlane == nil || strings.TrimSpace(previewID) == "" {
 		return
 	}
@@ -1075,6 +1142,12 @@ func (s *EnvironmentRegistryService) buildNewFlow(req contracts.CreateFlowReques
 }
 
 func (s *EnvironmentRegistryService) ApproveFlow(ctx context.Context, id string, req contracts.ApproveFlowRequest) (contracts.CrossEnvFlow, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"approve_flow", func(ctx context.Context) (contracts.CrossEnvFlow, error) {
+		return s.approveFlow(ctx, id, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) approveFlow(ctx context.Context, id string, req contracts.ApproveFlowRequest) (contracts.CrossEnvFlow, error) {
 	flow, err := s.repo.GetFlow(ctx, id)
 	if err != nil {
 		return contracts.CrossEnvFlow{}, err
@@ -1128,6 +1201,12 @@ func (s *EnvironmentRegistryService) stageDryRunFlow(ctx context.Context, flow c
 }
 
 func (s *EnvironmentRegistryService) PromoteSoakedFlows(ctx context.Context, now time.Time) (int, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"promote_soaked_flows", func(ctx context.Context) (int, error) {
+		return s.promoteSoakedFlows(ctx, now)
+	})
+}
+
+func (s *EnvironmentRegistryService) promoteSoakedFlows(ctx context.Context, now time.Time) (int, error) {
 	ready, err := s.repo.ListDryRunFlowsReadyToPromote(ctx, now)
 	if err != nil {
 		return 0, err
@@ -1195,6 +1274,12 @@ func (s *EnvironmentRegistryService) persistApprovedFlow(ctx context.Context, fl
 }
 
 func (s *EnvironmentRegistryService) RevokeFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"revoke_flow", func(ctx context.Context) (contracts.CrossEnvFlow, error) {
+		return s.revokeFlow(ctx, id)
+	})
+}
+
+func (s *EnvironmentRegistryService) revokeFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error) {
 	flow, err := s.repo.GetFlow(ctx, id)
 	if err != nil {
 		return contracts.CrossEnvFlow{}, err
@@ -1227,6 +1312,12 @@ func (s *EnvironmentRegistryService) teardownFlow(ctx context.Context, flow cont
 }
 
 func (s *EnvironmentRegistryService) ExpireElapsedFlows(ctx context.Context, now time.Time) (int, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"expire_elapsed_flows", func(ctx context.Context) (int, error) {
+		return s.expireElapsedFlows(ctx, now)
+	})
+}
+
+func (s *EnvironmentRegistryService) expireElapsedFlows(ctx context.Context, now time.Time) (int, error) {
 	active, err := s.repo.ListActiveFlows(ctx)
 	if err != nil {
 		return 0, err
@@ -1245,6 +1336,12 @@ func (s *EnvironmentRegistryService) ExpireElapsedFlows(ctx context.Context, now
 }
 
 func (s *EnvironmentRegistryService) DetectExpiringFlows(ctx context.Context) (int, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"detect_expiring_flows", func(ctx context.Context) (int, error) {
+		return s.detectExpiringFlows(ctx)
+	})
+}
+
+func (s *EnvironmentRegistryService) detectExpiringFlows(ctx context.Context) (int, error) {
 	cutoff := s.clock.Now().Add(time.Duration(s.settings.FlowWarnSeconds) * time.Second)
 	flows, err := s.repo.ListExpiringFlows(ctx, cutoff)
 	if err != nil {
@@ -1259,6 +1356,12 @@ func (s *EnvironmentRegistryService) DetectExpiringFlows(ctx context.Context) (i
 }
 
 func (s *EnvironmentRegistryService) ListFlows(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_flows", func(ctx context.Context) ([]contracts.CrossEnvFlow, error) {
+		return s.listFlows(ctx, envUID)
+	})
+}
+
+func (s *EnvironmentRegistryService) listFlows(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error) {
 	return s.repo.ListFlowsByEnv(ctx, envUID)
 }
 
@@ -1352,6 +1455,12 @@ func (s *EnvironmentRegistryService) buildNewPromotion(tgtEnv contracts.Environm
 }
 
 func (s *EnvironmentRegistryService) ApprovePromotion(ctx context.Context, id string, req contracts.ApprovePromotionRequest) (contracts.Promotion, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"approve_promotion", func(ctx context.Context) (contracts.Promotion, error) {
+		return s.approvePromotion(ctx, id, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) approvePromotion(ctx context.Context, id string, req contracts.ApprovePromotionRequest) (contracts.Promotion, error) {
 	promo, err := s.loadAndValidatePromotionApproval(ctx, id, req)
 	if err != nil {
 		return contracts.Promotion{}, err
@@ -1382,6 +1491,12 @@ func (s *EnvironmentRegistryService) persistApprovedPromotion(ctx context.Contex
 }
 
 func (s *EnvironmentRegistryService) ExecutePromotionRollout(ctx context.Context, id string, failed bool) (contracts.Promotion, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"execute_promotion_rollout", func(ctx context.Context) (contracts.Promotion, error) {
+		return s.executePromotionRollout(ctx, id, failed)
+	})
+}
+
+func (s *EnvironmentRegistryService) executePromotionRollout(ctx context.Context, id string, failed bool) (contracts.Promotion, error) {
 	promo, err := s.repo.GetPromotion(ctx, id)
 	if err != nil {
 		return contracts.Promotion{}, err
@@ -1446,6 +1561,12 @@ func (s *EnvironmentRegistryService) loadAndValidatePromotionApproval(ctx contex
 }
 
 func (s *EnvironmentRegistryService) GetPromotion(ctx context.Context, id string) (contracts.Promotion, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_promotion", func(ctx context.Context) (contracts.Promotion, error) {
+		return s.getPromotion(ctx, id)
+	})
+}
+
+func (s *EnvironmentRegistryService) getPromotion(ctx context.Context, id string) (contracts.Promotion, error) {
 	return s.repo.GetPromotion(ctx, id)
 }
 
@@ -1474,6 +1595,12 @@ func (s *EnvironmentRegistryService) CreateAccessRequest(ctx context.Context, en
 }
 
 func (s *EnvironmentRegistryService) ApproveAccessRequest(ctx context.Context, id string, req contracts.ApproveAccessRequest) (contracts.AccessRequest, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"approve_access_request", func(ctx context.Context) (contracts.AccessRequest, error) {
+		return s.approveAccessRequest(ctx, id, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) approveAccessRequest(ctx context.Context, id string, req contracts.ApproveAccessRequest) (contracts.AccessRequest, error) {
 	grant, err := s.repo.GetAccessRequest(ctx, id)
 	if err != nil {
 		return contracts.AccessRequest{}, err
@@ -1518,10 +1645,22 @@ func (s *EnvironmentRegistryService) saveAccessGrant(ctx context.Context, tenant
 }
 
 func (s *EnvironmentRegistryService) ListAccessGrants(ctx context.Context, envUID string) ([]contracts.AccessRequest, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_access_grants", func(ctx context.Context) ([]contracts.AccessRequest, error) {
+		return s.listAccessGrants(ctx, envUID)
+	})
+}
+
+func (s *EnvironmentRegistryService) listAccessGrants(ctx context.Context, envUID string) ([]contracts.AccessRequest, error) {
 	return s.repo.ListAccessRequestsByEnv(ctx, envUID)
 }
 
 func (s *EnvironmentRegistryService) RenderEnvironmentTerraform(ctx context.Context, envUID string) (rules.TerraformRenderedConfig, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"render_environment_terraform", func(ctx context.Context) (rules.TerraformRenderedConfig, error) {
+		return s.renderEnvironmentTerraform(ctx, envUID)
+	})
+}
+
+func (s *EnvironmentRegistryService) renderEnvironmentTerraform(ctx context.Context, envUID string) (rules.TerraformRenderedConfig, error) {
 	env, err := s.repo.GetEnvironment(ctx, envUID)
 	if err != nil {
 		return rules.TerraformRenderedConfig{}, err
@@ -1542,6 +1681,12 @@ func (s *EnvironmentRegistryService) RenderEnvironmentTerraform(ctx context.Cont
 }
 
 func (s *EnvironmentRegistryService) VerifyEnvironmentPosture(ctx context.Context, envUID string, in *contracts.PostureCheckInput) (contracts.PostureReport, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"verify_environment_posture", func(ctx context.Context) (contracts.PostureReport, error) {
+		return s.verifyEnvironmentPosture(ctx, envUID, in)
+	})
+}
+
+func (s *EnvironmentRegistryService) verifyEnvironmentPosture(ctx context.Context, envUID string, in *contracts.PostureCheckInput) (contracts.PostureReport, error) {
 	env, err := s.repo.GetEnvironment(ctx, envUID)
 	if err != nil {
 		return contracts.PostureReport{}, err
@@ -1583,6 +1728,12 @@ func (s *EnvironmentRegistryService) resolvePostureInput(ctx context.Context, en
 }
 
 func (s *EnvironmentRegistryService) RenderEnvironmentConfig(ctx context.Context, envUID string, req contracts.ConfigRenderRequest) (contracts.ConfigRenderResult, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"render_environment_config", func(ctx context.Context) (contracts.ConfigRenderResult, error) {
+		return s.renderEnvironmentConfig(ctx, envUID, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) renderEnvironmentConfig(ctx context.Context, envUID string, req contracts.ConfigRenderRequest) (contracts.ConfigRenderResult, error) {
 	env, err := s.repo.GetEnvironment(ctx, envUID)
 	if err != nil {
 		return contracts.ConfigRenderResult{}, err
@@ -1600,6 +1751,12 @@ func (s *EnvironmentRegistryService) RenderEnvironmentConfig(ctx context.Context
 }
 
 func (s *EnvironmentRegistryService) BuildDownloadConfigBundle(ctx context.Context, envUID string) (contracts.DownloadConfigBundle, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"build_download_config_bundle", func(ctx context.Context) (contracts.DownloadConfigBundle, error) {
+		return s.buildDownloadConfigBundle(ctx, envUID)
+	})
+}
+
+func (s *EnvironmentRegistryService) buildDownloadConfigBundle(ctx context.Context, envUID string) (contracts.DownloadConfigBundle, error) {
 	env, err := s.repo.GetEnvironment(ctx, envUID)
 	if err != nil {
 		return contracts.DownloadConfigBundle{}, err
@@ -1621,10 +1778,22 @@ func (s *EnvironmentRegistryService) BuildDownloadConfigBundle(ctx context.Conte
 }
 
 func (s *EnvironmentRegistryService) GetPreview(ctx context.Context, id string) (contracts.EphemeralPreview, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_preview", func(ctx context.Context) (contracts.EphemeralPreview, error) {
+		return s.getPreview(ctx, id)
+	})
+}
+
+func (s *EnvironmentRegistryService) getPreview(ctx context.Context, id string) (contracts.EphemeralPreview, error) {
 	return s.repo.GetPreview(ctx, id)
 }
 
 func (s *EnvironmentRegistryService) GetFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_flow", func(ctx context.Context) (contracts.CrossEnvFlow, error) {
+		return s.getFlow(ctx, id)
+	})
+}
+
+func (s *EnvironmentRegistryService) getFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error) {
 	return s.repo.GetFlow(ctx, id)
 }
 
@@ -1665,6 +1834,12 @@ func (s *EnvironmentRegistryService) collectActiveFlowTargetLiterals(ctx context
 }
 
 func (s *EnvironmentRegistryService) CheckEnvironmentPlanPolicy(ctx context.Context, envUID string, req contracts.TerraformPlanCheckRequest) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"check_environment_plan_policy", func(ctx context.Context) error {
+		return s.checkEnvironmentPlanPolicy(ctx, envUID, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) checkEnvironmentPlanPolicy(ctx context.Context, envUID string, req contracts.TerraformPlanCheckRequest) error {
 	env, err := s.repo.GetEnvironment(ctx, envUID)
 	if err != nil {
 		return err
@@ -1684,6 +1859,12 @@ func (s *EnvironmentRegistryService) CheckEnvironmentPlanPolicy(ctx context.Cont
 }
 
 func (s *EnvironmentRegistryService) ScanEnvironmentDrift(ctx context.Context, envUID string) (contracts.TerraformDriftResult, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"scan_environment_drift", func(ctx context.Context) (contracts.TerraformDriftResult, error) {
+		return s.scanEnvironmentDrift(ctx, envUID)
+	})
+}
+
+func (s *EnvironmentRegistryService) scanEnvironmentDrift(ctx context.Context, envUID string) (contracts.TerraformDriftResult, error) {
 	if s.controlPlane == nil {
 		return contracts.TerraformDriftResult{}, sharedErrors.NewDownstreamUnavailableError("control-plane drift runner unavailable")
 	}
@@ -1708,6 +1889,12 @@ func (s *EnvironmentRegistryService) ScanEnvironmentDrift(ctx context.Context, e
 }
 
 func (s *EnvironmentRegistryService) ScanAllEnvironmentsDrift(ctx context.Context) (contracts.DriftScanSummary, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"scan_all_environments_drift", func(ctx context.Context) (contracts.DriftScanSummary, error) {
+		return s.scanAllEnvironmentsDrift(ctx)
+	})
+}
+
+func (s *EnvironmentRegistryService) scanAllEnvironmentsDrift(ctx context.Context) (contracts.DriftScanSummary, error) {
 	envs, err := s.repo.ListEnvironments(ctx, "")
 	if err != nil {
 		return contracts.DriftScanSummary{}, err
@@ -1744,6 +1931,12 @@ func (s *EnvironmentRegistryService) SetEdgeSettingsStore(store ports.EdgeSettin
 }
 
 func (s *EnvironmentRegistryService) PreviewEdgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"preview_edge_settings", func(ctx context.Context) (contracts.EdgeSettings, error) {
+		return s.previewEdgeSettings(ctx, tenantRef)
+	})
+}
+
+func (s *EnvironmentRegistryService) previewEdgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error) {
 	if s.edge == nil {
 		return contracts.EdgeSettings{}, sharedErrors.NewDownstreamUnavailableError("saving preview settings needs a database")
 	}
@@ -1751,6 +1944,12 @@ func (s *EnvironmentRegistryService) PreviewEdgeSettings(ctx context.Context, te
 }
 
 func (s *EnvironmentRegistryService) SavePreviewEdgeSettings(ctx context.Context, tenantRef, actor string, in contracts.EdgeSettings) (contracts.EdgeSettings, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"save_preview_edge_settings", func(ctx context.Context) (contracts.EdgeSettings, error) {
+		return s.savePreviewEdgeSettings(ctx, tenantRef, actor, in)
+	})
+}
+
+func (s *EnvironmentRegistryService) savePreviewEdgeSettings(ctx context.Context, tenantRef, actor string, in contracts.EdgeSettings) (contracts.EdgeSettings, error) {
 	clean, err := in.Normalized()
 	if err != nil {
 		return clean, sharedErrors.NewValidationError(err.Error())

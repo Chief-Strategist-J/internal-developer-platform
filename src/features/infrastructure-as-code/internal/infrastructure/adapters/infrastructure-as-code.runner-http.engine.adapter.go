@@ -23,8 +23,10 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -60,6 +62,7 @@ type runnerCall struct {
 	path  string
 	key   string
 	retry bool
+	span  string
 }
 
 func validateOutboundHTTPURL(raw string) error {
@@ -78,11 +81,13 @@ func (a *RunnerHTTPEngineAdapter) post(ctx context.Context, call runnerCall, in,
 	if err != nil {
 		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "encode runner request", Cause: err}
 	}
-	return a.exec.Execute(ctx, call.retry, func(callCtx context.Context) error {
-		cctx, cancel := context.WithTimeout(callCtx, a.timeout)
-		defer cancel()
-		return a.roundTrip(cctx, call.path, call.key, raw, out)
-	})
+	return instrument.ClientSpan(ctx, call.span, func(ctx context.Context) error {
+		return a.exec.Execute(ctx, call.retry, func(callCtx context.Context) error {
+			cctx, cancel := context.WithTimeout(callCtx, a.timeout)
+			defer cancel()
+			return a.roundTrip(cctx, call.path, call.key, raw, out)
+		})
+	}, attribute.String(contracts.AttrPeerService, contracts.PeerRunner))
 }
 
 func (a *RunnerHTTPEngineAdapter) roundTrip(ctx context.Context, path, key string, raw []byte, out any) error {
@@ -93,6 +98,7 @@ func (a *RunnerHTTPEngineAdapter) roundTrip(ctx context.Context, path, key strin
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Idempotency-Key", key)
 	req.Header.Set("Authorization", "Bearer "+a.token)
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return unavailable("runner unreachable", err)
@@ -117,7 +123,7 @@ type runnerPlanWire struct {
 
 func (a *RunnerHTTPEngineAdapter) Plan(ctx context.Context, req contracts.PlanRequest) (contracts.PlanResult, error) {
 	var wire runnerPlanWire
-	if err := a.post(ctx, runnerCall{runnerPathPlan, req.Key, true}, req, &wire); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathPlan, req.Key, true, contracts.SpanEnginePlan}, req, &wire); err != nil {
 		return contracts.PlanResult{}, err
 	}
 	doc := contracts.PlanDoc{Scope: wire.Scope, Resources: wire.Items}
@@ -127,7 +133,7 @@ func (a *RunnerHTTPEngineAdapter) Plan(ctx context.Context, req contracts.PlanRe
 func (a *RunnerHTTPEngineAdapter) Apply(ctx context.Context, run contracts.Run, id contracts.RunnerIdentity, key string) (contracts.ApplyResult, error) {
 	var out contracts.ApplyResult
 	body := map[string]any{"runId": run.PublicID, "planHash": run.PlanHash, "stackKey": run.StackKey, "identity": id}
-	if err := a.post(ctx, runnerCall{runnerPathApply, key, false}, body, &out); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathApply, key, false, contracts.SpanEngineApply}, body, &out); err != nil {
 		return contracts.ApplyResult{}, err
 	}
 	return out, nil
@@ -138,7 +144,7 @@ func (a *RunnerHTTPEngineAdapter) Verify(ctx context.Context, run contracts.Run,
 		OK bool `json:"ok"`
 	}
 	body := map[string]any{"runId": run.PublicID, "stackKey": run.StackKey, "identity": id}
-	err := a.post(ctx, runnerCall{runnerPathVerify, key, true}, body, &out)
+	err := a.post(ctx, runnerCall{runnerPathVerify, key, true, contracts.SpanEngineVerify}, body, &out)
 	return out.OK, err
 }
 
@@ -150,7 +156,7 @@ type driftWire struct {
 func (a *RunnerHTTPEngineAdapter) Drift(ctx context.Context, tenantID, stackKey string, id contracts.RunnerIdentity) (contracts.DriftScan, error) {
 	var wire driftWire
 	body := map[string]any{"tenantId": tenantID, "stackKey": stackKey, "identity": id, "readOnly": true}
-	if err := a.post(ctx, runnerCall{runnerPathDrift, "iac-drift-read:" + tenantID + ":" + stackKey + ":" + id.SessionName, true}, body, &wire); err != nil {
+	if err := a.post(ctx, runnerCall{runnerPathDrift, "iac-drift-read:" + tenantID + ":" + stackKey + ":" + id.SessionName, true, contracts.SpanEngineDrift}, body, &wire); err != nil {
 		return contracts.DriftScan{}, err
 	}
 	return contracts.DriftScan{Changes: wire.Changes, Unmanaged: wire.Unmanaged}, nil

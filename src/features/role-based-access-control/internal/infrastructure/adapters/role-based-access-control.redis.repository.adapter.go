@@ -22,6 +22,12 @@ import (
 	"internal-developer-platform/src/shared/constants"
 )
 
+const (
+	spanAcquireLeaderLease     = "redis.revocation.try_acquire_leader_lease"
+	spanProcessInvalidation    = "process " + constants.RBACInvalidationChannel
+	spanPublishInvalidationAck = "publish " + constants.RBACInvalidationAckChannel
+)
+
 type RedisRevocationAdapter struct {
 	client *redis.Client
 	addr   string
@@ -181,11 +187,9 @@ func (a *RedisRevocationAdapter) TryAcquireLeaderLease(ctx context.Context, leas
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
-	acquired, err := a.client.SetNX(ctx, "rbac:lease:"+leaseKey, "1", ttl).Result()
-	if err != nil {
-		return false, err
-	}
-	return acquired, nil
+	return instrument.ClientSpanResult(ctx, spanAcquireLeaderLease, func(ctx context.Context) (bool, error) {
+		return a.client.SetNX(ctx, "rbac:lease:"+leaseKey, "1", ttl).Result()
+	})
 }
 
 func (a *RedisRevocationAdapter) SubscribeInvalidation(ctx context.Context, onInvalidate func(subjectID string)) {
@@ -205,10 +209,18 @@ func (a *RedisRevocationAdapter) SubscribeInvalidation(ctx context.Context, onIn
 					return
 				}
 				if msg.Payload != "" && onInvalidate != nil {
-					onInvalidate(msg.Payload)
-					_ = a.client.Publish(launchCtx, constants.RBACInvalidationAckChannel, msg.Payload).Err()
+					a.processInvalidation(launchCtx, msg.Payload, onInvalidate)
 				}
 			}
 		}
+	})
+}
+
+func (a *RedisRevocationAdapter) processInvalidation(ctx context.Context, subjectID string, onInvalidate func(subjectID string)) {
+	_ = instrument.ConsumerSpan(ctx, spanProcessInvalidation, func(ctx context.Context) error {
+		onInvalidate(subjectID)
+		return instrument.ClientSpan(ctx, spanPublishInvalidationAck, func(ctx context.Context) error {
+			return a.client.Publish(ctx, constants.RBACInvalidationAckChannel, subjectID).Err()
+		})
 	})
 }

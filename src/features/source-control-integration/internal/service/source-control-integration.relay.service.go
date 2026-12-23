@@ -22,7 +22,11 @@ import (
 func (s *SourceControlService) relayOne(ctx context.Context, ev contracts.OutboxEvent) (published bool, err error) {
 	origin := map[string]string{contracts.TraceparentHeader: ev.Headers.Traceparent}
 	err = instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
-		if err := s.publisher.Publish(ctx, ev); err != nil {
+		if err := instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanPublishPrefix+ev.Type, func(ctx context.Context) error {
+			instrument.InjectMap(ctx, origin)
+			ev.Headers.Traceparent = origin[contracts.TraceparentHeader]
+			return s.publisher.Publish(ctx, ev)
+		}); err != nil {
 			return err
 		}
 		published = true

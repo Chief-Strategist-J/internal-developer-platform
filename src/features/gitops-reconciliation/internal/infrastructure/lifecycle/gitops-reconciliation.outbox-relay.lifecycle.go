@@ -94,7 +94,10 @@ func (l *GitOpsOutboxRelayLifecycle) relayOnce(ctx context.Context) {
 	if l.svc == nil {
 		return
 	}
-	_, err := l.svc.RelayPendingOutboxEvents(ctx, defaultGitOpsRelayBatchSize, l.publish)
+	err := instrument.LinkedRootSpan(ctx, contracts.SpanOutboxRelayRun, nil, func(ctx context.Context) error {
+		_, relayErr := l.svc.RelayPendingOutboxEvents(ctx, defaultGitOpsRelayBatchSize, l.publish)
+		return relayErr
+	})
 	if err != nil {
 		observability.GetLogger().Error(ctx, "gitops outbox relay cycle failed",
 			observability.String("error", err.Error()),

@@ -43,6 +43,7 @@ func (a *NetDNSVerifierAdapter) VerifyTXTRecord(ctx context.Context, recordName,
 		}
 		records, err := a.resolver.LookupTXT(lookupCtx, recordName)
 		if err != nil {
+			instrument.AddEvent(ctx, "error.recovered")
 			return false, nil
 		}
 		for _, r := range records {
@@ -77,6 +78,7 @@ func (a *HTTPTLSCertIssuerAdapter) RequestCertificate(ctx context.Context, dom c
 			return catalogContracts.Certificate{}, sharedErrors.NewInternalError(err.Error())
 		}
 		req.Header.Set("Content-Type", "application/json")
+		instrument.InjectHTTPHeaders(ctx, req.Header)
 		resp, err := a.client.Do(req)
 		if err != nil {
 			return catalogContracts.Certificate{}, sharedErrors.NewDownstreamUnavailableError("tls issuer unreachable")

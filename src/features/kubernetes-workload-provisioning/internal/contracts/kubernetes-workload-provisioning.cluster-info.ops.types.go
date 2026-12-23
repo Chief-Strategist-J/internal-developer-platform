@@ -558,3 +558,11 @@ const (
 	EventTypeNamespaceDeleted    = "kubernetes-workload-provisioning.namespace.deleted.v1"
 	EventTypeSecretUpserted      = "kubernetes-workload-provisioning.secret.upserted.v1"
 )
+
+const (
+	SpanK8sGetManifests     = "k8s.adapter.get_applied_manifests"
+	SpanK8sGetQuota         = "k8s.adapter.get_namespace_quota"
+	SpanK8sObserveReadiness = "k8s.adapter.observe_readiness"
+	SpanGitOpsCommit        = "gitops.adapter.commit_manifests"
+	SpanGitOpsRevert        = "gitops.adapter.revert_manifests"
+)

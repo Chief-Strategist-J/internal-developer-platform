@@ -151,10 +151,17 @@ func supersedePreviousActive(ctx context.Context, tx *sql.Tx, record contracts.P
 	if record.Status != contracts.RegimeStatusActive {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, queries.FlowSupersedePreviousActive, record.TenantID, record.ID); err != nil {
-		return errors.NewInternalError("failed to supersede previous active regime", err)
-	}
-	return nil
+	return instrument.ClientSpan(ctx, "db.update platform_regime_policies.supersede", func(ctx context.Context) error {
+		if _, err := tx.ExecContext(ctx, queries.FlowSupersedePreviousActive, record.TenantID, record.ID); err != nil {
+			return errors.NewInternalError("failed to supersede previous active regime", err)
+		}
+		return nil
+	},
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "UPDATE"),
+		attribute.String("db.sql.table", "platform_regime.platform_regime_policies"),
+		attribute.String("tenant.id", record.TenantID),
+	)
 }
 
 func scanRegimeRecord(row *sql.Row) (*contracts.PlatformRegimePolicyRecord, error) {
@@ -170,7 +177,10 @@ func scanRegimeRecord(row *sql.Row) (*contracts.PlatformRegimePolicyRecord, erro
 	if err != nil {
 		return nil, mapRegimeScanError(err)
 	}
-	rec.DataResidencyRegions = decodeResidencyRegions(regionsRaw)
+	rec.DataResidencyRegions, err = decodeResidencyRegions(regionsRaw)
+	if err != nil {
+		return nil, err
+	}
 	return &rec, nil
 }
 
@@ -181,13 +191,13 @@ func mapRegimeScanError(err error) error {
 	return errors.NewInternalError("failed to scan regime policy row", err)
 }
 
-func decodeResidencyRegions(regionsRaw []byte) []string {
+func decodeResidencyRegions(regionsRaw []byte) ([]string, error) {
 	if len(regionsRaw) == 0 {
-		return nil
+		return nil, nil
 	}
 	var regions []string
-	if err := json.Unmarshal(regionsRaw, &regions); err == nil {
-		return regions
+	if err := json.Unmarshal(regionsRaw, &regions); err != nil {
+		return nil, errors.NewInternalError("failed to deserialize data residency regions", err)
 	}
-	return nil
+	return regions, nil
 }

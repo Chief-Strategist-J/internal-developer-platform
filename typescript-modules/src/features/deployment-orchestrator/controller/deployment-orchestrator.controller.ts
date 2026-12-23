@@ -14,7 +14,7 @@ export class DeploymentOrchestratorController {
     this.state.hasError = false;
     this.state.errorMessage = null;
     this.state.errorCode = "";
-    const res = await this.api.triggerDeployment(input, token, undefined, idempotencyKey);
+    const res = await this.api.triggerDeployment(input, token, idempotencyKey);
     this.state.isLoading = false;
     if (!res.success) {
       this.state.hasError = true;

@@ -29,6 +29,7 @@ const (
 	defaultSweeperInterval = 24 * time.Hour
 	sweeperLeaseKey        = "ssp:lease:sweeper"
 	sweeperLeaseTTL        = 15 * time.Minute
+	spanSweeperLease       = "cache.setnx ssp_sweeper_lease"
 )
 
 type SelfServiceSweeperLifecycle struct {
@@ -99,10 +100,16 @@ func (l *SelfServiceSweeperLifecycle) run(ctx context.Context) {
 	}
 }
 
+func (l *SelfServiceSweeperLifecycle) acquireLease(ctx context.Context) (bool, error) {
+	return instrument.ClientSpanResult(ctx, spanSweeperLease, func(ctx context.Context) (bool, error) {
+		return l.redisClient.SetNX(ctx, sweeperLeaseKey, "leader", sweeperLeaseTTL).Result()
+	})
+}
+
 func (l *SelfServiceSweeperLifecycle) runCycleWithLease(ctx context.Context) {
 	logger := observability.GetLogger()
 	if l.redisClient != nil {
-		acquired, err := l.redisClient.SetNX(ctx, sweeperLeaseKey, "leader", sweeperLeaseTTL).Result()
+		acquired, err := l.acquireLease(ctx)
 		if err != nil {
 			logger.Warn(ctx, "ssp sweeper failed to query leader lease; running cycle unleased", observability.String("error", err.Error()))
 		} else if !acquired {

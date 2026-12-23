@@ -141,13 +141,23 @@ func (s *SecretsService) ListSecrets(ctx context.Context, q contracts.ListQuery)
 func (s *SecretsService) relayOne(ctx context.Context, ev contracts.OutboxEvent) (published bool, err error) {
 	origin := map[string]string{contracts.TraceparentHeader: ev.Headers.Traceparent}
 	err = instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
-		if err := s.publisher.Publish(ctx, ev); err != nil {
+		if err := s.publishTraced(ctx, ev, origin); err != nil {
 			return err
 		}
 		published = true
 		return s.repo.MarkPublished(ctx, ev.TenantID, ev.ID)
 	})
 	return published, err
+}
+
+func (s *SecretsService) publishTraced(ctx context.Context, ev contracts.OutboxEvent, origin map[string]string) error {
+	return instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanPublishPrefix+ev.Type, func(ctx context.Context) error {
+		carrier := map[string]string{}
+		instrument.InjectMap(ctx, carrier)
+		ev.Headers.Traceparent = carrier[contracts.TraceparentHeader]
+		err := s.publisher.Publish(ctx, ev)
+		return instrument.Originate(contracts.ErrorType(err), err)
+	})
 }
 
 func (s *SecretsService) RelayPending(ctx context.Context, limit int) (int, error) {
@@ -157,29 +167,9 @@ func (s *SecretsService) RelayPending(ctx context.Context, limit int) (int, erro
 		if s.publisher == nil {
 			return nil
 		}
-		if err := s.repo.RunRelay(ctx, func(ctx context.Context) error {
-			pending, err := s.repo.ClaimPending(ctx, limit)
-			if err != nil {
-				return err
-			}
-			blocked := map[[3]string]bool{}
-			for _, ev := range pending {
-				aggregate := [3]string{ev.TenantID, ev.AggregateType, ev.AggregateID}
-				if blocked[aggregate] {
-					continue
-				}
-				published, err := s.relayOne(ctx, ev)
-				if err == nil {
-					relayed++
-					continue
-				}
-				if published {
-					return err
-				}
-				blocked[aggregate] = true
-				failed = append(failed, err)
-			}
-			return s.repo.PrunePublished(ctx, contracts.Days(s.cfg.OutboxRetentionDays))
+		if err := s.repo.RunRelay(ctx, func(ctx context.Context) (err error) {
+			relayed, failed, err = s.relayClaimed(ctx, limit)
+			return err
 		}); err != nil {
 			relayed = 0
 			return err
@@ -187,4 +177,29 @@ func (s *SecretsService) RelayPending(ctx context.Context, limit int) (int, erro
 		return errors.Join(failed...)
 	})
 	return relayed, err
+}
+
+func (s *SecretsService) relayClaimed(ctx context.Context, limit int) (relayed int, failed []error, err error) {
+	pending, err := s.repo.ClaimPending(ctx, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	blocked := map[[3]string]bool{}
+	for _, ev := range pending {
+		aggregate := [3]string{ev.TenantID, ev.AggregateType, ev.AggregateID}
+		if blocked[aggregate] {
+			continue
+		}
+		published, err := s.relayOne(ctx, ev)
+		if err == nil {
+			relayed++
+			continue
+		}
+		if published {
+			return relayed, failed, err
+		}
+		blocked[aggregate] = true
+		failed = append(failed, err)
+	}
+	return relayed, failed, s.repo.PrunePublished(ctx, contracts.Days(s.cfg.OutboxRetentionDays))
 }

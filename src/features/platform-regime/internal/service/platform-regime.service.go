@@ -11,6 +11,7 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -82,6 +83,7 @@ func (s *PlatformRegimeService) GetActiveRegimePolicy(ctx context.Context, tenan
 		if err != nil && !errors.IsNotFoundError(err) {
 			return nil, err
 		}
+		recordBaselineFallback(ctx, err)
 		fallback := s.defaultBaseline
 		fallback.TenantID = tenantID
 		return &fallback, nil
@@ -104,7 +106,7 @@ func (s *PlatformRegimeService) EvaluateWorkloadCompliance(ctx context.Context, 
 		if regime == nil {
 			return complianceEval{}, errors.NewInternalError("active platform regime policy unavailable")
 		}
-		ok, violations := rules.ValidateWorkloadAgainstRegime(input, *regime)
+		ok, violations := evaluateRegimeRules(ctx, input, *regime)
 		instrument.SetAttrs(ctx, attribute.Bool("regime.compliant", ok), attribute.Int("regime.violations", len(violations)))
 		return complianceEval{ok: ok, violations: violations}, nil
 	}, attribute.String("tenant.id", tenantID), attribute.String("namespace", input.Namespace))
@@ -112,6 +114,30 @@ func (s *PlatformRegimeService) EvaluateWorkloadCompliance(ctx context.Context, 
 		return false, nil, err
 	}
 	return res.ok, res.violations, nil
+}
+
+func recordBaselineFallback(ctx context.Context, err error) {
+	var origin interface{ OriginSpanID() string }
+	if stderrors.As(err, &origin) {
+		instrument.AddEvent(ctx, "error.recovered",
+			attribute.String("app.error.origin_span_id", origin.OriginSpanID()),
+			attribute.String("recovery.kind", "baseline_fallback"))
+	}
+}
+
+func evaluateRegimeRules(ctx context.Context, input contracts.WorkloadComplianceInput, regime contracts.PlatformRegimePolicyRecord) (bool, []contracts.ComplianceViolation) {
+	var ok bool
+	var violations []contracts.ComplianceViolation
+	instrument.Step(ctx, "platform_regime.rules.validate_workload", func(ctx context.Context) string {
+		ok, violations = rules.ValidateWorkloadAgainstRegime(input, regime)
+		ids := make([]string, 0, len(violations))
+		for _, v := range violations {
+			ids = append(ids, v.Rule)
+		}
+		instrument.AddEvent(ctx, "rule.decision", attribute.Bool("decision", ok), attribute.StringSlice("rule.id", ids))
+		return ""
+	})
+	return ok, violations
 }
 
 func (s *PlatformRegimeService) ensureServiceReady(ctx context.Context) error {

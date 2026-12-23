@@ -18,10 +18,28 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	spanVendor          = " gcp "
+	opSwitchover        = "sql.switchover"
+	opReplicaFailover   = "sql.failover"
+	opFencePrimary      = "sql.fence_primary"
+	opDNSSwitch         = "dns.switch_to_dr"
+	opDNSFailback       = "dns.failback"
+	opDNSZone           = "dns.get_zone"
+	opReservations      = "compute.list_reservations"
+	opRepositories      = "artifact_registry.list_repositories"
+	opBinaryAuthzPolicy = "binary_authorization.get_policy"
+	opKeyRings          = "kms.list_key_rings"
+	opLogSinks          = "logging.list_sinks"
 )
 
 type GoogleCloudDRConfig struct {
@@ -136,7 +154,7 @@ func (g *GoogleCloudDRAdapter) validateURL(rawURL string) error {
 	return errors.NewDownstreamUnavailableError("GCP DR target host not in allowed_api_base_urls")
 }
 
-func (g *GoogleCloudDRAdapter) executeGoogleAPI(ctx context.Context, method, urlStr string, bodyData interface{}) (int, []byte, error) {
+func (g *GoogleCloudDRAdapter) executeGoogleAPI(ctx context.Context, op, method, urlStr string, bodyData interface{}) (int, []byte, error) {
 	if err := g.validateURL(urlStr); err != nil {
 		return 0, nil, err
 	}
@@ -146,25 +164,34 @@ func (g *GoogleCloudDRAdapter) executeGoogleAPI(ctx context.Context, method, url
 	}
 	var statusCode int
 	var raw []byte
-	execErr := g.executor.Execute(ctx, method == http.MethodGet, func(execCtx context.Context) error {
-		req, rErr := buildGoogleAPIRequest(execCtx, method, urlStr, token, bodyData)
-		if rErr != nil {
-			return rErr
-		}
-		resp, doErr := g.httpClient.Do(req)
-		if doErr != nil {
-			return doErr
-		}
-		defer resp.Body.Close()
-		var buf bytes.Buffer
-		_, _ = buf.ReadFrom(resp.Body)
-		statusCode, raw = resp.StatusCode, buf.Bytes()
-		if statusCode >= http.StatusInternalServerError || statusCode == http.StatusTooManyRequests {
-			return errors.NewDownstreamUnavailableError(fmt.Sprintf("GCP API returned HTTP %d", statusCode))
-		}
-		return nil
+	execErr := instrument.ClientSpan(ctx, method+spanVendor+op, func(spanCtx context.Context) error {
+		return g.executor.Execute(spanCtx, method == http.MethodGet, func(execCtx context.Context) error {
+			req, rErr := buildGoogleAPIRequest(execCtx, method, urlStr, token, bodyData)
+			if rErr != nil {
+				return rErr
+			}
+			var sendErr error
+			statusCode, raw, sendErr = g.sendGoogleAPI(execCtx, req)
+			return sendErr
+		})
 	})
 	return statusCode, raw, execErr
+}
+
+func (g *GoogleCloudDRAdapter) sendGoogleAPI(ctx context.Context, req *http.Request) (int, []byte, error) {
+	instrument.InjectHTTPHeaders(ctx, req.Header)
+	resp, err := g.httpClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	var buf bytes.Buffer
+	_, _ = buf.ReadFrom(resp.Body)
+	instrument.SetAttrs(ctx, attribute.Int(instrument.AttrHTTPStatusCode, resp.StatusCode))
+	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
+		return resp.StatusCode, buf.Bytes(), errors.NewDownstreamUnavailableError(fmt.Sprintf("GCP API returned HTTP %d", resp.StatusCode))
+	}
+	return resp.StatusCode, buf.Bytes(), nil
 }
 
 func buildGoogleAPIRequest(ctx context.Context, method, urlStr, token string, bodyData interface{}) (*http.Request, error) {
@@ -200,7 +227,7 @@ func (g *GoogleCloudDRAdapter) InitiateSwitchover(ctx context.Context, storeType
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s/switchover", g.sqlAdminBaseURL, g.projectID, dbInstance)
-	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, http.MethodPost, reqURL, map[string]interface{}{})
+	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opSwitchover, http.MethodPost, reqURL, map[string]interface{}{})
 	if err != nil {
 		return errors.NewInternalError(fmt.Sprintf("GCP Cloud SQL switchover HTTP error: %v", err))
 	}
@@ -220,7 +247,7 @@ func (g *GoogleCloudDRAdapter) InitiateReplicaFailover(ctx context.Context, stor
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s/failover", g.sqlAdminBaseURL, g.projectID, dbInstance)
-	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, http.MethodPost, reqURL, map[string]interface{}{})
+	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opReplicaFailover, http.MethodPost, reqURL, map[string]interface{}{})
 	if err != nil {
 		return errors.NewInternalError(fmt.Sprintf("GCP Cloud SQL failover HTTP error: %v", err))
 	}
@@ -250,7 +277,7 @@ func (g *GoogleCloudDRAdapter) FenceOldPrimary(ctx context.Context, storeType co
 		},
 	}
 
-	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, http.MethodPatch, reqURL, patchPayload)
+	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opFencePrimary, http.MethodPatch, reqURL, patchPayload)
 	if err != nil {
 		return errors.NewInternalError(fmt.Sprintf("failed to fence old primary Cloud SQL instance: %v", err))
 	}
@@ -281,7 +308,7 @@ func (g *GoogleCloudDRAdapter) SwitchTrafficToDR(ctx context.Context, planName s
 		"rrdatas": []string{g.standbyLBIP},
 	}
 
-	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, http.MethodPut, reqURL, patchPayload)
+	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opDNSSwitch, http.MethodPut, reqURL, patchPayload)
 	if err != nil {
 		return errors.NewInternalError(fmt.Sprintf("failed to patch Cloud DNS routing to DR region: %v", err))
 	}
@@ -312,7 +339,7 @@ func (g *GoogleCloudDRAdapter) FailbackTrafficToPrimary(ctx context.Context, pla
 		"rrdatas": []string{g.primaryLBIP},
 	}
 
-	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, http.MethodPut, reqURL, patchPayload)
+	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opDNSFailback, http.MethodPut, reqURL, patchPayload)
 	if err != nil {
 		return errors.NewInternalError(fmt.Sprintf("failed to failback Cloud DNS routing to primary region: %v", err))
 	}
@@ -352,7 +379,7 @@ func (g *GoogleCloudDRAdapter) CheckCapacityReservation(ctx context.Context, reg
 		return false, "", 0, g.errNoBackend("compute base url")
 	}
 	reqURL := fmt.Sprintf("%s/projects/%s/zones/%s-a/reservations", g.computeBaseURL, g.projectID, region)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
+	statusCode, _, err := g.executeGoogleAPI(ctx, opReservations, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {
@@ -370,7 +397,7 @@ func (g *GoogleCloudDRAdapter) CheckRegistryReachability(ctx context.Context, dr
 		return false, "", 0, g.errNoBackend("artifact registry base url")
 	}
 	reqURL := fmt.Sprintf("%s/projects/%s/locations/%s/repositories", g.artifactRegistryBaseURL, g.projectID, drRegion)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
+	statusCode, _, err := g.executeGoogleAPI(ctx, opRepositories, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {
@@ -388,7 +415,7 @@ func (g *GoogleCloudDRAdapter) CheckBinaryAuthorization(ctx context.Context, drR
 		return false, "", 0, g.errNoBackend("binary authorization base url")
 	}
 	reqURL := fmt.Sprintf("%s/projects/%s/policy", g.binaryAuthzBaseURL, g.projectID)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
+	statusCode, _, err := g.executeGoogleAPI(ctx, opBinaryAuthzPolicy, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {
@@ -406,7 +433,7 @@ func (g *GoogleCloudDRAdapter) CheckKMSKeyAvailability(ctx context.Context, drRe
 		return false, "", 0, g.errNoBackend("kms base url")
 	}
 	reqURL := fmt.Sprintf("%s/projects/%s/locations/%s/keyRings", g.kmsBaseURL, g.projectID, drRegion)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
+	statusCode, _, err := g.executeGoogleAPI(ctx, opKeyRings, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {
@@ -428,7 +455,7 @@ func (g *GoogleCloudDRAdapter) CheckDNSRoutingPrecreated(ctx context.Context, pl
 		return false, "", 0, g.errNoBackend("cloud dns zone")
 	}
 	reqURL := fmt.Sprintf("%s/projects/%s/managedZones/%s", g.dnsBaseURL, g.projectID, g.cloudDNSZone)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
+	statusCode, _, err := g.executeGoogleAPI(ctx, opDNSZone, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {
@@ -450,7 +477,7 @@ func (g *GoogleCloudDRAdapter) CheckObservabilitySink(ctx context.Context, drReg
 		return false, "", 0, g.errNoBackend("logging base url")
 	}
 	reqURL := fmt.Sprintf("%s/projects/%s/sinks", g.loggingBaseURL, g.projectID)
-	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
+	statusCode, _, err := g.executeGoogleAPI(ctx, opLogSinks, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
 	if err != nil || (statusCode != http.StatusOK && statusCode != http.StatusNotFound) {

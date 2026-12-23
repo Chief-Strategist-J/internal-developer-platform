@@ -13,6 +13,8 @@ package service
 import (
 	"context"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -70,9 +72,13 @@ func (s *SecretsService) audit(ctx context.Context, r auditRecord) error {
 	}
 	carrier := map[string]string{}
 	instrument.InjectMap(ctx, carrier)
-	return s.repo.AppendEvent(ctx, contracts.OutboxEvent{
+	err = s.repo.AppendEvent(ctx, contracts.OutboxEvent{
 		ID: id, TenantID: r.tenantID, AggregateType: r.aggregateType, AggregateID: r.aggregateID,
 		Type: r.eventType, Payload: r.payload, OccurredAt: s.rt.Clock.Now(),
 		Headers: contracts.EventHeaders{SchemaVersion: contracts.SchemaVersion, Traceparent: carrier[contracts.TraceparentHeader]},
 	})
+	if err == nil {
+		instrument.AddEvent(ctx, "outbox.appended", attribute.String("event.type", r.eventType), attribute.String("event.id", id))
+	}
+	return err
 }

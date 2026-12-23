@@ -37,22 +37,22 @@ func NewPrometheusAdapter(baseURL string, client *http.Client, opts VendorOption
 
 func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Values, dst any) error {
 	if a.baseURL == "" || a.client == nil {
-		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "prometheus url or client not configured"}
+		return portError(kernel.PortErrorUnavailable, "prometheus url or client not configured", nil)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.baseURL+path+"?"+q.Encode(), nil)
 	if err != nil {
-		return &kernel.PortError{Kind: kernel.PortErrorInvalid, Cause: err}
+		return portError(kernel.PortErrorInvalid, "prometheus request is not valid", err)
 	}
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Cause: err}
+		return portError(kernel.PortErrorUnavailable, "prometheus request failed", err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, max(a.maxBytes, 1048576)))
 	if err != nil || resp.StatusCode >= 400 {
-		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "prometheus query failed"}
+		return portError(kernel.PortErrorUnavailable, "prometheus query failed", err)
 	}
-	return json.Unmarshal(raw, dst)
+	return instrument.FromExternal(json.Unmarshal(raw, dst))
 }
 
 func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from, to time.Time, step int) ([]contracts.MetricPoint, error) {

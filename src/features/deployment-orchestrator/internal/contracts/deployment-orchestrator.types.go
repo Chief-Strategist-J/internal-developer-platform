@@ -353,3 +353,5 @@ type DeployWorkflowOutput struct {
 	ErrKind string        `json:"err_kind,omitempty"`
 	Reason  string        `json:"reason,omitempty"`
 }
+
+const SpanHandlerPrefix = "deployment-orchestrator."

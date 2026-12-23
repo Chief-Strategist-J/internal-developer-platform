@@ -342,7 +342,9 @@ func (a *PostgresAdapter) PruneProcessed(ctx context.Context, retention time.Dur
 }
 
 func (a *PostgresAdapter) RunTenant(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	return a.withTenantTx(ctx, tenantID, fn)
+	return instrument.ClientSpan(ctx, "db.tx audit_inbox", func(ctx context.Context) error {
+		return a.withTenantTx(ctx, tenantID, fn)
+	})
 }
 
 func (a *PostgresAdapter) MarkProcessed(ctx context.Context, tx *sql.Tx, ev contracts.InboundEvent) (bool, error) {

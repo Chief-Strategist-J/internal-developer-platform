@@ -17,6 +17,7 @@ import (
 	"errors"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
@@ -33,9 +34,11 @@ func insertOutboxInTx(ctx context.Context, tx *sql.Tx, tenantID string, evt port
 	if err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
-	_, err = tx.ExecContext(ctx, queries.InsertImageSecurityOutbox,
-		tenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.EventType, string(payload))
-	return mapRegistryPGError(err)
+	return instrument.SpanWithDepth(ctx, "image-security.outbox.append", instrument.D3, func(ctx context.Context) error {
+		_, err := tx.ExecContext(ctx, queries.InsertImageSecurityOutbox,
+			tenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.EventType, string(payload))
+		return mapRegistryPGError(err)
+	}, attribute.String("event.type", evt.EventType), attribute.String("event.id", evt.ID))
 }
 
 func mapRegistryPGError(err error) error {

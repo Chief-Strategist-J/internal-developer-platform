@@ -19,3 +19,9 @@ type SystemHealthReport struct {
 	Timestamp  string            `json:"timestamp"`
 	Components []ComponentHealth `json:"components"`
 }
+
+const (
+	SpanDatabasePing     = "db.ping"
+	SpanCachePing        = "cache.ping"
+	ErrorKindUnavailable = "unavailable"
+)

@@ -19,7 +19,20 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	spanDBGetCloudResource         = "self_service.adapter.cloud_discovery.get_cloud_resource"
+	spanDBGetClusterInfraLink      = "self_service.adapter.cloud_discovery.get_cluster_infra_link"
+	spanDBListCloudResources       = "self_service.adapter.cloud_discovery.list_cloud_resources"
+	spanDBMarkCloudResourceDeleted = "self_service.adapter.cloud_discovery.mark_cloud_resource_deleted"
+	spanDBListCloudResourceHistory = "self_service.adapter.cloud_discovery.list_cloud_resource_history"
+	spanDBCreateCloudOperation     = "self_service.adapter.cloud_discovery.create_cloud_operation"
+	spanDBGetCloudOperation        = "self_service.adapter.cloud_discovery.get_cloud_operation"
+	spanDBUpsertClusterInfraLink   = "self_service.adapter.cloud_discovery.upsert_cluster_infra_link"
+	spanDBUpdateClusterReconnect   = "self_service.adapter.cloud_discovery.update_cluster_reconnect"
 )
 
 const (
@@ -46,6 +59,12 @@ func mapSSPPortError(err error) error {
 }
 
 func (a *PostgresCloudDiscoveryAdapter) ListCloudResources(ctx context.Context, tenantID string, filter contracts.CloudResourceFilter) ([]contracts.CloudResource, error) {
+	return instrument.ClientSpanResult(ctx, spanDBListCloudResources, func(ctx context.Context) ([]contracts.CloudResource, error) {
+		return a.listCloudResources(ctx, tenantID, filter)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) listCloudResources(ctx context.Context, tenantID string, filter contracts.CloudResourceFilter) ([]contracts.CloudResource, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return nil, mapSSPPortError(err)
@@ -93,6 +112,17 @@ func scanOneResourceListRow(rows *sql.Rows) (contracts.CloudResource, error) {
 }
 
 func (a *PostgresCloudDiscoveryAdapter) GetCloudResource(ctx context.Context, tenantID, resourceID string) (contracts.CloudResource, []contracts.ResourceRelationship, contracts.ResourceTerraformLink, error) {
+	var res contracts.CloudResource
+	var rels []contracts.ResourceRelationship
+	var tfLink contracts.ResourceTerraformLink
+	err := instrument.ClientSpan(ctx, spanDBGetCloudResource, func(ctx context.Context) (err error) {
+		res, rels, tfLink, err = a.getCloudResource(ctx, tenantID, resourceID)
+		return err
+	})
+	return res, rels, tfLink, err
+}
+
+func (a *PostgresCloudDiscoveryAdapter) getCloudResource(ctx context.Context, tenantID, resourceID string) (contracts.CloudResource, []contracts.ResourceRelationship, contracts.ResourceTerraformLink, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return contracts.CloudResource{}, nil, contracts.ResourceTerraformLink{}, mapSSPPortError(err)
@@ -129,6 +159,12 @@ func scanFullCloudResource(row *sql.Row) (contracts.CloudResource, []contracts.R
 }
 
 func (a *PostgresCloudDiscoveryAdapter) MarkCloudResourceDeleted(ctx context.Context, tenantID, resourceID string) error {
+	return instrument.ClientSpan(ctx, spanDBMarkCloudResourceDeleted, func(ctx context.Context) error {
+		return a.markCloudResourceDeleted(ctx, tenantID, resourceID)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) markCloudResourceDeleted(ctx context.Context, tenantID, resourceID string) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return mapSSPPortError(err)
@@ -146,6 +182,12 @@ func (a *PostgresCloudDiscoveryAdapter) MarkCloudResourceDeleted(ctx context.Con
 }
 
 func (a *PostgresCloudDiscoveryAdapter) ListCloudResourceHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
+	return instrument.ClientSpanResult(ctx, spanDBListCloudResourceHistory, func(ctx context.Context) ([]contracts.ResourceHistoryEntry, error) {
+		return a.listCloudResourceHistory(ctx, tenantID, resourceID)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) listCloudResourceHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return nil, mapSSPPortError(err)
@@ -176,6 +218,12 @@ func scanHistoryRows(tx *sql.Tx, rows *sql.Rows) ([]contracts.ResourceHistoryEnt
 }
 
 func (a *PostgresCloudDiscoveryAdapter) CreateCloudOperation(ctx context.Context, op contracts.CloudOperation) (contracts.CloudOperation, error) {
+	return instrument.ClientSpanResult(ctx, spanDBCreateCloudOperation, func(ctx context.Context) (contracts.CloudOperation, error) {
+		return a.createCloudOperation(ctx, op)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) createCloudOperation(ctx context.Context, op contracts.CloudOperation) (contracts.CloudOperation, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: op.TenantID})
 	if err != nil {
 		return contracts.CloudOperation{}, mapSSPPortError(err)
@@ -197,6 +245,12 @@ func (a *PostgresCloudDiscoveryAdapter) CreateCloudOperation(ctx context.Context
 }
 
 func (a *PostgresCloudDiscoveryAdapter) GetCloudOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
+	return instrument.ClientSpanResult(ctx, spanDBGetCloudOperation, func(ctx context.Context) (contracts.CloudOperation, error) {
+		return a.getCloudOperation(ctx, tenantID, operationID)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) getCloudOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return contracts.CloudOperation{}, mapSSPPortError(err)
@@ -224,6 +278,12 @@ func (a *PostgresCloudDiscoveryAdapter) GetCloudOperation(ctx context.Context, t
 }
 
 func (a *PostgresCloudDiscoveryAdapter) UpsertClusterInfraLink(ctx context.Context, link contracts.ClusterInfrastructureLink, _ string) (contracts.ClusterInfrastructureLink, error) {
+	return instrument.ClientSpanResult(ctx, spanDBUpsertClusterInfraLink, func(ctx context.Context) (contracts.ClusterInfrastructureLink, error) {
+		return a.upsertClusterInfraLink(ctx, link, _)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) upsertClusterInfraLink(ctx context.Context, link contracts.ClusterInfrastructureLink, _ string) (contracts.ClusterInfrastructureLink, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: link.TenantID})
 	if err != nil {
 		return contracts.ClusterInfrastructureLink{}, mapSSPPortError(err)
@@ -240,6 +300,16 @@ func (a *PostgresCloudDiscoveryAdapter) UpsertClusterInfraLink(ctx context.Conte
 }
 
 func (a *PostgresCloudDiscoveryAdapter) GetClusterInfraLink(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, contracts.ClusterConnectionStatus, error) {
+	var link contracts.ClusterInfrastructureLink
+	var st contracts.ClusterConnectionStatus
+	err := instrument.ClientSpan(ctx, spanDBGetClusterInfraLink, func(ctx context.Context) (err error) {
+		link, st, err = a.getClusterInfraLink(ctx, tenantID, clusterID)
+		return err
+	})
+	return link, st, err
+}
+
+func (a *PostgresCloudDiscoveryAdapter) getClusterInfraLink(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, contracts.ClusterConnectionStatus, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return contracts.ClusterInfrastructureLink{}, contracts.ClusterConnectionStatus{}, mapSSPPortError(err)
@@ -278,6 +348,12 @@ func assignOptionalTimes(st *contracts.ClusterConnectionStatus, checked, connect
 }
 
 func (a *PostgresCloudDiscoveryAdapter) UpdateClusterReconnect(ctx context.Context, tenantID, clusterID string) error {
+	return instrument.ClientSpan(ctx, spanDBUpdateClusterReconnect, func(ctx context.Context) error {
+		return a.updateClusterReconnect(ctx, tenantID, clusterID)
+	})
+}
+
+func (a *PostgresCloudDiscoveryAdapter) updateClusterReconnect(ctx context.Context, tenantID, clusterID string) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return mapSSPPortError(err)

@@ -19,8 +19,27 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	spanSvcListCloudResources         = "self_service.service.list_cloud_resources"
+	spanSvcGetCloudResource           = "self_service.service.get_cloud_resource"
+	spanSvcDeleteCloudResource        = "self_service.service.delete_cloud_resource"
+	spanSvcListRelationships          = "self_service.service.list_relationships"
+	spanSvcListHistory                = "self_service.service.list_history"
+	spanSvcGetTags                    = "self_service.service.get_tags"
+	spanSvcGetMetrics                 = "self_service.service.get_metrics"
+	spanSvcGetTerraformLink           = "self_service.service.get_terraform_link"
+	spanSvcRefreshResource            = "self_service.service.refresh_resource"
+	spanSvcGetOperation               = "self_service.service.get_operation"
+	spanSvcStartOrStopInstance        = "self_service.service.start_or_stop_instance"
+	spanSvcRegisterClusterFromInfra   = "self_service.service.register_cluster_from_infra"
+	spanSvcGetClusterInfra            = "self_service.service.get_cluster_infra"
+	spanSvcReconnectCluster           = "self_service.service.reconnect_cluster"
+	spanSvcGetClusterConnectionStatus = "self_service.service.get_cluster_connection_status"
 )
 
 type CloudDiscoveryConfigValues struct {
@@ -42,6 +61,12 @@ func NewCloudDiscoveryService(repo ports.CloudDiscoveryRepositoryPort, prov port
 }
 
 func (s *CloudDiscoveryService) ListCloudResources(ctx context.Context, tenantID string, f contracts.CloudResourceFilter) ([]contracts.CloudResource, error) {
+	return instrument.SpanResult(ctx, spanSvcListCloudResources, func(ctx context.Context) ([]contracts.CloudResource, error) {
+		return s.listCloudResources(ctx, tenantID, f)
+	})
+}
+
+func (s *CloudDiscoveryService) listCloudResources(ctx context.Context, tenantID string, f contracts.CloudResourceFilter) ([]contracts.CloudResource, error) {
 	if err := rules.ValidateCloudProviderFilter(f.Provider); err != nil {
 		return nil, err
 	}
@@ -50,6 +75,12 @@ func (s *CloudDiscoveryService) ListCloudResources(ctx context.Context, tenantID
 }
 
 func (s *CloudDiscoveryService) GetCloudResource(ctx context.Context, tenantID, id string) (contracts.CloudResource, error) {
+	return instrument.SpanResult(ctx, spanSvcGetCloudResource, func(ctx context.Context) (contracts.CloudResource, error) {
+		return s.getCloudResource(ctx, tenantID, id)
+	})
+}
+
+func (s *CloudDiscoveryService) getCloudResource(ctx context.Context, tenantID, id string) (contracts.CloudResource, error) {
 	if err := rules.ValidateCloudID(id, "id"); err != nil {
 		return contracts.CloudResource{}, err
 	}
@@ -58,6 +89,12 @@ func (s *CloudDiscoveryService) GetCloudResource(ctx context.Context, tenantID, 
 }
 
 func (s *CloudDiscoveryService) DeleteCloudResource(ctx context.Context, tenantID, id string) error {
+	return instrument.Span(ctx, spanSvcDeleteCloudResource, func(ctx context.Context) error {
+		return s.deleteCloudResource(ctx, tenantID, id)
+	})
+}
+
+func (s *CloudDiscoveryService) deleteCloudResource(ctx context.Context, tenantID, id string) error {
 	if err := rules.ValidateCloudID(id, "id"); err != nil {
 		return err
 	}
@@ -65,6 +102,12 @@ func (s *CloudDiscoveryService) DeleteCloudResource(ctx context.Context, tenantI
 }
 
 func (s *CloudDiscoveryService) ListRelationships(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceRelationship, error) {
+	return instrument.SpanResult(ctx, spanSvcListRelationships, func(ctx context.Context) ([]contracts.ResourceRelationship, error) {
+		return s.listRelationships(ctx, tenantID, resourceID)
+	})
+}
+
+func (s *CloudDiscoveryService) listRelationships(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceRelationship, error) {
 	if err := rules.ValidateCloudID(resourceID, "resourceId"); err != nil {
 		return nil, err
 	}
@@ -79,6 +122,12 @@ func (s *CloudDiscoveryService) ListRelationships(ctx context.Context, tenantID,
 }
 
 func (s *CloudDiscoveryService) ListHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
+	return instrument.SpanResult(ctx, spanSvcListHistory, func(ctx context.Context) ([]contracts.ResourceHistoryEntry, error) {
+		return s.listHistory(ctx, tenantID, resourceID)
+	})
+}
+
+func (s *CloudDiscoveryService) listHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
 	if err := rules.ValidateCloudID(resourceID, "resourceId"); err != nil {
 		return nil, err
 	}
@@ -90,6 +139,12 @@ func (s *CloudDiscoveryService) ListHistory(ctx context.Context, tenantID, resou
 }
 
 func (s *CloudDiscoveryService) GetTags(ctx context.Context, tenantID, resourceID string) (contracts.ResourceTags, error) {
+	return instrument.SpanResult(ctx, spanSvcGetTags, func(ctx context.Context) (contracts.ResourceTags, error) {
+		return s.getTags(ctx, tenantID, resourceID)
+	})
+}
+
+func (s *CloudDiscoveryService) getTags(ctx context.Context, tenantID, resourceID string) (contracts.ResourceTags, error) {
 	res, err := s.GetCloudResource(ctx, tenantID, resourceID)
 	if err != nil {
 		return contracts.ResourceTags{}, err
@@ -102,6 +157,12 @@ func (s *CloudDiscoveryService) GetTags(ctx context.Context, tenantID, resourceI
 }
 
 func (s *CloudDiscoveryService) GetMetrics(ctx context.Context, tenantID, resourceID, windowRaw string) (contracts.ResourceMetrics, error) {
+	return instrument.SpanResult(ctx, spanSvcGetMetrics, func(ctx context.Context) (contracts.ResourceMetrics, error) {
+		return s.getMetrics(ctx, tenantID, resourceID, windowRaw)
+	})
+}
+
+func (s *CloudDiscoveryService) getMetrics(ctx context.Context, tenantID, resourceID, windowRaw string) (contracts.ResourceMetrics, error) {
 	win, err := rules.ValidateMetricsWindow(windowRaw)
 	if err != nil {
 		return contracts.ResourceMetrics{}, err
@@ -118,6 +179,12 @@ func (s *CloudDiscoveryService) GetMetrics(ctx context.Context, tenantID, resour
 }
 
 func (s *CloudDiscoveryService) GetTerraformLink(ctx context.Context, tenantID, resourceID string) (contracts.ResourceTerraformLink, error) {
+	return instrument.SpanResult(ctx, spanSvcGetTerraformLink, func(ctx context.Context) (contracts.ResourceTerraformLink, error) {
+		return s.getTerraformLink(ctx, tenantID, resourceID)
+	})
+}
+
+func (s *CloudDiscoveryService) getTerraformLink(ctx context.Context, tenantID, resourceID string) (contracts.ResourceTerraformLink, error) {
 	if err := rules.ValidateCloudID(resourceID, "resourceId"); err != nil {
 		return contracts.ResourceTerraformLink{}, err
 	}
@@ -126,6 +193,12 @@ func (s *CloudDiscoveryService) GetTerraformLink(ctx context.Context, tenantID, 
 }
 
 func (s *CloudDiscoveryService) RefreshResource(ctx context.Context, tenantID, actorID, resourceID string) (contracts.CloudOperation, error) {
+	return instrument.SpanResult(ctx, spanSvcRefreshResource, func(ctx context.Context) (contracts.CloudOperation, error) {
+		return s.refreshResource(ctx, tenantID, actorID, resourceID)
+	})
+}
+
+func (s *CloudDiscoveryService) refreshResource(ctx context.Context, tenantID, actorID, resourceID string) (contracts.CloudOperation, error) {
 	res, err := s.GetCloudResource(ctx, tenantID, resourceID)
 	if err != nil {
 		return contracts.CloudOperation{}, err
@@ -136,6 +209,12 @@ func (s *CloudDiscoveryService) RefreshResource(ctx context.Context, tenantID, a
 }
 
 func (s *CloudDiscoveryService) GetOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
+	return instrument.SpanResult(ctx, spanSvcGetOperation, func(ctx context.Context) (contracts.CloudOperation, error) {
+		return s.getOperation(ctx, tenantID, operationID)
+	})
+}
+
+func (s *CloudDiscoveryService) getOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
 	if err := rules.ValidateCloudID(operationID, "operationId"); err != nil {
 		return contracts.CloudOperation{}, err
 	}
@@ -144,6 +223,12 @@ func (s *CloudDiscoveryService) GetOperation(ctx context.Context, tenantID, oper
 }
 
 func (s *CloudDiscoveryService) StartOrStopInstance(ctx context.Context, in contracts.InstanceActionInput) (contracts.CloudOperation, error) {
+	return instrument.SpanResult(ctx, spanSvcStartOrStopInstance, func(ctx context.Context) (contracts.CloudOperation, error) {
+		return s.startOrStopInstance(ctx, in)
+	})
+}
+
+func (s *CloudDiscoveryService) startOrStopInstance(ctx context.Context, in contracts.InstanceActionInput) (contracts.CloudOperation, error) {
 	if in.Provider == "AWS" {
 		if err := rules.ValidateAwsInstanceAction(in.InstanceID, contracts.AwsInstanceActionRequest{ConnectionID: in.ConnectionID, Region: in.Location}); err != nil {
 			return contracts.CloudOperation{}, err
@@ -171,6 +256,12 @@ func (s *CloudDiscoveryService) submitOperation(ctx context.Context, op contract
 }
 
 func (s *CloudDiscoveryService) RegisterClusterFromInfra(ctx context.Context, tenantID, actorID string, req contracts.RegisterClusterFromInfrastructureRequest) (contracts.ClusterInfrastructureLink, error) {
+	return instrument.SpanResult(ctx, spanSvcRegisterClusterFromInfra, func(ctx context.Context) (contracts.ClusterInfrastructureLink, error) {
+		return s.registerClusterFromInfra(ctx, tenantID, actorID, req)
+	})
+}
+
+func (s *CloudDiscoveryService) registerClusterFromInfra(ctx context.Context, tenantID, actorID string, req contracts.RegisterClusterFromInfrastructureRequest) (contracts.ClusterInfrastructureLink, error) {
 	if err := rules.ValidateRegisterClusterFromInfra(req); err != nil {
 		return contracts.ClusterInfrastructureLink{}, err
 	}
@@ -184,6 +275,12 @@ func (s *CloudDiscoveryService) RegisterClusterFromInfra(ctx context.Context, te
 }
 
 func (s *CloudDiscoveryService) GetClusterInfra(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, error) {
+	return instrument.SpanResult(ctx, spanSvcGetClusterInfra, func(ctx context.Context) (contracts.ClusterInfrastructureLink, error) {
+		return s.getClusterInfra(ctx, tenantID, clusterID)
+	})
+}
+
+func (s *CloudDiscoveryService) getClusterInfra(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, error) {
 	if err := rules.ValidateCloudID(clusterID, "clusterId"); err != nil {
 		return contracts.ClusterInfrastructureLink{}, err
 	}
@@ -192,6 +289,12 @@ func (s *CloudDiscoveryService) GetClusterInfra(ctx context.Context, tenantID, c
 }
 
 func (s *CloudDiscoveryService) ReconnectCluster(ctx context.Context, tenantID, actorID, clusterID string) (contracts.CloudOperation, error) {
+	return instrument.SpanResult(ctx, spanSvcReconnectCluster, func(ctx context.Context) (contracts.CloudOperation, error) {
+		return s.reconnectCluster(ctx, tenantID, actorID, clusterID)
+	})
+}
+
+func (s *CloudDiscoveryService) reconnectCluster(ctx context.Context, tenantID, actorID, clusterID string) (contracts.CloudOperation, error) {
 	link, err := s.GetClusterInfra(ctx, tenantID, clusterID)
 	if err != nil {
 		return contracts.CloudOperation{}, err
@@ -205,6 +308,12 @@ func (s *CloudDiscoveryService) ReconnectCluster(ctx context.Context, tenantID, 
 }
 
 func (s *CloudDiscoveryService) GetClusterConnectionStatus(ctx context.Context, tenantID, clusterID string) (contracts.ClusterConnectionStatus, error) {
+	return instrument.SpanResult(ctx, spanSvcGetClusterConnectionStatus, func(ctx context.Context) (contracts.ClusterConnectionStatus, error) {
+		return s.getClusterConnectionStatus(ctx, tenantID, clusterID)
+	})
+}
+
+func (s *CloudDiscoveryService) getClusterConnectionStatus(ctx context.Context, tenantID, clusterID string) (contracts.ClusterConnectionStatus, error) {
 	if err := rules.ValidateCloudID(clusterID, "clusterId"); err != nil {
 		return contracts.ClusterConnectionStatus{}, err
 	}

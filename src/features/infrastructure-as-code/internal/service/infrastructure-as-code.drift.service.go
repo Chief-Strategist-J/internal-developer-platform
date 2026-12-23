@@ -20,6 +20,7 @@ import (
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -31,6 +32,12 @@ const (
 )
 
 func (s *InfrastructureAsCodeService) ListDrift(ctx context.Context, who contracts.Principal, stackKey string) ([]contracts.DriftFinding, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_drift", func(ctx context.Context) ([]contracts.DriftFinding, error) {
+		return s.listDrift(ctx, who, stackKey)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listDrift(ctx context.Context, who contracts.Principal, stackKey string) ([]contracts.DriftFinding, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -39,6 +46,12 @@ func (s *InfrastructureAsCodeService) ListDrift(ctx context.Context, who contrac
 }
 
 func (s *InfrastructureAsCodeService) ResolveDrift(ctx context.Context, who contracts.Principal, id, action string) (contracts.DriftFinding, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"resolve_drift", func(ctx context.Context) (contracts.DriftFinding, error) {
+		return s.resolveDrift(ctx, who, id, action)
+	})
+}
+
+func (s *InfrastructureAsCodeService) resolveDrift(ctx context.Context, who contracts.Principal, id, action string) (contracts.DriftFinding, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.DriftFinding{}, err
 	}
@@ -153,6 +166,12 @@ func (s *InfrastructureAsCodeService) recordUnmanaged(ctx context.Context, st co
 }
 
 func (s *InfrastructureAsCodeService) SweepDrift(ctx context.Context, limit int) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"sweep_drift", func(ctx context.Context) error {
+		return s.sweepDrift(ctx, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) sweepDrift(ctx context.Context, limit int) error {
 	before := s.deps.Now().Add(-s.deps.Policy.DriftInterval)
 	stacks, err := s.deps.Repo.PlatformStacksForDrift(ctx, before, limit)
 	if err != nil {
@@ -168,6 +187,12 @@ func (s *InfrastructureAsCodeService) SweepDrift(ctx context.Context, limit int)
 }
 
 func (s *InfrastructureAsCodeService) SweepExpired(ctx context.Context, limit int) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"sweep_expired", func(ctx context.Context) error {
+		return s.sweepExpired(ctx, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) sweepExpired(ctx context.Context, limit int) error {
 	items, err := s.deps.Repo.PlatformExpiredResources(ctx, s.deps.Now(), limit)
 	if err != nil {
 		return translate(err)
@@ -197,6 +222,12 @@ func (s *InfrastructureAsCodeService) expireOne(ctx context.Context, res contrac
 }
 
 func (s *InfrastructureAsCodeService) SweepLocks(ctx context.Context) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"sweep_locks", func(ctx context.Context) error {
+		return s.sweepLocks(ctx)
+	})
+}
+
+func (s *InfrastructureAsCodeService) sweepLocks(ctx context.Context) error {
 	stuck, err := s.deps.Repo.PlatformStuckLocks(ctx, s.deps.Now().Add(-s.deps.Policy.LockMaxAge))
 	if err != nil {
 		return translate(err)
@@ -211,6 +242,12 @@ func (s *InfrastructureAsCodeService) SweepLocks(ctx context.Context) error {
 }
 
 func (s *InfrastructureAsCodeService) DriveActive(ctx context.Context, limit int) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"drive_active", func(ctx context.Context) error {
+		return s.driveActive(ctx, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) driveActive(ctx context.Context, limit int) error {
 	now := s.deps.Now()
 	runs, err := s.deps.Repo.PlatformActiveRuns(ctx, now.Add(-s.deps.Policy.ApprovalTimeout), now.Add(-s.deps.Policy.PlanMaxAge), limit)
 	if err != nil {

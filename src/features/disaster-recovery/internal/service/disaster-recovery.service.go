@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/disaster-recovery/internal/domain/workflows"
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -63,6 +64,10 @@ func NewDisasterRecoveryService(deps ServiceDeps) *DisasterRecoveryService {
 		workflow:    wf,
 		nowFunc:     nowFunc,
 	}
+}
+
+func ruled(ctx context.Context, name string, check func() error) error {
+	return instrument.HelperSpan(ctx, name, func(context.Context) error { return check() })
 }
 
 func (s *DisasterRecoveryService) now() time.Time {
@@ -273,14 +278,16 @@ func (s *DisasterRecoveryService) ApproveIncident(ctx context.Context, cmd contr
 		if err != nil {
 			return err
 		}
-		if err := rules.ValidateTwoPersonDeclaration(inc.DeclaredBy, cmd.Approver); err != nil {
+		if err := ruled(spanCtx, contracts.SpanRuleDeclaration, func() error { return rules.ValidateTwoPersonDeclaration(inc.DeclaredBy, cmd.Approver) }); err != nil {
 			return err
 		}
 		plan, err := s.storePort.GetPlanByID(spanCtx, cmd.TenantID, inc.PlanID)
 		if err != nil {
 			return err
 		}
-		nextState, err := machines.TransitionDRState(plan.Status, machines.EventDeclare)
+		nextState, err := instrument.SpanResultWithDepth(spanCtx, contracts.SpanMachineTransition, instrument.D2, func(context.Context) (contracts.DRPlanStatus, error) {
+			return machines.TransitionDRState(plan.Status, machines.EventDeclare)
+		})
 		if err != nil {
 			return err
 		}
@@ -354,7 +361,7 @@ func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context,
 			return err
 		}
 
-		if err := rules.ValidateTwoPersonFailover(op.Initiator, cmd.Approver); err != nil {
+		if err := ruled(spanCtx, contracts.SpanRuleFailover, func() error { return rules.ValidateTwoPersonFailover(op.Initiator, cmd.Approver) }); err != nil {
 			return err
 		}
 
@@ -366,7 +373,9 @@ func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context,
 		op.Approver = cmd.Approver
 		_, _ = s.storePort.IncrementFencingEpoch(spanCtx, plan.PlanName, "DR_REPLICA")
 
-		res, err := s.workflow.ExecuteFailover(spanCtx, plan, op)
+		res, err := instrument.SpanResultWithDepth(spanCtx, contracts.SpanWorkflowFailover, instrument.D2, func(wfCtx context.Context) (*contracts.DRFailoverOperationRecord, error) {
+			return s.workflow.ExecuteFailover(wfCtx, plan, op)
+		})
 		if err != nil {
 			return err
 		}
@@ -456,10 +465,10 @@ func (s *DisasterRecoveryService) validateAndExecuteFailbackSwitch(ctx context.C
 	if err := contracts.ValidateExecuteFailbackCommand(cmd); err != nil {
 		return nil, err
 	}
-	if err := rules.ValidateTwoPersonFailover(cmd.Initiator, cmd.Approver); err != nil {
+	if err := ruled(ctx, contracts.SpanRuleFailover, func() error { return rules.ValidateTwoPersonFailover(cmd.Initiator, cmd.Approver) }); err != nil {
 		return nil, err
 	}
-	if err := rules.ValidateFailbackPrerequisites(cmd.Divergence, cmd.ReverseLag); err != nil {
+	if err := ruled(ctx, contracts.SpanRuleFailback, func() error { return rules.ValidateFailbackPrerequisites(cmd.Divergence, cmd.ReverseLag) }); err != nil {
 		return nil, err
 	}
 	plan, err := s.storePort.GetPlanByID(ctx, cmd.TenantID, cmd.PlanID)

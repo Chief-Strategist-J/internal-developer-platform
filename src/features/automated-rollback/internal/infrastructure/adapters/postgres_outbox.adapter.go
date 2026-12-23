@@ -16,6 +16,8 @@ import (
 	"context"
 	"database/sql"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
@@ -38,15 +40,17 @@ func (a *PostgresRepositoryAdapter) FetchUnpublishedOutbox(ctx context.Context, 
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		rows, qErr := tx.QueryContext(ctx, queries.QueryFetchUnpublishedOutbox, limit)
-		if qErr != nil {
-			return mapPGError(qErr)
-		}
-		defer func() { _ = rows.Close() }()
-		if out, err = collectOutboxRows(rows); err != nil {
-			return err
-		}
-		return tx.Commit()
+		return instrument.ClientSpan(ctx, "db.select automated_rollback.outbox", func(dctx context.Context) error {
+			rows, qErr := tx.QueryContext(dctx, queries.QueryFetchUnpublishedOutbox, limit)
+			if qErr != nil {
+				return mapPGError(qErr)
+			}
+			defer func() { _ = rows.Close() }()
+			if out, err = collectOutboxRows(rows); err != nil {
+				return err
+			}
+			return tx.Commit()
+		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
 	})
 	return out, err
 }
@@ -70,10 +74,12 @@ func (a *PostgresRepositoryAdapter) MarkOutboxPublished(ctx context.Context, rec
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, queries.QueryMarkOutboxPublished, rec.TenantID, rec.ID); err != nil {
-			return mapPGError(err)
-		}
-		return tx.Commit()
+		return instrument.ClientSpan(ctx, "db.update automated_rollback.outbox", func(dctx context.Context) error {
+			if _, err := tx.ExecContext(dctx, queries.QueryMarkOutboxPublished, rec.TenantID, rec.ID); err != nil {
+				return mapPGError(err)
+			}
+			return tx.Commit()
+		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
 	})
 }
 
@@ -85,10 +91,12 @@ func (a *PostgresRepositoryAdapter) RecordOutboxFailure(ctx context.Context, rec
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := tx.QueryRowContext(ctx, queries.QueryRecordOutboxFailure, rec.TenantID, rec.ID, errKind, maxAttempts).Scan(&parked); err != nil {
-			return mapPGError(err)
-		}
-		return tx.Commit()
+		return instrument.ClientSpan(ctx, "db.update automated_rollback.outbox", func(dctx context.Context) error {
+			if err := tx.QueryRowContext(dctx, queries.QueryRecordOutboxFailure, rec.TenantID, rec.ID, errKind, maxAttempts).Scan(&parked); err != nil {
+				return mapPGError(err)
+			}
+			return tx.Commit()
+		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
 	})
 	return parked, err
 }

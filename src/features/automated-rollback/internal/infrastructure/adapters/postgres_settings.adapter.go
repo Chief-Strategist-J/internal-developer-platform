@@ -34,12 +34,14 @@ func (a *PostgresRepositoryAdapter) GetSettings(ctx context.Context, tenantID st
 			return txErr
 		}
 		defer func() { _ = tx.Rollback() }()
-		rec, scanErr := scanSettingsRow(tx.QueryRowContext(ctx, queries.QueryGetTenantSettings, tenantID))
-		if scanErr != nil {
-			return scanErr
-		}
-		out = rec
-		return tx.Commit()
+		return instrument.ClientSpan(ctx, "db.select automated_rollback.rollback_settings", func(dctx context.Context) error {
+			rec, scanErr := scanSettingsRow(tx.QueryRowContext(dctx, queries.QueryGetTenantSettings, tenantID))
+			if scanErr != nil {
+				return scanErr
+			}
+			out = rec
+			return tx.Commit()
+		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
 	})
 	return out, err
 }
@@ -70,11 +72,13 @@ func (a *PostgresRepositoryAdapter) SaveSettings(ctx context.Context, next contr
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		if err := writeSettingsTx(ctx, tx, next, expected); err != nil {
-			return err
-		}
-		saved.Version = expected + 1
-		return tx.Commit()
+		return instrument.ClientSpan(ctx, "db.upsert automated_rollback.rollback_settings", func(dctx context.Context) error {
+			if err := writeSettingsTx(dctx, tx, next, expected); err != nil {
+				return err
+			}
+			saved.Version = expected + 1
+			return tx.Commit()
+		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPSERT"))
 	}, attribute.String("tenant.id", next.TenantID))
 	return saved, err
 }

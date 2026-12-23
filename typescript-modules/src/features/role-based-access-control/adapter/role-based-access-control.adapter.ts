@@ -40,7 +40,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Trace-Id": traceId ?? "00-fe-rbac-token"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify(input)
       });
@@ -60,7 +60,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "GET",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-me"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         }
       });
       if (!response.ok) {
@@ -80,7 +80,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-eval"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify({ resource, action })
       });
@@ -101,7 +101,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${adminToken}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-revoke",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify({ subjectId })
@@ -122,7 +122,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-jit",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
@@ -143,7 +143,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "POST",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-jit-revoke",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         }
       });
@@ -163,7 +163,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "GET",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-grants"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         }
       });
       if (!response.ok) {
@@ -183,7 +183,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-bind",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
@@ -204,7 +204,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-claim",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
@@ -225,7 +225,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-hierarchy"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify({ edges })
       });
@@ -245,7 +245,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-lp"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify(input)
       });

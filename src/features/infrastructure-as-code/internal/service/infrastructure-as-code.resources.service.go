@@ -18,10 +18,17 @@ import (
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 func (s *InfrastructureAsCodeService) ListResources(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter) ([]contracts.Resource, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_resources", func(ctx context.Context) ([]contracts.Resource, error) {
+		return s.listResources(ctx, who, f)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listResources(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter) ([]contracts.Resource, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -79,6 +86,12 @@ func (s *InfrastructureAsCodeService) validateDestroy(in contracts.CreateInput) 
 }
 
 func (s *InfrastructureAsCodeService) PatchResource(ctx context.Context, who contracts.Principal, id string, patch map[string]any, req ChangeRequest) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"patch_resource", func(ctx context.Context) (contracts.Run, error) {
+		return s.patchResource(ctx, who, id, patch, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) patchResource(ctx context.Context, who contracts.Principal, id string, patch map[string]any, req ChangeRequest) (contracts.Run, error) {
 	res, err := s.loadActive(ctx, who, id, req.Expected)
 	if err != nil {
 		return contracts.Run{}, err
@@ -107,6 +120,12 @@ type ChangeRequest struct {
 }
 
 func (s *InfrastructureAsCodeService) DeleteResource(ctx context.Context, who contracts.Principal, id string, req ChangeRequest) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"delete_resource", func(ctx context.Context) (contracts.Run, error) {
+		return s.deleteResource(ctx, who, id, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) deleteResource(ctx context.Context, who contracts.Principal, id string, req ChangeRequest) (contracts.Run, error) {
 	res, err := s.loadActive(ctx, who, id, req.Expected)
 	if err != nil {
 		return contracts.Run{}, err
@@ -127,6 +146,12 @@ func (s *InfrastructureAsCodeService) DeleteResource(ctx context.Context, who co
 }
 
 func (s *InfrastructureAsCodeService) ListSavings(ctx context.Context, who contracts.Principal) ([]contracts.Savings, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_savings", func(ctx context.Context) ([]contracts.Savings, error) {
+		return s.listSavings(ctx, who)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listSavings(ctx context.Context, who contracts.Principal) ([]contracts.Savings, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -135,6 +160,12 @@ func (s *InfrastructureAsCodeService) ListSavings(ctx context.Context, who contr
 }
 
 func (s *InfrastructureAsCodeService) AcceptSavings(ctx context.Context, who contracts.Principal, id string) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"accept_savings", func(ctx context.Context) (contracts.Run, error) {
+		return s.acceptSavings(ctx, who, id)
+	})
+}
+
+func (s *InfrastructureAsCodeService) acceptSavings(ctx context.Context, who contracts.Principal, id string) (contracts.Run, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.Run{}, err
 	}

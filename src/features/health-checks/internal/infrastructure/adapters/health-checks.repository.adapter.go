@@ -14,6 +14,7 @@ import (
 
 	healthContracts "internal-developer-platform/src/features/health-checks/internal/contracts"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const databasePingTimeout = 2 * time.Second
@@ -42,7 +43,10 @@ func (a *HealthCheckerAdapter) GetDatabaseHealth(ctx context.Context) healthCont
 		}
 		pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
 		defer cancel()
-		if err := a.database.PingContext(pingCtx); err != nil {
+		ping := func(ctx context.Context) error {
+			return instrument.Originate(healthContracts.ErrorKindUnavailable, a.database.PingContext(ctx))
+		}
+		if err := instrument.ClientSpan(pingCtx, healthContracts.SpanDatabasePing, ping); err != nil {
 			return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusUnhealthy, Message: "database unreachable"}, nil
 		}
 		return healthContracts.ComponentHealth{Component: "postgresql", Status: healthContracts.StatusHealthy, Message: "database connection active"}, nil
@@ -57,7 +61,10 @@ func (a *HealthCheckerAdapter) GetCacheHealth(ctx context.Context) healthContrac
 		}
 		pingCtx, cancel := context.WithTimeout(ctx, databasePingTimeout)
 		defer cancel()
-		if err := a.cache.Ping(pingCtx); err != nil {
+		ping := func(ctx context.Context) error {
+			return instrument.Originate(healthContracts.ErrorKindUnavailable, a.cache.Ping(ctx))
+		}
+		if err := instrument.ClientSpan(pingCtx, healthContracts.SpanCachePing, ping); err != nil {
 			return healthContracts.ComponentHealth{Component: "redis", Status: healthContracts.StatusUnhealthy, Message: "cache unreachable"}, nil
 		}
 		return healthContracts.ComponentHealth{Component: "redis", Status: healthContracts.StatusHealthy, Message: "cache ping ok"}, nil

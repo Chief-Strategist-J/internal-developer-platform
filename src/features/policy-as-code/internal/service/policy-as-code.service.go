@@ -24,6 +24,7 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -50,6 +51,12 @@ func (s *PolicyAsCodeService) WithClock(clock kernel.Clock) *PolicyAsCodeService
 }
 
 func (s *PolicyAsCodeService) GetActiveExceptionForWorkload(ctx context.Context, tenantID, namespace, workloadName string) (*contracts.PolicyExceptionRecord, error) {
+	return instrument.SpanResultWithDepth(ctx, contracts.SpanServiceGetActiveException, instrument.D1, func(ctx context.Context) (*contracts.PolicyExceptionRecord, error) {
+		return s.findActiveException(ctx, tenantID, namespace, workloadName)
+	}, attribute.String("tenant.id", tenantID))
+}
+
+func (s *PolicyAsCodeService) findActiveException(ctx context.Context, tenantID, namespace, workloadName string) (*contracts.PolicyExceptionRecord, error) {
 	if s.repo == nil {
 		return nil, nil
 	}
@@ -63,7 +70,9 @@ func (s *PolicyAsCodeService) GetActiveExceptionForWorkload(ctx context.Context,
 
 func (s *PolicyAsCodeService) CreatePolicy(ctx context.Context, p contracts.PolicyRecord) (*contracts.PolicyRecord, error) {
 	return observability.RunTraced(ctx, "policy.service.create_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
-		if err := rules.ValidateCELRuleExpression(p.RuleExpression); err != nil {
+		if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesCELExpression, instrument.D2, func(context.Context) error {
+			return rules.ValidateCELRuleExpression(p.RuleExpression)
+		}); err != nil {
 			return nil, err
 		}
 		prepared := prepareNewPolicy(p, s.clock.Now().UTC())
@@ -203,7 +212,9 @@ func (s *PolicyAsCodeService) executeLifecycleTransition(
 			activeViolations = runningViolations
 		}
 	}
-	nextState, err := machines.TransitionPolicyLifecycle(current.LifecycleState, event, activeViolations)
+	nextState, err := instrument.SpanResultWithDepth(ctx, contracts.SpanMachineTransition, instrument.D2, func(context.Context) (contracts.PolicyLifecycleState, error) {
+		return machines.TransitionPolicyLifecycle(current.LifecycleState, event, activeViolations)
+	}, attribute.String("state.from", string(current.LifecycleState)), attribute.String("event", string(event)))
 	if err != nil {
 		return nil, err
 	}
@@ -228,7 +239,9 @@ func (s *PolicyAsCodeService) executeExceptionRequest(ctx context.Context, exc c
 		return nil, err
 	}
 	now := s.clock.Now().UTC()
-	if err := rules.ValidateExceptionEligibility(*policy, exc, now); err != nil {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesExceptionEligibility, instrument.D2, func(context.Context) error {
+		return rules.ValidateExceptionEligibility(*policy, exc, now)
+	}); err != nil {
 		return nil, err
 	}
 	prepared := prepareNewException(exc, now)
@@ -266,7 +279,12 @@ func (s *PolicyAsCodeService) EvaluateAdmission(ctx context.Context, input workf
 			return workflows.AdmissionVerdict{}, errors.NewValidationError("tenantId is required")
 		}
 		enriched := s.populateAdmissionContext(ctx, input)
-		verdict := workflows.ExecuteAdmissionEvaluation(enriched)
+		verdict, err := instrument.SpanResultWithDepth(ctx, contracts.SpanWorkflowAdmission, instrument.D2, func(context.Context) (workflows.AdmissionVerdict, error) {
+			return workflows.ExecuteAdmissionEvaluation(enriched), nil
+		})
+		if err != nil {
+			return workflows.AdmissionVerdict{}, err
+		}
 		s.persistAdmissionViolations(ctx, enriched, verdict)
 		return verdict, nil
 	}, attribute.String("tenant.id", input.TenantID), attribute.String("workload.id", input.WorkloadID), attribute.String("namespace", input.Namespace))
@@ -341,7 +359,12 @@ func (s *PolicyAsCodeService) ExecuteAuditScan(ctx context.Context, input workfl
 		}
 		start := s.clock.Now()
 		enriched := s.populateAuditScanContext(ctx, input)
-		report := workflows.ExecuteAuditScan(enriched)
+		report, err := instrument.SpanResultWithDepth(ctx, contracts.SpanWorkflowAuditScan, instrument.D2, func(context.Context) (workflows.AuditScanReport, error) {
+			return workflows.ExecuteAuditScan(enriched), nil
+		})
+		if err != nil {
+			return nil, err
+		}
 		report.DurationMs = s.clock.Now().Sub(start).Milliseconds()
 		s.persistAuditFindings(ctx, enriched, report)
 		return &report, nil

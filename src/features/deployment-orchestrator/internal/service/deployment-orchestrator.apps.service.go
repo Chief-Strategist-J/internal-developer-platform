@@ -220,151 +220,177 @@ func buildEnvSummaries(envs []contracts.AppEnvironment) []contracts.AppEnvironme
 }
 
 func (s *DeploymentOrchestratorService) ListApplicationActivity(ctx context.Context, f contracts.AppActivityFilter) ([]contracts.ApplicationActivityEntry, error) {
-	if _, err := s.GetApplication(ctx, f.TenantID, f.AppID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListAppActivity(ctx, f)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_application_activity.service", func(ctx context.Context) ([]contracts.ApplicationActivityEntry, error) {
+		if _, err := s.GetApplication(ctx, f.TenantID, f.AppID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListAppActivity(ctx, f)
+	})
 }
 
 func (s *DeploymentOrchestratorService) GetApplicationConfiguration(ctx context.Context, tenantID, appID string) (contracts.ApplicationConfigurationSummary, error) {
-	app, err := s.GetApplication(ctx, tenantID, appID)
-	if err != nil {
-		return contracts.ApplicationConfigurationSummary{}, err
-	}
-	envs, err := s.appRepo.ListAppEnvironments(ctx, tenantID, appID, s.appCfg.MaxAppEnvironments, "")
-	if err != nil {
-		return contracts.ApplicationConfigurationSummary{}, err
-	}
-	return contracts.ApplicationConfigurationSummary{AppID: app.ID, Source: app.Source, Environments: envs}, nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_application_configuration.service", func(ctx context.Context) (contracts.ApplicationConfigurationSummary, error) {
+		app, err := s.GetApplication(ctx, tenantID, appID)
+		if err != nil {
+			return contracts.ApplicationConfigurationSummary{}, err
+		}
+		envs, err := s.appRepo.ListAppEnvironments(ctx, tenantID, appID, s.appCfg.MaxAppEnvironments, "")
+		if err != nil {
+			return contracts.ApplicationConfigurationSummary{}, err
+		}
+		return contracts.ApplicationConfigurationSummary{AppID: app.ID, Source: app.Source, Environments: envs}, nil
+	})
 }
 
 func (s *DeploymentOrchestratorService) GetApplicationStorage(ctx context.Context, tenantID, appID string) (contracts.ApplicationStorage, error) {
-	if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
-		return contracts.ApplicationStorage{}, err
-	}
-	vols, err := s.appRepo.ListAppStorage(ctx, tenantID, appID)
-	if err != nil {
-		return contracts.ApplicationStorage{}, err
-	}
-	return contracts.ApplicationStorage{AppID: appID, Volumes: vols}, nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_application_storage.service", func(ctx context.Context) (contracts.ApplicationStorage, error) {
+		if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
+			return contracts.ApplicationStorage{}, err
+		}
+		vols, err := s.appRepo.ListAppStorage(ctx, tenantID, appID)
+		if err != nil {
+			return contracts.ApplicationStorage{}, err
+		}
+		return contracts.ApplicationStorage{AppID: appID, Volumes: vols}, nil
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListAppEnvironments(ctx context.Context, tenantID, appID string, limit int, lastName string) ([]contracts.AppEnvironment, error) {
-	if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListAppEnvironments(ctx, tenantID, appID, limit, lastName)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_app_environments.service", func(ctx context.Context) ([]contracts.AppEnvironment, error) {
+		if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListAppEnvironments(ctx, tenantID, appID, limit, lastName)
+	})
 }
 
 func (s *DeploymentOrchestratorService) CreateAppEnvironment(ctx context.Context, tenantID, appID string, req contracts.CreateAppEnvironmentRequest) (contracts.AppEnvironment, error) {
-	if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
-		return contracts.AppEnvironment{}, err
-	}
-	if err := rules.ValidateCreateAppEnv(req); err != nil {
-		return contracts.AppEnvironment{}, err
-	}
-	if req.Target.Type == "DOCKER" && s.dockerRuntime != nil {
-		ok, err := s.dockerRuntime.HostExists(ctx, tenantID, req.Target.HostID)
-		if err != nil {
+	return instrument.SpanResult(ctx, "deployment-orchestrator.create_app_environment.service", func(ctx context.Context) (contracts.AppEnvironment, error) {
+		if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
 			return contracts.AppEnvironment{}, err
 		}
-		if !ok {
-			return contracts.AppEnvironment{}, sharedErrors.NewNotFoundError("referenced docker host not found")
+		if err := rules.ValidateCreateAppEnv(req); err != nil {
+			return contracts.AppEnvironment{}, err
 		}
-	}
-	env := contracts.AppEnvironment{
-		TenantID: tenantID, Name: req.Name, AppID: appID, Target: req.Target,
-		Status: "ACTIVE", RequiresApproval: req.RequiresApproval, Version: 1, CreatedAt: time.Now().UTC(),
-	}
-	evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: appID, EventType: "deployment_orchestrator.environment.created", Payload: map[string]any{"appId": appID, "environment": req.Name}}
-	return s.appRepo.CreateAppEnvironment(ctx, env, evt)
+		if req.Target.Type == "DOCKER" && s.dockerRuntime != nil {
+			ok, err := s.dockerRuntime.HostExists(ctx, tenantID, req.Target.HostID)
+			if err != nil {
+				return contracts.AppEnvironment{}, err
+			}
+			if !ok {
+				return contracts.AppEnvironment{}, sharedErrors.NewNotFoundError("referenced docker host not found")
+			}
+		}
+		env := contracts.AppEnvironment{
+			TenantID: tenantID, Name: req.Name, AppID: appID, Target: req.Target,
+			Status: "ACTIVE", RequiresApproval: req.RequiresApproval, Version: 1, CreatedAt: time.Now().UTC(),
+		}
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: appID, EventType: "deployment_orchestrator.environment.created", Payload: map[string]any{"appId": appID, "environment": req.Name}}
+		return s.appRepo.CreateAppEnvironment(ctx, env, evt)
+	})
 }
 
 func (s *DeploymentOrchestratorService) TriggerAppBuild(ctx context.Context, tenantID, appID, actorID string, req contracts.TriggerBuildRequest) (contracts.Build, error) {
-	if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
-		return contracts.Build{}, err
-	}
-	if err := rules.ValidateTriggerBuild(req, s.appCfg.MaxBuildArgs, s.appCfg.MaxBuildTags); err != nil {
-		return contracts.Build{}, err
-	}
-	return contracts.Build{}, sharedErrors.NewDownstreamUnavailableError("application build runner is not available")
+	return instrument.SpanResult(ctx, "deployment-orchestrator.trigger_app_build.service", func(ctx context.Context) (contracts.Build, error) {
+		if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
+			return contracts.Build{}, err
+		}
+		if err := rules.ValidateTriggerBuild(req, s.appCfg.MaxBuildArgs, s.appCfg.MaxBuildTags); err != nil {
+			return contracts.Build{}, err
+		}
+		return contracts.Build{}, sharedErrors.NewDownstreamUnavailableError("application build runner is not available")
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListAppBuilds(ctx context.Context, f contracts.BuildListFilter) ([]contracts.Build, error) {
-	if _, err := s.GetApplication(ctx, f.TenantID, f.AppID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListBuildsByApp(ctx, f)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_app_builds.service", func(ctx context.Context) ([]contracts.Build, error) {
+		if _, err := s.GetApplication(ctx, f.TenantID, f.AppID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListBuildsByApp(ctx, f)
+	})
 }
 
 func (s *DeploymentOrchestratorService) GetBuild(ctx context.Context, tenantID, buildID string) (contracts.Build, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return contracts.Build{}, err
-	}
-	if !rules.IsValidBuildID(buildID) {
-		return contracts.Build{}, sharedErrors.NewValidationError("buildId must match ^bld_[0-9a-f]{26}$")
-	}
-	return s.appRepo.GetBuildByID(ctx, tenantID, buildID)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_build.service", func(ctx context.Context) (contracts.Build, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return contracts.Build{}, err
+		}
+		if !rules.IsValidBuildID(buildID) {
+			return contracts.Build{}, sharedErrors.NewValidationError("buildId must match ^bld_[0-9a-f]{26}$")
+		}
+		return s.appRepo.GetBuildByID(ctx, tenantID, buildID)
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListBuildLogs(ctx context.Context, f contracts.ResourceLogFilter) ([]contracts.LogLine, error) {
-	if _, err := s.GetBuild(ctx, f.TenantID, f.ResID); err != nil {
-		return nil, err
-	}
-	f.Kind = "BUILD"
-	return s.appRepo.ListBuildLogs(ctx, f)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_build_logs.service", func(ctx context.Context) ([]contracts.LogLine, error) {
+		if _, err := s.GetBuild(ctx, f.TenantID, f.ResID); err != nil {
+			return nil, err
+		}
+		f.Kind = "BUILD"
+		return s.appRepo.ListBuildLogs(ctx, f)
+	})
 }
 
 func (s *DeploymentOrchestratorService) CancelBuild(ctx context.Context, tenantID, buildID string) (contracts.AsyncOperation, error) {
-	b, err := s.GetBuild(ctx, tenantID, buildID)
-	if err != nil {
-		return contracts.AsyncOperation{}, err
-	}
-	if !rules.CanCancelBuild(b.Status) {
-		return contracts.AsyncOperation{}, sharedErrors.NewConflictError("build is already in terminal state")
-	}
-	op := s.newAsyncOperation("BUILD_CANCEL", "BUILD", buildID, "/api/v1/builds/"+buildID)
-	evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: buildID, EventType: "deployment_orchestrator.build.cancelled", Payload: map[string]any{"buildId": buildID}}
-	return s.appRepo.CancelBuild(ctx, tenantID, buildID, op, evt)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.cancel_build.service", func(ctx context.Context) (contracts.AsyncOperation, error) {
+		b, err := s.GetBuild(ctx, tenantID, buildID)
+		if err != nil {
+			return contracts.AsyncOperation{}, err
+		}
+		if !rules.CanCancelBuild(b.Status) {
+			return contracts.AsyncOperation{}, sharedErrors.NewConflictError("build is already in terminal state")
+		}
+		op := s.newAsyncOperation("BUILD_CANCEL", "BUILD", buildID, "/api/v1/builds/"+buildID)
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: buildID, EventType: "deployment_orchestrator.build.cancelled", Payload: map[string]any{"buildId": buildID}}
+		return s.appRepo.CancelBuild(ctx, tenantID, buildID, op, evt)
+	})
 }
 
 func (s *DeploymentOrchestratorService) RetryBuild(ctx context.Context, tenantID, buildID, actorID string) (contracts.Build, error) {
-	if _, err := s.GetBuild(ctx, tenantID, buildID); err != nil {
-		return contracts.Build{}, err
-	}
-	return contracts.Build{}, sharedErrors.NewDownstreamUnavailableError("application build runner is not available")
+	return instrument.SpanResult(ctx, "deployment-orchestrator.retry_build.service", func(ctx context.Context) (contracts.Build, error) {
+		if _, err := s.GetBuild(ctx, tenantID, buildID); err != nil {
+			return contracts.Build{}, err
+		}
+		return contracts.Build{}, sharedErrors.NewDownstreamUnavailableError("application build runner is not available")
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListBuildArtifacts(ctx context.Context, tenantID, buildID, lastID string, limit int) ([]contracts.BuildArtifact, error) {
-	if _, err := s.GetBuild(ctx, tenantID, buildID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListBuildArtifacts(ctx, tenantID, buildID, lastID, limit)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_build_artifacts.service", func(ctx context.Context) ([]contracts.BuildArtifact, error) {
+		if _, err := s.GetBuild(ctx, tenantID, buildID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListBuildArtifacts(ctx, tenantID, buildID, lastID, limit)
+	})
 }
 
 func (s *DeploymentOrchestratorService) CreateAppDeployment(ctx context.Context, tenantID, appID, actorID string, req contracts.CreateDeploymentRequest) (contracts.AsyncOperation, error) {
-	if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
-		return contracts.AsyncOperation{}, err
-	}
-	env, err := s.appRepo.GetAppEnvironment(ctx, tenantID, appID, req.Environment)
-	if err != nil {
-		return contracts.AsyncOperation{}, err
-	}
-	if err := rules.ValidateCreateAppDeployment(req, env); err != nil {
-		return contracts.AsyncOperation{}, err
-	}
-	dep := s.buildNewAppDeployment(tenantID, appID, actorID, env, req)
-	if prev, ok, _ := s.appRepo.GetLatestReadyAppDeployment(ctx, tenantID, appID, req.Environment); ok {
-		dep.PreviousDeploymentID = prev.ID
-	}
-	if dep.Target.Type == "DOCKER" && s.dockerRuntime != nil {
-		if dErr := s.dockerRuntime.DeployAppToDocker(ctx, tenantID, dep); dErr != nil {
-			return contracts.AsyncOperation{}, dErr
+	return instrument.SpanResult(ctx, "deployment-orchestrator.create_app_deployment.service", func(ctx context.Context) (contracts.AsyncOperation, error) {
+		if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
+			return contracts.AsyncOperation{}, err
 		}
-	}
-	op := s.newAsyncOperation("DEPLOYMENT_CREATE", "DEPLOYMENT", dep.ID, "/api/v1/deployments/"+dep.ID)
-	evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: dep.ID, EventType: "deployment_orchestrator.deployment.accepted", Payload: map[string]any{"deploymentId": dep.ID, "appId": appID}}
-	return s.appRepo.CreateAppDeployment(ctx, dep, op, evt)
+		env, err := s.appRepo.GetAppEnvironment(ctx, tenantID, appID, req.Environment)
+		if err != nil {
+			return contracts.AsyncOperation{}, err
+		}
+		if err := rules.ValidateCreateAppDeployment(req, env); err != nil {
+			return contracts.AsyncOperation{}, err
+		}
+		dep := s.buildNewAppDeployment(tenantID, appID, actorID, env, req)
+		if prev, ok, _ := s.appRepo.GetLatestReadyAppDeployment(ctx, tenantID, appID, req.Environment); ok {
+			dep.PreviousDeploymentID = prev.ID
+		}
+		if dep.Target.Type == "DOCKER" && s.dockerRuntime != nil {
+			if dErr := s.dockerRuntime.DeployAppToDocker(ctx, tenantID, dep); dErr != nil {
+				return contracts.AsyncOperation{}, dErr
+			}
+		}
+		op := s.newAsyncOperation("DEPLOYMENT_CREATE", "DEPLOYMENT", dep.ID, "/api/v1/deployments/"+dep.ID)
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: dep.ID, EventType: "deployment_orchestrator.deployment.accepted", Payload: map[string]any{"deploymentId": dep.ID, "appId": appID}}
+		return s.appRepo.CreateAppDeployment(ctx, dep, op, evt)
+	})
 }
 
 func (s *DeploymentOrchestratorService) buildNewAppDeployment(tenantID, appID, actorID string, env contracts.AppEnvironment, req contracts.CreateDeploymentRequest) contracts.ApplicationDeployment {
@@ -380,87 +406,101 @@ func (s *DeploymentOrchestratorService) buildNewAppDeployment(tenantID, appID, a
 }
 
 func (s *DeploymentOrchestratorService) IsRegistryReferenced(ctx context.Context, tenantID, registryID string) (bool, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return false, err
-	}
-	return s.appRepo.IsRegistryReferenced(ctx, tenantID, registryID)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.is_registry_referenced.service", func(ctx context.Context) (bool, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return false, err
+		}
+		return s.appRepo.IsRegistryReferenced(ctx, tenantID, registryID)
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListAppDeployments(ctx context.Context, filter contracts.AppDeployFilter) ([]contracts.ApplicationDeployment, error) {
-	if _, err := s.GetApplication(ctx, filter.TenantID, filter.AppID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListAppDeployments(ctx, filter)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_app_deployments.service", func(ctx context.Context) ([]contracts.ApplicationDeployment, error) {
+		if _, err := s.GetApplication(ctx, filter.TenantID, filter.AppID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListAppDeployments(ctx, filter)
+	})
 }
 
 func (s *DeploymentOrchestratorService) GetDeploymentStatus(ctx context.Context, tenantID, depID string) (contracts.DeploymentStatusView, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return contracts.DeploymentStatusView{}, err
-	}
-	dep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID)
-	if err != nil {
-		return contracts.DeploymentStatusView{}, err
-	}
-	return contracts.DeploymentStatusView{
-		DeploymentID: dep.ID, Status: dep.Status, Phases: dep.Phases, Failure: dep.Failure,
-		Replicas: map[string]any{"desired": dep.Runtime.Replicas}, Health: "HEALTHY", ObservedAt: time.Now().UTC(),
-	}, nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_deployment_status.service", func(ctx context.Context) (contracts.DeploymentStatusView, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return contracts.DeploymentStatusView{}, err
+		}
+		dep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID)
+		if err != nil {
+			return contracts.DeploymentStatusView{}, err
+		}
+		return contracts.DeploymentStatusView{
+			DeploymentID: dep.ID, Status: dep.Status, Phases: dep.Phases, Failure: dep.Failure,
+			Replicas: map[string]any{"desired": dep.Runtime.Replicas}, Health: "HEALTHY", ObservedAt: time.Now().UTC(),
+		}, nil
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListDeploymentLogs(ctx context.Context, tenantID, depID string, afterSeq int64, limit int) ([]contracts.LogLine, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return nil, err
-	}
-	if _, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListDeploymentLogs(ctx, tenantID, depID, afterSeq, limit)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_deployment_logs.service", func(ctx context.Context) ([]contracts.LogLine, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return nil, err
+		}
+		if _, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListDeploymentLogs(ctx, tenantID, depID, afterSeq, limit)
+	})
 }
 
 func (s *DeploymentOrchestratorService) ListDeploymentEvents(ctx context.Context, tenantID, depID string, lastSeq int64, limit int) ([]contracts.DeploymentEvent, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return nil, err
-	}
-	if _, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID); err != nil {
-		return nil, err
-	}
-	return s.appRepo.ListDeploymentEvents(ctx, tenantID, depID, lastSeq, limit)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_deployment_events.service", func(ctx context.Context) ([]contracts.DeploymentEvent, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return nil, err
+		}
+		if _, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID); err != nil {
+			return nil, err
+		}
+		return s.appRepo.ListDeploymentEvents(ctx, tenantID, depID, lastSeq, limit)
+	})
 }
 
 func (s *DeploymentOrchestratorService) GetDeploymentDiff(ctx context.Context, tenantID, depID, againstID string) (contracts.DeploymentDiff, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return contracts.DeploymentDiff{}, err
-	}
-	toDep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID)
-	if err != nil {
-		return contracts.DeploymentDiff{}, err
-	}
-	baseID := strings.TrimSpace(againstID)
-	if baseID == "" {
-		baseID = toDep.PreviousDeploymentID
-	}
-	if baseID == "" {
-		return contracts.DeploymentDiff{FromDeploymentID: depID, ToDeploymentID: depID, Changes: []contracts.DeploymentDiffChange{}}, nil
-	}
-	fromDep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, baseID)
-	if err != nil {
-		return contracts.DeploymentDiff{}, err
-	}
-	return rules.ComputeDeploymentDiff(fromDep, toDep), nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_deployment_diff.service", func(ctx context.Context) (contracts.DeploymentDiff, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return contracts.DeploymentDiff{}, err
+		}
+		toDep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID)
+		if err != nil {
+			return contracts.DeploymentDiff{}, err
+		}
+		baseID := strings.TrimSpace(againstID)
+		if baseID == "" {
+			baseID = toDep.PreviousDeploymentID
+		}
+		if baseID == "" {
+			return contracts.DeploymentDiff{FromDeploymentID: depID, ToDeploymentID: depID, Changes: []contracts.DeploymentDiffChange{}}, nil
+		}
+		fromDep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, baseID)
+		if err != nil {
+			return contracts.DeploymentDiff{}, err
+		}
+		return rules.ComputeDeploymentDiff(fromDep, toDep), nil
+	})
 }
 
 func (s *DeploymentOrchestratorService) CancelAppDeployment(ctx context.Context, tenantID, depID string) (contracts.AsyncOperation, error) {
-	if err := s.requireAppRepo(); err != nil {
-		return contracts.AsyncOperation{}, err
-	}
-	dep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID)
-	if err != nil {
-		return contracts.AsyncOperation{}, err
-	}
-	if !rules.CanCancelDeployment(dep.Status) {
-		return contracts.AsyncOperation{}, sharedErrors.NewConflictError("deployment is already in terminal state")
-	}
-	op := s.newAsyncOperation("DEPLOYMENT_CANCEL", "DEPLOYMENT", depID, "/api/v1/deployments/"+depID)
-	evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: depID, EventType: "deployment_orchestrator.deployment.cancelled", Payload: map[string]any{"deploymentId": depID}}
-	return s.appRepo.CancelAppDeployment(ctx, tenantID, depID, op, evt)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.cancel_app_deployment.service", func(ctx context.Context) (contracts.AsyncOperation, error) {
+		if err := s.requireAppRepo(); err != nil {
+			return contracts.AsyncOperation{}, err
+		}
+		dep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, depID)
+		if err != nil {
+			return contracts.AsyncOperation{}, err
+		}
+		if !rules.CanCancelDeployment(dep.Status) {
+			return contracts.AsyncOperation{}, sharedErrors.NewConflictError("deployment is already in terminal state")
+		}
+		op := s.newAsyncOperation("DEPLOYMENT_CANCEL", "DEPLOYMENT", depID, "/api/v1/deployments/"+depID)
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: depID, EventType: "deployment_orchestrator.deployment.cancelled", Payload: map[string]any{"deploymentId": depID}}
+		return s.appRepo.CancelAppDeployment(ctx, tenantID, depID, op, evt)
+	})
 }

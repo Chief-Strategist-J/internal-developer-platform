@@ -121,8 +121,10 @@ func newID(prefix string) string {
 }
 
 const (
-	cloudBackendBlockReason    = "GCP Artifact Analysis backend not configured (fail-closed)"
-	cloudBackendMissingMessage = "GCP Artifact Analysis scan cannot run: set image_security.gcp_project_id and image_security.gcp_container_analysis_url (and image_security.gcp_bearer_token for authentication); the scan stays blocked so no image is admitted without a vulnerability result"
+	cloudBackendBlockReason     = "GCP Artifact Analysis backend not configured (fail-closed)"
+	quarantineCheckFailedReason = "digest quarantine status unavailable (fail-closed)"
+	scanRecordFailedReason      = "scan record could not be saved (fail-closed)"
+	cloudBackendMissingMessage  = "GCP Artifact Analysis scan cannot run: set image_security.gcp_project_id and image_security.gcp_container_analysis_url (and image_security.gcp_bearer_token for authentication); the scan stays blocked so no image is admitted without a vulnerability result"
 )
 
 func (s *ImageSecurityService) AssessImageAdmissionWithMode(ctx context.Context, cmd contracts.ImageScanCommand, mode string) (contracts.ImageAdmissionVerdict, error) {
@@ -148,8 +150,8 @@ func (s *ImageSecurityService) AssessImageAdmission(ctx context.Context, cmd con
 		if schErr := validateWithSpan(ctx, cmd); schErr != nil {
 			return contracts.ImageAdmissionVerdict{}, schErr
 		}
-		if v, blocked := s.checkDigestQuarantined(ctx, cmd.TenantID, cmd.ImageDigest); blocked {
-			return v, nil
+		if v, blocked, qErr := s.checkDigestQuarantined(ctx, cmd.TenantID, cmd.ImageDigest); blocked {
+			return v, qErr
 		}
 		enriched, gateVerdict, gateErr := s.enrichCommandForAdmission(ctx, cmd)
 		if gateErr != nil || !gateVerdict.Admitted && gateVerdict.ScanStatus == contracts.ScanStatusBlocked {
@@ -159,15 +161,20 @@ func (s *ImageSecurityService) AssessImageAdmission(ctx context.Context, cmd con
 	})
 }
 
-func (s *ImageSecurityService) checkDigestQuarantined(ctx context.Context, tenantID, digest string) (contracts.ImageAdmissionVerdict, bool) {
+func (s *ImageSecurityService) checkDigestQuarantined(ctx context.Context, tenantID, digest string) (contracts.ImageAdmissionVerdict, bool, error) {
 	if s.quarantines == nil {
-		return contracts.ImageAdmissionVerdict{}, false
+		return contracts.ImageAdmissionVerdict{}, false, nil
 	}
-	if q, qReason, qErr := s.quarantines.IsDigestQuarantined(ctx, tenantID, digest); qErr == nil && q {
+	q, qReason, qErr := s.quarantines.IsDigestQuarantined(ctx, tenantID, digest)
+	if qErr != nil {
+		instrument.Log(ctx, observability.LogLevelError, quarantineCheckFailedReason, observability.String("error", qErr.Error()))
+		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: quarantineCheckFailedReason}, true, errors.NewDownstreamUnavailableError(quarantineCheckFailedReason)
+	}
+	if q {
 		observability.IncImageSecurityQuarantined()
-		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "RB-I1 digest quarantined: " + qReason, HighestPriority: contracts.PriorityPrio0}, true
+		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "RB-I1 digest quarantined: " + qReason, HighestPriority: contracts.PriorityPrio0}, true, nil
 	}
-	return contracts.ImageAdmissionVerdict{}, false
+	return contracts.ImageAdmissionVerdict{}, false, nil
 }
 
 func (s *ImageSecurityService) enrichCommandForAdmission(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageScanCommand, contracts.ImageAdmissionVerdict, error) {
@@ -248,7 +255,11 @@ func (s *ImageSecurityService) evaluateAndPersistVerdict(ctx context.Context, cm
 	recordOpenVulnMetrics(verdict)
 	emitScanTransitionEvents(ctx, verdict.Admitted)
 	if s.scans != nil {
-		_ = s.scans.SaveScanRecord(ctx, storedScanFromVerdict(cmd, verdict))
+		if err := s.scans.SaveScanRecord(ctx, storedScanFromVerdict(cmd, verdict)); err != nil {
+			instrument.Log(ctx, observability.LogLevelError, scanRecordFailedReason, observability.String("error", err.Error()))
+			verdict.Admitted, verdict.ScanStatus, verdict.BlockReason = false, contracts.ScanStatusBlocked, scanRecordFailedReason
+			return verdict, errors.NewDownstreamUnavailableError(scanRecordFailedReason)
+		}
 	}
 	return verdict, nil
 }
@@ -379,10 +390,12 @@ func (s *ImageSecurityService) ListRuntimeInventory(ctx context.Context, tenantI
 }
 
 func (s *ImageSecurityService) ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
-	if s.inventory == nil {
-		return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
-	}
-	return s.inventory.ListAllRuntimeInventory(ctx)
+	return instrument.SpanResult(ctx, "image-security.service.list_all_inventory", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+		if s.inventory == nil {
+			return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
+		}
+		return s.inventory.ListAllRuntimeInventory(ctx)
+	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "service"))
 }
 
 func (s *ImageSecurityService) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {

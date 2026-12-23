@@ -18,10 +18,17 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 func (s *InfrastructureAsCodeService) CreateProject(ctx context.Context, who contracts.Principal, req contracts.CreateProjectRequest) (contracts.InfrastructureProject, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"create_project", func(ctx context.Context) (contracts.InfrastructureProject, error) {
+		return s.createProject(ctx, who, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) createProject(ctx context.Context, who contracts.Principal, req contracts.CreateProjectRequest) (contracts.InfrastructureProject, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.InfrastructureProject{}, err
 	}
@@ -43,6 +50,12 @@ func (s *InfrastructureAsCodeService) CreateProject(ctx context.Context, who con
 }
 
 func (s *InfrastructureAsCodeService) ListProjects(ctx context.Context, who contracts.Principal, status, lastID string, limit int) ([]contracts.InfrastructureProject, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_projects", func(ctx context.Context) ([]contracts.InfrastructureProject, error) {
+		return s.listProjects(ctx, who, status, lastID, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listProjects(ctx context.Context, who contracts.Principal, status, lastID string, limit int) ([]contracts.InfrastructureProject, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -54,6 +67,12 @@ func (s *InfrastructureAsCodeService) ListProjects(ctx context.Context, who cont
 }
 
 func (s *InfrastructureAsCodeService) GetProject(ctx context.Context, who contracts.Principal, projID string) (contracts.InfrastructureProject, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_project", func(ctx context.Context) (contracts.InfrastructureProject, error) {
+		return s.getProject(ctx, who, projID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getProject(ctx context.Context, who contracts.Principal, projID string) (contracts.InfrastructureProject, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.InfrastructureProject{}, err
 	}
@@ -65,6 +84,12 @@ func (s *InfrastructureAsCodeService) GetProject(ctx context.Context, who contra
 }
 
 func (s *InfrastructureAsCodeService) UpdateProject(ctx context.Context, who contracts.Principal, projID, ifMatch string, req contracts.UpdateProjectRequest) (contracts.InfrastructureProject, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"update_project", func(ctx context.Context) (contracts.InfrastructureProject, error) {
+		return s.updateProject(ctx, who, projID, ifMatch, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) updateProject(ctx context.Context, who contracts.Principal, projID, ifMatch string, req contracts.UpdateProjectRequest) (contracts.InfrastructureProject, error) {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return contracts.InfrastructureProject{}, err
@@ -95,6 +120,12 @@ func (s *InfrastructureAsCodeService) UpdateProject(ctx context.Context, who con
 }
 
 func (s *InfrastructureAsCodeService) ArchiveProject(ctx context.Context, who contracts.Principal, projID, ifMatch string) (contracts.InfrastructureProject, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"archive_project", func(ctx context.Context) (contracts.InfrastructureProject, error) {
+		return s.archiveProject(ctx, who, projID, ifMatch)
+	})
+}
+
+func (s *InfrastructureAsCodeService) archiveProject(ctx context.Context, who contracts.Principal, projID, ifMatch string) (contracts.InfrastructureProject, error) {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return contracts.InfrastructureProject{}, err
@@ -111,6 +142,12 @@ func (s *InfrastructureAsCodeService) ArchiveProject(ctx context.Context, who co
 }
 
 func (s *InfrastructureAsCodeService) CreateEnvironment(ctx context.Context, who contracts.Principal, projID string, req contracts.CreateInfraEnvironmentRequest) (contracts.InfrastructureEnvironment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"create_environment", func(ctx context.Context) (contracts.InfrastructureEnvironment, error) {
+		return s.createEnvironment(ctx, who, projID, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) createEnvironment(ctx context.Context, who contracts.Principal, projID string, req contracts.CreateInfraEnvironmentRequest) (contracts.InfrastructureEnvironment, error) {
 	if _, err := s.GetProject(ctx, who, projID); err != nil {
 		return contracts.InfrastructureEnvironment{}, err
 	}
@@ -129,6 +166,12 @@ func (s *InfrastructureAsCodeService) CreateEnvironment(ctx context.Context, who
 }
 
 func (s *InfrastructureAsCodeService) ListEnvironments(ctx context.Context, who contracts.Principal, projID, lastID string, limit int) ([]contracts.InfrastructureEnvironment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_environments", func(ctx context.Context) ([]contracts.InfrastructureEnvironment, error) {
+		return s.listEnvironments(ctx, who, projID, lastID, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listEnvironments(ctx context.Context, who contracts.Principal, projID, lastID string, limit int) ([]contracts.InfrastructureEnvironment, error) {
 	if _, err := s.GetProject(ctx, who, projID); err != nil {
 		return nil, err
 	}
@@ -137,6 +180,12 @@ func (s *InfrastructureAsCodeService) ListEnvironments(ctx context.Context, who 
 }
 
 func (s *InfrastructureAsCodeService) CreateWorkspace(ctx context.Context, who contracts.Principal, req contracts.CreateWorkspaceRequest) (contracts.TerraformWorkspace, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"create_workspace", func(ctx context.Context) (contracts.TerraformWorkspace, error) {
+		return s.createWorkspace(ctx, who, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) createWorkspace(ctx context.Context, who contracts.Principal, req contracts.CreateWorkspaceRequest) (contracts.TerraformWorkspace, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.TerraformWorkspace{}, err
 	}
@@ -177,6 +226,12 @@ func (s *InfrastructureAsCodeService) persistNewWorkspace(ctx context.Context, w
 }
 
 func (s *InfrastructureAsCodeService) ListWorkspaces(ctx context.Context, who contracts.Principal, f contracts.WorkspaceListFilter) ([]contracts.TerraformWorkspace, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_workspaces", func(ctx context.Context) ([]contracts.TerraformWorkspace, error) {
+		return s.listWorkspaces(ctx, who, f)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listWorkspaces(ctx context.Context, who contracts.Principal, f contracts.WorkspaceListFilter) ([]contracts.TerraformWorkspace, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -188,6 +243,12 @@ func (s *InfrastructureAsCodeService) ListWorkspaces(ctx context.Context, who co
 }
 
 func (s *InfrastructureAsCodeService) GetWorkspace(ctx context.Context, who contracts.Principal, wsID string) (contracts.TerraformWorkspace, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_workspace", func(ctx context.Context) (contracts.TerraformWorkspace, error) {
+		return s.getWorkspace(ctx, who, wsID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getWorkspace(ctx context.Context, who contracts.Principal, wsID string) (contracts.TerraformWorkspace, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.TerraformWorkspace{}, err
 	}
@@ -199,6 +260,12 @@ func (s *InfrastructureAsCodeService) GetWorkspace(ctx context.Context, who cont
 }
 
 func (s *InfrastructureAsCodeService) UpdateWorkspace(ctx context.Context, who contracts.Principal, wsID, ifMatch string, req contracts.UpdateWorkspaceRequest) (contracts.TerraformWorkspace, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"update_workspace", func(ctx context.Context) (contracts.TerraformWorkspace, error) {
+		return s.updateWorkspace(ctx, who, wsID, ifMatch, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) updateWorkspace(ctx context.Context, who contracts.Principal, wsID, ifMatch string, req contracts.UpdateWorkspaceRequest) (contracts.TerraformWorkspace, error) {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return contracts.TerraformWorkspace{}, err
@@ -214,6 +281,12 @@ func (s *InfrastructureAsCodeService) UpdateWorkspace(ctx context.Context, who c
 }
 
 func (s *InfrastructureAsCodeService) ArchiveWorkspace(ctx context.Context, who contracts.Principal, wsID, ifMatch string) (contracts.TerraformWorkspace, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"archive_workspace", func(ctx context.Context) (contracts.TerraformWorkspace, error) {
+		return s.archiveWorkspace(ctx, who, wsID, ifMatch)
+	})
+}
+
+func (s *InfrastructureAsCodeService) archiveWorkspace(ctx context.Context, who contracts.Principal, wsID, ifMatch string) (contracts.TerraformWorkspace, error) {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return contracts.TerraformWorkspace{}, err
@@ -230,6 +303,12 @@ func (s *InfrastructureAsCodeService) ArchiveWorkspace(ctx context.Context, who 
 }
 
 func (s *InfrastructureAsCodeService) ListWorkspaceVariables(ctx context.Context, who contracts.Principal, wsID string) ([]contracts.WorkspaceVariable, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_workspace_variables", func(ctx context.Context) ([]contracts.WorkspaceVariable, error) {
+		return s.listWorkspaceVariables(ctx, who, wsID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listWorkspaceVariables(ctx context.Context, who contracts.Principal, wsID string) ([]contracts.WorkspaceVariable, error) {
 	if _, err := s.GetWorkspace(ctx, who, wsID); err != nil {
 		return nil, err
 	}
@@ -238,6 +317,12 @@ func (s *InfrastructureAsCodeService) ListWorkspaceVariables(ctx context.Context
 }
 
 func (s *InfrastructureAsCodeService) PutWorkspaceVariables(ctx context.Context, who contracts.Principal, wsID string, req contracts.SetWorkspaceVariablesRequest) ([]contracts.WorkspaceVariable, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"put_workspace_variables", func(ctx context.Context) ([]contracts.WorkspaceVariable, error) {
+		return s.putWorkspaceVariables(ctx, who, wsID, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) putWorkspaceVariables(ctx context.Context, who contracts.Principal, wsID string, req contracts.SetWorkspaceVariablesRequest) ([]contracts.WorkspaceVariable, error) {
 	if _, err := s.GetWorkspace(ctx, who, wsID); err != nil {
 		return nil, err
 	}
@@ -259,6 +344,12 @@ func (s *InfrastructureAsCodeService) PutWorkspaceVariables(ctx context.Context,
 }
 
 func (s *InfrastructureAsCodeService) DeleteWorkspaceVariable(ctx context.Context, who contracts.Principal, wsID, key string) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"delete_workspace_variable", func(ctx context.Context) error {
+		return s.deleteWorkspaceVariable(ctx, who, wsID, key)
+	})
+}
+
+func (s *InfrastructureAsCodeService) deleteWorkspaceVariable(ctx context.Context, who contracts.Principal, wsID, key string) error {
 	if _, err := s.GetWorkspace(ctx, who, wsID); err != nil {
 		return err
 	}
@@ -267,6 +358,16 @@ func (s *InfrastructureAsCodeService) DeleteWorkspaceVariable(ctx context.Contex
 }
 
 func (s *InfrastructureAsCodeService) CreatePlanOrAction(ctx context.Context, who contracts.Principal, wsID, kind string) (contracts.TerraformProgramRun, contracts.TerraformPlan, error) {
+	var first contracts.TerraformProgramRun
+	var second contracts.TerraformPlan
+	err := instrument.Span(ctx, contracts.SpanServicePrefix+"create_plan_or_action", func(ctx context.Context) (err error) {
+		first, second, err = s.createPlanOrAction(ctx, who, wsID, kind)
+		return err
+	})
+	return first, second, err
+}
+
+func (s *InfrastructureAsCodeService) createPlanOrAction(ctx context.Context, who contracts.Principal, wsID, kind string) (contracts.TerraformProgramRun, contracts.TerraformPlan, error) {
 	ws, err := s.GetWorkspace(ctx, who, wsID)
 	if err != nil {
 		return contracts.TerraformProgramRun{}, contracts.TerraformPlan{}, err
@@ -330,6 +431,12 @@ func (s *InfrastructureAsCodeService) runPlanEngineIfConfigured(ctx context.Cont
 }
 
 func (s *InfrastructureAsCodeService) GetPlan(ctx context.Context, who contracts.Principal, planID string) (contracts.TerraformPlan, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_plan", func(ctx context.Context) (contracts.TerraformPlan, error) {
+		return s.getPlan(ctx, who, planID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getPlan(ctx context.Context, who contracts.Principal, planID string) (contracts.TerraformPlan, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.TerraformPlan{}, err
 	}
@@ -341,6 +448,12 @@ func (s *InfrastructureAsCodeService) GetPlan(ctx context.Context, who contracts
 }
 
 func (s *InfrastructureAsCodeService) GetPlanChanges(ctx context.Context, who contracts.Principal, planID string) ([]contracts.TerraformPlanChange, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_plan_changes", func(ctx context.Context) ([]contracts.TerraformPlanChange, error) {
+		return s.getPlanChanges(ctx, who, planID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getPlanChanges(ctx context.Context, who contracts.Principal, planID string) ([]contracts.TerraformPlanChange, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -352,6 +465,12 @@ func (s *InfrastructureAsCodeService) GetPlanChanges(ctx context.Context, who co
 }
 
 func (s *InfrastructureAsCodeService) ApproveOrRejectPlan(ctx context.Context, who contracts.Principal, planID, ifMatch string, dec contracts.PlanDecision) (contracts.TerraformPlan, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"approve_or_reject_plan", func(ctx context.Context) (contracts.TerraformPlan, error) {
+		return s.approveOrRejectPlan(ctx, who, planID, ifMatch, dec)
+	})
+}
+
+func (s *InfrastructureAsCodeService) approveOrRejectPlan(ctx context.Context, who contracts.Principal, planID, ifMatch string, dec contracts.PlanDecision) (contracts.TerraformPlan, error) {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return contracts.TerraformPlan{}, err
@@ -375,6 +494,12 @@ func (s *InfrastructureAsCodeService) ApproveOrRejectPlan(ctx context.Context, w
 }
 
 func (s *InfrastructureAsCodeService) ApplyPlan(ctx context.Context, who contracts.Principal, planID, ifMatch string, destroy bool) (contracts.TerraformProgramRun, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"apply_plan", func(ctx context.Context) (contracts.TerraformProgramRun, error) {
+		return s.applyPlan(ctx, who, planID, ifMatch, destroy)
+	})
+}
+
+func (s *InfrastructureAsCodeService) applyPlan(ctx context.Context, who contracts.Principal, planID, ifMatch string, destroy bool) (contracts.TerraformProgramRun, error) {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return contracts.TerraformProgramRun{}, err
@@ -411,6 +536,12 @@ func (s *InfrastructureAsCodeService) enforceApplyPolicyGate(ctx context.Context
 }
 
 func (s *InfrastructureAsCodeService) GetProgramRun(ctx context.Context, who contracts.Principal, runID string) (contracts.TerraformProgramRun, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_program_run", func(ctx context.Context) (contracts.TerraformProgramRun, error) {
+		return s.getProgramRun(ctx, who, runID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getProgramRun(ctx context.Context, who contracts.Principal, runID string) (contracts.TerraformProgramRun, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.TerraformProgramRun{}, err
 	}
@@ -422,6 +553,12 @@ func (s *InfrastructureAsCodeService) GetProgramRun(ctx context.Context, who con
 }
 
 func (s *InfrastructureAsCodeService) CancelProgramRun(ctx context.Context, who contracts.Principal, runID string) (contracts.TerraformProgramRun, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"cancel_program_run", func(ctx context.Context) (contracts.TerraformProgramRun, error) {
+		return s.cancelProgramRun(ctx, who, runID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) cancelProgramRun(ctx context.Context, who contracts.Principal, runID string) (contracts.TerraformProgramRun, error) {
 	run, err := s.GetProgramRun(ctx, who, runID)
 	if err != nil {
 		return contracts.TerraformProgramRun{}, err
@@ -433,6 +570,12 @@ func (s *InfrastructureAsCodeService) CancelProgramRun(ctx context.Context, who 
 }
 
 func (s *InfrastructureAsCodeService) RetryProgramRun(ctx context.Context, who contracts.Principal, runID string) (contracts.TerraformProgramRun, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"retry_program_run", func(ctx context.Context) (contracts.TerraformProgramRun, error) {
+		return s.retryProgramRun(ctx, who, runID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) retryProgramRun(ctx context.Context, who contracts.Principal, runID string) (contracts.TerraformProgramRun, error) {
 	prev, err := s.GetProgramRun(ctx, who, runID)
 	if err != nil {
 		return contracts.TerraformProgramRun{}, err
@@ -447,6 +590,12 @@ func (s *InfrastructureAsCodeService) RetryProgramRun(ctx context.Context, who c
 }
 
 func (s *InfrastructureAsCodeService) ListDriftReports(ctx context.Context, who contracts.Principal, wsID, lastID string, limit int) ([]contracts.DriftReportRecord, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_drift_reports", func(ctx context.Context) ([]contracts.DriftReportRecord, error) {
+		return s.listDriftReports(ctx, who, wsID, lastID, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listDriftReports(ctx context.Context, who contracts.Principal, wsID, lastID string, limit int) ([]contracts.DriftReportRecord, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -458,6 +607,12 @@ func (s *InfrastructureAsCodeService) ListDriftReports(ctx context.Context, who 
 }
 
 func (s *InfrastructureAsCodeService) GetDriftReport(ctx context.Context, who contracts.Principal, reportID string) (contracts.DriftReportRecord, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_drift_report", func(ctx context.Context) (contracts.DriftReportRecord, error) {
+		return s.getDriftReport(ctx, who, reportID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getDriftReport(ctx context.Context, who contracts.Principal, reportID string) (contracts.DriftReportRecord, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.DriftReportRecord{}, err
 	}
@@ -469,6 +624,12 @@ func (s *InfrastructureAsCodeService) GetDriftReport(ctx context.Context, who co
 }
 
 func (s *InfrastructureAsCodeService) CreateInfraTarget(ctx context.Context, who contracts.Principal, appID string, req contracts.CreateInfraTargetRequest) (contracts.InfrastructureTarget, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"create_infra_target", func(ctx context.Context) (contracts.InfrastructureTarget, error) {
+		return s.createInfraTarget(ctx, who, appID, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) createInfraTarget(ctx context.Context, who contracts.Principal, appID string, req contracts.CreateInfraTargetRequest) (contracts.InfrastructureTarget, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
@@ -498,6 +659,12 @@ func (s *InfrastructureAsCodeService) CreateInfraTarget(ctx context.Context, who
 }
 
 func (s *InfrastructureAsCodeService) ListInfraTargets(ctx context.Context, who contracts.Principal, appID, lastID string, limit int) ([]contracts.InfrastructureTarget, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_infra_targets", func(ctx context.Context) ([]contracts.InfrastructureTarget, error) {
+		return s.listInfraTargets(ctx, who, appID, lastID, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listInfraTargets(ctx context.Context, who contracts.Principal, appID, lastID string, limit int) ([]contracts.InfrastructureTarget, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -509,6 +676,12 @@ func (s *InfrastructureAsCodeService) ListInfraTargets(ctx context.Context, who 
 }
 
 func (s *InfrastructureAsCodeService) GetInfraTarget(ctx context.Context, who contracts.Principal, appID, targetID string) (contracts.InfrastructureTarget, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_infra_target", func(ctx context.Context) (contracts.InfrastructureTarget, error) {
+		return s.getInfraTarget(ctx, who, appID, targetID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getInfraTarget(ctx context.Context, who contracts.Principal, appID, targetID string) (contracts.InfrastructureTarget, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
@@ -520,6 +693,12 @@ func (s *InfrastructureAsCodeService) GetInfraTarget(ctx context.Context, who co
 }
 
 func (s *InfrastructureAsCodeService) DeleteInfraTarget(ctx context.Context, who contracts.Principal, appID, targetID, ifMatch string) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"delete_infra_target", func(ctx context.Context) error {
+		return s.deleteInfraTarget(ctx, who, appID, targetID, ifMatch)
+	})
+}
+
+func (s *InfrastructureAsCodeService) deleteInfraTarget(ctx context.Context, who contracts.Principal, appID, targetID, ifMatch string) error {
 	want, err := rules.ParseProgramIfMatch(ifMatch)
 	if err != nil {
 		return err
@@ -557,6 +736,12 @@ func applyWSPatch(cur *contracts.TerraformWorkspace, req contracts.UpdateWorkspa
 }
 
 func (s *InfrastructureAsCodeService) GetWorkspaceStateMetadata(ctx context.Context, who contracts.Principal, wsID string) (contracts.WorkspaceStateMetadata, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_workspace_state_metadata", func(ctx context.Context) (contracts.WorkspaceStateMetadata, error) {
+		return s.getWorkspaceStateMetadata(ctx, who, wsID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getWorkspaceStateMetadata(ctx context.Context, who contracts.Principal, wsID string) (contracts.WorkspaceStateMetadata, error) {
 	ws, err := s.GetWorkspace(ctx, who, wsID)
 	if err != nil {
 		return contracts.WorkspaceStateMetadata{}, err
@@ -569,6 +754,12 @@ func (s *InfrastructureAsCodeService) GetWorkspaceStateMetadata(ctx context.Cont
 }
 
 func (s *InfrastructureAsCodeService) ListRunLogs(ctx context.Context, who contracts.Principal, runID string) ([]contracts.TerraformRunLogLine, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_run_logs", func(ctx context.Context) ([]contracts.TerraformRunLogLine, error) {
+		return s.listRunLogs(ctx, who, runID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listRunLogs(ctx context.Context, who contracts.Principal, runID string) ([]contracts.TerraformRunLogLine, error) {
 	if _, err := s.GetProgramRun(ctx, who, runID); err != nil {
 		return nil, err
 	}
@@ -576,6 +767,12 @@ func (s *InfrastructureAsCodeService) ListRunLogs(ctx context.Context, who contr
 }
 
 func (s *InfrastructureAsCodeService) ListRunEvents(ctx context.Context, who contracts.Principal, runID string) ([]contracts.TerraformRunEvent, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_run_events", func(ctx context.Context) ([]contracts.TerraformRunEvent, error) {
+		return s.listRunEvents(ctx, who, runID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listRunEvents(ctx context.Context, who contracts.Principal, runID string) ([]contracts.TerraformRunEvent, error) {
 	run, err := s.GetProgramRun(ctx, who, runID)
 	if err != nil {
 		return nil, err
@@ -587,6 +784,12 @@ func (s *InfrastructureAsCodeService) ListRunEvents(ctx context.Context, who con
 }
 
 func (s *InfrastructureAsCodeService) ReconcileDriftReport(ctx context.Context, who contracts.Principal, reportID string, req contracts.ReconcileDriftBody) (contracts.TerraformPlan, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"reconcile_drift_report", func(ctx context.Context) (contracts.TerraformPlan, error) {
+		return s.reconcileDriftReport(ctx, who, reportID, req)
+	})
+}
+
+func (s *InfrastructureAsCodeService) reconcileDriftReport(ctx context.Context, who contracts.Principal, reportID string, req contracts.ReconcileDriftBody) (contracts.TerraformPlan, error) {
 	rep, err := s.GetDriftReport(ctx, who, reportID)
 	if err != nil {
 		return contracts.TerraformPlan{}, err
@@ -600,6 +803,16 @@ func (s *InfrastructureAsCodeService) ReconcileDriftReport(ctx context.Context, 
 }
 
 func (s *InfrastructureAsCodeService) GetTerraformPlanForBridge(ctx context.Context, tenantID, planID string) (contracts.TerraformPlan, []contracts.TerraformPlanChange, error) {
+	var first contracts.TerraformPlan
+	var second []contracts.TerraformPlanChange
+	err := instrument.Span(ctx, contracts.SpanServicePrefix+"get_terraform_plan_for_bridge", func(ctx context.Context) (err error) {
+		first, second, err = s.getTerraformPlanForBridge(ctx, tenantID, planID)
+		return err
+	})
+	return first, second, err
+}
+
+func (s *InfrastructureAsCodeService) getTerraformPlanForBridge(ctx context.Context, tenantID, planID string) (contracts.TerraformPlan, []contracts.TerraformPlanChange, error) {
 	who := contracts.Principal{ID: "system-bridge", TenantID: tenantID}
 	plan, err := s.GetPlan(ctx, who, planID)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/features/service-catalog/internal/domain/rules"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -74,21 +75,23 @@ func (s *ServiceCatalogService) ensureAppExists(ctx context.Context, tenantID, a
 }
 
 func (s *ServiceCatalogService) CreateAppDomain(ctx context.Context, tenantID, appID string, req catalogContracts.CreateDomainRequest) (catalogContracts.AppDomain, error) {
-	if err := s.requireDomRepo(); err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	if err := s.ensureAppExists(ctx, tenantID, appID); err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	if err := rules.ValidateCreateDomain(appID, req); err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	if err := s.enforceDomainQuota(ctx, tenantID, appID); err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	dom := s.buildNewAppDomain(tenantID, appID, req)
-	evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service_catalog.domain.created", Payload: map[string]any{"domainId": dom.ID}}
-	return s.domRepo.CreateDomain(ctx, dom, evt)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"domain_create", func(ctx context.Context) (catalogContracts.AppDomain, error) {
+		if err := s.requireDomRepo(); err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		if err := s.ensureAppExists(ctx, tenantID, appID); err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		if err := rules.ValidateCreateDomain(appID, req); err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		if err := s.enforceDomainQuota(ctx, tenantID, appID); err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		dom := s.buildNewAppDomain(tenantID, appID, req)
+		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service_catalog.domain.created", Payload: map[string]any{"domainId": dom.ID}}
+		return s.domRepo.CreateDomain(ctx, dom, evt)
+	})
 }
 
 func (s *ServiceCatalogService) enforceDomainQuota(ctx context.Context, tenantID, appID string) error {
@@ -129,71 +132,79 @@ func (s *ServiceCatalogService) buildNewAppDomain(tenantID, appID string, req ca
 }
 
 func (s *ServiceCatalogService) ListAppDomains(ctx context.Context, filter catalogContracts.DomainListFilter) ([]catalogContracts.AppDomain, error) {
-	if err := s.requireDomRepo(); err != nil {
-		return nil, err
-	}
-	if err := s.ensureAppExists(ctx, filter.TenantID, filter.AppID); err != nil {
-		return nil, err
-	}
-	return s.domRepo.ListDomains(ctx, filter)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"domain_list", func(ctx context.Context) ([]catalogContracts.AppDomain, error) {
+		if err := s.requireDomRepo(); err != nil {
+			return nil, err
+		}
+		if err := s.ensureAppExists(ctx, filter.TenantID, filter.AppID); err != nil {
+			return nil, err
+		}
+		return s.domRepo.ListDomains(ctx, filter)
+	})
 }
 
 func (s *ServiceCatalogService) UpdateAppDomain(ctx context.Context, in catalogContracts.UpdateDomainInput) (catalogContracts.AppDomain, error) {
-	if err := s.requireDomRepo(); err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	want, err := rules.ParseIfMatchVersion(in.IfMatch)
-	if err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	cur, err := s.loadDomainForApp(ctx, in.TenantID, in.AppID, in.DomainID)
-	if err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	if want != cur.Version {
-		return catalogContracts.AppDomain{}, sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version")
-	}
-	next, err := rules.ApplyDomainPatch(cur, in.Req)
-	if err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	now := s.clock.Now().UTC()
-	next.UpdatedAt = &now
-	evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: next.ID, EventType: "service_catalog.domain.updated", Payload: map[string]any{"domainId": next.ID}}
-	return s.domRepo.UpdateDomain(ctx, next, want, evt)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"domain_update", func(ctx context.Context) (catalogContracts.AppDomain, error) {
+		if err := s.requireDomRepo(); err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		want, err := rules.ParseIfMatchVersion(in.IfMatch)
+		if err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		cur, err := s.loadDomainForApp(ctx, in.TenantID, in.AppID, in.DomainID)
+		if err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		if want != cur.Version {
+			return catalogContracts.AppDomain{}, sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version")
+		}
+		next, err := rules.ApplyDomainPatch(cur, in.Req)
+		if err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		now := s.clock.Now().UTC()
+		next.UpdatedAt = &now
+		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: next.ID, EventType: "service_catalog.domain.updated", Payload: map[string]any{"domainId": next.ID}}
+		return s.domRepo.UpdateDomain(ctx, next, want, evt)
+	})
 }
 
 func (s *ServiceCatalogService) DeleteAppDomain(ctx context.Context, tenantID, appID, domainID, ifMatch string) error {
-	if err := s.requireDomRepo(); err != nil {
-		return err
-	}
-	want, err := rules.ParseIfMatchVersion(ifMatch)
-	if err != nil {
-		return err
-	}
-	cur, err := s.loadDomainForApp(ctx, tenantID, appID, domainID)
-	if err != nil {
-		return err
-	}
-	if want != cur.Version {
-		return sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version")
-	}
-	evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: cur.ID, EventType: "service_catalog.domain.deleted", Payload: map[string]any{"domainId": cur.ID}}
-	return s.domRepo.DeleteDomain(ctx, ports.DeleteDomainInput{TenantID: tenantID, AppID: appID, DomainID: domainID, ExpectedVersion: want, Event: evt})
+	return instrument.Span(ctx, catalogContracts.SpanServicePrefix+"domain_delete", func(ctx context.Context) error {
+		if err := s.requireDomRepo(); err != nil {
+			return err
+		}
+		want, err := rules.ParseIfMatchVersion(ifMatch)
+		if err != nil {
+			return err
+		}
+		cur, err := s.loadDomainForApp(ctx, tenantID, appID, domainID)
+		if err != nil {
+			return err
+		}
+		if want != cur.Version {
+			return sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version")
+		}
+		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: cur.ID, EventType: "service_catalog.domain.deleted", Payload: map[string]any{"domainId": cur.ID}}
+		return s.domRepo.DeleteDomain(ctx, ports.DeleteDomainInput{TenantID: tenantID, AppID: appID, DomainID: domainID, ExpectedVersion: want, Event: evt})
+	})
 }
 
 func (s *ServiceCatalogService) VerifyAppDomain(ctx context.Context, tenantID, appID, domainID string) (catalogContracts.AppDomain, error) {
-	if err := s.requireDomRepo(); err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	dom, err := s.loadDomainForApp(ctx, tenantID, appID, domainID)
-	if err != nil {
-		return catalogContracts.AppDomain{}, err
-	}
-	if s.dnsVerifier == nil {
-		return catalogContracts.AppDomain{}, sharedErrors.NewDownstreamUnavailableError("DNS verifier adapter is unavailable")
-	}
-	return s.evaluateDomainDNSVerification(ctx, dom)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"domain_verify", func(ctx context.Context) (catalogContracts.AppDomain, error) {
+		if err := s.requireDomRepo(); err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		dom, err := s.loadDomainForApp(ctx, tenantID, appID, domainID)
+		if err != nil {
+			return catalogContracts.AppDomain{}, err
+		}
+		if s.dnsVerifier == nil {
+			return catalogContracts.AppDomain{}, sharedErrors.NewDownstreamUnavailableError("DNS verifier adapter is unavailable")
+		}
+		return s.evaluateDomainDNSVerification(ctx, dom)
+	})
 }
 
 func (s *ServiceCatalogService) evaluateDomainDNSVerification(ctx context.Context, dom catalogContracts.AppDomain) (catalogContracts.AppDomain, error) {
@@ -216,23 +227,25 @@ func (s *ServiceCatalogService) evaluateDomainDNSVerification(ctx context.Contex
 }
 
 func (s *ServiceCatalogService) IssueDomainCertificate(ctx context.Context, tenantID, appID, domainID string, req catalogContracts.IssueCertificateRequest) (catalogContracts.DomainAsyncOperation, error) {
-	if err := s.requireDomRepo(); err != nil {
-		return catalogContracts.DomainAsyncOperation{}, err
-	}
-	dom, err := s.loadDomainForApp(ctx, tenantID, appID, domainID)
-	if err != nil {
-		return catalogContracts.DomainAsyncOperation{}, err
-	}
-	if err := rules.ValidateIssueCertRequest(dom, req); err != nil {
-		return catalogContracts.DomainAsyncOperation{}, err
-	}
-	cert, err := s.resolveIssuedCert(ctx, dom, req)
-	if err != nil {
-		return catalogContracts.DomainAsyncOperation{}, err
-	}
-	op := s.newDomainOp("SSL_ISSUE", "CERTIFICATE", cert.ID, "/api/v1/apps/"+appID+"/domains/"+domainID+"/ssl")
-	evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service_catalog.ssl.issuing", Payload: map[string]any{"certificateId": cert.ID, "domainId": domainID}}
-	return s.domRepo.SaveCertificate(ctx, domainID, cert, op, evt)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"certificate_issue", func(ctx context.Context) (catalogContracts.DomainAsyncOperation, error) {
+		if err := s.requireDomRepo(); err != nil {
+			return catalogContracts.DomainAsyncOperation{}, err
+		}
+		dom, err := s.loadDomainForApp(ctx, tenantID, appID, domainID)
+		if err != nil {
+			return catalogContracts.DomainAsyncOperation{}, err
+		}
+		if err := rules.ValidateIssueCertRequest(dom, req); err != nil {
+			return catalogContracts.DomainAsyncOperation{}, err
+		}
+		cert, err := s.resolveIssuedCert(ctx, dom, req)
+		if err != nil {
+			return catalogContracts.DomainAsyncOperation{}, err
+		}
+		op := s.newDomainOp("SSL_ISSUE", "CERTIFICATE", cert.ID, "/api/v1/apps/"+appID+"/domains/"+domainID+"/ssl")
+		evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service_catalog.ssl.issuing", Payload: map[string]any{"certificateId": cert.ID, "domainId": domainID}}
+		return s.domRepo.SaveCertificate(ctx, domainID, cert, op, evt)
+	})
 }
 
 func (s *ServiceCatalogService) resolveIssuedCert(ctx context.Context, dom catalogContracts.AppDomain, req catalogContracts.IssueCertificateRequest) (catalogContracts.Certificate, error) {
@@ -275,28 +288,32 @@ func (s *ServiceCatalogService) resolveCustomCert(ctx context.Context, dom catal
 }
 
 func (s *ServiceCatalogService) GetDomainCertificate(ctx context.Context, tenantID, appID, domainID string) (catalogContracts.Certificate, error) {
-	if err := s.requireDomRepo(); err != nil {
-		return catalogContracts.Certificate{}, err
-	}
-	if err := s.ensureAppExists(ctx, tenantID, appID); err != nil {
-		return catalogContracts.Certificate{}, err
-	}
-	return s.domRepo.GetCertificateByDomain(ctx, tenantID, appID, domainID)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"certificate_get", func(ctx context.Context) (catalogContracts.Certificate, error) {
+		if err := s.requireDomRepo(); err != nil {
+			return catalogContracts.Certificate{}, err
+		}
+		if err := s.ensureAppExists(ctx, tenantID, appID); err != nil {
+			return catalogContracts.Certificate{}, err
+		}
+		return s.domRepo.GetCertificateByDomain(ctx, tenantID, appID, domainID)
+	})
 }
 
 func (s *ServiceCatalogService) RenewDomainCertificate(ctx context.Context, tenantID, appID, domainID string, force bool) (catalogContracts.DomainAsyncOperation, error) {
-	cert, err := s.GetDomainCertificate(ctx, tenantID, appID, domainID)
-	if err != nil {
-		return catalogContracts.DomainAsyncOperation{}, err
-	}
-	now := s.clock.Now().UTC()
-	if err := rules.CanRenewCertificate(cert, now, s.domParams.CertRenewalWindowDays, force); err != nil {
-		return catalogContracts.DomainAsyncOperation{}, err
-	}
-	cert.Status, cert.LastRenewalAt = "RENEWING", &now
-	op := s.newDomainOp("SSL_RENEW", "CERTIFICATE", cert.ID, "/api/v1/apps/"+appID+"/domains/"+domainID+"/ssl")
-	evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service_catalog.ssl.renewing", Payload: map[string]any{"certificateId": cert.ID}}
-	return s.domRepo.SaveCertificate(ctx, domainID, cert, op, evt)
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"certificate_renew", func(ctx context.Context) (catalogContracts.DomainAsyncOperation, error) {
+		cert, err := s.GetDomainCertificate(ctx, tenantID, appID, domainID)
+		if err != nil {
+			return catalogContracts.DomainAsyncOperation{}, err
+		}
+		now := s.clock.Now().UTC()
+		if err := rules.CanRenewCertificate(cert, now, s.domParams.CertRenewalWindowDays, force); err != nil {
+			return catalogContracts.DomainAsyncOperation{}, err
+		}
+		cert.Status, cert.LastRenewalAt = "RENEWING", &now
+		op := s.newDomainOp("SSL_RENEW", "CERTIFICATE", cert.ID, "/api/v1/apps/"+appID+"/domains/"+domainID+"/ssl")
+		evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service_catalog.ssl.renewing", Payload: map[string]any{"certificateId": cert.ID}}
+		return s.domRepo.SaveCertificate(ctx, domainID, cert, op, evt)
+	})
 }
 
 func (s *ServiceCatalogService) loadDomainForApp(ctx context.Context, tenantID, appID, domainID string) (catalogContracts.AppDomain, error) {

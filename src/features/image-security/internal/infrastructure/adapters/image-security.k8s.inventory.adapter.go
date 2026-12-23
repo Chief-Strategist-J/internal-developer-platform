@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -58,7 +59,9 @@ func (a *K8sRuntimeInventoryAdapter) CollectRunningPodDigests(ctx context.Contex
 	if err := a.preflightInventory(ctx, start); err != nil {
 		return nil, err
 	}
-	pods, err := a.client.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+	pods, err := instrument.ClientSpanResult(ctx, "image-security.adapter.k8s.list_pods", func(ctx context.Context) (*corev1.PodList, error) {
+		return a.client.CoreV1().Pods("").List(ctx, metav1.ListOptions{})
+	})
 	if err != nil {
 		observability.RecordIntegrationCall(k8sInventoryIntegrationID, "collect_pods", "error", "unavailable", time.Since(start))
 		return nil, err

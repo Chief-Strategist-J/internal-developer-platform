@@ -243,7 +243,9 @@ func (s *ImageSecurityService) TestRegistry(ctx context.Context, tenantID, regis
 		if res.Reachable && res.Authenticated {
 			nextStatus = contracts.RegistryStatusVerified
 		}
-		_ = s.regRepo.UpdateRegistryTestResult(ctx, tenantID, registryID, nextStatus, res)
+		if err := s.regRepo.UpdateRegistryTestResult(ctx, tenantID, registryID, nextStatus, res); err != nil {
+			return contracts.RegistryTestResult{}, err
+		}
 		return res, nil
 	})
 }

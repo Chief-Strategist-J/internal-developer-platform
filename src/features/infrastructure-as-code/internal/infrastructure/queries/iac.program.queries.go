@@ -10,8 +10,8 @@ package queries
 
 const (
 	InsertProgramOutboxSQL = `
-		INSERT INTO infrastructure_as_code.outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+		INSERT INTO infrastructure_as_code.outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at, trace_context)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
 		ON CONFLICT (tenant_id, id) DO NOTHING`
 
 	InsertCloudConnSQL = `

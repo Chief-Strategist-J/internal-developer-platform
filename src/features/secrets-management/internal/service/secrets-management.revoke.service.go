@@ -229,12 +229,14 @@ func (s *SecretsService) claimDue(ctx context.Context, key contracts.LeaseKey) (
 }
 
 func (s *SecretsService) sweepOne(ctx context.Context, key contracts.LeaseKey) error {
-	lease, claimed, err := s.claimDue(ctx, key)
-	if err != nil || !claimed {
+	return s.observe(ctx, contracts.OpSweepLease, func(ctx context.Context) error {
+		lease, claimed, err := s.claimDue(ctx, key)
+		if err != nil || !claimed {
+			return err
+		}
+		_, err = s.finishRevocation(context.WithoutCancel(ctx), lease)
 		return err
-	}
-	_, err = s.finishRevocation(context.WithoutCancel(ctx), lease)
-	return err
+	})
 }
 
 func (s *SecretsService) SweepLeases(ctx context.Context, limit int) (int, error) {

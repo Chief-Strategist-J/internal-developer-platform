@@ -485,7 +485,16 @@ func isOwnedWorkloadLabels(labels map[string]string, tenantID string) bool {
 	return labels["app.kubernetes.io/managed-by"] == "idp-deployment-orchestrator" && labels[tenantLabel] == tenantID
 }
 
-func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
+func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (endpoint string, found bool, err error) {
+	err = instrument.ClientSpan(ctx, "k8s.rollout lookup_workload", func(ctx context.Context) error {
+		var lookupErr error
+		endpoint, found, lookupErr = a.lookupWorkload(ctx, req)
+		return lookupErr
+	})
+	return endpoint, found, err
+}
+
+func (a *LiveKubernetesRolloutAdapter) lookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
 	if a.client == nil {
 		return "", false, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
 	}

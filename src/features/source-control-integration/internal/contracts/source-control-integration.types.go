@@ -40,6 +40,10 @@ const (
 	SpanRelayEvent      = FeatureName + ".service.relay_event"
 	SpanPollRun         = FeatureName + ".lifecycle.ci_reconciler.run"
 	SpanProvider        = FeatureName + ".provider."
+	SpanPublishPrefix   = "publish "
+	SpanGitExecPrefix   = FeatureName + ".gitexec."
+	SpanGitExecStatus   = SpanGitExecPrefix + "status"
+	SpanDNSLookup       = FeatureName + ".netguard.dns_lookup"
 	idBytes             = 16
 	secondsPerDay       = 86400
 )

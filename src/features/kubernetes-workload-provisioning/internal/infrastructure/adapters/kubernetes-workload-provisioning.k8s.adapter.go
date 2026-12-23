@@ -29,6 +29,7 @@ import (
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/rollouts"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -536,54 +537,60 @@ func (k *KubernetesClientAdapter) GetAppliedManifests(ctx context.Context, names
 	if err := k.requireClient(); err != nil {
 		return nil, err
 	}
-	deploy, err := k.client.GetDeployment(ctx, namespace, workloadName)
-	if err != nil || deploy == nil {
-		return nil, errors.NewNotFoundError("manifest bundle not found for workload")
-	}
-	replicas := 1
-	if deploy.Spec.Replicas != nil {
-		replicas = int(*deploy.Spec.Replicas)
-	}
-	image := ""
-	if len(deploy.Spec.Template.Spec.Containers) > 0 {
-		image = deploy.Spec.Template.Spec.Containers[0].Image
-	}
-	bundle := &contracts.ManifestBundle{
-		NamespaceYAML:  buildNamespaceYAML(namespace, deploy.Labels),
-		DeploymentYAML: fmt.Sprintf("kind: Deployment\nmetadata:\n  name: %s\n  namespace: %s\nspec:\n  replicas: %d\n  image: %s\n", deploy.Name, deploy.Namespace, replicas, image),
-	}
-	if pdb, pdbErr := k.client.Clientset().PolicyV1().PodDisruptionBudgets(namespace).Get(ctx, workloadName+constants.DefaultPDBNameSuffix, metav1.GetOptions{}); pdbErr == nil && pdb != nil && pdb.Spec.MinAvailable != nil {
-		bundle.PDBYAML = buildPDBYAML(workloadName, namespace, pdb.Spec.MinAvailable.IntValue())
-	}
-	return bundle, nil
+	return instrument.ClientSpanResult(ctx, contracts.SpanK8sGetManifests, func(ctx context.Context) (*contracts.ManifestBundle, error) {
+		deploy, err := k.client.GetDeployment(ctx, namespace, workloadName)
+		if err != nil || deploy == nil {
+			return nil, errors.NewNotFoundError("manifest bundle not found for workload")
+		}
+		replicas := 1
+		if deploy.Spec.Replicas != nil {
+			replicas = int(*deploy.Spec.Replicas)
+		}
+		image := ""
+		if len(deploy.Spec.Template.Spec.Containers) > 0 {
+			image = deploy.Spec.Template.Spec.Containers[0].Image
+		}
+		bundle := &contracts.ManifestBundle{
+			NamespaceYAML:  buildNamespaceYAML(namespace, deploy.Labels),
+			DeploymentYAML: fmt.Sprintf("kind: Deployment\nmetadata:\n  name: %s\n  namespace: %s\nspec:\n  replicas: %d\n  image: %s\n", deploy.Name, deploy.Namespace, replicas, image),
+		}
+		if pdb, pdbErr := k.client.Clientset().PolicyV1().PodDisruptionBudgets(namespace).Get(ctx, workloadName+constants.DefaultPDBNameSuffix, metav1.GetOptions{}); pdbErr == nil && pdb != nil && pdb.Spec.MinAvailable != nil {
+			bundle.PDBYAML = buildPDBYAML(workloadName, namespace, pdb.Spec.MinAvailable.IntValue())
+		}
+		return bundle, nil
+	})
 }
 
 func (k *KubernetesClientAdapter) GetNamespaceQuota(ctx context.Context, namespace string) (*contracts.ResourceQuotaSpec, error) {
 	if err := k.requireClient(); err != nil {
 		return nil, err
 	}
-	quota, err := k.client.GetResourceQuota(ctx, namespace, constants.ComputeQuotaName)
-	if errors.IsNotFoundError(err) || (err == nil && quota == nil) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &contracts.ResourceQuotaSpec{
-		HardCPU:    quota.Status.Hard.Cpu().String(),
-		HardMemory: quota.Status.Hard.Memory().String(),
-		UsedCPU:    quota.Status.Used.Cpu().String(),
-		UsedMemory: quota.Status.Used.Memory().String(),
-	}, nil
+	return instrument.ClientSpanResult(ctx, contracts.SpanK8sGetQuota, func(ctx context.Context) (*contracts.ResourceQuotaSpec, error) {
+		quota, err := k.client.GetResourceQuota(ctx, namespace, constants.ComputeQuotaName)
+		if errors.IsNotFoundError(err) || (err == nil && quota == nil) {
+			return nil, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+		return &contracts.ResourceQuotaSpec{
+			HardCPU:    quota.Status.Hard.Cpu().String(),
+			HardMemory: quota.Status.Hard.Memory().String(),
+			UsedCPU:    quota.Status.Used.Cpu().String(),
+			UsedMemory: quota.Status.Used.Memory().String(),
+		}, nil
+	})
 }
 
 func (k *KubernetesClientAdapter) ObserveWorkloadReadiness(ctx context.Context, namespace string, workloadName string, desiredReplicas int) (bool, error) {
 	if err := k.requireClient(); err != nil {
 		return false, err
 	}
-	ready, err := k.client.GetDeploymentReadyReplicas(ctx, namespace, workloadName)
-	if err != nil {
-		return false, err
-	}
-	return int(ready) >= desiredReplicas, nil
+	return instrument.ClientSpanResult(ctx, contracts.SpanK8sObserveReadiness, func(ctx context.Context) (bool, error) {
+		ready, err := k.client.GetDeploymentReadyReplicas(ctx, namespace, workloadName)
+		if err != nil {
+			return false, err
+		}
+		return int(ready) >= desiredReplicas, nil
+	})
 }

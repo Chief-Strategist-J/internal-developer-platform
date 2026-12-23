@@ -436,9 +436,11 @@ func appendOutboxTx(ctx context.Context, tx *sql.Tx, entry outboxEntry) error {
 			return sharederrors.NewInternalError("marshal outbox payload failed", err)
 		}
 		eventID := uuid.NewString()
-		_, err = tx.ExecContext(octx, queries.QueryInsertOutboxEvent, eventID, entry.tenantID, entry.aggregateID, entry.eventType, body)
-		if err != nil {
-			return mapPGError(err)
+		if err := instrument.ClientSpan(octx, "db.insert automated_rollback.outbox", func(dctx context.Context) error {
+			_, xErr := tx.ExecContext(dctx, queries.QueryInsertOutboxEvent, eventID, entry.tenantID, entry.aggregateID, entry.eventType, body)
+			return mapPGError(xErr)
+		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "INSERT")); err != nil {
+			return err
 		}
 		instrument.AddEvent(octx, "outbox.appended", attribute.String("event.type", entry.eventType), attribute.String("event.id", eventID))
 		return nil

@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/workflows"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -125,6 +126,12 @@ func (s *InfrastructureAsCodeService) fillPrices(ctx context.Context, run contra
 }
 
 func (s *InfrastructureAsCodeService) Preview(ctx context.Context, who contracts.Principal, in contracts.CreateInput) (contracts.PlanPreview, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"preview", func(ctx context.Context) (contracts.PlanPreview, error) {
+		return s.preview(ctx, who, in)
+	})
+}
+
+func (s *InfrastructureAsCodeService) preview(ctx context.Context, who contracts.Principal, in contracts.CreateInput) (contracts.PlanPreview, error) {
 	prep, err := s.prepare(who, in)
 	if err != nil {
 		return contracts.PlanPreview{}, err
@@ -153,6 +160,12 @@ func (s *InfrastructureAsCodeService) assemble(ctx context.Context, prep prepare
 }
 
 func (s *InfrastructureAsCodeService) CreateRun(ctx context.Context, who contracts.Principal, in contracts.CreateInput, key string) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"create_run", func(ctx context.Context) (contracts.Run, error) {
+		return s.createRun(ctx, who, in, key)
+	})
+}
+
+func (s *InfrastructureAsCodeService) createRun(ctx context.Context, who contracts.Principal, in contracts.CreateInput, key string) (contracts.Run, error) {
 	if key == "" {
 		return contracts.Run{}, sharederrors.NewIdempotencyKeyMissingError("Idempotency-Key is required")
 	}

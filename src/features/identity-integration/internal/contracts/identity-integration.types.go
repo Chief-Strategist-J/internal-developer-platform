@@ -261,3 +261,13 @@ type ServiceConfig struct {
 	IdentityProjectID     string
 	AllowDeployWithoutID  bool
 }
+
+const (
+	SpanServicePrefix     = "identity.service."
+	SpanPortRevokeGrants  = "identity.port.downstream_revocation"
+	SpanRulesOIDCClaims   = "identity.rules.oidc_token_claims"
+	SpanRulesLogoutSignal = "identity.rules.logout_signal_claims"
+	SpanRulesGroupMapping = "identity.rules.group_mapping"
+	SpanRulesCITrust      = "identity.rules.ci_trust"
+	SpanUserTransition    = "identity.machine.transition"
+)

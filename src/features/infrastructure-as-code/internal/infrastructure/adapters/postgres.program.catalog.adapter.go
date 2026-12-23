@@ -29,7 +29,11 @@ func insertProgOutbox(ctx context.Context, tx *sql.Tx, tenantID string, evt port
 		return nil
 	}
 	b, _ := json.Marshal(evt.Payload)
-	_, err := tx.ExecContext(ctx, queries.InsertProgramOutboxSQL, tenantID, evt.ID, evt.AggregateID, evt.EventType, string(b), at)
+	trace, err := json.Marshal(stampTrace(ctx, nil))
+	if err != nil {
+		return err
+	}
+	_, err = tx.ExecContext(ctx, queries.InsertProgramOutboxSQL, tenantID, evt.ID, evt.AggregateID, evt.EventType, string(b), at, string(trace))
 	return mapProgSQLError(err)
 }
 

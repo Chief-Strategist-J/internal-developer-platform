@@ -14,6 +14,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/service"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
@@ -92,7 +93,11 @@ func (l *GitOpsWebhookInboxLifecycle) processOnce(ctx context.Context) {
 	if l.svc == nil {
 		return
 	}
-	if _, err := l.svc.ProcessPendingWebhooks(ctx, l.batchSize); err != nil {
+	err := instrument.LinkedRootSpan(ctx, contracts.SpanWebhookInboxRun, nil, func(ctx context.Context) error {
+		_, processErr := l.svc.ProcessPendingWebhooks(ctx, l.batchSize)
+		return processErr
+	})
+	if err != nil {
 		observability.GetLogger().Error(ctx, "gitops webhook inbox cycle failed",
 			observability.String("error", err.Error()),
 		)

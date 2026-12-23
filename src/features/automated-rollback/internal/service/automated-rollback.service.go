@@ -318,7 +318,7 @@ func (s *AutomatedRollbackService) checkCorrelation(ctx context.Context, ev cont
 		instrument.Log(ctx, observability.LogLevelWarn, "correlation check unavailable", observability.String("error", err.Error()))
 		return
 	}
-	hit, msg := rules.EvaluateCorrelation(recent, s.deps.NowFunc(), s.pol(ctx))
+	hit, msg := s.correlationStep(ctx, recent)
 	if !hit {
 		return
 	}
@@ -326,6 +326,15 @@ func (s *AutomatedRollbackService) checkCorrelation(ctx context.Context, ev cont
 		instrument.Log(ctx, observability.LogLevelError, "platform incident event not recorded", observability.String("error", aErr.Error()))
 	}
 	s.notify(ctx, ev, contracts.RuleIDRB06, msg)
+}
+
+func (s *AutomatedRollbackService) correlationStep(ctx context.Context, recent []contracts.RollbackEvent) (hit bool, msg string) {
+	_ = wrapRoleStep(ctx, "rules", "evaluate_correlation", func(rctx context.Context) error {
+		hit, msg = rules.EvaluateCorrelation(recent, s.deps.NowFunc(), s.pol(ctx))
+		instrument.AddEvent(rctx, "rule.decision", attribute.Bool("hit", hit))
+		return nil
+	})
+	return hit, msg
 }
 
 func (s *AutomatedRollbackService) notify(ctx context.Context, ev contracts.RollbackEvent, rule contracts.RuleID, summary string) {
@@ -644,7 +653,7 @@ func (s *AutomatedRollbackService) gitSyncEvent(ctx context.Context, ev *contrac
 		observability.ObserveRollbackGitSync(synced.Sub(stable))
 		return contracts.LedgerEventGitReconciled
 	}
-	page, msg := rules.EvaluateGitSync(stableOrCreated(ev), ev.UpdatedAt, s.pol(ctx))
+	page, msg := s.gitSyncStep(ctx, ev)
 	if page == contracts.PageOutcomeNone {
 		return contracts.LedgerEventGitReconciled
 	}
@@ -655,19 +664,33 @@ func (s *AutomatedRollbackService) gitSyncEvent(ctx context.Context, ev *contrac
 	return contracts.LedgerEventGitSyncPage
 }
 
+func (s *AutomatedRollbackService) gitSyncStep(ctx context.Context, ev *contracts.RollbackEvent) (page contracts.PageOutcome, msg string) {
+	_ = wrapRoleStep(ctx, "rules", "evaluate_git_sync", func(rctx context.Context) error {
+		page, msg = rules.EvaluateGitSync(stableOrCreated(ev), ev.UpdatedAt, s.pol(ctx))
+		instrument.AddEvent(rctx, "rule.decision", attribute.String("page_outcome", string(page)))
+		return nil
+	})
+	return page, msg
+}
+
 func (s *AutomatedRollbackService) GetServiceFreeze(ctx context.Context, tenantID, serviceName string) (*contracts.ServiceFreeze, error) {
-	svc, err := contracts.NormalizeServiceName(serviceName)
-	if err != nil {
-		return nil, err
-	}
-	freeze, err := s.deps.Repo.GetServiceFreeze(ctx, tenantID, svc)
-	if err != nil {
-		return nil, err
-	}
-	if freeze == nil {
-		return nil, sharederrors.NewNotFoundError("service freeze record not found")
-	}
-	return freeze, nil
+	var out *contracts.ServiceFreeze
+	err := wrapService(ctx, "get_service_freeze", func(ctx context.Context) error {
+		svc, err := validateInput(ctx, serviceName, contracts.NormalizeServiceName)
+		if err != nil {
+			return err
+		}
+		freeze, err := s.deps.Repo.GetServiceFreeze(ctx, tenantID, svc)
+		if err != nil {
+			return err
+		}
+		if freeze == nil {
+			return sharederrors.NewNotFoundError("service freeze record not found")
+		}
+		out = freeze
+		return nil
+	})
+	return out, err
 }
 
 func (s *AutomatedRollbackService) ResetBreaker(ctx context.Context, in contracts.ResetBreakerInput) (contracts.ServiceFreeze, error) {
@@ -784,10 +807,20 @@ func (s *AutomatedRollbackService) collectArtifact(ctx context.Context, clean co
 }
 
 func (s *AutomatedRollbackService) WatchQuarantinedPods(ctx context.Context) error {
-	return s.deps.ForensicPods.WatchQuarantinedPods(ctx)
+	return wrapService(ctx, "watch_quarantined_pods", s.deps.ForensicPods.WatchQuarantinedPods)
 }
 
 func (s *AutomatedRollbackService) ReapExpiredQuarantines(ctx context.Context) (int, error) {
+	var reaped int
+	err := wrapService(ctx, "reap_expired_quarantines", func(ctx context.Context) error {
+		var rErr error
+		reaped, rErr = s.reapQuarantines(ctx)
+		return rErr
+	})
+	return reaped, err
+}
+
+func (s *AutomatedRollbackService) reapQuarantines(ctx context.Context) (int, error) {
 	pods, err := s.deps.ForensicPods.ListQuarantinedPods(ctx)
 	if err != nil {
 		return 0, err

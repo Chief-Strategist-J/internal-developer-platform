@@ -63,6 +63,12 @@ func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, entityTenant
 }
 
 func (p *PostgresRegistryAdapter) withCatalogTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return instrument.ClientSpan(ctx, contracts.SpanCatalogTx, func(spanCtx context.Context) error {
+		return p.catalogTx(spanCtx, fn)
+	}, repositoryTxAttrs()...)
+}
+
+func (p *PostgresRegistryAdapter) catalogTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, Platform: true})
 	if err != nil {
 		return sharedErrors.NewInternalError("database catalog tx failed", err)
@@ -992,6 +998,12 @@ func NewPostgresEdgeSettingsStore(pool *sql.DB) *PostgresEdgeSettingsStore {
 }
 
 func (s *PostgresEdgeSettingsStore) within(ctx context.Context, tenantRef string, fn func(*sql.Tx) error) error {
+	return instrument.ClientSpan(ctx, contracts.SpanEdgeSettingsTx, func(spanCtx context.Context) error {
+		return s.tenantTx(spanCtx, tenantRef, fn)
+	}, repositoryTxAttrs()...)
+}
+
+func (s *PostgresEdgeSettingsStore) tenantTx(ctx context.Context, tenantRef string, fn func(*sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, s.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, TenantID: tenantRef})
 	if err != nil {
 		return err

@@ -31,6 +31,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -103,11 +104,11 @@ func (a *ArgoRolloutsAdapter) GetCanaryHealth(ctx context.Context, tenantID, wor
 		if preErr := a.preflight(&errKind); preErr != nil {
 			return preErr
 		}
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanArgoAttempt, func(opCtx context.Context) error {
 			var execErr error
 			report, execErr = a.fetchCanaryReport(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind)
 			return execErr
-		})
+		}))
 	},
 		attribute.String("integration.id", argoRolloutsIntegrationID),
 		attribute.String("k8s.controller", "argo-rollouts"),
@@ -177,11 +178,11 @@ func (a *ArgoRolloutsAdapter) ScaleCanaryReplicas(ctx context.Context, tenantID,
 		if preErr := a.preflight(&errKind); preErr != nil {
 			return preErr
 		}
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanArgoAttempt, func(opCtx context.Context) error {
 			return a.applyRolloutMutation(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind, func(u *unstructured.Unstructured) error {
 				return setRolloutReplicas(u, replicas)
 			})
-		})
+		}))
 	},
 		attribute.String("integration.id", argoRolloutsIntegrationID),
 		attribute.String("k8s.controller", "argo-rollouts"),
@@ -204,11 +205,11 @@ func (a *ArgoRolloutsAdapter) PromoteStableRevision(ctx context.Context, tenantI
 		if preErr := a.preflight(&errKind); preErr != nil {
 			return preErr
 		}
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanArgoAttempt, func(opCtx context.Context) error {
 			return a.applyRolloutMutation(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind, func(u *unstructured.Unstructured) error {
 				return updateRolloutContainerImage(u.Object, targetImage)
 			})
-		})
+		}))
 	},
 		attribute.String("integration.id", argoRolloutsIntegrationID),
 		attribute.String("k8s.controller", "argo-rollouts"),
@@ -238,6 +239,14 @@ func (a *ArgoRolloutsAdapter) applyRolloutMutation(ctx context.Context, ns, work
 		return mappedErr
 	}
 	return nil
+}
+
+func tracedAttempts(name string, fn func(context.Context) error) func(context.Context) error {
+	attempt := 0
+	return func(ctx context.Context) error {
+		attempt++
+		return instrument.ClientSpan(ctx, name, fn, attribute.Int(contracts.AttrAttemptNumber, attempt))
+	}
 }
 
 func recordArgoResult(op string, err error, errKind string, start time.Time) {

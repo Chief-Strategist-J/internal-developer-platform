@@ -86,17 +86,37 @@ func (s *AuditService) prepare(ctx context.Context, ev contracts.AuditEvent) (co
 	if err != nil {
 		return ev, err
 	}
-	res := s.redactor.Redact(data)
-	redacted, _ := res.Payload.(map[string]any)
+	redacted, dlp := s.redact(ctx, data)
 	if ev.Data, err = contracts.EventDataFromMap(redacted); err != nil {
 		return ev, err
 	}
 	if ev.Traceparent == "" {
 		ev.Traceparent = traceparentOf(ctx)
 	}
-	ev.Redacted = res.DLP
+	ev.Redacted = dlp
 	ev.Tier = rules.ClassifyTier(ev)
-	return contracts.NormalizeAndValidate(ev, s.limits.MaxPayloadBytes)
+	return s.validate(ctx, ev)
+}
+
+func (s *AuditService) redact(ctx context.Context, data map[string]any) (redacted map[string]any, dlp bool) {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleRules, Op: contracts.OpRedaction, MinDepth: instrument.D2}
+	_ = instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		res := s.redactor.Redact(data)
+		redacted, _ = res.Payload.(map[string]any)
+		dlp = res.DLP
+		instrument.AddEvent(ctx, contracts.EventRuleDecision, attribute.Bool(contracts.AttrRedacted, dlp))
+		return nil
+	})
+	return redacted, dlp
+}
+
+func (s *AuditService) validate(ctx context.Context, ev contracts.AuditEvent) (out contracts.AuditEvent, err error) {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleSchema, Op: contracts.OpValidate, MinDepth: instrument.D2}
+	err = instrument.WrapRole(ctx, spec, func(context.Context) (vErr error) {
+		out, vErr = contracts.NormalizeAndValidate(ev, s.limits.MaxPayloadBytes)
+		return vErr
+	}, attribute.Int(contracts.AttrTier, int(ev.Tier)))
+	return out, err
 }
 
 func (s *AuditService) Record(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {

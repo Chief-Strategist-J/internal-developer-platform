@@ -410,10 +410,12 @@ func execInsertUpgradePR(ctx context.Context, tx *sql.Tx, pr contracts.UpgradePR
 }
 
 func execInsertOutbox(ctx context.Context, tx *sql.Tx, evt contracts.OutboxEvent) error {
-	_, err := tx.ExecContext(ctx, queries.FlowInsertOutboxEvent,
-		evt.TenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.AggregateVersion,
-		evt.EventType, evt.SchemaVersion, evt.PayloadJSON, evt.OccurredAt)
-	return mapPGError("insert outbox event", err)
+	return instrument.SpanWithDepth(ctx, "service_templates.outbox.append", instrument.D3, func(c context.Context) error {
+		_, err := tx.ExecContext(c, queries.FlowInsertOutboxEvent,
+			evt.TenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.AggregateVersion,
+			evt.EventType, evt.SchemaVersion, evt.PayloadJSON, evt.OccurredAt)
+		return mapPGError("insert outbox event", err)
+	}, attribute.String("event.type", evt.EventType), attribute.String("event.id", evt.ID))
 }
 
 func scanTemplateVersion(s rowScanner) (contracts.TemplateVersion, error) {

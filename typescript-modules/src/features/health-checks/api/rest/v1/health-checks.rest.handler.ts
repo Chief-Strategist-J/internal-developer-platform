@@ -6,7 +6,7 @@ export class HealthChecksHandler {
   constructor(private readonly service: HealthChecksService) {}
 
   async handleLiveness(_req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const traceId = (_req.headers["x-trace-id"] as string) || "00-typescript-live-00";
+    const traceId = (_req.headers["x-trace-id"] as string) || "";
     try {
       const data = await this.service.checkLiveness();
       const envelope: ApiResponseEnvelope<typeof data> = {
@@ -34,7 +34,7 @@ export class HealthChecksHandler {
   }
 
   async handleReadiness(req: IncomingMessage, res: ServerResponse): Promise<void> {
-    const traceId = (req.headers["x-trace-id"] as string) || "00-typescript-ready-00";
+    const traceId = (req.headers["x-trace-id"] as string) || "";
     try {
       const data = await this.service.checkReadiness();
       const statusCode = data.status === "READY" ? 200 : 503;

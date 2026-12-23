@@ -155,7 +155,7 @@ func (h *DeploymentStrategiesHandler) HandleListPlans(w http.ResponseWriter, r *
 
 func writeRolloutError(w http.ResponseWriter, r *http.Request, err error, fallbackStatus int) {
 	status := fallbackStatus
-	if appErr, ok := err.(*errors.ApplicationError); ok && appErr.StatusCode >= 400 {
+	if appErr, ok := errors.AsApplicationError(err); ok && appErr.StatusCode >= 400 {
 		status = appErr.StatusCode
 	}
 	middleware.WriteDomainError(w, r, err, status)

@@ -242,17 +242,19 @@ func (a *K8sForensicPodAdapter) WatchQuarantinedPods(ctx context.Context) error 
 	if a.quarantined != nil {
 		return nil
 	}
-	factory := informers.NewSharedInformerFactoryWithOptions(a.kube, 0, informers.WithNamespace(a.namespace),
-		informers.WithTweakListOptions(func(o *metav1.ListOptions) { o.LabelSelector = contracts.QuarantineLabelKey }))
-	informer := factory.Core().V1().Pods()
-	lister := informer.Lister()
-	synced := informer.Informer().HasSynced
-	factory.Start(ctx.Done())
-	if !cache.WaitForCacheSync(ctx.Done(), synced) {
-		return instrument.NewError("unavailable", "quarantined pod cache did not sync")
-	}
-	a.quarantined = lister
-	return nil
+	return instrument.ClientSpan(ctx, "LIST kubernetes quarantined_pods watch", func(context.Context) error {
+		factory := informers.NewSharedInformerFactoryWithOptions(a.kube, 0, informers.WithNamespace(a.namespace),
+			informers.WithTweakListOptions(func(o *metav1.ListOptions) { o.LabelSelector = contracts.QuarantineLabelKey }))
+		informer := factory.Core().V1().Pods()
+		lister := informer.Lister()
+		synced := informer.Informer().HasSynced
+		factory.Start(ctx.Done())
+		if !cache.WaitForCacheSync(ctx.Done(), synced) {
+			return instrument.NewError("unavailable", "quarantined pod cache did not sync")
+		}
+		a.quarantined = lister
+		return nil
+	})
 }
 
 func quarantinedPodsFrom(items []*corev1.Pod) []contracts.QuarantinedPod {

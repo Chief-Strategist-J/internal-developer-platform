@@ -52,9 +52,13 @@ func NewHTTPPager(cfg contracts.Config, transport http.RoundTripper) *HTTPPager 
 func (p *HTTPPager) Page(ctx context.Context, target contracts.Target, page contracts.Page) error {
 	switch target.Provider {
 	case contracts.ProviderPagerDuty:
-		return p.post(ctx, p.pagerDutyURL, "", pagerDutyBody(target.Key, page))
+		return instrument.ClientSpan(ctx, contracts.SpanPagerDuty, func(ctx context.Context) error {
+			return p.post(ctx, p.pagerDutyURL, "", pagerDutyBody(target.Key, page))
+		})
 	case contracts.ProviderOpsgenie:
-		return p.post(ctx, p.opsgenieURL, opsgenieKeyScheme+target.Key, opsgenieBody(page))
+		return instrument.ClientSpan(ctx, contracts.SpanOpsgenie, func(ctx context.Context) error {
+			return p.post(ctx, p.opsgenieURL, opsgenieKeyScheme+target.Key, opsgenieBody(page))
+		})
 	}
 	return contracts.ErrNoTarget
 }

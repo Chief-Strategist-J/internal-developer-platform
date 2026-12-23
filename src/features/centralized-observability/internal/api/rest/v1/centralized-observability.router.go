@@ -16,6 +16,7 @@ import (
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -70,10 +71,10 @@ func (r *ObservabilityRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: RouteLogs, Handler: r.guard(r.handler.HandleSearchLogs)},
 		{Method: http.MethodGet, Pattern: RouteTrace, Handler: r.guard(r.handler.HandleGetTrace)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppHealth, Handler: r.guard(r.handler.HandleGetAppHealth)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppMetrics, Handler: r.guard(r.handler.HandleGetAppMetrics)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppLogs, Handler: r.guard(r.handler.HandleGetAppLogs)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppAlerts, Handler: r.guard(r.handler.HandleListAppAlerts)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDockerHostMetrics, Handler: r.guard(r.handler.HandleGetDockerHostMetrics)},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppHealth, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_app_health.handler", r.handler.HandleGetAppHealth))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppMetrics, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_app_metrics.handler", r.handler.HandleGetAppMetrics))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppLogs, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_app_logs.handler", r.handler.HandleGetAppLogs))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppAlerts, Handler: r.guard(instrument.TracedHandler(spanPrefix+"list_app_alerts.handler", r.handler.HandleListAppAlerts))},
+		{Method: http.MethodGet, Pattern: constants.EndpointDockerHostMetrics, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_docker_host_metrics.handler", r.handler.HandleGetDockerHostMetrics))},
 	}
 }

@@ -62,6 +62,11 @@ type TenantProjectRecord struct {
 
 const (
 	SpanHandlerRequest   = "environment-management.handler.request"
+	SpanServicePrefix    = "environment-management.service."
+	SpanCatalogTx        = "db.transaction environment_management.catalog"
+	SpanEdgeSettingsTx   = "db.transaction environment_management.edge_settings"
+	SpanMeshPolicySync   = "k8s.sync network_policy"
+	SpanMeshArgoSync     = "argocd.sync_application"
 	SpanRepositoryTx     = "environment-management.repository.tx"
 	SpanDBTx             = "db.transaction environment_management"
 	SpanOutboxAppend     = "environment-management.outbox.append"

@@ -21,6 +21,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/workflows"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -89,6 +90,12 @@ func (s *DeploymentStrategiesService) SetCanaryPolicy(policy contracts.CanaryPol
 }
 
 func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan *contracts.RolloutPlan) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"create_plan", func(ctx context.Context) error {
+		return s.createPlan(ctx, plan)
+	})
+}
+
+func (s *DeploymentStrategiesService) createPlan(ctx context.Context, plan *contracts.RolloutPlan) error {
 	if err := contracts.ValidateRolloutPlan(*plan); err != nil {
 		return errors.NewValidationError(err.Error())
 	}
@@ -108,7 +115,9 @@ func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan *cont
 }
 
 func (s *DeploymentStrategiesService) GetPlan(ctx context.Context, tenantID, planID string) (*contracts.RolloutPlan, error) {
-	return s.repo.GetPlan(ctx, tenantID, planID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_plan", func(ctx context.Context) (*contracts.RolloutPlan, error) {
+		return s.repo.GetPlan(ctx, tenantID, planID)
+	})
 }
 
 type pagedStrategiesRepo interface {
@@ -117,17 +126,27 @@ type pagedStrategiesRepo interface {
 }
 
 func (s *DeploymentStrategiesService) ListPlans(ctx context.Context, tenantID string) ([]contracts.RolloutPlan, error) {
-	return s.repo.ListPlans(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_plans", func(ctx context.Context) ([]contracts.RolloutPlan, error) {
+		return s.repo.ListPlans(ctx, tenantID)
+	})
 }
 
 func (s *DeploymentStrategiesService) ListPlansPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutPlan, error) {
-	if p, ok := s.repo.(pagedStrategiesRepo); ok {
-		return p.ListPlansPage(ctx, tenantID, cursor, limit)
-	}
-	return s.repo.ListPlans(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_plans_page", func(ctx context.Context) ([]contracts.RolloutPlan, error) {
+		if p, ok := s.repo.(pagedStrategiesRepo); ok {
+			return p.ListPlansPage(ctx, tenantID, cursor, limit)
+		}
+		return s.repo.ListPlans(ctx, tenantID)
+	})
 }
 
 func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"start_rollout", func(ctx context.Context) (*contracts.RolloutExecution, error) {
+		return s.startRollout(ctx, input)
+	})
+}
+
+func (s *DeploymentStrategiesService) startRollout(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutExecution, error) {
 	input, err := s.applyDeployRun(ctx, input)
 	if err != nil {
 		return nil, err
@@ -143,7 +162,7 @@ func (s *DeploymentStrategiesService) StartRollout(ctx context.Context, input co
 	if err := s.repo.CreateExecution(ctx, execution); err != nil {
 		return nil, err
 	}
-	_ = s.workflow.ExecuteStepProgression(ctx, input.TenantID, execution.ID, s.now())
+	_ = s.progressRollout(ctx, input.TenantID, execution.ID)
 	return s.repo.GetExecution(ctx, input.TenantID, execution.ID)
 }
 
@@ -151,8 +170,8 @@ func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context
 	if err := contracts.ValidateStartRolloutInput(input); err != nil {
 		return nil, nil, errors.NewValidationError(err.Error())
 	}
-	if err := rules.ValidateExpandContractMigration(input.MigrationMetadata); err != nil {
-		return nil, nil, errors.NewValidationError(err.Error())
+	if err := checkMigration(ctx, input.MigrationMetadata); err != nil {
+		return nil, nil, err
 	}
 	if err := s.traffic.CheckMeshHealth(ctx, input.TenantID, input.WorkloadID); err != nil {
 		return nil, nil, err
@@ -193,15 +212,29 @@ func buildNewExecution(input contracts.StartRolloutInput, planID string) contrac
 }
 
 func (s *DeploymentStrategiesService) AdvanceRolloutStep(ctx context.Context, tenantID, executionID string) error {
-	return s.workflow.ExecuteStepProgression(ctx, tenantID, executionID, s.now())
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"advance_rollout_step", func(ctx context.Context) error {
+		return s.progressRollout(ctx, tenantID, executionID)
+	})
+}
+
+func (s *DeploymentStrategiesService) progressRollout(ctx context.Context, tenantID, executionID string) error {
+	return instrument.SpanWithDepth(ctx, contracts.SpanWorkflowProgression, instrument.D2, func(ctx context.Context) error {
+		return s.workflow.ExecuteStepProgression(ctx, tenantID, executionID, s.now())
+	})
 }
 
 func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input contracts.AbortRolloutInput) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"abort_rollout", func(ctx context.Context) error {
+		return s.abortRollout(ctx, input)
+	})
+}
+
+func (s *DeploymentStrategiesService) abortRollout(ctx context.Context, input contracts.AbortRolloutInput) error {
 	exec, err := s.repo.GetExecution(ctx, input.TenantID, input.ExecutionID)
 	if err != nil {
 		return err
 	}
-	if err := machines.ValidateTransition(exec.Status, contracts.RolloutStatusAborting); err != nil {
+	if err := checkTransition(ctx, exec.Status, contracts.RolloutStatusAborting); err != nil {
 		return err
 	}
 	_ = s.traffic.SetTrafficWeight(ctx, input.TenantID, exec.WorkloadID, 0)
@@ -217,16 +250,39 @@ func (s *DeploymentStrategiesService) AbortRollout(ctx context.Context, input co
 }
 
 func (s *DeploymentStrategiesService) ListExecutions(ctx context.Context, tenantID string) ([]contracts.RolloutExecution, error) {
-	return s.repo.ListExecutions(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_executions", func(ctx context.Context) ([]contracts.RolloutExecution, error) {
+		return s.repo.ListExecutions(ctx, tenantID)
+	})
 }
 
 func (s *DeploymentStrategiesService) ListExecutionsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutExecution, error) {
-	if p, ok := s.repo.(pagedStrategiesRepo); ok {
-		return p.ListExecutionsPage(ctx, tenantID, cursor, limit)
-	}
-	return s.repo.ListExecutions(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_executions_page", func(ctx context.Context) ([]contracts.RolloutExecution, error) {
+		if p, ok := s.repo.(pagedStrategiesRepo); ok {
+			return p.ListExecutionsPage(ctx, tenantID, cursor, limit)
+		}
+		return s.repo.ListExecutions(ctx, tenantID)
+	})
 }
 
 func (s *DeploymentStrategiesService) GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error) {
-	return s.repo.GetExecution(ctx, tenantID, executionID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_execution", func(ctx context.Context) (*contracts.RolloutExecution, error) {
+		return s.repo.GetExecution(ctx, tenantID, executionID)
+	})
+}
+
+func checkMigration(ctx context.Context, metadata string) error {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleRules, Op: contracts.OpExpandContractMigration, MinDepth: instrument.D2}
+	return instrument.WrapRole(ctx, spec, func(context.Context) error {
+		if err := rules.ValidateExpandContractMigration(metadata); err != nil {
+			return errors.NewValidationError(err.Error())
+		}
+		return nil
+	})
+}
+
+func checkTransition(ctx context.Context, from, to contracts.RolloutStatus) error {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleMachine, Op: contracts.OpMachineTransition, MinDepth: instrument.D2}
+	return instrument.WrapRole(ctx, spec, func(context.Context) error {
+		return machines.ValidateTransition(from, to)
+	})
 }

@@ -23,7 +23,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
         method: "GET",
         headers: {
           ...authHeaders(token),
-          "X-Trace-Id": traceId ?? "00-fe-catalog-list"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         }
       });
       if (!response.ok) {
@@ -42,7 +42,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
         method: "GET",
         headers: {
           ...authHeaders(token),
-          "X-Trace-Id": traceId ?? "00-fe-catalog-get"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         }
       });
       if (!response.ok) {
@@ -63,7 +63,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
           "Content-Type": "application/json",
           ...authHeaders(token),
           "Idempotency-Key": newIdempotencyKey(),
-          "X-Trace-Id": traceId ?? "00-fe-catalog-create"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify(input)
       });

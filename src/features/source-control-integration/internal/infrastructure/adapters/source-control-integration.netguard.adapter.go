@@ -21,6 +21,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type IPResolver interface {
@@ -58,7 +59,9 @@ func (g *NetworkGuard) Check(ctx context.Context, rawURL string, allowedHosts []
 	if net.ParseIP(parsed.Hostname()) != nil {
 		return nil
 	}
-	ips, err := g.resolver.LookupIP(ctx, parsed.Hostname())
+	ips, err := instrument.ClientSpanResult(ctx, contracts.SpanDNSLookup, func(ctx context.Context) ([]net.IP, error) {
+		return g.resolver.LookupIP(ctx, parsed.Hostname())
+	})
 	if err != nil || len(ips) == 0 {
 		return contracts.ErrProviderUnavailable
 	}

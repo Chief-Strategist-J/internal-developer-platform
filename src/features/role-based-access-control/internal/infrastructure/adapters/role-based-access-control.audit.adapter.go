@@ -28,6 +28,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -250,6 +251,7 @@ func (a *HTTPBreakGlassTicketAdapter) doTicketRequest(ctx context.Context, targe
 		return nil, fmt.Errorf("failed to build ticket verification request: %w", err)
 	}
 	req.Header.Set("Authorization", target.authHeader)
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	req.Header.Set("Accept", "application/json")
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
@@ -303,6 +305,7 @@ func (a *HTTPSIEMAlertAdapter) EmitSecurityAlert(ctx context.Context, event rbac
 			return fmt.Errorf("failed to build siem alert request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json")
+		instrument.InjectHTTPHeaders(ctx, req.Header)
 		if a.apiToken != "" {
 			req.Header.Set("Authorization", "Bearer "+a.apiToken)
 		}
@@ -360,6 +363,7 @@ func (a *HTTPOIDCIntrospectorAdapter) buildIntrospectRequest(ctx context.Context
 		return nil, fmt.Errorf("failed to build oidc introspect request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	if a.clientID != "" {
 		req.SetBasicAuth(a.clientID, a.clientSecret)
 	}

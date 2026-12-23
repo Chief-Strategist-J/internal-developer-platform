@@ -22,7 +22,14 @@ import (
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
+)
+
+const (
+	spanHTTPExecuteProviderAction  = "self_service.adapter.cloud_provider.execute_provider_action"
+	spanHTTPFetchProviderMetrics   = "self_service.adapter.cloud_provider.fetch_provider_metrics"
+	spanHTTPFetchProviderInventory = "self_service.adapter.cloud_provider.fetch_provider_inventory"
 )
 
 type CloudProviderHTTPAdapter struct {
@@ -42,6 +49,12 @@ func NewCloudProviderHTTPAdapter(awsEndpoint, gcpEndpoint string, timeout time.D
 }
 
 func (a *CloudProviderHTTPAdapter) ExecuteProviderAction(ctx context.Context, in contracts.ProviderActionInput) error {
+	return instrument.ClientSpan(ctx, spanHTTPExecuteProviderAction, func(ctx context.Context) error {
+		return a.executeProviderAction(ctx, in)
+	})
+}
+
+func (a *CloudProviderHTTPAdapter) executeProviderAction(ctx context.Context, in contracts.ProviderActionInput) error {
 	base := a.awsEndpoint
 	if in.Provider == "GCP" {
 		base = a.gcpEndpoint
@@ -55,7 +68,7 @@ func (a *CloudProviderHTTPAdapter) ExecuteProviderAction(ctx context.Context, in
 		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "cloud action request invalid", Retryable: true, Cause: err}
 	}
 	req.Header.Set("Content-Type", "application/json")
-	resp, err := a.client.Do(req)
+	resp, err := a.send(req)
 	if err != nil {
 		return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "cloud provider action endpoint unavailable", Retryable: true, Cause: err}
 	}
@@ -67,6 +80,12 @@ func (a *CloudProviderHTTPAdapter) ExecuteProviderAction(ctx context.Context, in
 }
 
 func (a *CloudProviderHTTPAdapter) FetchProviderMetrics(ctx context.Context, provider, resourceID, window string) ([]contracts.ResourceMetricSeries, error) {
+	return instrument.ClientSpanResult(ctx, spanHTTPFetchProviderMetrics, func(ctx context.Context) ([]contracts.ResourceMetricSeries, error) {
+		return a.fetchProviderMetrics(ctx, provider, resourceID, window)
+	})
+}
+
+func (a *CloudProviderHTTPAdapter) fetchProviderMetrics(ctx context.Context, provider, resourceID, window string) ([]contracts.ResourceMetricSeries, error) {
 	base := a.awsEndpoint
 	if provider == "GCP" {
 		base = a.gcpEndpoint
@@ -78,7 +97,7 @@ func (a *CloudProviderHTTPAdapter) FetchProviderMetrics(ctx context.Context, pro
 	if err != nil {
 		return []contracts.ResourceMetricSeries{}, nil
 	}
-	resp, err := a.client.Do(req)
+	resp, err := a.send(req)
 	if err != nil {
 		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "cloud metrics upstream unavailable", Retryable: true, Cause: err}
 	}
@@ -98,6 +117,12 @@ func (a *CloudProviderHTTPAdapter) FetchProviderMetrics(ctx context.Context, pro
 }
 
 func (a *CloudProviderHTTPAdapter) FetchProviderInventory(ctx context.Context, provider, resourceType, connID, region string) ([]contracts.CloudResource, error) {
+	return instrument.ClientSpanResult(ctx, spanHTTPFetchProviderInventory, func(ctx context.Context) ([]contracts.CloudResource, error) {
+		return a.fetchProviderInventory(ctx, provider, resourceType, connID, region)
+	})
+}
+
+func (a *CloudProviderHTTPAdapter) fetchProviderInventory(ctx context.Context, provider, resourceType, connID, region string) ([]contracts.CloudResource, error) {
 	base := a.awsEndpoint
 	if provider == "GCP" {
 		base = a.gcpEndpoint
@@ -110,7 +135,7 @@ func (a *CloudProviderHTTPAdapter) FetchProviderInventory(ctx context.Context, p
 	if err != nil {
 		return nil, nil
 	}
-	resp, err := a.client.Do(req)
+	resp, err := a.send(req)
 	if err != nil || resp.StatusCode >= http.StatusBadRequest {
 		if resp != nil {
 			_ = resp.Body.Close()
@@ -124,4 +149,9 @@ func (a *CloudProviderHTTPAdapter) FetchProviderInventory(ctx context.Context, p
 	}
 	_ = json.Unmarshal(raw, &out)
 	return out.Items, nil
+}
+
+func (a *CloudProviderHTTPAdapter) send(req *http.Request) (*http.Response, error) {
+	instrument.InjectHTTPHeaders(req.Context(), req.Header)
+	return a.client.Do(req)
 }

@@ -179,3 +179,31 @@ const (
 		SET state = $1, step_results = $2, updated_at = $3
 		WHERE tenant_id = $4 AND id = $5;`
 )
+
+var SpanNames = map[string]string{
+	FlowInsertDRPlan:                 "db.insert dr_plans",
+	FlowSelectDRPlanByID:             "db.select dr_plans",
+	FlowSelectDRPlanByIdempotencyKey: "db.select dr_plans",
+	FlowListDRPlansByTenant:          "db.select dr_plans",
+	FlowListAllDRPlans:               "db.select dr_plans",
+	FlowUpdateDRPlanStatus:           "db.update dr_plans",
+	FlowInsertFencingEpoch:           "db.upsert dr_fencing_epochs",
+	FlowSelectFencingEpoch:           "db.select dr_fencing_epochs",
+	FlowInsertIncident:               "db.insert dr_incidents",
+	FlowSelectIncidentByID:           "db.select dr_incidents",
+	FlowUpdateIncidentState:          "db.update dr_incidents",
+	FlowInsertFailoverOp:             "db.insert dr_failover_operations",
+	FlowSelectFailoverOpByID:         "db.select dr_failover_operations",
+	FlowInsertDrillRun:               "db.insert dr_drill_runs",
+	FlowSelectDrillRunByID:           "db.select dr_drill_runs",
+	FlowInsertDrillEvidence:          "db.insert dr_drill_evidence",
+	FlowSelectDrillEvidenceByID:      "db.select dr_drill_evidence",
+	FlowInsertRestoreOp:              "db.insert dr_restore_operations",
+	FlowSelectRestoreOpByID:          "db.select dr_restore_operations",
+	FlowInsertBreakglassGrant:        "db.insert dr_breakglass_grants",
+	FlowSelectBreakglassGrantByID:    "db.select dr_breakglass_grants",
+	FlowUpdateFailoverOp:             "db.update dr_failover_operations",
+	FlowInsertFailbackOp:             "db.insert dr_failback_operations",
+	FlowSelectFailbackOpByID:         "db.select dr_failback_operations",
+	FlowUpdateFailbackOp:             "db.update dr_failback_operations",
+}

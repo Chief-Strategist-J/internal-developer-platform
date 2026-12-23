@@ -222,6 +222,17 @@ type OutboxEvent struct {
 	OccurredAt  time.Time       `json:"occurredAt"`
 }
 
+const (
+	SpanOutboxRelayRun         = "gitops-reconciliation.lifecycle.outbox-relay.run"
+	SpanWebhookInboxRun        = "gitops-reconciliation.lifecycle.webhook-inbox.run"
+	SpanWebhookInboxItem       = "gitops-reconciliation.webhook-inbox.process_item"
+	SpanPublishPrefix          = "publish "
+	SpanArgoTriggerSync        = "POST argocd trigger_sync"
+	SpanArgoGetApplication     = "GET argocd get_application"
+	SpanArgoListApplications   = "GET argocd list_applications"
+	SpanArgoRefreshApplication = "GET argocd refresh_application"
+)
+
 type ClusterRing string
 
 const (

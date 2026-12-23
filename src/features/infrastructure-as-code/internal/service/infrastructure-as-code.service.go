@@ -26,6 +26,7 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -131,6 +132,12 @@ func hashRequest(parts ...any) string {
 }
 
 func (s *InfrastructureAsCodeService) GetRun(ctx context.Context, who contracts.Principal, publicID string) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_run", func(ctx context.Context) (contracts.Run, error) {
+		return s.getRun(ctx, who, publicID)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getRun(ctx context.Context, who contracts.Principal, publicID string) (contracts.Run, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.Run{}, err
 	}
@@ -139,6 +146,12 @@ func (s *InfrastructureAsCodeService) GetRun(ctx context.Context, who contracts.
 }
 
 func (s *InfrastructureAsCodeService) ListRuns(ctx context.Context, who contracts.Principal, f contracts.RunFilter) ([]contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_runs", func(ctx context.Context) ([]contracts.Run, error) {
+		return s.listRuns(ctx, who, f)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listRuns(ctx context.Context, who contracts.Principal, f contracts.RunFilter) ([]contracts.Run, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -147,6 +160,12 @@ func (s *InfrastructureAsCodeService) ListRuns(ctx context.Context, who contract
 }
 
 func (s *InfrastructureAsCodeService) Approve(ctx context.Context, who contracts.Principal, publicID, planHash string) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"approve", func(ctx context.Context) (contracts.Run, error) {
+		return s.approve(ctx, who, publicID, planHash)
+	})
+}
+
+func (s *InfrastructureAsCodeService) approve(ctx context.Context, who contracts.Principal, publicID, planHash string) (contracts.Run, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.Run{}, err
 	}
@@ -174,6 +193,12 @@ func (s *InfrastructureAsCodeService) saveApproval(ctx context.Context, run cont
 }
 
 func (s *InfrastructureAsCodeService) Cancel(ctx context.Context, who contracts.Principal, publicID, reason string) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"cancel", func(ctx context.Context) (contracts.Run, error) {
+		return s.cancel(ctx, who, publicID, reason)
+	})
+}
+
+func (s *InfrastructureAsCodeService) cancel(ctx context.Context, who contracts.Principal, publicID, reason string) (contracts.Run, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.Run{}, err
 	}

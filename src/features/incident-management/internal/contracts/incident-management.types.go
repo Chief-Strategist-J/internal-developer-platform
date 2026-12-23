@@ -27,6 +27,10 @@ const (
 	FeatureName       = "incident-management"
 	SpanServicePrefix = FeatureName + ".service."
 	SpanWorkerRun     = FeatureName + ".lifecycle.worker.run"
+	SpanDeliveryItem  = SpanServicePrefix + "process_delivery"
+	SpanEscalateItem  = SpanServicePrefix + "escalate_incident"
+	SpanPagerDuty     = "POST pagerduty enqueue"
+	SpanOpsgenie      = "POST opsgenie create_alert"
 
 	StateDeclared     = "declared"
 	StatePaged        = "on_call_paged"

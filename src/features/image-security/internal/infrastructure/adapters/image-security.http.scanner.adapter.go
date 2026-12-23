@@ -149,7 +149,9 @@ func (a *HTTPScannerAdapter) doJSON(ctx context.Context, call scannerHTTPCall) (
 			return err
 		}
 		return mapCanonicalScannerErr(a.executor.Execute(adapterCtx, call.idempotent, func(execCtx context.Context) error {
-			res, execErr := a.executeScannerAttempt(execCtx, call)
+			res, execErr := instrument.ClientSpanResult(execCtx, call.method+" "+call.integrationID+" "+call.op, func(attemptCtx context.Context) ([]byte, error) {
+				return a.executeScannerAttempt(attemptCtx, call)
+			})
 			out = res
 			return execErr
 		}))

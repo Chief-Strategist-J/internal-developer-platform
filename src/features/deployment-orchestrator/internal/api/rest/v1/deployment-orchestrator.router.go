@@ -12,7 +12,9 @@ import (
 	"net/http"
 	"strings"
 
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -114,38 +116,38 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (r *DeploymentOrchestratorRouter) registerAppsAndDeployRoutes(mux *http.ServeMux) {
-	mux.HandleFunc(constants.EndpointApps, r.readWriteHandler(constants.EndpointApps, r.handler.HandleListApplications, r.handler.HandleRegisterApplication))
+	mux.HandleFunc(constants.EndpointApps, r.readWriteHandler(constants.EndpointApps, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_applications.handler", r.handler.HandleListApplications), instrument.TracedHandler(contracts.SpanHandlerPrefix+"register_application.handler", r.handler.HandleRegisterApplication)))
 	mux.HandleFunc(constants.EndpointAppByID, r.appItemHandler())
-	mux.HandleFunc(constants.EndpointAppOverview, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetApplicationOverview)))
-	mux.HandleFunc(constants.EndpointAppActivity, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListApplicationActivity)))
-	mux.HandleFunc(constants.EndpointAppConfiguration, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetApplicationConfiguration)))
-	mux.HandleFunc(constants.EndpointAppStorage, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetApplicationStorage)))
-	mux.HandleFunc(constants.EndpointAppEnvironments, r.readWriteHandler(constants.EndpointAppEnvironments, r.handler.HandleListAppEnvironments, r.handler.HandleCreateAppEnvironment))
-	mux.HandleFunc(constants.EndpointAppDeployments, r.readWriteHandler(constants.EndpointAppDeployments, r.handler.HandleListAppDeployments, r.handler.HandleCreateAppDeployment))
-	mux.HandleFunc(constants.EndpointDeploymentStatus, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetDeploymentStatus)))
-	mux.HandleFunc(constants.EndpointDeploymentLogs, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetDeploymentLogs)))
-	mux.HandleFunc(constants.EndpointDeploymentEvents, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListDeploymentEvents)))
-	mux.HandleFunc(constants.EndpointDeploymentDiff, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetDeploymentDiff)))
-	mux.HandleFunc(constants.EndpointDeploymentCancel, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointDeploymentCancel, r.handler.HandleCancelAppDeployment))))
+	mux.HandleFunc(constants.EndpointAppOverview, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application_overview.handler", r.handler.HandleGetApplicationOverview))))
+	mux.HandleFunc(constants.EndpointAppActivity, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_application_activity.handler", r.handler.HandleListApplicationActivity))))
+	mux.HandleFunc(constants.EndpointAppConfiguration, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application_configuration.handler", r.handler.HandleGetApplicationConfiguration))))
+	mux.HandleFunc(constants.EndpointAppStorage, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application_storage.handler", r.handler.HandleGetApplicationStorage))))
+	mux.HandleFunc(constants.EndpointAppEnvironments, r.readWriteHandler(constants.EndpointAppEnvironments, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_app_environments.handler", r.handler.HandleListAppEnvironments), instrument.TracedHandler(contracts.SpanHandlerPrefix+"create_app_environment.handler", r.handler.HandleCreateAppEnvironment)))
+	mux.HandleFunc(constants.EndpointAppDeployments, r.readWriteHandler(constants.EndpointAppDeployments, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_app_deployments.handler", r.handler.HandleListAppDeployments), instrument.TracedHandler(contracts.SpanHandlerPrefix+"create_app_deployment.handler", r.handler.HandleCreateAppDeployment)))
+	mux.HandleFunc(constants.EndpointDeploymentStatus, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_status.handler", r.handler.HandleGetDeploymentStatus))))
+	mux.HandleFunc(constants.EndpointDeploymentLogs, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_logs.handler", r.handler.HandleGetDeploymentLogs))))
+	mux.HandleFunc(constants.EndpointDeploymentEvents, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_deployment_events.handler", r.handler.HandleListDeploymentEvents))))
+	mux.HandleFunc(constants.EndpointDeploymentDiff, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_diff.handler", r.handler.HandleGetDeploymentDiff))))
+	mux.HandleFunc(constants.EndpointDeploymentCancel, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointDeploymentCancel, instrument.TracedHandler(contracts.SpanHandlerPrefix+"cancel_app_deployment.handler", r.handler.HandleCancelAppDeployment)))))
 }
 
 func (r *DeploymentOrchestratorRouter) registerBuildsAndComposeRoutes(mux *http.ServeMux) {
-	mux.HandleFunc(constants.EndpointAppBuilds, r.readWriteHandler(constants.EndpointAppBuilds, r.handler.HandleListAppBuilds, r.handler.HandleTriggerAppBuild))
-	mux.HandleFunc(constants.EndpointBuildByID, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetBuild)))
-	mux.HandleFunc(constants.EndpointBuildLogs, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetBuildLogs)))
-	mux.HandleFunc(constants.EndpointBuildCancel, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointBuildCancel, r.handler.HandleCancelBuild))))
-	mux.HandleFunc(constants.EndpointBuildRetry, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointBuildRetry, r.handler.HandleRetryBuild))))
-	mux.HandleFunc(constants.EndpointBuildArtifacts, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListBuildArtifacts)))
-	mux.HandleFunc(constants.EndpointComposeProjects, r.readWriteHandler(constants.EndpointComposeProjects, r.handler.HandleListComposeProjects, r.handler.HandleCreateComposeProject))
-	mux.HandleFunc(constants.EndpointComposeProjectByID, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetComposeProject)))
-	mux.HandleFunc(constants.EndpointComposeProjectDeploy, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectDeploy, r.handler.HandleDeployComposeProject))))
-	mux.HandleFunc(constants.EndpointComposeProjectUp, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectUp, r.handler.HandleComposeProjectUp))))
-	mux.HandleFunc(constants.EndpointComposeProjectDown, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectDown, r.handler.HandleComposeProjectDown))))
-	mux.HandleFunc(constants.EndpointComposeProjectRestart, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectRestart, r.handler.HandleRestartComposeProject))))
-	mux.HandleFunc(constants.EndpointComposeProjectValidate, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectValidate, r.handler.HandleValidateComposeProject))))
-	mux.HandleFunc(constants.EndpointComposeProjectServices, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListComposeServices)))
-	mux.HandleFunc(constants.EndpointComposeProjectLogs, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetComposeProjectLogs)))
-	mux.HandleFunc(constants.EndpointComposeProjectConfig, onlyGet(r.guard(authz.ActionRead, r.handler.HandleGetComposeProjectConfig)))
+	mux.HandleFunc(constants.EndpointAppBuilds, r.readWriteHandler(constants.EndpointAppBuilds, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_app_builds.handler", r.handler.HandleListAppBuilds), instrument.TracedHandler(contracts.SpanHandlerPrefix+"trigger_app_build.handler", r.handler.HandleTriggerAppBuild)))
+	mux.HandleFunc(constants.EndpointBuildByID, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_build.handler", r.handler.HandleGetBuild))))
+	mux.HandleFunc(constants.EndpointBuildLogs, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_build_logs.handler", r.handler.HandleGetBuildLogs))))
+	mux.HandleFunc(constants.EndpointBuildCancel, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointBuildCancel, instrument.TracedHandler(contracts.SpanHandlerPrefix+"cancel_build.handler", r.handler.HandleCancelBuild)))))
+	mux.HandleFunc(constants.EndpointBuildRetry, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointBuildRetry, instrument.TracedHandler(contracts.SpanHandlerPrefix+"retry_build.handler", r.handler.HandleRetryBuild)))))
+	mux.HandleFunc(constants.EndpointBuildArtifacts, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_build_artifacts.handler", r.handler.HandleListBuildArtifacts))))
+	mux.HandleFunc(constants.EndpointComposeProjects, r.readWriteHandler(constants.EndpointComposeProjects, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_compose_projects.handler", r.handler.HandleListComposeProjects), instrument.TracedHandler(contracts.SpanHandlerPrefix+"create_compose_project.handler", r.handler.HandleCreateComposeProject)))
+	mux.HandleFunc(constants.EndpointComposeProjectByID, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_compose_project.handler", r.handler.HandleGetComposeProject))))
+	mux.HandleFunc(constants.EndpointComposeProjectDeploy, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectDeploy, instrument.TracedHandler(contracts.SpanHandlerPrefix+"deploy_compose_project.handler", r.handler.HandleDeployComposeProject)))))
+	mux.HandleFunc(constants.EndpointComposeProjectUp, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectUp, instrument.TracedHandler(contracts.SpanHandlerPrefix+"compose_project_up.handler", r.handler.HandleComposeProjectUp)))))
+	mux.HandleFunc(constants.EndpointComposeProjectDown, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectDown, instrument.TracedHandler(contracts.SpanHandlerPrefix+"compose_project_down.handler", r.handler.HandleComposeProjectDown)))))
+	mux.HandleFunc(constants.EndpointComposeProjectRestart, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectRestart, instrument.TracedHandler(contracts.SpanHandlerPrefix+"restart_compose_project.handler", r.handler.HandleRestartComposeProject)))))
+	mux.HandleFunc(constants.EndpointComposeProjectValidate, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointComposeProjectValidate, instrument.TracedHandler(contracts.SpanHandlerPrefix+"validate_compose_project.handler", r.handler.HandleValidateComposeProject)))))
+	mux.HandleFunc(constants.EndpointComposeProjectServices, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_compose_services.handler", r.handler.HandleListComposeServices))))
+	mux.HandleFunc(constants.EndpointComposeProjectLogs, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_compose_project_logs.handler", r.handler.HandleGetComposeProjectLogs))))
+	mux.HandleFunc(constants.EndpointComposeProjectConfig, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_compose_project_config.handler", r.handler.HandleGetComposeProjectConfig))))
 }
 
 func (r *DeploymentOrchestratorRouter) readWriteHandler(routeTpl string, getFn, postFn http.HandlerFunc) http.HandlerFunc {
@@ -165,11 +167,11 @@ func (r *DeploymentOrchestratorRouter) appItemHandler() http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			r.guard(authz.ActionRead, r.handler.HandleGetApplication)(w, req)
+			r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application.handler", r.handler.HandleGetApplication))(w, req)
 		case http.MethodPatch:
-			r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointAppByID, r.handler.HandleUpdateApplication))(w, req)
+			r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointAppByID, instrument.TracedHandler(contracts.SpanHandlerPrefix+"update_application.handler", r.handler.HandleUpdateApplication)))(w, req)
 		case http.MethodDelete:
-			r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointAppByID, r.handler.HandleDeleteApplication))(w, req)
+			r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointAppByID, instrument.TracedHandler(contracts.SpanHandlerPrefix+"delete_application.handler", r.handler.HandleDeleteApplication)))(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPatch, http.MethodDelete)
 		}
@@ -210,46 +212,46 @@ func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
 
 func (r *DeploymentOrchestratorRouter) appKernelRoutes() []kernel.Route {
 	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointApps, Handler: http.HandlerFunc(r.handler.HandleRegisterApplication)},
-		{Method: http.MethodGet, Pattern: constants.EndpointApps, Handler: http.HandlerFunc(r.handler.HandleListApplications)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppByID, Handler: http.HandlerFunc(r.handler.HandleGetApplication)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointAppByID, Handler: http.HandlerFunc(r.handler.HandleUpdateApplication)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointAppByID, Handler: http.HandlerFunc(r.handler.HandleDeleteApplication)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppOverview, Handler: http.HandlerFunc(r.handler.HandleGetApplicationOverview)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppActivity, Handler: http.HandlerFunc(r.handler.HandleListApplicationActivity)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppConfiguration, Handler: http.HandlerFunc(r.handler.HandleGetApplicationConfiguration)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppStorage, Handler: http.HandlerFunc(r.handler.HandleGetApplicationStorage)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvironments, Handler: http.HandlerFunc(r.handler.HandleListAppEnvironments)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAppEnvironments, Handler: http.HandlerFunc(r.handler.HandleCreateAppEnvironment)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAppBuilds, Handler: http.HandlerFunc(r.handler.HandleTriggerAppBuild)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppBuilds, Handler: http.HandlerFunc(r.handler.HandleListAppBuilds)},
-		{Method: http.MethodGet, Pattern: constants.EndpointBuildByID, Handler: http.HandlerFunc(r.handler.HandleGetBuild)},
-		{Method: http.MethodGet, Pattern: constants.EndpointBuildLogs, Handler: http.HandlerFunc(r.handler.HandleGetBuildLogs)},
-		{Method: http.MethodPost, Pattern: constants.EndpointBuildCancel, Handler: http.HandlerFunc(r.handler.HandleCancelBuild)},
-		{Method: http.MethodPost, Pattern: constants.EndpointBuildRetry, Handler: http.HandlerFunc(r.handler.HandleRetryBuild)},
-		{Method: http.MethodGet, Pattern: constants.EndpointBuildArtifacts, Handler: http.HandlerFunc(r.handler.HandleListBuildArtifacts)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAppDeployments, Handler: http.HandlerFunc(r.handler.HandleCreateAppDeployment)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppDeployments, Handler: http.HandlerFunc(r.handler.HandleListAppDeployments)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStatus, Handler: http.HandlerFunc(r.handler.HandleGetDeploymentStatus)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentLogs, Handler: http.HandlerFunc(r.handler.HandleGetDeploymentLogs)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentEvents, Handler: http.HandlerFunc(r.handler.HandleListDeploymentEvents)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentDiff, Handler: http.HandlerFunc(r.handler.HandleGetDeploymentDiff)},
-		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentCancel, Handler: http.HandlerFunc(r.handler.HandleCancelAppDeployment)},
+		{Method: http.MethodPost, Pattern: constants.EndpointApps, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"register_application.handler", r.handler.HandleRegisterApplication))},
+		{Method: http.MethodGet, Pattern: constants.EndpointApps, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_applications.handler", r.handler.HandleListApplications))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppByID, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application.handler", r.handler.HandleGetApplication))},
+		{Method: http.MethodPatch, Pattern: constants.EndpointAppByID, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"update_application.handler", r.handler.HandleUpdateApplication))},
+		{Method: http.MethodDelete, Pattern: constants.EndpointAppByID, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"delete_application.handler", r.handler.HandleDeleteApplication))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppOverview, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application_overview.handler", r.handler.HandleGetApplicationOverview))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppActivity, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_application_activity.handler", r.handler.HandleListApplicationActivity))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppConfiguration, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application_configuration.handler", r.handler.HandleGetApplicationConfiguration))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppStorage, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_application_storage.handler", r.handler.HandleGetApplicationStorage))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvironments, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_app_environments.handler", r.handler.HandleListAppEnvironments))},
+		{Method: http.MethodPost, Pattern: constants.EndpointAppEnvironments, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"create_app_environment.handler", r.handler.HandleCreateAppEnvironment))},
+		{Method: http.MethodPost, Pattern: constants.EndpointAppBuilds, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"trigger_app_build.handler", r.handler.HandleTriggerAppBuild))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppBuilds, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_app_builds.handler", r.handler.HandleListAppBuilds))},
+		{Method: http.MethodGet, Pattern: constants.EndpointBuildByID, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_build.handler", r.handler.HandleGetBuild))},
+		{Method: http.MethodGet, Pattern: constants.EndpointBuildLogs, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_build_logs.handler", r.handler.HandleGetBuildLogs))},
+		{Method: http.MethodPost, Pattern: constants.EndpointBuildCancel, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"cancel_build.handler", r.handler.HandleCancelBuild))},
+		{Method: http.MethodPost, Pattern: constants.EndpointBuildRetry, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"retry_build.handler", r.handler.HandleRetryBuild))},
+		{Method: http.MethodGet, Pattern: constants.EndpointBuildArtifacts, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_build_artifacts.handler", r.handler.HandleListBuildArtifacts))},
+		{Method: http.MethodPost, Pattern: constants.EndpointAppDeployments, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"create_app_deployment.handler", r.handler.HandleCreateAppDeployment))},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppDeployments, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_app_deployments.handler", r.handler.HandleListAppDeployments))},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStatus, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_status.handler", r.handler.HandleGetDeploymentStatus))},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentLogs, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_logs.handler", r.handler.HandleGetDeploymentLogs))},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentEvents, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_deployment_events.handler", r.handler.HandleListDeploymentEvents))},
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentDiff, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_diff.handler", r.handler.HandleGetDeploymentDiff))},
+		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentCancel, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"cancel_app_deployment.handler", r.handler.HandleCancelAppDeployment))},
 	}
 }
 
 func (r *DeploymentOrchestratorRouter) composeKernelRoutes() []kernel.Route {
 	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjects, Handler: http.HandlerFunc(r.handler.HandleCreateComposeProject)},
-		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjects, Handler: http.HandlerFunc(r.handler.HandleListComposeProjects)},
-		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectByID, Handler: http.HandlerFunc(r.handler.HandleGetComposeProject)},
-		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectDeploy, Handler: http.HandlerFunc(r.handler.HandleDeployComposeProject)},
-		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectUp, Handler: http.HandlerFunc(r.handler.HandleComposeProjectUp)},
-		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectDown, Handler: http.HandlerFunc(r.handler.HandleComposeProjectDown)},
-		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectRestart, Handler: http.HandlerFunc(r.handler.HandleRestartComposeProject)},
-		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectValidate, Handler: http.HandlerFunc(r.handler.HandleValidateComposeProject)},
-		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectServices, Handler: http.HandlerFunc(r.handler.HandleListComposeServices)},
-		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectLogs, Handler: http.HandlerFunc(r.handler.HandleGetComposeProjectLogs)},
-		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectConfig, Handler: http.HandlerFunc(r.handler.HandleGetComposeProjectConfig)},
+		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjects, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"create_compose_project.handler", r.handler.HandleCreateComposeProject))},
+		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjects, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_compose_projects.handler", r.handler.HandleListComposeProjects))},
+		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectByID, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_compose_project.handler", r.handler.HandleGetComposeProject))},
+		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectDeploy, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"deploy_compose_project.handler", r.handler.HandleDeployComposeProject))},
+		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectUp, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"compose_project_up.handler", r.handler.HandleComposeProjectUp))},
+		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectDown, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"compose_project_down.handler", r.handler.HandleComposeProjectDown))},
+		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectRestart, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"restart_compose_project.handler", r.handler.HandleRestartComposeProject))},
+		{Method: http.MethodPost, Pattern: constants.EndpointComposeProjectValidate, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"validate_compose_project.handler", r.handler.HandleValidateComposeProject))},
+		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectServices, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_compose_services.handler", r.handler.HandleListComposeServices))},
+		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectLogs, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_compose_project_logs.handler", r.handler.HandleGetComposeProjectLogs))},
+		{Method: http.MethodGet, Pattern: constants.EndpointComposeProjectConfig, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_compose_project_config.handler", r.handler.HandleGetComposeProjectConfig))},
 	}
 }

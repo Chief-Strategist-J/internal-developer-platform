@@ -171,7 +171,7 @@ INSERT INTO policy_as_code.terraform_plan_checks (
 	FLOW_INSERT_TFP_OUTBOX = `
 INSERT INTO policy_as_code.outbox (
     id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at
-) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, '{}'::jsonb, $6)
+) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, $7::jsonb, $6)
 `
 )
 

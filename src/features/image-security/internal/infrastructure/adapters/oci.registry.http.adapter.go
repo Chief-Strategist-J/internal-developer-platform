@@ -48,6 +48,7 @@ func (a *OCIHTTPRegistryAdapter) ProbeRegistry(ctx context.Context, reg contract
 			return res, nil
 		}
 		applyRegistryAuthHeader(req, reg.AuthType, secret)
+		instrument.InjectHTTPHeaders(ctx, req.Header)
 		resp, err := a.client.Do(req)
 		elapsed := time.Since(start).Milliseconds()
 		res.LatencyMs = &elapsed

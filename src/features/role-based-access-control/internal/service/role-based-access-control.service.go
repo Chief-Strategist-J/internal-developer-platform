@@ -65,12 +65,14 @@ import (
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
 const (
 	rbacSpanPrefix      = "rbac.service"
+	rbacFeatureName     = "role-based-access-control"
 	permitCacheTTL      = 30 * time.Second
 	permitCacheCapacity = 1024
 	rbacMaxPageSize     = 100
@@ -272,6 +274,12 @@ func (s *RBACService) SetSidecarPDP(pdp ports.SidecarPDPPort) {
 }
 
 func (s *RBACService) EvaluateWithSidecarPDP(ctx context.Context, req rbacContracts.EvaluationRequest) (rbacContracts.EvaluationResult, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".evaluate_sidecar_pdp", func(ctx context.Context) (rbacContracts.EvaluationResult, error) {
+		return s.evaluateSidecarTraced(ctx, req)
+	})
+}
+
+func (s *RBACService) evaluateSidecarTraced(ctx context.Context, req rbacContracts.EvaluationRequest) (rbacContracts.EvaluationResult, error) {
 	now := time.Now().UTC()
 	if denied, stop := s.checkSidecarRevocation(ctx, req, now); stop {
 		return denied, nil
@@ -367,6 +375,16 @@ func (s *RBACService) RunLeastPrivilegeAuditCycle(ctx context.Context, staleWind
 }
 
 func (s *RBACService) PruneUnusedPermissions(ctx context.Context, roles map[rbacContracts.RoleName][]rbacContracts.Permission, usage []rbacContracts.PermissionUsageRecord, staleWindow time.Duration) (map[rbacContracts.RoleName][]rbacContracts.Permission, rbacContracts.LeastPrivilegeReport) {
+	var pruned map[rbacContracts.RoleName][]rbacContracts.Permission
+	var report rbacContracts.LeastPrivilegeReport
+	_ = instrument.Span(ctx, rbacSpanPrefix+".prune_unused_permissions", func(context.Context) error {
+		pruned, report = pruneByFindings(roles, usage, staleWindow)
+		return nil
+	})
+	return pruned, report
+}
+
+func pruneByFindings(roles map[rbacContracts.RoleName][]rbacContracts.Permission, usage []rbacContracts.PermissionUsageRecord, staleWindow time.Duration) (map[rbacContracts.RoleName][]rbacContracts.Permission, rbacContracts.LeastPrivilegeReport) {
 	now := time.Now().UTC()
 	report := rules.AnalyzeLeastPrivilege(roles, usage, staleWindow, now)
 	pruned := make(map[rbacContracts.RoleName][]rbacContracts.Permission, len(roles))
@@ -383,6 +401,12 @@ func (s *RBACService) PruneUnusedPermissions(ctx context.Context, roles map[rbac
 }
 
 func (s *RBACService) EnforceEBPFHook(ctx context.Context, event rbacContracts.EBPFHookEvent, policy rbacContracts.EBPFHookPolicy) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".enforce_ebpf_hook", func(ctx context.Context) error {
+		return s.enforceEBPFHookTraced(ctx, event, policy)
+	})
+}
+
+func (s *RBACService) enforceEBPFHookTraced(ctx context.Context, event rbacContracts.EBPFHookEvent, policy rbacContracts.EBPFHookPolicy) error {
 	err := rules.EvaluateEBPFHookEnforcement(event, policy)
 	if err != nil && s.auditOutbox != nil {
 		_ = s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
@@ -499,6 +523,12 @@ func (s *RBACService) VerifyTokenIssuanceAccess(ctx context.Context, bootstrapHe
 }
 
 func (s *RBACService) AuthorizeTokenGrant(ctx context.Context, bootstrapHeader string, authHeader string, requested rbacContracts.Subject) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".authorize_token_grant", func(ctx context.Context) error {
+		return s.authorizeTokenGrantTraced(ctx, bootstrapHeader, authHeader, requested)
+	})
+}
+
+func (s *RBACService) authorizeTokenGrantTraced(ctx context.Context, bootstrapHeader string, authHeader string, requested rbacContracts.Subject) error {
 	if s.maxTokenTTL > 0 && time.Until(requested.ExpiresAt) > s.maxTokenTTL {
 		return errors.NewValidationError(fmt.Sprintf("ttlSeconds must not exceed %d", int64(s.maxTokenTTL.Seconds())))
 	}
@@ -512,8 +542,8 @@ func (s *RBACService) AuthorizeTokenGrant(ctx context.Context, bootstrapHeader s
 	return rules.CheckTokenGrant(*caller, requested)
 }
 
-func (s *RBACService) IssueApprovedToken(subject rbacContracts.Subject) (string, error) {
-	return observability.RunTraced(context.Background(), rbacSpanPrefix+".issue_approved_token", func(context.Context) (string, error) {
+func (s *RBACService) IssueApprovedToken(ctx context.Context, subject rbacContracts.Subject) (string, error) {
+	return observability.RunTraced(ctx, rbacSpanPrefix+".issue_approved_token", func(context.Context) (string, error) {
 		return s.tokenVerifier.IssueToken(subject)
 	}, attribute.String("subject.id", subject.ID), attribute.String("tenant_id", subject.TenantID))
 }
@@ -681,7 +711,7 @@ func (s *RBACService) revokeGrantTx(txCtx context.Context, tenantID, grantID str
 		return err
 	}
 	if grant != nil {
-		if _, err := transitionGrantForRevoke(grant.Status); err != nil {
+		if _, err := transitionGrantTraced(txCtx, grant.Status); err != nil {
 			return err
 		}
 	}
@@ -856,7 +886,7 @@ func (s *RBACService) checkSplitBrainForAuth(ctx context.Context, req rbacContra
 }
 
 func (s *RBACService) evaluateAndFinalizeAuth(ctx context.Context, req rbacContracts.EvaluationRequest, now time.Time, cacheKey string, cacheable bool) (rbacContracts.EvaluationResult, error) {
-	decision := rules.EvaluateAuthorization(req, now)
+	decision := evaluateRulesTraced(ctx, req, now)
 	if !decision.Granted {
 		return s.handleAuthDeny(ctx, req, decision)
 	}
@@ -868,6 +898,17 @@ func (s *RBACService) evaluateAndFinalizeAuth(ctx context.Context, req rbacContr
 	}
 	_ = s.dispatchAuditDecision(ctx, req, "PERMIT", decision)
 	return decision, nil
+}
+
+func evaluateRulesTraced(ctx context.Context, req rbacContracts.EvaluationRequest, now time.Time) rbacContracts.EvaluationResult {
+	var decision rbacContracts.EvaluationResult
+	spec := instrument.RoleSpanSpec{Feature: rbacFeatureName, Role: "rules", Op: "evaluate_authorization", MinDepth: instrument.D2}
+	_ = instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		decision = rules.EvaluateAuthorization(req, now)
+		instrument.AddEvent(ctx, "rule.decision", attribute.Bool("decision", decision.Granted), attribute.String("rule.id", decision.ViolationCode))
+		return nil
+	})
+	return decision
 }
 
 func (s *RBACService) handleAuthDeny(ctx context.Context, req rbacContracts.EvaluationRequest, decision rbacContracts.EvaluationResult) (rbacContracts.EvaluationResult, error) {
@@ -1347,6 +1388,18 @@ func (s *RBACService) writeDenyFailoverLog(ctx context.Context, req rbacContract
 	}
 	defer f.Close()
 	_, _ = f.Write(append(payload, '\n'))
+}
+
+func transitionGrantTraced(ctx context.Context, currentStatus string) (string, error) {
+	var next string
+	spec := instrument.RoleSpanSpec{Feature: rbacFeatureName, Role: "machine", Op: "transition", MinDepth: instrument.D2}
+	err := instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		var transitionErr error
+		next, transitionErr = transitionGrantForRevoke(currentStatus)
+		instrument.AddEvent(ctx, "state.transition", attribute.String("from", currentStatus), attribute.String("to", next))
+		return transitionErr
+	})
+	return next, err
 }
 
 func transitionGrantForRevoke(currentStatus string) (string, error) {

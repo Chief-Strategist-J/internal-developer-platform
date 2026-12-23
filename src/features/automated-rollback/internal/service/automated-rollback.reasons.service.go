@@ -25,11 +25,16 @@ func (s *AutomatedRollbackService) reasonRepo() (ports.ReasonRepositoryPort, err
 }
 
 func (s *AutomatedRollbackService) ListReasons(ctx context.Context, tenantID string) ([]contracts.RollbackReason, error) {
-	repo, err := s.reasonRepo()
-	if err != nil {
-		return nil, err
-	}
-	return repo.ListReasons(ctx, tenantID)
+	var out []contracts.RollbackReason
+	err := wrapService(ctx, "list_reasons", func(ctx context.Context) error {
+		repo, rErr := s.reasonRepo()
+		if rErr != nil {
+			return rErr
+		}
+		out, rErr = repo.ListReasons(ctx, tenantID)
+		return rErr
+	})
+	return out, err
 }
 
 func findReason(all []contracts.RollbackReason, code string) (contracts.RollbackReason, bool) {
@@ -42,10 +47,22 @@ func findReason(all []contracts.RollbackReason, code string) (contracts.Rollback
 }
 
 func (s *AutomatedRollbackService) CreateReason(ctx context.Context, tenantID, actorID string, in contracts.RollbackReason) (contracts.RollbackReason, bool, error) {
-	reason, err := contracts.ValidateRollbackReason(in)
-	if err != nil {
-		return reason, false, err
-	}
+	var out contracts.RollbackReason
+	var created bool
+	err := wrapService(ctx, "create_reason", func(ctx context.Context) error {
+		reason, vErr := validateInput(ctx, in, contracts.ValidateRollbackReason)
+		out = reason
+		if vErr != nil {
+			return vErr
+		}
+		var cErr error
+		out, created, cErr = s.insertReason(ctx, tenantID, actorID, reason)
+		return cErr
+	})
+	return out, created, err
+}
+
+func (s *AutomatedRollbackService) insertReason(ctx context.Context, tenantID, actorID string, reason contracts.RollbackReason) (contracts.RollbackReason, bool, error) {
 	repo, err := s.reasonRepo()
 	if err != nil {
 		return reason, false, err

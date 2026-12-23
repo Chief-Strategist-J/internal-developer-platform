@@ -22,6 +22,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/domain/machines"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -53,6 +54,12 @@ func newID(prefix string) string {
 }
 
 func (s *EnvironmentManagementService) InitializeProject(ctx context.Context, cmd contracts.InitializeProjectCommand) (contracts.TenantProjectRecord, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"initialize_project", func(ctx context.Context) (contracts.TenantProjectRecord, error) {
+		return s.initializeProject(ctx, cmd)
+	})
+}
+
+func (s *EnvironmentManagementService) initializeProject(ctx context.Context, cmd contracts.InitializeProjectCommand) (contracts.TenantProjectRecord, error) {
 	return observability.RunTraced(ctx, "environment_management.initialize_project", func(spanCtx context.Context) (contracts.TenantProjectRecord, error) {
 		if err := contracts.ValidateInitializeProjectCommand(cmd); err != nil {
 			return contracts.TenantProjectRecord{}, err
@@ -131,6 +138,12 @@ func (s *EnvironmentManagementService) executeGCPSteps(ctx context.Context, cmd 
 }
 
 func (s *EnvironmentManagementService) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_projects", func(ctx context.Context) ([]contracts.TenantProjectRecord, error) {
+		return s.listProjects(ctx, tenantID)
+	})
+}
+
+func (s *EnvironmentManagementService) listProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
 	if s.repo == nil {
 		return nil, errors.NewDownstreamUnavailableError("repository unavailable")
 	}

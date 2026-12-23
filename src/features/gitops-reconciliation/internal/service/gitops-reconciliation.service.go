@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/domain/workflows"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -193,7 +194,10 @@ func (s *GitOpsReconciliationService) ProcessPendingWebhooks(ctx context.Context
 		processed := 0
 		var failures []error
 		for _, item := range items {
-			if pErr := s.processSingleWebhook(ctx, item); pErr != nil {
+			pErr := instrument.Span(ctx, contracts.SpanWebhookInboxItem, func(itemCtx context.Context) error {
+				return s.processSingleWebhook(itemCtx, item)
+			})
+			if pErr != nil {
 				failures = append(failures, pErr)
 				continue
 			}
@@ -736,7 +740,10 @@ func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn
 		return errors.NewDownstreamUnavailableError("outbox publisher is not configured")
 	}
 	return observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_relay.publish", func(pubCtx context.Context) error {
-		if pubErr := publishFn(pubCtx, ev); pubErr != nil {
+		pubErr := instrument.ProducerSpan(pubCtx, contracts.SpanPublishPrefix+string(ev.EventType), func(sendCtx context.Context) error {
+			return publishFn(sendCtx, ev)
+		})
+		if pubErr != nil {
 			observability.GetLogger().Error(pubCtx, "failed to publish gitops outbox event",
 				observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)),
 				observability.String("aggregate_id", ev.AggregateID), observability.String("error", pubErr.Error()))

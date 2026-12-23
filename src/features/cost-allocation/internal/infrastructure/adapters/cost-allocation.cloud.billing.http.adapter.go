@@ -22,6 +22,7 @@ import (
 
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -56,12 +57,20 @@ func (a *BillingHTTPAdapter) FetchCloudCostRecords(ctx context.Context, tenantID
 	if a == nil || a.awsCostExplorerURL == "" || (provider != "" && provider != "AWS") {
 		return nil, nil
 	}
-	body, _ := json.Marshal(awsCEPayload{TenantID: tenantID, From: from, To: to, Provider: provider})
+	query := awsCEPayload{TenantID: tenantID, From: from, To: to, Provider: provider}
+	return instrument.ClientSpanResult(ctx, contracts.SpanBillingFetch, func(ctx context.Context) ([]contracts.CloudCostRecord, error) {
+		return a.postCostQuery(ctx, query)
+	})
+}
+
+func (a *BillingHTTPAdapter) postCostQuery(ctx context.Context, query awsCEPayload) ([]contracts.CloudCostRecord, error) {
+	body, _ := json.Marshal(query)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.awsCostExplorerURL, bytes.NewReader(body))
 	if err != nil {
 		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "failed to construct billing query", Retryable: true, Cause: err}
 	}
 	req.Header.Set("Content-Type", "application/json")
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "cloud billing endpoint unavailable", Retryable: true, Cause: err}

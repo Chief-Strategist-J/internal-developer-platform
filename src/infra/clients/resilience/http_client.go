@@ -4,6 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SHARED RESILIENT HTTP CLIENT FACTORY (I-04, 
  1. Role:
     - Centralizes outbound *http.Client construction with bounded timeouts and redirect SSRF controls.
     - Eliminates ad-hoc &http.Client{} instantiations across CLI, bridges, and feature adapters.
+    - Sends the W3C trace context of the request's context on every call (OB-50); baggage is never sent.
  2. Invariants:
     - Defaults unset timeouts to 15 seconds.
     - Zero mid-function comments below this header.
@@ -14,6 +15,9 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"go.opentelemetry.io/otel/propagation"
+	"go.opentelemetry.io/otel/trace"
 
 	apperrors "internal-developer-platform/src/shared/errors"
 )
@@ -32,12 +36,36 @@ func returnLastRedirect(_ *http.Request, _ []*http.Request) error {
 	return http.ErrUseLastResponse
 }
 
+type tracedTransport struct{ base http.RoundTripper }
+
+func (t tracedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if !trace.SpanContextFromContext(req.Context()).IsValid() {
+		return t.base.RoundTrip(req)
+	}
+	out := req.Clone(req.Context())
+	propagation.TraceContext{}.Inject(out.Context(), propagation.HeaderCarrier(out.Header))
+	return t.base.RoundTrip(out)
+}
+
+func (t tracedTransport) CloseIdleConnections() {
+	if closer, ok := t.base.(interface{ CloseIdleConnections() }); ok {
+		closer.CloseIdleConnections()
+	}
+}
+
+func traced(base http.RoundTripper) http.RoundTripper {
+	if base == nil {
+		base = http.DefaultTransport
+	}
+	return tracedTransport{base: base}
+}
+
 func NewHTTPClient(cfg HTTPClientConfig) *http.Client {
 	timeout := cfg.Timeout
 	if timeout <= 0 {
 		timeout = 15 * time.Second
 	}
-	client := &http.Client{Timeout: timeout, Transport: cfg.Transport}
+	client := &http.Client{Timeout: timeout, Transport: traced(cfg.Transport)}
 	if cfg.ReturnLastRedirect {
 		client.CheckRedirect = returnLastRedirect
 		return client

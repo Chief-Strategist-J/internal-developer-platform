@@ -14,6 +14,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"encoding/hex"
+	stderrors "errors"
 	"log/slog"
 	"strings"
 	"sync"
@@ -110,6 +111,25 @@ func newID(prefix string) string {
 	return prefix + "_" + hex.EncodeToString(b)
 }
 
+func (s *IdentityService) observe(ctx context.Context, op string, fn func(context.Context) error) error {
+	return instrument.HelperSpan(ctx, contracts.SpanServicePrefix+op, fn)
+}
+
+func observed[T any](ctx context.Context, op string, fn func(context.Context) (T, error)) (T, error) {
+	var out T
+	err := instrument.HelperSpan(ctx, contracts.SpanServicePrefix+op, func(ctx context.Context) (opErr error) {
+		out, opErr = fn(ctx)
+		return opErr
+	})
+	return out, err
+}
+
+func (s *IdentityService) revokeGrants(ctx context.Context, tenantID, subject, sessionID, reason string) error {
+	return instrument.HelperSpan(ctx, contracts.SpanPortRevokeGrants, func(ctx context.Context) error {
+		return s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, subject, sessionID, reason)
+	})
+}
+
 type auditRecordInput struct {
 	tenantID string
 	actor    string
@@ -164,10 +184,22 @@ type pagedIdentityRepo interface {
 }
 
 func (s *IdentityService) ListIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error) {
+	return observed(ctx, "list_issuers", func(ctx context.Context) ([]contracts.IdentityIssuer, error) {
+		return s.listIssuers(ctx, tenantID)
+	})
+}
+
+func (s *IdentityService) listIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error) {
 	return s.repo.ListIssuers(ctx, tenantID)
 }
 
 func (s *IdentityService) ListIssuersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityIssuer, error) {
+	return observed(ctx, "list_issuers_page", func(ctx context.Context) ([]contracts.IdentityIssuer, error) {
+		return s.listIssuersPage(ctx, tenantID, cursor, limit)
+	})
+}
+
+func (s *IdentityService) listIssuersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityIssuer, error) {
 	if p, ok := s.repo.(pagedIdentityRepo); ok {
 		return p.ListIssuersPage(ctx, tenantID, cursor, limit)
 	}
@@ -366,11 +398,25 @@ func (s *IdentityService) createOIDCSession(ctx context.Context, tenantID string
 	return sess, nil
 }
 
+func (s *IdentityService) validateOIDCClaims(ctx context.Context, claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer, nonce string, now time.Time) error {
+	return instrument.SpanWithDepth(ctx, contracts.SpanRulesOIDCClaims, instrument.D2, func(context.Context) error {
+		return rules.ValidateOIDCTokenClaims(claims, issuer, nonce, time.Duration(s.cfg.ClockSkewSeconds)*time.Second, now)
+	})
+}
+
 func (s *IdentityService) CompleteOIDCCallback(ctx context.Context, req contracts.OIDCCallbackRequest) (contracts.IdentitySession, contracts.IdentityUser, error) {
 	return s.CompleteOIDCCallbackWithToken(ctx, req)
 }
 
-func (s *IdentityService) CompleteOIDCCallbackWithToken(ctx context.Context, req contracts.OIDCCallbackRequest) (contracts.IdentitySession, contracts.IdentityUser, error) {
+func (s *IdentityService) CompleteOIDCCallbackWithToken(ctx context.Context, req contracts.OIDCCallbackRequest) (session contracts.IdentitySession, user contracts.IdentityUser, err error) {
+	err = s.observe(ctx, "complete_oidc_callback", func(ctx context.Context) (opErr error) {
+		session, user, opErr = s.completeOIDCCallbackWithToken(ctx, req)
+		return opErr
+	})
+	return session, user, err
+}
+
+func (s *IdentityService) completeOIDCCallbackWithToken(ctx context.Context, req contracts.OIDCCallbackRequest) (contracts.IdentitySession, contracts.IdentityUser, error) {
 	issuer, err := s.repo.GetIssuerByURL(ctx, req.TenantID, req.IssuerURL)
 	if err != nil {
 		return contracts.IdentitySession{}, contracts.IdentityUser{}, err
@@ -387,7 +433,7 @@ func (s *IdentityService) CompleteOIDCCallbackWithToken(ctx context.Context, req
 	if err != nil {
 		return contracts.IdentitySession{}, contracts.IdentityUser{}, err
 	}
-	if err := rules.ValidateOIDCTokenClaims(resolvedClaims, *issuer, expectedNonce, time.Duration(s.cfg.ClockSkewSeconds)*time.Second, now); err != nil {
+	if err := s.validateOIDCClaims(ctx, resolvedClaims, *issuer, expectedNonce, now); err != nil {
 		return contracts.IdentitySession{}, contracts.IdentityUser{}, err
 	}
 	if err := s.checkPreSessionRevocation(ctx, req.TenantID, resolvedClaims); err != nil {
@@ -402,11 +448,17 @@ func (s *IdentityService) CompleteOIDCCallbackWithToken(ctx context.Context, req
 }
 
 func (s *IdentityService) ApproveUser(ctx context.Context, tenantID, userID, approver string, expectedVersion int64) (contracts.IdentityUser, error) {
+	return observed(ctx, "approve_user", func(ctx context.Context) (contracts.IdentityUser, error) {
+		return s.approveUser(ctx, tenantID, userID, approver, expectedVersion)
+	})
+}
+
+func (s *IdentityService) approveUser(ctx context.Context, tenantID, userID, approver string, expectedVersion int64) (contracts.IdentityUser, error) {
 	u, err := s.repo.GetUserByID(ctx, tenantID, userID)
 	if err != nil || u == nil {
 		return contracts.IdentityUser{}, errors.NewNotFoundError("user not found")
 	}
-	if err := machines.TransitionUserState(u.Status, contracts.UserStatusActive); err != nil {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanUserTransition, instrument.D2, func(context.Context) error { return machines.TransitionUserState(u.Status, contracts.UserStatusActive) }); err != nil {
 		return contracts.IdentityUser{}, err
 	}
 	mappings, _ := s.repo.ListGroupMappings(ctx, tenantID)
@@ -426,11 +478,19 @@ func (s *IdentityService) ApproveUser(ctx context.Context, tenantID, userID, app
 }
 
 func (s *IdentityService) SuspendUser(ctx context.Context, req contracts.SuspendUserRequest) error {
+	return s.observe(ctx, "suspend_user", func(ctx context.Context) error {
+		return s.suspendUser(ctx, req)
+	})
+}
+
+func (s *IdentityService) suspendUser(ctx context.Context, req contracts.SuspendUserRequest) error {
 	u, err := s.repo.GetUserByID(ctx, req.TenantID, req.UserID)
 	if err != nil || u == nil {
 		return errors.NewNotFoundError("user not found")
 	}
-	if err := machines.TransitionUserState(u.Status, contracts.UserStatusSuspended); err != nil {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanUserTransition, instrument.D2, func(context.Context) error {
+		return machines.TransitionUserState(u.Status, contracts.UserStatusSuspended)
+	}); err != nil {
 		return err
 	}
 	u.Status = contracts.UserStatusSuspended
@@ -452,33 +512,46 @@ func (s *IdentityService) SuspendUser(ctx context.Context, req contracts.Suspend
 
 func (s *IdentityService) revokeSignalSession(ctx context.Context, tenantID string, sig contracts.SignalEvent, markerIssued, now time.Time) error {
 	exp := now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
-	_ = s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
+	// Every step runs and any failure is returned, so the sender redelivers the signal (all steps are idempotent).
+	markerErr := s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
 		TenantID: tenantID, MarkerKey: "sid:" + sig.SessionID, Issuer: sig.Issuer,
 		Subject: sig.Subject, SessionID: sig.SessionID, Reason: sig.Source,
 		IssuedAt: markerIssued, ExpiresAt: exp,
 	})
+	sessionErr := s.repo.RevokeSession(ctx, tenantID, sig.SessionID, sig.Source, now)
+	var grantErr error
 	if s.revoker != nil {
-		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, sig.Subject, sig.SessionID, sig.Source)
+		grantErr = s.revokeGrants(ctx, tenantID, sig.Subject, sig.SessionID, sig.Source)
+	}
+	if err := stderrors.Join(markerErr, sessionErr, grantErr); err != nil {
+		return err
 	}
 	s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: sig.Source, evType: "session.revoked_with_pam_and_streams", target: sig.SessionID, detail: sig.EventType})
-	return s.repo.RevokeSession(ctx, tenantID, sig.SessionID, sig.Source, now)
+	return nil
 }
 
 func (s *IdentityService) revokeSignalSubject(ctx context.Context, tenantID string, sig contracts.SignalEvent, markerIssued, now time.Time) error {
 	exp := now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
+	var markerErr, grantErr error
 	if sig.Subject != "" {
-		_ = s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
+		markerErr = s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
 			TenantID: tenantID, MarkerKey: "sub:" + sig.Issuer + "|" + sig.Subject, Issuer: sig.Issuer,
 			Subject: sig.Subject, Reason: sig.Source, IssuedAt: markerIssued, ExpiresAt: exp,
 		})
-		if s.revoker != nil {
-			_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, sig.Subject, "", sig.Source)
-		}
-		s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: sig.Source, evType: "session.revoked_with_pam_and_streams", target: sig.Subject, detail: sig.EventType})
 	}
-	return s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
+	sessionErr := s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
 		TenantID: tenantID, Issuer: sig.Issuer, Subject: sig.Subject, Reason: sig.Source, RevokedAt: now,
 	})
+	if sig.Subject != "" && s.revoker != nil {
+		grantErr = s.revokeGrants(ctx, tenantID, sig.Subject, "", sig.Source)
+	}
+	if err := stderrors.Join(markerErr, sessionErr, grantErr); err != nil {
+		return err
+	}
+	if sig.Subject != "" {
+		s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: sig.Source, evType: "session.revoked_with_pam_and_streams", target: sig.Subject, detail: sig.EventType})
+	}
+	return nil
 }
 
 type securitySignalJWTClaims struct {
@@ -557,6 +630,12 @@ func signalClaimsToEvent(claims *securitySignalJWTClaims, alg string, source str
 }
 
 func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID string, sig contracts.SignalEvent) error {
+	return s.observe(ctx, "ingest_security_signal", func(ctx context.Context) error {
+		return s.ingestSecuritySignal(ctx, tenantID, sig)
+	})
+}
+
+func (s *IdentityService) ingestSecuritySignal(ctx context.Context, tenantID string, sig contracts.SignalEvent) error {
 	rawToken := extractSignalRawToken(sig)
 	if rawToken == "" {
 		return errors.NewUnauthorizedError("ID-14 violation: signed security signal token required")
@@ -574,7 +653,9 @@ func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID str
 		return err
 	}
 	now := s.currentTime().UTC()
-	if err := rules.ValidateLogoutSignalClaims(verified, *issuer, 5*time.Minute, now); err != nil {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesLogoutSignal, instrument.D2, func(context.Context) error {
+		return rules.ValidateLogoutSignalClaims(verified, *issuer, 5*time.Minute, now)
+	}); err != nil {
 		return err
 	}
 	if verified.SessionID != "" {
@@ -593,7 +674,7 @@ func (s *IdentityService) revokeAccess(ctx context.Context, tenantID, issuer, su
 	if s.revoker == nil {
 		return nil
 	}
-	return s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, subject, "", reason)
+	return s.revokeGrants(ctx, tenantID, subject, "", reason)
 }
 
 func (s *IdentityService) updateExistingSCIMUser(ctx context.Context, existing *contracts.IdentityUser, incoming contracts.IdentityUser, desiredRoles []string) (contracts.IdentityUser, error) {
@@ -613,6 +694,12 @@ func (s *IdentityService) updateExistingSCIMUser(ctx context.Context, existing *
 }
 
 func (s *IdentityService) SCIMSyncUser(ctx context.Context, u contracts.IdentityUser) (contracts.IdentityUser, error) {
+	return observed(ctx, "scim_sync_user", func(ctx context.Context) (contracts.IdentityUser, error) {
+		return s.scimSyncUser(ctx, u)
+	})
+}
+
+func (s *IdentityService) scimSyncUser(ctx context.Context, u contracts.IdentityUser) (contracts.IdentityUser, error) {
 	if u.TenantID == "" || u.Issuer == "" || u.Subject == "" {
 		return contracts.IdentityUser{}, errors.NewValidationError("ID-02 violation: tenantId, issuer, and subject required")
 	}
@@ -687,7 +774,13 @@ func (s *IdentityService) TriggerReconciliation(ctx context.Context, tenantID st
 }
 
 func (s *IdentityService) CreateGroupMapping(ctx context.Context, mp contracts.GroupRoleMapping) (contracts.GroupRoleMapping, error) {
-	if err := rules.ValidateGroupMappingRule(mp); err != nil {
+	return observed(ctx, "create_group_mapping", func(ctx context.Context) (contracts.GroupRoleMapping, error) {
+		return s.createGroupMapping(ctx, mp)
+	})
+}
+
+func (s *IdentityService) createGroupMapping(ctx context.Context, mp contracts.GroupRoleMapping) (contracts.GroupRoleMapping, error) {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesGroupMapping, instrument.D2, func(context.Context) error { return rules.ValidateGroupMappingRule(mp) }); err != nil {
 		return contracts.GroupRoleMapping{}, err
 	}
 	mp.ID = newID("map")
@@ -697,6 +790,12 @@ func (s *IdentityService) CreateGroupMapping(ctx context.Context, mp contracts.G
 }
 
 func (s *IdentityService) ApproveGroupMapping(ctx context.Context, tenantID, id, approver string, expectedVersion int64) (contracts.GroupRoleMapping, error) {
+	return observed(ctx, "approve_group_mapping", func(ctx context.Context) (contracts.GroupRoleMapping, error) {
+		return s.approveGroupMapping(ctx, tenantID, id, approver, expectedVersion)
+	})
+}
+
+func (s *IdentityService) approveGroupMapping(ctx context.Context, tenantID, id, approver string, expectedVersion int64) (contracts.GroupRoleMapping, error) {
 	mp, err := s.repo.GetGroupMapping(ctx, tenantID, id)
 	if err != nil || mp == nil {
 		return contracts.GroupRoleMapping{}, errors.NewNotFoundError("group mapping not found")
@@ -751,7 +850,13 @@ func (s *IdentityService) resolveCITrustRepoID(ctx context.Context, repositoryID
 }
 
 func (s *IdentityService) RegisterCITrust(ctx context.Context, trust contracts.CITrustPolicy) (contracts.CITrustPolicy, error) {
-	if err := rules.ValidateCITrustRule(trust, ""); err != nil {
+	return observed(ctx, "register_ci_trust", func(ctx context.Context) (contracts.CITrustPolicy, error) {
+		return s.registerCITrust(ctx, trust)
+	})
+}
+
+func (s *IdentityService) registerCITrust(ctx context.Context, trust contracts.CITrustPolicy) (contracts.CITrustPolicy, error) {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesCITrust, instrument.D2, func(context.Context) error { return rules.ValidateCITrustRule(trust, "") }); err != nil {
 		return contracts.CITrustPolicy{}, err
 	}
 	if trust.ResolvedRepoID == "" {
@@ -773,6 +878,12 @@ func (s *IdentityService) RegisterCITrust(ctx context.Context, trust contracts.C
 }
 
 func (s *IdentityService) ApproveCITrust(ctx context.Context, tenantID, id, approver string, expectedVersion int64) (contracts.CITrustPolicy, error) {
+	return observed(ctx, "approve_ci_trust", func(ctx context.Context) (contracts.CITrustPolicy, error) {
+		return s.approveCITrust(ctx, tenantID, id, approver, expectedVersion)
+	})
+}
+
+func (s *IdentityService) approveCITrust(ctx context.Context, tenantID, id, approver string, expectedVersion int64) (contracts.CITrustPolicy, error) {
 	t, err := s.repo.GetCITrust(ctx, tenantID, id)
 	if err != nil || t == nil {
 		return contracts.CITrustPolicy{}, errors.NewNotFoundError("ci-trust not found")
@@ -798,6 +909,12 @@ func (s *IdentityService) ApproveCITrust(ctx context.Context, tenantID, id, appr
 }
 
 func (s *IdentityService) RegisterWorkloadIdentity(ctx context.Context, b contracts.WorkloadIdentityBinding) (contracts.WorkloadIdentityBinding, error) {
+	return observed(ctx, "register_workload_identity", func(ctx context.Context) (contracts.WorkloadIdentityBinding, error) {
+		return s.registerWorkloadIdentity(ctx, b)
+	})
+}
+
+func (s *IdentityService) registerWorkloadIdentity(ctx context.Context, b contracts.WorkloadIdentityBinding) (contracts.WorkloadIdentityBinding, error) {
 	if b.TenantID == "" || b.AppName == "" || b.EnvUID == "" || b.K8sSA == "" {
 		return contracts.WorkloadIdentityBinding{}, errors.NewValidationError("tenantId, appName, envUid, and k8sSa are required")
 	}
@@ -807,6 +924,12 @@ func (s *IdentityService) RegisterWorkloadIdentity(ctx context.Context, b contra
 }
 
 func (s *IdentityService) ResolveWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (*contracts.WorkloadIdentityBinding, error) {
+	return observed(ctx, "resolve_workload_identity", func(ctx context.Context) (*contracts.WorkloadIdentityBinding, error) {
+		return s.resolveWorkloadIdentity(ctx, tenantID, appName, envUID)
+	})
+}
+
+func (s *IdentityService) resolveWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (*contracts.WorkloadIdentityBinding, error) {
 	return s.repo.ResolveWorkloadIdentity(ctx, tenantID, appName, envUID)
 }
 
@@ -829,6 +952,12 @@ func (s *IdentityService) isActiveDelegatingSubject(ctx context.Context, tenantI
 }
 
 func (s *IdentityService) ExchangeToken(ctx context.Context, req contracts.TokenExchangeRequest) (contracts.TokenExchangeResult, error) {
+	return observed(ctx, "exchange_token", func(ctx context.Context) (contracts.TokenExchangeResult, error) {
+		return s.exchangeToken(ctx, req)
+	})
+}
+
+func (s *IdentityService) exchangeToken(ctx context.Context, req contracts.TokenExchangeRequest) (contracts.TokenExchangeResult, error) {
 	if req.SessionID != "" {
 		sess, err := s.repo.GetSession(ctx, req.TenantID, req.SessionID)
 		if err != nil || sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
@@ -860,6 +989,12 @@ func (s *IdentityService) ExchangeToken(ctx context.Context, req contracts.Token
 }
 
 func (s *IdentityService) RecordMFAStepUp(ctx context.Context, tenantID, sessionID string, amr []string) error {
+	return s.observe(ctx, "record_mfa_step_up", func(ctx context.Context) error {
+		return s.recordMFAStepUp(ctx, tenantID, sessionID, amr)
+	})
+}
+
+func (s *IdentityService) recordMFAStepUp(ctx context.Context, tenantID, sessionID string, amr []string) error {
 	if !rules.IsPhishingResistantMFA(amr) {
 		return errors.NewForbiddenError("ID-12 violation: phishing-resistant factor (fido2/webauthn/hwk) required")
 	}
@@ -897,7 +1032,7 @@ func (s *IdentityService) verifyOrchestratorCITrust(ctx context.Context, req con
 	if trust == nil {
 		return false, "ID-10 violation: unapproved or missing CI trust for repository " + req.RepositoryID, nil
 	}
-	if rErr := rules.ValidateCITrustRule(*trust, req.Ref); rErr != nil {
+	if rErr := instrument.SpanWithDepth(ctx, contracts.SpanRulesCITrust, instrument.D2, func(context.Context) error { return rules.ValidateCITrustRule(*trust, req.Ref) }); rErr != nil {
 		return false, rErr.Error(), nil
 	}
 	return true, "", nil
@@ -918,7 +1053,15 @@ func (s *IdentityService) verifyOrchestratorAgent(ctx context.Context, req contr
 	return true, "", nil
 }
 
-func (s *IdentityService) VerifyCallerForOrchestrator(ctx context.Context, req contracts.CallerVerificationRequest) (bool, string, error) {
+func (s *IdentityService) VerifyCallerForOrchestrator(ctx context.Context, req contracts.CallerVerificationRequest) (allowed bool, reason string, err error) {
+	err = s.observe(ctx, "verify_caller_for_orchestrator", func(ctx context.Context) (opErr error) {
+		allowed, reason, opErr = s.verifyCallerForOrchestrator(ctx, req)
+		return opErr
+	})
+	return allowed, reason, err
+}
+
+func (s *IdentityService) verifyCallerForOrchestrator(ctx context.Context, req contracts.CallerVerificationRequest) (bool, string, error) {
 	if req.SessionID != "" {
 		return s.verifyOrchestratorSession(ctx, req)
 	}
@@ -936,6 +1079,12 @@ func (s *IdentityService) VerifyCallerForOrchestrator(ctx context.Context, req c
 }
 
 func (s *IdentityService) ActivateBreakglass(ctx context.Context, tenantID, holderOne, holderTwo, reason string) error {
+	return s.observe(ctx, "activate_breakglass", func(ctx context.Context) error {
+		return s.activateBreakglass(ctx, tenantID, holderOne, holderTwo, reason)
+	})
+}
+
+func (s *IdentityService) activateBreakglass(ctx context.Context, tenantID, holderOne, holderTwo, reason string) error {
 	if holderOne == "" || holderTwo == "" || holderOne == holderTwo {
 		return errors.NewForbiddenError("D-ID-BREAKGLASS violation: two distinct hardware-key holders required")
 	}
@@ -943,10 +1092,22 @@ func (s *IdentityService) ActivateBreakglass(ctx context.Context, tenantID, hold
 }
 
 func (s *IdentityService) ListAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error) {
+	return observed(ctx, "list_audit_events", func(ctx context.Context) ([]contracts.IdentityAuditEvent, error) {
+		return s.listAuditEvents(ctx, tenantID)
+	})
+}
+
+func (s *IdentityService) listAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error) {
 	return s.repo.ListAuditEvents(ctx, tenantID)
 }
 
 func (s *IdentityService) ListAuditEventsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityAuditEvent, error) {
+	return observed(ctx, "list_audit_events_page", func(ctx context.Context) ([]contracts.IdentityAuditEvent, error) {
+		return s.listAuditEventsPage(ctx, tenantID, cursor, limit)
+	})
+}
+
+func (s *IdentityService) listAuditEventsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityAuditEvent, error) {
 	if p, ok := s.repo.(pagedIdentityRepo); ok {
 		return p.ListAuditEventsPage(ctx, tenantID, cursor, limit)
 	}
@@ -954,14 +1115,32 @@ func (s *IdentityService) ListAuditEventsPage(ctx context.Context, tenantID, cur
 }
 
 func (s *IdentityService) GetSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, error) {
+	return observed(ctx, "get_session", func(ctx context.Context) (*contracts.IdentitySession, error) {
+		return s.getSession(ctx, tenantID, sessionID)
+	})
+}
+
+func (s *IdentityService) getSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, error) {
 	return s.repo.GetSession(ctx, tenantID, sessionID)
 }
 
 func (s *IdentityService) ListUserSessions(ctx context.Context, tenantID, userID string) ([]contracts.IdentitySession, error) {
+	return observed(ctx, "list_user_sessions", func(ctx context.Context) ([]contracts.IdentitySession, error) {
+		return s.listUserSessions(ctx, tenantID, userID)
+	})
+}
+
+func (s *IdentityService) listUserSessions(ctx context.Context, tenantID, userID string) ([]contracts.IdentitySession, error) {
 	return s.repo.ListUserSessions(ctx, tenantID, userID)
 }
 
 func (s *IdentityService) ListUserSessionsPage(ctx context.Context, tenantID, userID, cursor string, limit int) ([]contracts.IdentitySession, error) {
+	return observed(ctx, "list_user_sessions_page", func(ctx context.Context) ([]contracts.IdentitySession, error) {
+		return s.listUserSessionsPage(ctx, tenantID, userID, cursor, limit)
+	})
+}
+
+func (s *IdentityService) listUserSessionsPage(ctx context.Context, tenantID, userID, cursor string, limit int) ([]contracts.IdentitySession, error) {
 	if p, ok := s.repo.(pagedIdentityRepo); ok {
 		return p.ListUserSessionsPage(ctx, tenantID, userID, cursor, limit)
 	}
@@ -969,24 +1148,48 @@ func (s *IdentityService) ListUserSessionsPage(ctx context.Context, tenantID, us
 }
 
 func (s *IdentityService) RevokeSession(ctx context.Context, tenantID, sessionID, reason string) error {
+	return s.observe(ctx, "revoke_session", func(ctx context.Context) error {
+		return s.revokeSession(ctx, tenantID, sessionID, reason)
+	})
+}
+
+func (s *IdentityService) revokeSession(ctx context.Context, tenantID, sessionID, reason string) error {
 	if err := s.repo.RevokeSession(ctx, tenantID, sessionID, reason, s.currentTime().UTC()); err != nil {
 		return err
 	}
 	if s.revoker == nil {
 		return nil
 	}
-	return s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, "", sessionID, reason)
+	return s.revokeGrants(ctx, tenantID, "", sessionID, reason)
 }
 
 func (s *IdentityService) GetUserByID(ctx context.Context, tenantID, userID string) (*contracts.IdentityUser, error) {
+	return observed(ctx, "get_user_by_id", func(ctx context.Context) (*contracts.IdentityUser, error) {
+		return s.getUserByID(ctx, tenantID, userID)
+	})
+}
+
+func (s *IdentityService) getUserByID(ctx context.Context, tenantID, userID string) (*contracts.IdentityUser, error) {
 	return s.repo.GetUserByID(ctx, tenantID, userID)
 }
 
 func (s *IdentityService) ListGroupMappings(ctx context.Context, tenantID string) ([]contracts.GroupRoleMapping, error) {
+	return observed(ctx, "list_group_mappings", func(ctx context.Context) ([]contracts.GroupRoleMapping, error) {
+		return s.listGroupMappings(ctx, tenantID)
+	})
+}
+
+func (s *IdentityService) listGroupMappings(ctx context.Context, tenantID string) ([]contracts.GroupRoleMapping, error) {
 	return s.repo.ListGroupMappings(ctx, tenantID)
 }
 
 func (s *IdentityService) ListGroupMappingsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.GroupRoleMapping, error) {
+	return observed(ctx, "list_group_mappings_page", func(ctx context.Context) ([]contracts.GroupRoleMapping, error) {
+		return s.listGroupMappingsPage(ctx, tenantID, cursor, limit)
+	})
+}
+
+func (s *IdentityService) listGroupMappingsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.GroupRoleMapping, error) {
 	if p, ok := s.repo.(pagedIdentityRepo); ok {
 		return p.ListGroupMappingsPage(ctx, tenantID, cursor, limit)
 	}
@@ -994,10 +1197,22 @@ func (s *IdentityService) ListGroupMappingsPage(ctx context.Context, tenantID, c
 }
 
 func (s *IdentityService) GetCITrust(ctx context.Context, tenantID, id string) (*contracts.CITrustPolicy, error) {
+	return observed(ctx, "get_ci_trust", func(ctx context.Context) (*contracts.CITrustPolicy, error) {
+		return s.getCITrust(ctx, tenantID, id)
+	})
+}
+
+func (s *IdentityService) getCITrust(ctx context.Context, tenantID, id string) (*contracts.CITrustPolicy, error) {
 	return s.repo.GetCITrust(ctx, tenantID, id)
 }
 
 func (s *IdentityService) RevokeGroupMapping(ctx context.Context, tenantID, id, actor string, expectedVersion int64) error {
+	return s.observe(ctx, "revoke_group_mapping", func(ctx context.Context) error {
+		return s.revokeGroupMapping(ctx, tenantID, id, actor, expectedVersion)
+	})
+}
+
+func (s *IdentityService) revokeGroupMapping(ctx context.Context, tenantID, id, actor string, expectedVersion int64) error {
 	mp, err := s.repo.GetGroupMapping(ctx, tenantID, id)
 	if err != nil || mp == nil {
 		return errors.NewNotFoundError("group mapping not found")
@@ -1015,6 +1230,12 @@ func (s *IdentityService) RevokeGroupMapping(ctx context.Context, tenantID, id, 
 }
 
 func (s *IdentityService) RevokeCITrust(ctx context.Context, tenantID, id, actor string, expectedVersion int64) error {
+	return s.observe(ctx, "revoke_ci_trust", func(ctx context.Context) error {
+		return s.revokeCITrust(ctx, tenantID, id, actor, expectedVersion)
+	})
+}
+
+func (s *IdentityService) revokeCITrust(ctx context.Context, tenantID, id, actor string, expectedVersion int64) error {
 	t, err := s.repo.GetCITrust(ctx, tenantID, id)
 	if err != nil || t == nil {
 		return errors.NewNotFoundError("ci-trust not found")
@@ -1032,6 +1253,12 @@ func (s *IdentityService) RevokeCITrust(ctx context.Context, tenantID, id, actor
 }
 
 func (s *IdentityService) RefreshSession(ctx context.Context, tenantID, sessionID string) (contracts.IdentitySession, error) {
+	return observed(ctx, "refresh_session", func(ctx context.Context) (contracts.IdentitySession, error) {
+		return s.refreshSession(ctx, tenantID, sessionID)
+	})
+}
+
+func (s *IdentityService) refreshSession(ctx context.Context, tenantID, sessionID string) (contracts.IdentitySession, error) {
 	sess, err := s.repo.GetSession(ctx, tenantID, sessionID)
 	if err != nil || sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
 		return contracts.IdentitySession{}, errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
@@ -1045,6 +1272,12 @@ func (s *IdentityService) RefreshSession(ctx context.Context, tenantID, sessionI
 }
 
 func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantID, issuerURL, redirectURI, codeVerifier string) (contracts.OIDCAuthorizeResult, error) {
+	return observed(ctx, "build_oidc_authorize_payload", func(ctx context.Context) (contracts.OIDCAuthorizeResult, error) {
+		return s.buildOIDCAuthorizePayload(ctx, tenantID, issuerURL, redirectURI, codeVerifier)
+	})
+}
+
+func (s *IdentityService) buildOIDCAuthorizePayload(ctx context.Context, tenantID, issuerURL, redirectURI, codeVerifier string) (contracts.OIDCAuthorizeResult, error) {
 	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, issuerURL)
 	if err != nil || issuer == nil {
 		if err != nil {
@@ -1071,10 +1304,22 @@ func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantI
 }
 
 func (s *IdentityService) ListActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error) {
+	return observed(ctx, "list_active_users", func(ctx context.Context) ([]contracts.IdentityUser, error) {
+		return s.listActiveUsers(ctx, tenantID)
+	})
+}
+
+func (s *IdentityService) listActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error) {
 	return s.repo.ListActiveUsers(ctx, tenantID)
 }
 
 func (s *IdentityService) ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	return observed(ctx, "list_active_users_page", func(ctx context.Context) ([]contracts.IdentityUser, error) {
+		return s.listActiveUsersPage(ctx, tenantID, cursor, limit)
+	})
+}
+
+func (s *IdentityService) listActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
 	if p, ok := s.repo.(pagedIdentityRepo); ok {
 		return p.ListActiveUsersPage(ctx, tenantID, cursor, limit)
 	}
@@ -1082,6 +1327,12 @@ func (s *IdentityService) ListActiveUsersPage(ctx context.Context, tenantID, cur
 }
 
 func (s *IdentityService) SyncSCIMGroup(ctx context.Context, tenantID, groupID, displayName string) (contracts.GroupRoleMapping, error) {
+	return observed(ctx, "sync_scim_group", func(ctx context.Context) (contracts.GroupRoleMapping, error) {
+		return s.syncSCIMGroup(ctx, tenantID, groupID, displayName)
+	})
+}
+
+func (s *IdentityService) syncSCIMGroup(ctx context.Context, tenantID, groupID, displayName string) (contracts.GroupRoleMapping, error) {
 	if tenantID == "" || groupID == "" {
 		return contracts.GroupRoleMapping{}, errors.NewValidationError("tenantId and groupId are required")
 	}

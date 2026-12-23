@@ -18,6 +18,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
@@ -100,7 +102,7 @@ func (l *RunnerLifecycle) sweepOnce(ctx context.Context) {
 func (l *RunnerLifecycle) guarded(ctx context.Context, name string, fn func(context.Context) error) {
 	tick, cancel := context.WithTimeout(ctx, l.step)
 	defer cancel()
-	if err := fn(tick); err != nil {
+	if err := instrument.LinkedRootSpan(tick, contracts.SpanRunnerRun, nil, fn, attribute.String(contracts.AttrStepName, name)); err != nil {
 		observability.GetLogger().Warn(tick, "infrastructure-as-code runner tick failed", observability.String("tick", name), observability.String("error", err.Error()))
 	}
 }

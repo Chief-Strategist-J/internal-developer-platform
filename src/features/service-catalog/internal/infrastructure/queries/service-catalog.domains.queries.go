@@ -12,8 +12,8 @@ package queries
 const (
 	InsertDomainOutbox = `
 		INSERT INTO service_catalog.outbox (
-			id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload
-		) VALUES ($1::uuid, $2, $3, $4, 1, $5, 'v1', $6::jsonb)`
+			id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers
+		) VALUES ($1::uuid, $2, $3, $4, 1, $5, 'v1', $6::jsonb, $7::jsonb)`
 
 	InsertDomainAsyncOp = `
 		INSERT INTO service_catalog.async_operations (

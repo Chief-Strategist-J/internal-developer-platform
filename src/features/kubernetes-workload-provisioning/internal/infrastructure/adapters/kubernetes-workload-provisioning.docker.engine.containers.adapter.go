@@ -106,12 +106,13 @@ func decodeEventStream(r io.Reader, limit int) ([]contracts.DockerEvent, bool, e
 }
 
 func (a *DockerEngineAdapter) Events(ctx context.Context, t contracts.DockerTarget, q contracts.DockerEventQuery) ([]contracts.DockerEvent, bool, error) {
-	resp, err := a.send(ctx, engineRequest{target: t, method: http.MethodGet, path: "/events", query: buildEventsQuery(q)})
-	if err != nil {
-		return nil, false, mapEngineError(err)
-	}
-	defer resp.Body.Close()
-	return decodeEventStream(io.LimitReader(resp.Body, a.params.MaxResponseBytes), q.Limit)
+	var events []contracts.DockerEvent
+	var more bool
+	err := a.stream(ctx, engineRequest{target: t, method: http.MethodGet, path: "/events", query: buildEventsQuery(q)}, func(body io.Reader) (rerr error) {
+		events, more, rerr = decodeEventStream(io.LimitReader(body, a.params.MaxResponseBytes), q.Limit)
+		return rerr
+	})
+	return events, more, err
 }
 
 func mapEngineEvent(ev engineEvent) (contracts.DockerEvent, bool) {
@@ -434,14 +435,15 @@ func (a *DockerEngineAdapter) ContainerLogs(ctx context.Context, t contracts.Doc
 	if q.Since != nil {
 		params.Set("since", strconv.FormatInt(q.Since.Unix(), 10))
 	}
-	resp, err := a.send(ctx, engineRequest{target: t, method: http.MethodGet, path: idPath("containers", id) + "/logs", query: params})
-	if err != nil {
-		return nil, false, mapEngineError(err)
-	}
-	defer resp.Body.Close()
-	lr := &io.LimitedReader{R: resp.Body, N: a.params.MaxResponseBytes}
-	lines, perr := parseLogStream(lr, insp.Config.Tty, strings.TrimPrefix(insp.Name, "/"), a.params.MaxResponseBytes)
-	return lines, lr.N <= 0, perr
+	var lines []contracts.LogLine
+	var truncated bool
+	err = a.stream(ctx, engineRequest{target: t, method: http.MethodGet, path: idPath("containers", id) + "/logs", query: params}, func(body io.Reader) (rerr error) {
+		lr := &io.LimitedReader{R: body, N: a.params.MaxResponseBytes}
+		lines, rerr = parseLogStream(lr, insp.Config.Tty, strings.TrimPrefix(insp.Name, "/"), a.params.MaxResponseBytes)
+		truncated = lr.N <= 0
+		return rerr
+	})
+	return lines, truncated, err
 }
 
 const (

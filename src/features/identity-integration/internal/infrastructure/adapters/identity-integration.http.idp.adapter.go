@@ -138,6 +138,7 @@ func buildAdapterHTTPRequest(ctx context.Context, a *HTTPIdentityClientsAdapter,
 	if a.bearerToken != "" {
 		httpReq.Header.Set("Authorization", "Bearer "+a.bearerToken)
 	}
+	instrument.InjectHTTPHeaders(ctx, httpReq.Header)
 	return httpReq, nil
 }
 

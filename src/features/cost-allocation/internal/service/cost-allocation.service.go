@@ -29,6 +29,7 @@ import (
 	"internal-developer-platform/src/features/cost-allocation/internal/domain/rules"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 
@@ -152,14 +153,18 @@ type pagedCostRepo interface {
 }
 
 func (s *CostAllocationService) ListPublishedLines(ctx context.Context, tenantID string) ([]contracts.StatementLine, error) {
-	return s.repo.ListPublishedLines(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_published_lines", func(ctx context.Context) ([]contracts.StatementLine, error) {
+		return s.repo.ListPublishedLines(ctx, tenantID)
+	})
 }
 
 func (s *CostAllocationService) ListPublishedLinesPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.StatementLine, error) {
-	if p, ok := s.repo.(pagedCostRepo); ok {
-		return p.ListPublishedLinesPage(ctx, tenantID, cursor, limit)
-	}
-	return s.repo.ListPublishedLines(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_published_lines_page", func(ctx context.Context) ([]contracts.StatementLine, error) {
+		if p, ok := s.repo.(pagedCostRepo); ok {
+			return p.ListPublishedLinesPage(ctx, tenantID, cursor, limit)
+		}
+		return s.repo.ListPublishedLines(ctx, tenantID)
+	})
 }
 
 func (s *CostAllocationService) GetRun(ctx context.Context, runID string) (contracts.Run, error) {

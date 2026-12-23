@@ -182,10 +182,11 @@ func insertOutboxTx(ctx context.Context, tx *sql.Tx, row imageOutboxRow) error {
 	if err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
-	if _, err := tx.ExecContext(ctx, queries.InsertImageSecurityOutbox, row.tenantID, generatePublicID("iout"), row.aggType, row.aggID, row.eventType, string(raw)); err != nil {
+	id := generatePublicID("iout")
+	return instrument.SpanWithDepth(ctx, "image-security.outbox.append", instrument.D3, func(ctx context.Context) error {
+		_, err := tx.ExecContext(ctx, queries.InsertImageSecurityOutbox, row.tenantID, id, row.aggType, row.aggID, row.eventType, string(raw))
 		return mapPGError(err)
-	}
-	return nil
+	}, attribute.String("event.type", row.eventType), attribute.String("event.id", id))
 }
 
 func (a *PostgresRepositoryAdapter) GetLatestScanByDigest(ctx context.Context, tenantID string, imageDigest string) (*contracts.StoredScanRecord, error) {
@@ -349,74 +350,82 @@ func countQueryRows(ctx context.Context, tx *sql.Tx, query string, args ...strin
 }
 
 func (a *PostgresRepositoryAdapter) SaveVEXStatement(ctx context.Context, tenantID string, stmt contracts.VEXStatement) error {
-	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, tenantID); err != nil {
-			return mapPGError(err)
-		}
-		vexID := generatePublicID("vex")
-		if _, err := tx.ExecContext(ctx, queries.InsertVEXStatement,
-			vexID, stmt.VEXID, tenantID, stmt.TargetDigest, stmt.CVEID, stmt.Status, stmt.Justification, stmt.ApprovedBy, stmt.ExpiresAt,
-		); err != nil {
-			return mapPGError(err)
-		}
-		return insertOutboxTx(ctx, tx, imageOutboxRow{
-			tenantID: tenantID, aggType: "vex_statement", aggID: vexID, eventType: "image-security.vex.recorded.v1",
-			payload: map[string]any{"vexId": stmt.VEXID, "imageDigest": stmt.TargetDigest, "cveId": stmt.CVEID, "status": stmt.Status},
+	return instrument.ClientSpan(ctx, "db.insert vex_statements", func(ctx context.Context) error {
+		return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, tenantID); err != nil {
+				return mapPGError(err)
+			}
+			vexID := generatePublicID("vex")
+			if _, err := tx.ExecContext(ctx, queries.InsertVEXStatement,
+				vexID, stmt.VEXID, tenantID, stmt.TargetDigest, stmt.CVEID, stmt.Status, stmt.Justification, stmt.ApprovedBy, stmt.ExpiresAt,
+			); err != nil {
+				return mapPGError(err)
+			}
+			return insertOutboxTx(ctx, tx, imageOutboxRow{
+				tenantID: tenantID, aggType: "vex_statement", aggID: vexID, eventType: "image-security.vex.recorded.v1",
+				payload: map[string]any{"vexId": stmt.VEXID, "imageDigest": stmt.TargetDigest, "cveId": stmt.CVEID, "status": stmt.Status},
+			})
 		})
-	})
+	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", tenantID))
 }
 
 func (a *PostgresRepositoryAdapter) ListActiveVEXByDigest(ctx context.Context, tenantID string, imageDigest string) ([]contracts.VEXStatement, error) {
 	var out []contracts.VEXStatement
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListActiveVEXByDigest, tenantID, imageDigest)
-		if qErr != nil {
-			return mapPGError(qErr)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var st contracts.VEXStatement
-			if sErr := rows.Scan(&st.VEXID, &st.CVEID, &st.TargetDigest, &st.Status, &st.Justification, &st.ApprovedBy, &st.ExpiresAt); sErr != nil {
-				return mapPGError(sErr)
+	err := instrument.ClientSpan(ctx, "db.select vex_statements", func(ctx context.Context) error {
+		return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			rows, qErr := tx.QueryContext(ctx, queries.ListActiveVEXByDigest, tenantID, imageDigest)
+			if qErr != nil {
+				return mapPGError(qErr)
 			}
-			out = append(out, st)
-		}
-		return mapPGError(rows.Err())
-	})
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var st contracts.VEXStatement
+				if sErr := rows.Scan(&st.VEXID, &st.CVEID, &st.TargetDigest, &st.Status, &st.Justification, &st.ApprovedBy, &st.ExpiresAt); sErr != nil {
+					return mapPGError(sErr)
+				}
+				out = append(out, st)
+			}
+			return mapPGError(rows.Err())
+		})
+	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", tenantID))
 	return out, err
 }
 
 func (a *PostgresRepositoryAdapter) QuarantineDigest(ctx context.Context, req contracts.QuarantineRequest) error {
-	return a.withTenantTx(ctx, req.TenantID, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, req.TenantID); err != nil {
-			return mapPGError(err)
-		}
-		qID := generatePublicID("quar")
-		if _, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
-			qID, generatePublicID("iquar"), req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy,
-		); err != nil {
-			return mapPGError(err)
-		}
-		return insertOutboxTx(ctx, tx, imageOutboxRow{
-			tenantID: req.TenantID, aggType: "digest_quarantine", aggID: qID, eventType: "image-security.digest.quarantined.v1",
-			payload: map[string]any{"imageDigest": req.ImageDigest, "playbookRef": req.PlaybookRef, "revokedBy": req.RevokedBy},
+	return instrument.ClientSpan(ctx, "db.insert digest_quarantines", func(ctx context.Context) error {
+		return a.withTenantTx(ctx, req.TenantID, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, req.TenantID); err != nil {
+				return mapPGError(err)
+			}
+			qID := generatePublicID("quar")
+			if _, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
+				qID, generatePublicID("iquar"), req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy,
+			); err != nil {
+				return mapPGError(err)
+			}
+			return insertOutboxTx(ctx, tx, imageOutboxRow{
+				tenantID: req.TenantID, aggType: "digest_quarantine", aggID: qID, eventType: "image-security.digest.quarantined.v1",
+				payload: map[string]any{"imageDigest": req.ImageDigest, "playbookRef": req.PlaybookRef, "revokedBy": req.RevokedBy},
+			})
 		})
-	})
+	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", req.TenantID))
 }
 
 func (a *PostgresRepositoryAdapter) IsDigestQuarantined(ctx context.Context, tenantID, imageDigest string) (bool, string, error) {
 	var reason string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		qErr := tx.QueryRowContext(ctx, queries.IsDigestQuarantined, tenantID, imageDigest).Scan(&reason)
-		if qErr == sql.ErrNoRows {
+	err := instrument.ClientSpan(ctx, "db.select digest_quarantines", func(ctx context.Context) error {
+		return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			qErr := tx.QueryRowContext(ctx, queries.IsDigestQuarantined, tenantID, imageDigest).Scan(&reason)
+			if qErr == sql.ErrNoRows {
+				return nil
+			}
+			if qErr != nil {
+				return mapPGError(qErr)
+			}
+			found = true
 			return nil
-		}
-		if qErr != nil {
-			return mapPGError(qErr)
-		}
-		found = true
-		return nil
-	})
+		})
+	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", tenantID))
 	return found, reason, err
 }

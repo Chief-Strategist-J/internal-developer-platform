@@ -14,6 +14,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -61,18 +63,27 @@ func (l *EventConsumerLifecycle) Stop(ctx context.Context) error {
 func (l *EventConsumerLifecycle) run(ctx context.Context) {
 	defer close(l.done)
 	for {
-		stop, err := l.source.Subscribe(ctx, l.handle)
+		stop, err := l.subscribe(ctx)
 		if err == nil {
 			l.ready.Store(true)
 			<-ctx.Done()
 			stop()
 			return
 		}
-		instrument.Log(ctx, observability.LogLevelError, "audit event subscription failed", observability.String("error", err.Error()))
 		select {
 		case <-ctx.Done():
 			return
 		case <-time.After(contracts.SubscribeRetryInterval):
 		}
 	}
+}
+
+func (l *EventConsumerLifecycle) subscribe(ctx context.Context) (stop func(), err error) {
+	err = instrument.LinkedRootSpan(ctx, contracts.SpanConsumerRun, nil, func(spanCtx context.Context) (subErr error) {
+		if stop, subErr = l.source.Subscribe(ctx, l.handle); subErr != nil {
+			instrument.Log(spanCtx, observability.LogLevelError, "audit event subscription failed", observability.String("error", subErr.Error()))
+		}
+		return subErr
+	}, attribute.String(contracts.AttrFeature, contracts.FeatureName), attribute.String(contracts.AttrRole, contracts.RoleLifecycle))
+	return stop, err
 }

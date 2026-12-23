@@ -29,8 +29,10 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"golang.org/x/time/rate"
 
+	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -123,11 +125,11 @@ func (a *PrometheusAnalysisAdapter) QueryMetricSamples(ctx context.Context, tena
 		if preErr != nil {
 			return preErr
 		}
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanPrometheusAttempt, func(opCtx context.Context) error {
 			var execErr error
 			samples, execErr = a.fetchMetricRange(opCtx, queryURL, &errKind)
 			return execErr
-		})
+		}))
 	},
 		attribute.String("integration.id", promIntegrationID),
 		attribute.String("telemetry.system", "prometheus"),
@@ -180,6 +182,7 @@ func (a *PrometheusAnalysisAdapter) fetchMetricRange(ctx context.Context, queryU
 		*errKind = "rejected"
 		return nil, errors.NewValidationError(reqErr.Error())
 	}
+	injectTraceContext(ctx, req)
 	resp, doErr := a.httpClient.Do(req)
 	if doErr != nil {
 		*errKind = "unavailable"
@@ -191,6 +194,14 @@ func (a *PrometheusAnalysisAdapter) fetchMetricRange(ctx context.Context, queryU
 		return nil, mappedErr
 	}
 	return decodePrometheusBody(resp.Body, errKind)
+}
+
+func injectTraceContext(ctx context.Context, req *http.Request) {
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	for key, value := range carrier {
+		req.Header.Set(key, value)
+	}
 }
 
 func decodePrometheusBody(body io.Reader, errKind *string) ([]float64, error) {

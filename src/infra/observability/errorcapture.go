@@ -6,6 +6,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: RECORD ONCE AT ORIGIN (OB-30, OB-31, OB-32a,
     - ErrorKind maps an error to a PortError kind (H-30), validation or denied.
  2. Invariants:
     - The error value handed back to callers is never replaced; the ledger in the context remembers it.
+    - A span started with a ledger keeps it until it ends, so RecordError without a context records once too.
+    - URL credentials, query strings and fragments never reach a span (Part IX).
     - Zero inline comments below this header.
 */
 package observability
@@ -15,7 +17,9 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +43,37 @@ type ledgerKey struct{}
 type ledger struct {
 	mu      sync.Mutex
 	entries []ledgerEntry
+}
+
+var (
+	spanLedgers sync.Map
+	urlSecrets  = regexp.MustCompile(`(https?://)(?:[^/\s"@?#]*@)?([^\s"?#]*)(?:[?#][^\s"]*)?`)
+)
+
+func redactURLs(text string) string { return urlSecrets.ReplaceAllString(text, "$1$2") }
+
+func trackLedger(ctx context.Context, id trace.SpanID) {
+	if l, ok := ctx.Value(ledgerKey{}).(*ledger); ok {
+		spanLedgers.Store(id, l)
+	}
+}
+
+func ledgerContext(span trace.Span) context.Context {
+	ctx := context.Background()
+	if l, ok := spanLedgers.Load(span.SpanContext().SpanID()); ok {
+		return context.WithValue(ctx, ledgerKey{}, l)
+	}
+	return ctx
+}
+
+func recordException(span trace.Span, err error, attrs ...attribute.KeyValue) {
+	message := redactURLs(err.Error())
+	if message == err.Error() {
+		span.RecordError(err, trace.WithAttributes(attrs...))
+		return
+	}
+	attrs = append(attrs, attribute.String("exception.type", fmt.Sprintf("%T", err)), attribute.String("exception.message", message))
+	span.AddEvent("exception", trace.WithAttributes(attrs...))
 }
 
 type ledgerEntry struct {
@@ -128,19 +163,19 @@ func originOf(err error) (stack, function, file string, line int) {
 
 func RecordOrigin(ctx context.Context, span trace.Span, err error) string {
 	kind := ErrorKind(err)
-	span.SetStatus(codes.Error, err.Error())
+	span.SetStatus(codes.Error, redactURLs(err.Error()))
 	if origin := originSpanOf(ctx, err); origin != "" {
 		span.SetAttributes(attribute.String(attrErrorType, kind), attribute.String(attrOriginSpan, origin))
 		return origin
 	}
 	stack, function, file, line := originOf(err)
 	id := span.SpanContext().SpanID().String()
-	span.RecordError(err, trace.WithAttributes(
+	recordException(span, err,
 		attribute.String("exception.stacktrace", stack),
 		attribute.String(attrFunction, function),
 		attribute.String(attrFile, file),
 		attribute.Int(attrLine, line),
-	))
+	)
 	sum := sha256.Sum256([]byte(kind + "|" + function + "|" + strconv.Itoa(line)))
 	span.SetAttributes(attribute.String(attrErrorType, kind), attribute.String(attrOriginSpan, id),
 		attribute.String(attrFingerprint, hex.EncodeToString(sum[:])))

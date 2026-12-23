@@ -27,6 +27,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/client-go/dynamic"
 
+	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
@@ -93,9 +94,9 @@ func (a *MeshTrafficAdapter) CheckMeshHealth(ctx context.Context, tenantID, work
 		if preErr := a.preflight(&errKind, errors.NewConflictError("cloud service mesh routing disabled: no fallback")); preErr != nil {
 			return preErr
 		}
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanMeshAttempt, func(opCtx context.Context) error {
 			return a.getVirtualServiceHealth(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind)
-		})
+		}))
 	},
 		attribute.String("integration.id", meshIntegrationID),
 		attribute.String("mesh.system", "istio"),
@@ -131,9 +132,9 @@ func (a *MeshTrafficAdapter) SetTrafficWeight(ctx context.Context, tenantID, wor
 			return preErr
 		}
 		observability.GetSSPMetrics().MeshTrafficWeightTarget.WithLabelValues(workloadID).Set(float64(weightPct))
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanMeshAttempt, func(opCtx context.Context) error {
 			return a.applyMeshTrafficWeight(opCtx, a.resolveNamespace(tenantID), workloadID, weightPct, &errKind)
-		})
+		}))
 	},
 		attribute.String("integration.id", meshIntegrationID),
 		attribute.String("mesh.system", "istio"),
@@ -195,11 +196,11 @@ func (a *MeshTrafficAdapter) GetTrafficWeight(ctx context.Context, tenantID, wor
 		if preErr := a.preflight(&errKind, errors.NewDownstreamUnavailableError("mesh traffic adapter disabled by kill switch: fail-closed")); preErr != nil {
 			return preErr
 		}
-		return a.executor.Execute(spanCtx, true, func(opCtx context.Context) error {
+		return a.executor.Execute(spanCtx, true, tracedAttempts(contracts.SpanMeshAttempt, func(opCtx context.Context) error {
 			var execErr error
 			weight, execErr = a.fetchVirtualServiceWeight(opCtx, a.resolveNamespace(tenantID), workloadID, &errKind)
 			return execErr
-		})
+		}))
 	},
 		attribute.String("integration.id", meshIntegrationID),
 		attribute.String("mesh.system", "istio"),

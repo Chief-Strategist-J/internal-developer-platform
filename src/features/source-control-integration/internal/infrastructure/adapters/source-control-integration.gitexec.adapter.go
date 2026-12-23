@@ -16,6 +16,7 @@ import (
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/infra/clients/gitexec"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type GitExecAdapter struct {
@@ -37,7 +38,9 @@ func NewGitExecAdapter(cfg contracts.Config) *GitExecAdapter {
 func (a *GitExecAdapter) ExecuteJob(ctx context.Context, target contracts.ProviderTarget, repo contracts.Repository, ws contracts.LocalWorkspace, job contracts.ExecutionJob) (contracts.LocalGitResult, []contracts.ExecutionLog, error) {
 	req := a.buildRequest(target, repo, ws, job)
 	defer req.Auth.Zeroize()
-	res, err := a.dispatchOp(ctx, job.Operation, req)
+	res, err := instrument.SpanResult(ctx, contracts.SpanGitExecPrefix+job.Operation, func(ctx context.Context) (gitexec.ExecResult, error) {
+		return a.dispatchOp(ctx, job.Operation, req)
+	})
 	if err != nil {
 		return contracts.LocalGitResult{}, nil, mapGitExecError(err)
 	}
@@ -45,8 +48,10 @@ func (a *GitExecAdapter) ExecuteJob(ctx context.Context, target contracts.Provid
 }
 
 func (a *GitExecAdapter) Status(ctx context.Context, ws contracts.LocalWorkspace) (contracts.LocalGitStatus, error) {
-	st, err := a.client.Status(ctx, gitexec.OperationRequest{
-		Repo: gitexec.RepoRef{TenantID: ws.TenantID, UserID: ws.OwnerSubjectID, RepositoryID: ws.RepositoryID, WorkspaceRelPath: ws.RelPath},
+	st, err := instrument.SpanResult(ctx, contracts.SpanGitExecStatus, func(ctx context.Context) (gitexec.StatusResult, error) {
+		return a.client.Status(ctx, gitexec.OperationRequest{
+			Repo: gitexec.RepoRef{TenantID: ws.TenantID, UserID: ws.OwnerSubjectID, RepositoryID: ws.RepositoryID, WorkspaceRelPath: ws.RelPath},
+		})
 	})
 	if err != nil {
 		return contracts.LocalGitStatus{}, mapGitExecError(err)

@@ -31,6 +31,7 @@ import (
 )
 
 const (
+	spanOutboxAppend       = "self_service.outbox.append"
 	spanRegistrySave       = "self_service.adapter.cluster_registry.save"
 	spanRegistryGet        = "self_service.adapter.cluster_registry.get"
 	spanRegistryUnregister = "self_service.adapter.cluster_registry.unregister"
@@ -103,7 +104,7 @@ func (a *PostgresClusterRegistryAdapter) saveInTx(ctx context.Context, rec contr
 	if n, _ := res.RowsAffected(); n == 0 {
 		return sharedErrors.NewConflictError("cluster id is already registered to another project")
 	}
-	if err = insertClusterRegisteredEvent(ctx, tx, sc.TenantID, rec); err != nil {
+	if err = instrument.SpanWithDepth(ctx, spanOutboxAppend, instrument.D3, func(c context.Context) error { return insertClusterRegisteredEvent(c, tx, sc.TenantID, rec) }); err != nil {
 		return err
 	}
 	if err = tx.Commit(); err != nil {

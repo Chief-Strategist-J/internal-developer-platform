@@ -15,6 +15,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -198,6 +199,16 @@ func (s *AutomatedRollbackService) RelayOutbox(ctx context.Context, batch int) (
 	if s.deps.Publisher == nil || s.deps.Outbox == nil {
 		return 0, nil
 	}
+	var relayed int
+	err := wrapService(ctx, "relay_outbox", func(ctx context.Context) error {
+		var rErr error
+		relayed, rErr = s.relayBatch(ctx, batch)
+		return rErr
+	})
+	return relayed, err
+}
+
+func (s *AutomatedRollbackService) relayBatch(ctx context.Context, batch int) (int, error) {
 	recs, err := s.deps.Outbox.FetchUnpublishedOutbox(ctx, batch)
 	if err != nil {
 		return 0, err
@@ -214,12 +225,29 @@ func (s *AutomatedRollbackService) RelayOutbox(ctx context.Context, batch int) (
 }
 
 func (s *AutomatedRollbackService) relayOne(ctx context.Context, rec contracts.OutboxRecord) (bool, error) {
-	if pErr := s.deps.Publisher.Publish(ctx, rec); pErr != nil {
+	if pErr := s.publishTraced(ctx, rec); pErr != nil {
 		parked, fErr := s.deps.Outbox.RecordOutboxFailure(ctx, rec, s.deps.OutboxMaxAttempts, "publish_failed")
 		instrument.Log(ctx, observability.LogLevelWarn, "outbox publish failed", observability.String("event_id", rec.ID), observability.String("event_type", rec.EventType))
 		return parked, fErr
 	}
 	return true, s.deps.Outbox.MarkOutboxPublished(ctx, rec)
+}
+
+func (s *AutomatedRollbackService) publishTraced(ctx context.Context, rec contracts.OutboxRecord) error {
+	origin := envelopeCarrier(rec.Payload)
+	instrument.AddLink(ctx, origin)
+	return instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanOutboxPublish, func(pctx context.Context) error {
+		return instrument.FromExternal(s.deps.Publisher.Publish(pctx, rec))
+	}, attribute.String(contracts.AttrEventType, rec.EventType), attribute.String(contracts.AttrEventID, rec.ID))
+}
+
+func envelopeCarrier(payload []byte) map[string]string {
+	var envelope map[string]any
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		return nil
+	}
+	parent, _ := envelope[contracts.OutboxEnvelopeTraceKey].(string)
+	return map[string]string{contracts.OutboxEnvelopeTraceKey: parent}
 }
 
 func (s *AutomatedRollbackService) waitScaleDownDelay(ctx context.Context) error {

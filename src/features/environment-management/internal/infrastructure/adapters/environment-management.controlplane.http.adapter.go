@@ -1073,17 +1073,23 @@ func (a *ControlPlaneHTTPAdapter) syncMeshPolicyForFlow(ctx context.Context, flo
 		ns := flow.TargetEnv
 		name := "flow-" + flow.ID
 		policies := a.k8s.Clientset().NetworkingV1().NetworkPolicies(ns)
-		if revoke {
+		if err := instrument.ClientSpan(ctx, contracts.SpanMeshPolicySync, func(ctx context.Context) error {
+			if !revoke {
+				return upsertFlowNetworkPolicy(ctx, policies, flow, name)
+			}
 			if err := policies.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
 				return err
 			}
-		} else if err := upsertFlowNetworkPolicy(ctx, policies, flow, name); err != nil {
+			return nil
+		}); err != nil {
 			return err
 		}
 	}
 	if a.argo != nil {
-		_, err := a.argo.TriggerSync(ctx, "mesh-"+flow.TargetEnv, "HEAD", false, false)
-		return err
+		return instrument.ClientSpan(ctx, contracts.SpanMeshArgoSync, func(ctx context.Context) error {
+			_, err := a.argo.TriggerSync(ctx, "mesh-"+flow.TargetEnv, "HEAD", false, false)
+			return err
+		})
 	}
 	return nil
 }
