@@ -26,6 +26,14 @@ spec:
             - configMapRef:
                 name: internal-developer-platform-config
           env:
+            - name: ARGOCD_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: argocd-api-token
+                  key: ARGOCD_TOKEN
+                  optional: true
+            - name: SSL_CERT_FILE
+              value: /etc/idp/argocd-ca/ca.crt
             - name: TEMPORAL_ENABLED
               value: "true"
             - name: TEMPORAL_HOST_PORT
@@ -53,6 +61,9 @@ spec:
             - name: DATABASE_URL
               value: postgres://idp_gateway:$(DATABASE_PASSWORD)@postgres.dev.svc:5432/idp_db?sslmode=require
           volumeMounts:
+            - name: argocd-ca
+              mountPath: /etc/idp/argocd-ca
+              readOnly: true
             - name: config-volume
               mountPath: /app/config
             - name: tmp
@@ -81,6 +92,10 @@ spec:
             initialDelaySeconds: 5
             periodSeconds: 15
       volumes:
+        - name: argocd-ca
+          configMap:
+            name: argocd-ca
+            optional: true
         - name: config-volume
           configMap:
             name: internal-developer-platform-config

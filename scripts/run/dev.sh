@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Single unified script to run the platform locally (backend, portal, or both).
-# Usage: scripts/run/dev.sh   (asks what to run; an optional all|backend|portal argument skips the question for automation; optional env: DEV_NAMESPACE, ARGOCD_NAMESPACE, DEPS_MODE=local|cloud)
+# Usage: scripts/run/dev.sh   (asks what to run; an optional all|backend|portal|cluster argument skips the question for automation; optional env: DEV_NAMESPACE, ARGOCD_NAMESPACE, DEPS_MODE=local|cloud)
 #        scripts/run/dev.sh debug <service> <command> [args...]   (run `dev.sh debug` for the list)
 #        scripts/run/dev.sh urls                                  (Grafana and Argo CD addresses and passwords)
 #        scripts/run/dev.sh replay-dead-letters
@@ -111,12 +111,13 @@ choose_mode() {
     echo "${1:-all}"
     return 0
   fi
-  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards: " answer
+  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards  [5] update the cluster with my code: " answer
   case "${answer,,}" in
     1|backend) echo "backend" ;;
     2|portal) echo "portal" ;;
     ""|3|all|both) echo "all" ;;
     4|deps) echo "deps" ;;
+    5|cluster) echo "cluster" ;;
     *) echo "invalid" ;;
   esac
 }
@@ -128,9 +129,9 @@ case "${MODE}" in
   frontend) MODE=portal ;;
 esac
 case "${MODE}" in
-  all|backend|portal|deps) ;;
+  all|backend|portal|deps|cluster) ;;
   *)
-    echo "Choose 1 (backend), 2 (portal) or 3 (both)." >&2
+    echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards) or 5 (update the cluster)." >&2
     exit 2
     ;;
 esac
@@ -387,7 +388,7 @@ want_new_build() {
     [[ "${answer,,}" == "y" || "${answer,,}" == "yes" ]] && return 0
   fi
   # Directories are included so that deleted files count as changes too.
-  changed="$(cd "${REPO_ROOT}" && find src database deploy assets.go go.mod go.sum -newer "${BINARY}" -print -quit)"
+  changed="$(cd "${REPO_ROOT}" && find src database deploy assets.go go.mod go.sum "$@" -newer "${BINARY}" -print -quit)"
   if [[ -n "${changed}" ]]; then
     echo "Code changed since the build of ${built} (for example ${changed}); building again." >&2
     return 0
@@ -429,12 +430,83 @@ prepare_local_dependencies() {
     export TEMPO_URL="http://127.0.0.1:${tempo_port}"
   fi
   prepare_image_scanner
-  if [[ -z "${ARGOCD_SERVER_URL:-}" ]] && tool_wanted argocd && local_dependency "ArgoCD" "${ARGOCD_NAMESPACE}" "argocd-server" "${argocd_port}" 80 0 "${PROBE_HTTP}" && port_listening "${argocd_port}"; then
-    export ARGOCD_SERVER_URL="http://127.0.0.1:${argocd_port}"
-  fi
+  prepare_argocd "${argocd_port}"
   if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
     export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
   fi
+}
+
+argocd_ca() {
+  kubectl -n "${ARGOCD_NAMESPACE}" get secret argocd-secret -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d
+}
+
+# Signs in with the initial admin password; the token expires, so every run gets a new one.
+argocd_login() {
+  local url="$1" ca="$2" password
+  password="$(kubectl -n "${ARGOCD_NAMESPACE}" get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d)" || return 1
+  printf '{"username":"admin","password":"%s"}' "${password}" |
+    curl -fsS -m 15 --cacert "${ca}" -H 'Content-Type: application/json' -d @- "${url}/api/v1/session" |
+    sed -n 's/.*"token":"\([^"]*\)".*/\1/p'
+}
+
+# ArgoCD uses a self-signed certificate for "localhost"; it is trusted explicitly, never skipped.
+prepare_argocd() {
+  local port="$1" ca="${REPO_ROOT}/bin/argocd-ca.crt" token
+  [[ -z "${ARGOCD_SERVER_URL:-}" ]] || return 0
+  kubectl -n "${ARGOCD_NAMESPACE}" get svc argocd-server >/dev/null 2>&1 || return 0
+  local_dependency "ArgoCD" "${ARGOCD_NAMESPACE}" "argocd-server" "${port}" 443 0 "${PROBE_HTTP}" || return 0
+  mkdir -p "${REPO_ROOT}/bin"
+  argocd_ca >"${ca}" || return 0
+  if ! token="$(argocd_login "https://localhost:${port}" "${ca}")" || [[ -z "${token}" ]]; then
+    echo "[WARN] Could not sign in to ArgoCD; GitOps sync stays off." >&2
+    return 0
+  fi
+  export ARGOCD_SERVER_URL="https://localhost:${port}" ARGOCD_TOKEN="${token}" SSL_CERT_FILE="${ca}"
+}
+
+# Gives the API running in the cluster the same ArgoCD access.
+apply_cluster_argocd() {
+  local port="${LOCAL_ARGOCD_PORT:-8082}"
+  ARGOCD_SERVER_URL="" prepare_argocd "${port}"
+  if [[ -z "${ARGOCD_TOKEN:-}" ]]; then
+    return 0
+  fi
+  kubectl -n "${NAMESPACE}" create configmap argocd-ca --from-file=ca.crt="${REPO_ROOT}/bin/argocd-ca.crt" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  printf '%s' "${ARGOCD_TOKEN}" | kubectl -n "${NAMESPACE}" create secret generic argocd-api-token --from-file=ARGOCD_TOKEN=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+}
+
+# Builds both images from this checkout, loads them into the local cluster, applies the manifests and restarts.
+update_cluster() {
+  local stamp="${REPO_ROOT}/bin/cluster-images.stamp" node image d
+  local api="ghcr.io/scaibu/platform-api:latest" portal="ghcr.io/scaibu/developer-portal:latest"
+  local deployments=(platform-api local-git-worker orchestration-worker developer-portal)
+  cd "${REPO_ROOT}"
+  start_cluster_if_stopped
+  node="$(docker ps --format '{{.Names}}' | grep -m1 -- '-control-plane$' || true)"
+  if [[ -z "${node}" ]]; then
+    log_error "No local cluster node found. Run 'idp install' first."
+    return 1
+  fi
+  if BINARY="${stamp}" want_new_build typescript-modules/src; then
+    rm -f "${stamp}"
+    docker rmi "${api}" "${portal}" >/dev/null 2>&1 || true
+    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile -t "${api}" .
+    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile.typescript -t "${portal}" .
+    mkdir -p "${REPO_ROOT}/bin" && touch "${stamp}" && chmod +x "${stamp}"
+  fi
+  for image in "${api}" "${portal}"; do
+    log_info "Loading ${image} into ${node}..."
+    docker save "${image}" | docker exec -i "${node}" ctr -n k8s.io images import - >/dev/null
+  done
+  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
+  apply_cluster_argocd
+  for d in "${deployments[@]}"; do
+    kubectl -n "${NAMESPACE}" rollout restart "deployment/${d}" >/dev/null
+  done
+  for d in "${deployments[@]}"; do
+    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-180s}"
+  done
+  log_info "The cluster now runs this checkout."
 }
 
 # Image checks use the Trivy server in the cluster; the client is copied from that server's own image.
@@ -555,7 +627,9 @@ prepare_portal() {
   fi
 }
 
-if [[ "${MODE}" == "deps" ]]; then
+if [[ "${MODE}" == "cluster" ]]; then
+  update_cluster
+elif [[ "${MODE}" == "deps" ]]; then
   prepare_local_dependencies
   trap - EXIT INT TERM # leave the port forwards running for the caller
 elif [[ "${MODE}" == "backend" ]]; then
