@@ -128,6 +128,10 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Residency", "regions", "Allowed geographic regions", "Permitted cloud regions enforced for tenant data storage and compute.", ""]]
   },
   {
+    id: "service-templates", name: "Service templates", category: "Developer Experience", summary: "Create new services from approved templates and keep them upgraded.",
+    settings: []
+  },
+  {
     id: "platform-audit-trail", name: "Audit trail", category: "Governance", summary: "Tamper-evident audit record of platform actions.",
     settings: [["Retention", "retention", "Audit record retention period", "Minimum duration immutable audit records remain queryable.", ""]]
   },
@@ -136,7 +140,7 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Probes", "interval", "Probe interval", "Frequency in seconds between consecutive readiness and liveness probes.", ""], ["Probes", "failure_threshold", "Failures before unhealthy", "Consecutive failed probe responses required before marking an instance unhealthy.", ""]]
   },
   {
-    id: "centralized-observability", name: "Observability", category: "Observability", planned: true, summary: "Logs, metrics, and distributed traces unified per service.",
+    id: "centralized-observability", name: "Observability", category: "Observability", summary: "Logs, metrics, and distributed traces unified per service.",
     settings: [["Logs", "retention", "Log retention period", "Number of days centralized application logs remain indexed and searchable.", ""], ["Metrics", "scrape_interval", "Metrics scrape interval", "How frequently metrics endpoints are polled by the collector.", ""], ["Tracing", "sample_rate", "Trace sampling rate", "Proportion of requests recorded for distributed trace inspection.", ""]]
   },
   {
@@ -144,7 +148,7 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Objective", "target", "Service Level Objective target", "Reliability percentage threshold expected over the compliance window.", ""]]
   },
   {
-    id: "incident-management", name: "Incidents", category: "Site Reliability Engineering", planned: true, summary: "Detect, triage, and coordinate incident resolution.",
+    id: "incident-management", name: "Incidents", category: "Site Reliability Engineering", summary: "Detect, triage, and coordinate incident resolution.",
     settings: [["Paging", "escalation", "Escalation delay", "Wait duration before unacknowledged alerts page the secondary responder.", ""]]
   }
 ];
