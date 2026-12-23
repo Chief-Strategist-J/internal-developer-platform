@@ -27,6 +27,7 @@ export interface IssueTokenInputModel {
 }
 
 export interface AccessGrantRequestModel {
+  readonly id: string;
   readonly tenantId: string;
   readonly subjectId: string;
   readonly targetNamespace: string;
@@ -56,7 +57,7 @@ export interface UserBindingInputModel {
 export interface LeastPrivilegeAnalyzeInputModel {
   readonly roles: Readonly<Record<string, readonly { readonly resource: string; readonly action: string }[]>>;
   readonly usage: readonly { readonly role: string; readonly resource: string; readonly action: string; readonly hitCount: number }[];
-  readonly staleWindowHours: number;
+  readonly staleHours: number;
 }
 
 export interface LeastPrivilegeReportModel {

@@ -122,6 +122,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
                     reason: "incident break-glass elevation",
                     durationSeconds: 1800,
                     approverRole: "PlatformAdmin",
+                    id: crypto.randomUUID(),
                     idempotencyKey: `jit-${Date.now()}`
                   })}
                 >
@@ -136,7 +137,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
                   onClick={() => void controller.analyzeLeastPrivilege({
                     roles: { Developer: [{ resource: "service-catalog", action: "read" }] },
                     usage: [],
-                    staleWindowHours: 24
+                    staleHours: 24
                   })}
                 >
                   Analyze least privilege
