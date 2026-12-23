@@ -24,7 +24,7 @@ import (
 
 const (
 	quarantineReaperName    = "automated-rollback-quarantine-reaper"
-	quarantineReaperSpan    = "automated-rollback.lifecycle.quarantine_reaper.tick"
+	quarantineReaperSpan    = "automated-rollback.lifecycle.quarantine_reaper.run"
 	quarantineReaperFailLog = "quarantine reaper iteration error"
 	quarantineReaperDoneLog = "quarantine reaper removed expired pods"
 	featureAttrKey          = "app.feature"
@@ -93,7 +93,7 @@ func (l *QuarantineReaperLifecycle) RunOnce(ctx context.Context) {
 	var reaped int
 	tickCtx, cancel := context.WithTimeout(ctx, l.tickTimeout)
 	defer cancel()
-	err := instrument.Span(tickCtx, quarantineReaperSpan, func(spanCtx context.Context) error {
+	err := instrument.LinkedRootSpan(tickCtx, quarantineReaperSpan, nil, func(spanCtx context.Context) error {
 		var reapErr error
 		reaped, reapErr = l.svc.ReapExpiredQuarantines(spanCtx)
 		return reapErr

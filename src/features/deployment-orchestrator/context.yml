@@ -121,6 +121,7 @@ ports:
 
 lifecycles:
   - deployment-orchestrator-build-worker
+  - deployment-orchestrator-outcome-reaper
 
 tiers: [rules, machine, postgres, rest, steps, process]
 

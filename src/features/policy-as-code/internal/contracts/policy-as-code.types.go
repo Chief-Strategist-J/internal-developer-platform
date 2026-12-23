@@ -75,5 +75,10 @@ const (
 	SpanWorkflowAuditScan         = "policy.workflow.audit_scan"
 	SpanPortTerraformPlan         = "policy.port.terraform_plan"
 	SpanOutboxAppend              = "policy.outbox.append"
+	EventValidationResult         = "validation.result"
+	EventRuleDecision             = "rule.decision"
+	EventStateTransition          = "state.transition"
+	EventWorkflowStep             = "workflow.step"
+	EventErrorRecovered           = "error.recovered"
 	EventOutboxAppended           = "outbox.appended"
 )

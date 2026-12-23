@@ -15,6 +15,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
@@ -59,7 +60,7 @@ func (s *InfrastructureAsCodeService) resolveDrift(ctx context.Context, who cont
 	if err != nil {
 		return f, translate(err)
 	}
-	if err = rules.ResolveAllowed(s.deps.Policy, f, action, who); err != nil {
+	if err = ruled(ctx, "drift_resolution", func() error { return rules.ResolveAllowed(s.deps.Policy, f, action, who) }); err != nil {
 		return f, err
 	}
 	if action == contracts.ResolveRevert {
@@ -122,8 +123,12 @@ func driftID(tenant, stack, address string) string {
 
 func (s *InfrastructureAsCodeService) recordFinding(ctx context.Context, st contracts.Stack, f contracts.DriftFinding) error {
 	f.PublicID, f.ID, f.TenantID, f.StackKey = driftID(st.TenantID, st.Key, f.Address), driftID(st.TenantID, st.Key, f.Address), st.TenantID, st.Key
-	if _, err := s.deps.Repo.GetDrift(ctx, st.TenantID, f.PublicID); err == nil {
+	_, err := s.deps.Repo.GetDrift(ctx, st.TenantID, f.PublicID)
+	if err == nil {
 		return nil
+	}
+	if !errors.Is(err, contracts.ErrNotFound) {
+		return translate(err)
 	}
 	f.Status, f.CreatedAt = contracts.DriftOpen, s.deps.Now()
 	ev := s.newEvent(st.TenantID, f.PublicID, contracts.EventDrift, map[string]any{"treatment": f.Treatment, "stackKey": st.Key})
@@ -140,18 +145,31 @@ func (s *InfrastructureAsCodeService) scanStack(ctx context.Context, st contract
 		return err
 	}
 	now := s.deps.Now()
+	var pageErr error
 	for _, c := range scan.Changes {
-		treat, due := rules.ClassifyDrift(s.deps.Policy, c, now)
+		var treat string
+		var due time.Time
+		if err = ruled(ctx, "drift_classification", func() error {
+			treat, due = rules.ClassifyDrift(s.deps.Policy, c, now)
+			return nil
+		}); err != nil {
+			return err
+		}
 		f := contracts.DriftFinding{Kind: contracts.DriftDrifted, Address: c.Address, Writer: c.WriterKind, WriterPrincipal: c.WriterPrincipal, Security: c.Security, DataBearing: c.DataBearing, Treatment: treat, DueAt: due}
 		if err = s.recordFinding(ctx, st, f); err != nil {
 			return err
 		}
 		if treat == rules.TreatFreeze {
 			st.Status = contracts.StackFrozen
-			_ = s.deps.Repo.AppendOutbox(ctx, s.newEvent(st.TenantID, st.Key, contracts.EventPageSecurity, map[string]any{"reason": "unknown principal changed a resource", "address": c.Address}))
+			if aErr := s.deps.Repo.AppendOutbox(ctx, s.newEvent(st.TenantID, st.Key, contracts.EventPageSecurity, map[string]any{"reason": "unknown principal changed a resource", "address": c.Address})); aErr != nil && pageErr == nil {
+				pageErr = translate(aErr)
+			}
 		}
 	}
-	return s.recordUnmanaged(ctx, st, scan.Unmanaged, now)
+	if err = s.recordUnmanaged(ctx, st, scan.Unmanaged, now); err != nil {
+		return err
+	}
+	return pageErr
 }
 
 func (s *InfrastructureAsCodeService) recordUnmanaged(ctx context.Context, st contracts.Stack, items []contracts.Unmanaged, now time.Time) error {

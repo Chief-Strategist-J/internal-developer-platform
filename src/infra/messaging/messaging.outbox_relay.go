@@ -88,7 +88,7 @@ func (r *OutboxRelay) loop(ctx context.Context) {
 }
 
 func (r *OutboxRelay) tick(ctx context.Context) {
-	_ = instrument.Span(ctx, r.outbox.Source+".lifecycle.outbox_relay.run", func(ctx context.Context) (failed error) {
+	_ = instrument.LinkedRootSpan(ctx, r.outbox.Source+".lifecycle.outbox_relay.run", nil, func(ctx context.Context) (failed error) {
 		r.exclusive.Run(ctx, func(ctx context.Context) { failed = r.runOnce(ctx) })
 		return failed
 	})

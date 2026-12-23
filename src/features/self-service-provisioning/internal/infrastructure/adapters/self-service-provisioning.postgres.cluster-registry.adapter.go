@@ -51,11 +51,11 @@ func NewPostgresClusterRegistryAdapter(db *sql.DB) *PostgresClusterRegistryAdapt
 func (a *PostgresClusterRegistryAdapter) begin(ctx context.Context) (*sql.Tx, db.Scope, error) {
 	sc, err := db.ScopeFromContext(ctx)
 	if err != nil || sc.TenantID == "" {
-		return nil, db.Scope{}, sharedErrors.NewUnauthorizedError("tenant scope is required")
+		return nil, db.Scope{}, contracts.WithCause(sharedErrors.NewUnauthorizedError("tenant scope is required"), instrument.FromExternal(err))
 	}
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, TenantID: sc.TenantID, Platform: sc.Platform})
 	if err != nil {
-		return nil, db.Scope{}, sharedErrors.NewDownstreamUnavailableError("cluster registry is unavailable")
+		return nil, db.Scope{}, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry is unavailable"), instrument.FromExternal(err))
 	}
 	return tx, sc, nil
 }
@@ -63,9 +63,9 @@ func (a *PostgresClusterRegistryAdapter) begin(ctx context.Context) (*sql.Tx, db
 func registryWriteError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == pgInsufficientPrivilege {
-		return sharedErrors.NewForbiddenError("cluster project does not belong to the caller's tenant")
+		return contracts.WithCause(sharedErrors.NewForbiddenError("cluster project does not belong to the caller's tenant"), instrument.FromExternal(err))
 	}
-	return sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written")
+	return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written"), instrument.FromExternal(err))
 }
 
 func withTenant(meta contracts.EventMeta, tenant string) contracts.EventMeta {
@@ -85,11 +85,11 @@ func (a *PostgresClusterRegistryAdapter) SaveCluster(ctx context.Context, rec co
 func (a *PostgresClusterRegistryAdapter) saveInTx(ctx context.Context, rec contracts.ClusterRecord) error {
 	spec, err := json.Marshal(rec.Spec)
 	if err != nil {
-		return sharedErrors.NewInternalError("cluster spec could not be encoded")
+		return contracts.WithCause(sharedErrors.NewInternalError("cluster spec could not be encoded"), instrument.FromExternal(err))
 	}
 	posture, err := json.Marshal(rec.Posture)
 	if err != nil {
-		return sharedErrors.NewInternalError("cluster posture could not be encoded")
+		return contracts.WithCause(sharedErrors.NewInternalError("cluster posture could not be encoded"), instrument.FromExternal(err))
 	}
 	tx, sc, err := a.begin(ctx)
 	if err != nil {
@@ -108,7 +108,7 @@ func (a *PostgresClusterRegistryAdapter) saveInTx(ctx context.Context, rec contr
 		return err
 	}
 	if err = tx.Commit(); err != nil {
-		return sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written")
+		return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written"), instrument.FromExternal(err))
 	}
 	return nil
 }
@@ -117,11 +117,12 @@ func insertClusterRegisteredEvent(ctx context.Context, tx *sql.Tx, tenant string
 	id, at := uuid.NewString(), time.Now().UTC()
 	body, err := json.Marshal(buildClusterRegisteredPayload(ctx, withTenant(contracts.EventMetaFrom(ctx), tenant), id, at, rec))
 	if err != nil {
-		return sharedErrors.NewInternalError("cluster event payload could not be encoded")
+		return contracts.WithCause(sharedErrors.NewInternalError("cluster event payload could not be encoded"), instrument.FromExternal(err))
 	}
 	if _, err = tx.ExecContext(ctx, queries.InsertClusterOutboxSQL, tenant, id, rec.Spec.ClusterID, contracts.EventTypeClusterRegistered, string(body), at); err != nil {
-		return sharedErrors.NewDownstreamUnavailableError("cluster event could not be stored")
+		return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster event could not be stored"), instrument.FromExternal(err))
 	}
+	instrument.AddEvent(ctx, "outbox.appended", attribute.String("event.type", contracts.EventTypeClusterRegistered), attribute.String("event.id", id))
 	return nil
 }
 
@@ -186,13 +187,13 @@ func (a *PostgresClusterRegistryAdapter) UnregisterCluster(ctx context.Context, 
 		defer func() { _ = tx.Rollback() }()
 		res, err := tx.ExecContext(c, queries.UnregisterRegisteredClusterSQL, clusterID, sc.TenantID, sc.Platform)
 		if err != nil {
-			return sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written")
+			return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written"), instrument.FromExternal(err))
 		}
 		if n, _ := res.RowsAffected(); n == 0 {
 			return sharedErrors.NewNotFoundError("cluster not found: " + clusterID)
 		}
 		if err = tx.Commit(); err != nil {
-			return sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written")
+			return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written"), instrument.FromExternal(err))
 		}
 		return nil
 	}, attribute.String(attrDBSystem, dbSystemPostgres), attribute.String(attrClusterID, clusterID))
@@ -207,13 +208,13 @@ func scanRegisteredCluster(row *sql.Row, clusterID string) (*contracts.ClusterRe
 		return nil, sharedErrors.NewNotFoundError("cluster not found: " + clusterID)
 	}
 	if err != nil {
-		return nil, sharedErrors.NewDownstreamUnavailableError("cluster registry could not be read")
+		return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be read"), instrument.FromExternal(err))
 	}
 	if err = json.Unmarshal(spec, &rec.Spec); err != nil {
-		return nil, sharedErrors.NewInternalError("stored cluster spec is invalid")
+		return nil, contracts.WithCause(sharedErrors.NewInternalError("stored cluster spec is invalid"), instrument.FromExternal(err))
 	}
 	if err = json.Unmarshal(posture, &rec.Posture); err != nil {
-		return nil, sharedErrors.NewInternalError("stored cluster posture is invalid")
+		return nil, contracts.WithCause(sharedErrors.NewInternalError("stored cluster posture is invalid"), instrument.FromExternal(err))
 	}
 	rec.Status = cluster.ClusterStatus(status)
 	rec.CreatedAt, rec.UpdatedAt = rec.CreatedAt.UTC(), rec.UpdatedAt.UTC()

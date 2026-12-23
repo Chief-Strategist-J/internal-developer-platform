@@ -13,9 +13,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/queries"
@@ -144,15 +146,15 @@ func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.Feature
 	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
 		tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 		if err != nil {
-			return originate(mapError(err))
+			return boundary(ctx, err)
 		}
 		if err = fn(context.WithValue(ctx, txKey{}, tx)); err != nil {
 			if rollbackErr := tx.Rollback(); rollbackErr != nil {
-				err = errors.Join(err, mapError(rollbackErr))
+				err = errors.Join(err, boundary(ctx, rollbackErr))
 			}
 			return originate(err)
 		}
-		return originate(mapError(tx.Commit()))
+		return boundary(ctx, tx.Commit())
 	})
 }
 
@@ -169,14 +171,36 @@ func (a *PostgresAdapter) RunWorker(ctx context.Context, fn func(context.Context
 
 func originate(err error) error { return instrument.Originate(contracts.ErrorType(err), err) }
 
+func boundary(ctx context.Context, err error) error {
+	var pqErr *pq.Error
+	if errors.As(err, &pqErr) {
+		instrument.AddEvent(ctx, "db.error", attribute.String("db.response.status_code", string(pqErr.Code)), attribute.String("db.constraint", pqErr.Constraint))
+	}
+	return originate(mapError(err))
+}
+
+func repositorySpan(statement string) string {
+	return contracts.FeatureName + ".repository." + strings.NewReplacer("db.", "", " ", "_").Replace(statement)
+}
+
+func statementSpan(ctx context.Context, name, query string, fn func(context.Context) error) error {
+	return instrument.ClientSpan(ctx, name, fn, attribute.String("db.query.text", query))
+}
+
+func noUnitOfWork() error {
+	return instrument.NewError("internal", "incident repository requires a unit of work")
+}
+
 func exec(ctx context.Context, name, query string, args ...any) error {
 	tx, ok := ctx.Value(txKey{}).(*sql.Tx)
 	if !ok {
-		return errors.New("incident repository requires a unit of work")
+		return noUnitOfWork()
 	}
-	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
-		_, err := tx.ExecContext(ctx, query, args...)
-		return originate(mapError(err))
+	return instrument.HelperSpan(ctx, repositorySpan(name), func(ctx context.Context) error {
+		return statementSpan(ctx, name, query, func(ctx context.Context) error {
+			_, err := tx.ExecContext(ctx, query, args...)
+			return boundary(ctx, err)
+		})
 	})
 }
 
@@ -187,25 +211,33 @@ type scanner interface {
 func selectRows[T any](ctx context.Context, name, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
 	tx, ok := ctx.Value(txKey{}).(*sql.Tx)
 	if !ok {
-		return nil, errors.New("incident repository requires a unit of work")
+		return nil, noUnitOfWork()
 	}
 	var out []T
-	err := instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
-		rows, qErr := tx.QueryContext(ctx, query, args...)
-		if qErr != nil {
-			return originate(mapError(qErr))
-		}
-		defer rows.Close()
-		for rows.Next() {
-			item, scanErr := scan(rows)
-			if scanErr != nil {
-				return originate(mapError(scanErr))
-			}
-			out = append(out, item)
-		}
-		return originate(mapError(rows.Err()))
+	err := instrument.HelperSpan(ctx, repositorySpan(name), func(ctx context.Context) error {
+		return statementSpan(ctx, name, query, func(ctx context.Context) (err error) {
+			out, err = queryRows(ctx, tx, query, scan, args...)
+			return err
+		})
 	})
 	return out, err
+}
+
+func queryRows[T any](ctx context.Context, tx *sql.Tx, query string, scan func(scanner) (T, error), args ...any) ([]T, error) {
+	rows, qErr := tx.QueryContext(ctx, query, args...)
+	if qErr != nil {
+		return nil, boundary(ctx, qErr)
+	}
+	defer rows.Close()
+	var out []T
+	for rows.Next() {
+		item, scanErr := scan(rows)
+		if scanErr != nil {
+			return nil, boundary(ctx, scanErr)
+		}
+		out = append(out, item)
+	}
+	return out, boundary(ctx, rows.Err())
 }
 
 func first[T any](items []T, err error) (T, error) {
@@ -291,7 +323,7 @@ func (a *PostgresAdapter) AppendTimeline(ctx context.Context, e contracts.Timeli
 	}
 	raw, err := json.Marshal(detail)
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	return exec(ctx, "db.insert incident_timeline", queries.FlowAppendTimeline,
 		e.TenantID, e.ID, e.IncidentID, e.Kind, e.AlertKey, string(raw), e.OccurredAt)
@@ -304,7 +336,7 @@ func (a *PostgresAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxE
 	}
 	raw, err := json.Marshal(payload)
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	return exec(ctx, "db.insert incident_management.outbox", queries.FlowAppendOutbox,
 		ev.TenantID, ev.ID, ev.AggregateType, ev.AggregateID, ev.EventType, string(raw), ev.OccurredAt)

@@ -21,6 +21,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	stderrors "errors"
+	"fmt"
 	"strings"
 	"time"
 
@@ -29,6 +30,7 @@ import (
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/queries"
 	infradb "internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -49,15 +51,18 @@ func NewPostgresDRRepositoryAdapter(db *sql.DB) *PostgresDRRepositoryAdapter {
 }
 
 func (a *PostgresDRRepositoryAdapter) inTx(ctx context.Context, query string, scope infradb.FeatureTxScope, fn func(*sql.Tx) error) error {
+	name := contracts.SpanRepository + strings.TrimPrefix(queries.SpanNames[query], "db.")
 	noRows := false
-	err := instrument.ClientSpan(ctx, queries.SpanNames[query], func(spanCtx context.Context) error {
-		err := a.runTx(spanCtx, scope, fn)
-		if err == sql.ErrNoRows {
-			noRows = true
-			return nil
-		}
-		return mapPostgresError(err)
-	}, attribute.String(attrDBQueryText, query))
+	err := instrument.SpanWithDepth(ctx, name, instrument.D2, func(repoCtx context.Context) error {
+		return instrument.ClientSpan(repoCtx, queries.SpanNames[query], func(spanCtx context.Context) error {
+			err := a.runTx(spanCtx, scope, fn)
+			if err == sql.ErrNoRows {
+				noRows = true
+				return nil
+			}
+			return mapPostgresError(err)
+		}, attribute.String(attrDBQueryText, query))
+	})
 	if noRows {
 		return sql.ErrNoRows
 	}
@@ -154,7 +159,11 @@ func mapPostgresError(err error) error {
 	if stderrors.As(err, &appErr) {
 		return err
 	}
-	msg := err.Error()
+	mapped := classifyPostgresError(err.Error())
+	return instrument.Originate(observability.ErrorKind(mapped), fmt.Errorf("%w: %w", mapped, err))
+}
+
+func classifyPostgresError(msg string) error {
 	if strings.Contains(msg, "22P02") || strings.Contains(msg, "invalid input syntax for type uuid") {
 		return errors.NewValidationError("invalid UUID format for tenantId or resource identifier")
 	}
@@ -171,7 +180,11 @@ func (a *PostgresDRRepositoryAdapter) UpdatePlan(ctx context.Context, plan contr
 		if err != nil {
 			return mapPostgresError(err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapPostgresError(err)
+		}
+		if affected == 0 {
 			return errors.NewConflictError("concurrent update conflict on dr plan")
 		}
 		return nil
@@ -231,7 +244,7 @@ func nullableText(v string) any {
 func marshalJSON(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return nil, errors.NewInternalError("failed to encode dr record")
+		return nil, instrument.Originate("internal", fmt.Errorf("%w: %w", errors.NewInternalError("failed to encode dr record"), err))
 	}
 	return raw, nil
 }
@@ -243,8 +256,8 @@ func (a *PostgresDRRepositoryAdapter) exec(ctx context.Context, scope infradb.Fe
 		if err != nil {
 			return mapPostgresError(err)
 		}
-		affected, _ = res.RowsAffected()
-		return nil
+		affected, err = res.RowsAffected()
+		return mapPostgresError(err)
 	})
 	return affected, err
 }

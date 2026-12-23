@@ -17,7 +17,7 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func clusterActor(r *http.Request, tenant string) (service.CreateActor, error) {
@@ -54,7 +54,7 @@ func createStatus(result contracts.CreateResult) int {
 }
 
 func (h *ClusterInfoHandler) CreateNamespace(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "cluster_info.handler.create_namespace", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "cluster_info.handler.create_namespace", func(ctx context.Context) error {
 		actor, ok := clusterActorChecked(w, r)
 		if !ok {
 			return nil
@@ -75,7 +75,7 @@ func (h *ClusterInfoHandler) CreateNamespace(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *ClusterInfoHandler) CreateClaim(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "cluster_info.handler.create_claim", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "cluster_info.handler.create_claim", func(ctx context.Context) error {
 		actor, ok := clusterActorChecked(w, r)
 		if !ok {
 			return nil

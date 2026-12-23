@@ -29,14 +29,14 @@ import (
 func (a *PostgresServiceCatalogAdapter) withDomainTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: catalogDBSchema, Role: catalogDBRole, TenantID: tenantID})
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return instrument.FromExternal(errors.Join(sharedErrors.NewInternalError("domain transaction begin failed"), err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return instrument.FromExternal(errors.Join(sharedErrors.NewInternalError("domain transaction commit failed"), err))
 	}
 	return nil
 }
@@ -48,13 +48,13 @@ func mapDomainSQLError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		if pqErr.Constraint == "sc_domains_hostname_uk" || pqErr.Code == "23505" {
-			return sharedErrors.NewDuplicateResourceError("domain hostname is already registered", "hostname")
+			return instrument.FromExternal(errors.Join(sharedErrors.NewDuplicateResourceError("domain hostname is already registered", "hostname"), err))
 		}
 		if pqErr.Code == "23514" || pqErr.Code == "23502" {
-			return sharedErrors.NewValidationError(pqErr.Message)
+			return instrument.FromExternal(errors.Join(sharedErrors.NewValidationError(pqErr.Message), err))
 		}
 	}
-	return sharedErrors.NewInternalError(err.Error())
+	return instrument.FromExternal(errors.Join(sharedErrors.NewInternalError("domain database operation failed"), err))
 }
 
 func insertDomainOutboxInTx(ctx context.Context, tx *sql.Tx, tenantID string, evt ports.DomainOutboxEvent) error {
@@ -118,7 +118,7 @@ func (a *PostgresServiceCatalogAdapter) GetDomainByID(ctx context.Context, tenan
 		err := a.withDomainTx(ctx, tenantID, func(tx *sql.Tx) error {
 			d, sErr := scanDomainRow(tx.QueryRowContext(ctx, catalogQueries.SelectAppDomainByID, tenantID, appID, domainID))
 			if errors.Is(sErr, sql.ErrNoRows) {
-				return sharedErrors.NewNotFoundError("application domain not found")
+				return instrument.FromExternal(sharedErrors.NewNotFoundError("application domain not found"))
 			}
 			if sErr != nil {
 				return mapDomainSQLError(sErr)
@@ -166,7 +166,7 @@ func (a *PostgresServiceCatalogAdapter) UpdateDomain(ctx context.Context, dom ca
 				dom.Status, jsonStringOrNull(dom.Verification, "{}"), jsonStringOrNull(dom.SSL, "null"),
 				dom.UpdatedAt, expectedVersion).Scan(&nextVer)
 			if errors.Is(err, sql.ErrNoRows) {
-				return sharedErrors.NewPreconditionFailedError("If-Match version does not match current domain version")
+				return instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match version does not match current domain version"))
 			}
 			if err != nil {
 				return mapDomainSQLError(err)
@@ -188,9 +188,12 @@ func (a *PostgresServiceCatalogAdapter) DeleteDomain(ctx context.Context, in por
 			if err != nil {
 				return mapDomainSQLError(err)
 			}
-			affected, _ := res.RowsAffected()
+			affected, err := res.RowsAffected()
+			if err != nil {
+				return mapDomainSQLError(err)
+			}
 			if affected == 0 {
-				return sharedErrors.NewPreconditionFailedError("If-Match version does not match current domain version")
+				return instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match version does not match current domain version"))
 			}
 			return insertDomainOutboxInTx(ctx, tx, in.TenantID, in.Event)
 		})
@@ -230,7 +233,7 @@ func (a *PostgresServiceCatalogAdapter) GetCertificateByDomain(ctx context.Conte
 		err := a.withDomainTx(ctx, tenantID, func(tx *sql.Tx) error {
 			c, sErr := scanCertificateRow(tx.QueryRowContext(ctx, catalogQueries.SelectCertificateByDomain, tenantID, appID, domainID))
 			if errors.Is(sErr, sql.ErrNoRows) {
-				return sharedErrors.NewNotFoundError("certificate not found for domain")
+				return instrument.FromExternal(sharedErrors.NewNotFoundError("certificate not found for domain"))
 			}
 			if sErr != nil {
 				return mapDomainSQLError(sErr)
@@ -261,17 +264,23 @@ func scanDomainRow(row domainRowScanner) (catalogContracts.AppDomain, error) {
 		t := updatedAt.Time.UTC()
 		d.UpdatedAt = &t
 	}
+	return d, decodeDomainDocs(&d, verRaw, sslRaw)
+}
+
+func decodeDomainDocs(d *catalogContracts.AppDomain, verRaw, sslRaw []byte) error {
 	var ver catalogContracts.DomainVerification
-	if json.Unmarshal(verRaw, &ver) == nil {
-		d.Verification = &ver
+	if err := json.Unmarshal(verRaw, &ver); err != nil {
+		return instrument.FromExternal(err)
 	}
+	d.Verification = &ver
 	if len(sslRaw) > 2 && string(sslRaw) != "null" {
 		var cert catalogContracts.Certificate
-		if json.Unmarshal(sslRaw, &cert) == nil {
-			d.SSL = &cert
+		if err := json.Unmarshal(sslRaw, &cert); err != nil {
+			return instrument.FromExternal(err)
 		}
+		d.SSL = &cert
 	}
-	return d, nil
+	return nil
 }
 
 func scanCertificateRow(row domainRowScanner) (catalogContracts.Certificate, error) {
@@ -285,7 +294,9 @@ func scanCertificateRow(row domainRowScanner) (catalogContracts.Certificate, err
 	if err != nil {
 		return c, err
 	}
-	_ = json.Unmarshal(sanRaw, &c.SubjectAltNames)
+	if err := json.Unmarshal(sanRaw, &c.SubjectAltNames); err != nil {
+		return c, instrument.FromExternal(err)
+	}
 	if nb.Valid {
 		t := nb.Time.UTC()
 		c.NotBefore = &t

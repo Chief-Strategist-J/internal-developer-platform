@@ -37,7 +37,9 @@ func NewCELAdmissionPolicyAdapter() (*CELAdmissionPolicyAdapter, error) {
 
 func (a *CELAdmissionPolicyAdapter) EvaluateRendered(ctx context.Context, in ports.PolicyEvalInput) (ports.PolicyEvalResult, error) {
 	return instrument.ClientSpanResult(ctx, "policy.service_templates.cel_evaluate", func(c context.Context) (ports.PolicyEvalResult, error) {
-		if err := rules.EvaluateGoldenPathCompliance(in.Variant, in.Evidence); err != nil {
+		if err := instrument.WrapRole(c, instrument.RoleSpanSpec{Feature: "service-templates", Role: "rules", Op: "golden_path", MinDepth: instrument.D3}, func(context.Context) error {
+			return instrument.FromExternal(rules.EvaluateGoldenPathCompliance(in.Variant, in.Evidence))
+		}); err != nil {
 			return ports.PolicyEvalResult{Allowed: false, Summary: err.Error()}, instrument.FromExternal(err)
 		}
 		res, err := a.evaluator.Evaluate(c, buildAdmissionInput(in))

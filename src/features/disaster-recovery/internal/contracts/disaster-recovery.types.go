@@ -12,12 +12,30 @@ import (
 )
 
 const (
-	SpanCLIRequest        = " idp disaster_recovery"
-	SpanWorkflowFailover  = "disaster_recovery.workflow.failover"
-	SpanMachineTransition = "disaster_recovery.machine.transition"
-	SpanRuleDeclaration   = "disaster_recovery.rules.two_person_declaration"
-	SpanRuleFailover      = "disaster_recovery.rules.two_person_failover"
-	SpanRuleFailback      = "disaster_recovery.rules.failback_prerequisites"
+	SpanCLIRequest             = " idp disaster_recovery"
+	SpanWorkflowFailover       = "disaster_recovery.workflow.failover"
+	SpanMachineTransition      = "disaster_recovery.machine.transition"
+	SpanRuleDeclaration        = "disaster_recovery.rules.two_person_declaration"
+	SpanRuleFailover           = "disaster_recovery.rules.two_person_failover"
+	SpanRuleFailback           = "disaster_recovery.rules.failback_prerequisites"
+	SpanHandlerPlans           = "disaster_recovery.handler.plans"
+	SpanHandlerSinglePlan      = "disaster_recovery.handler.single_plan"
+	SpanHandlerDeclareIncident = "disaster_recovery.handler.declare_incident"
+	SpanHandlerApproveIncident = "disaster_recovery.handler.approve_incident"
+	SpanHandlerFailovers       = "disaster_recovery.handler.failovers"
+	SpanHandlerSingleFailover  = "disaster_recovery.handler.single_failover"
+	SpanHandlerFailback        = "disaster_recovery.handler.failback"
+	SpanHandlerDatasets        = "disaster_recovery.handler.datasets"
+	SpanHandlerDrills          = "disaster_recovery.handler.drills"
+	SpanHandlerEvidence        = "disaster_recovery.handler.evidence"
+	SpanHandlerRestores        = "disaster_recovery.handler.restores"
+	SpanHandlerBreakglass      = "disaster_recovery.handler.breakglass"
+	SpanSchemaValidate         = "disaster_recovery.schema.from_api"
+	SpanRuleAbort              = "disaster_recovery.rules.can_abort"
+	SpanPort                   = "disaster_recovery.port."
+	SpanRepository             = "disaster_recovery.repository."
+	SpanAdapterGCP             = "disaster_recovery.adapter.gcp."
+	SpanLifecycleProber        = "disaster_recovery.lifecycle.readiness_prober.run"
 )
 
 type DRPlanStatus string

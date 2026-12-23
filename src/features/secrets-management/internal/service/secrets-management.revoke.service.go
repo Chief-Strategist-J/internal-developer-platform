@@ -18,7 +18,6 @@ import (
 	"errors"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
-	"internal-developer-platform/src/features/secrets-management/internal/domain/machines"
 	"internal-developer-platform/src/features/secrets-management/internal/domain/rules"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -29,7 +28,7 @@ func (s *SecretsService) queueRevocation(ctx context.Context, lease contracts.Le
 	if window := lease.IssuedAt.Add(contracts.Seconds(s.cfg.IssueTimeoutSeconds)); lease.State == contracts.LeaseIssuing && window.After(due) {
 		due = window
 	}
-	state, err := machines.TransitionLease(lease.State, contracts.LeaseRevoking)
+	state, err := transitionLease(ctx, lease.State, contracts.LeaseRevoking)
 	if err != nil {
 		return lease, err
 	}
@@ -57,7 +56,7 @@ func (s *SecretsService) dropUpstream(ctx context.Context, lease contracts.Lease
 	return s.databases.Revoke(ctx, dsn, lease.Username)
 }
 
-func (s *SecretsService) outcome(lease contracts.Lease, failure error) (contracts.Lease, string) {
+func (s *SecretsService) outcome(ctx context.Context, lease contracts.Lease, failure error) (contracts.Lease, string) {
 	now, event := s.rt.Clock.Now(), ""
 	lease.Version++
 	if failure == nil {
@@ -66,7 +65,7 @@ func (s *SecretsService) outcome(lease contracts.Lease, failure error) (contract
 	}
 	lease.Attempts++
 	lease.LastErrorCode = contracts.ErrorCode(failure)
-	next := now.Add(contracts.Seconds(rules.RevokeBackoffSeconds(lease.Attempts, s.cfg, s.jitterUnit())))
+	next := now.Add(contracts.Seconds(rules.RevokeBackoffSeconds(lease.Attempts, s.cfg, s.jitterUnit(ctx))))
 	lease.DueAt = &next
 	if lease.Attempts >= s.cfg.MaxRevokeAttempts {
 		lease.State, lease.DueAt, event = contracts.LeaseOrphaned, nil, contracts.EventLeaseOrphaned
@@ -74,9 +73,10 @@ func (s *SecretsService) outcome(lease contracts.Lease, failure error) (contract
 	return lease, event
 }
 
-func (s *SecretsService) jitterUnit() float64 {
+func (s *SecretsService) jitterUnit(ctx context.Context) float64 {
 	id, err := s.rt.IDs.NewID()
 	if err != nil {
+		instrument.Log(ctx, observability.LogLevelWarn, "revocation backoff jitter unavailable", observability.String("error", err.Error()))
 		return rules.JitterUnit("")
 	}
 	return rules.JitterUnit(id)
@@ -111,7 +111,7 @@ func (s *SecretsService) settle(ctx context.Context, key contracts.LeaseKey, fai
 			lease = current
 			return err
 		}
-		next, event := s.outcome(current, failure)
+		next, event := s.outcome(ctx, current, failure)
 		lease = next
 		if err = s.repo.UpdateLease(ctx, next); err != nil || event == "" {
 			return err
@@ -131,8 +131,14 @@ func (s *SecretsService) settle(ctx context.Context, key contracts.LeaseKey, fai
 }
 
 func (s *SecretsService) finishRevocation(ctx context.Context, lease contracts.Lease) (contracts.Lease, error) {
-	failure := s.dropUpstream(ctx, lease)
+	failure := instrument.Span(ctx, contracts.SpanDropUpstream, func(ctx context.Context) error {
+		err := s.dropUpstream(ctx, lease)
+		return instrument.Originate(contracts.ErrorType(err), err)
+	})
 	settled, err := s.settle(ctx, contracts.LeaseKey{TenantID: lease.TenantID, PublicID: lease.PublicID}, failure)
+	if failure != nil && err == nil {
+		recovered(ctx, failure, "revocation_retry")
+	}
 	if err == nil && settled.State == contracts.LeaseOrphaned {
 		observability.RecordOrphanedLease()
 		instrument.Log(ctx, observability.LogLevelError, "lease orphaned: ephemeral account needs operator removal",
@@ -200,6 +206,7 @@ func (s *SecretsService) revokeNow(ctx context.Context, queued []contracts.Lease
 			continue
 		}
 		if _, err := s.finishRevocation(ctx, lease); err != nil {
+			recovered(ctx, err, "deferred_to_sweeper")
 			instrument.Log(ctx, observability.LogLevelWarn, "lease revocation deferred to sweeper",
 				observability.Field{Key: "lease", Value: lease.PublicID})
 		}

@@ -19,8 +19,6 @@ import (
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/types"
 )
 
@@ -357,9 +355,7 @@ func (h *SourceControlHandler) ingestWebhook(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *SourceControlHandler) HandleGitHubWebhook(w http.ResponseWriter, r *http.Request) {
-	if err := h.ingestWebhook(w, r); err != nil {
-		if logged := fail(w, r, err); logged != nil {
-			instrument.Log(r.Context(), observability.LogLevelWarn, "github webhook rejected", observability.Field{Key: "error", Value: logged.Error()})
-		}
-	}
+	traced(w, r, "github_webhook", func(req *http.Request) error {
+		return h.ingestWebhook(w, req)
+	})
 }

@@ -16,6 +16,7 @@ package deploymentstrategies
 import (
 	"context"
 	"database/sql"
+	stderrors "errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -35,6 +36,8 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -58,7 +61,7 @@ func (l *deployRunLookup) GetRunSummary(ctx context.Context, tenantID, runID str
 	return contracts.DeployRunSummary{
 		RunID: run.RunID, ServiceName: run.ServiceName, Environment: run.Environment, Namespace: run.Namespace,
 		ImageRepository: run.ImageRepository, ImageDigest: run.ImageDigest, CommitSHA: run.CommitSHA, Status: run.Status,
-	}, found, err
+	}, found, instrument.FromExternal(err)
 }
 
 type DeploymentStrategiesModule struct {
@@ -108,7 +111,9 @@ func resolveCanaryPolicy(cfg *config.AppConfig) contracts.CanaryPolicyConfig {
 func wireControlPlaneAdapters(cfg *config.AppConfig, resCfg resilience.ResilienceConfig, isProd bool) (ports.TrafficPort, ports.OrchestratorPort) {
 	if cfg != nil && (cfg.FeatureFlags.EnableCanaryRollouts || cfg.FeatureFlags.EnableMeshRouting) {
 		kubeClient, dynClient, err := buildKubeClients(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint)
-		if err == nil {
+		if err != nil {
+			warnWiring("kubernetes clients unavailable", err)
+		} else {
 			mesh, meshErr := adapters.NewMeshTrafficAdapter(dynClient, "default", resCfg)
 			argo, argoErr := adapters.NewArgoRolloutsAdapter(kubeClient, dynClient, "default", resCfg)
 			if meshErr == nil && argoErr == nil {
@@ -120,6 +125,7 @@ func wireControlPlaneAdapters(cfg *config.AppConfig, resCfg resilience.Resilienc
 				}
 				return mesh, argo
 			}
+			warnWiring("delivery adapters unavailable", stderrors.Join(meshErr, argoErr))
 		}
 		if isProd {
 			fc := adapters.NewFailClosedDeliveryAdapter("kubernetes control-plane clients unavailable in production: fail-closed")
@@ -141,11 +147,16 @@ func wireAnalysisAdapter(cfg *config.AppConfig, resCfg resilience.ResilienceConf
 		if err == nil {
 			return prom
 		}
+		warnWiring("prometheus adapter unavailable", err)
 		if isProd {
 			return adapters.NewFailClosedDeliveryAdapter("prometheus adapter initialization failed in production: fail-closed")
 		}
 	}
 	return adapters.NewFailClosedDeliveryAdapter("prometheus url unconfigured: fail-closed")
+}
+
+func warnWiring(message string, err error) {
+	instrument.Log(context.Background(), observability.LogLevelWarn, message, observability.String("error", err.Error()))
 }
 
 func buildKubeClients(kubeconfigPath, masterURL string) (kubernetes.Interface, dynamic.Interface, error) {
@@ -235,8 +246,11 @@ type strategiesBridgeProvider struct {
 
 func (p *strategiesBridgeProvider) CheckRolloutPlanExists(ctx context.Context, tenantID, planID string) (bool, error) {
 	plan, err := p.svc.GetPlan(ctx, tenantID, planID)
-	if err != nil || plan == nil {
+	if errors.IsNotFoundError(err) {
 		return false, nil
 	}
-	return true, nil
+	if err != nil {
+		return false, err
+	}
+	return plan != nil, nil
 }

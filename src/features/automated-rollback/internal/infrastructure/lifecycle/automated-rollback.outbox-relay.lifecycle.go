@@ -17,6 +17,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -24,7 +25,6 @@ import (
 
 const (
 	outboxRelayName = "automated-rollback-outbox-relay"
-	outboxRelaySpan = "automated-rollback.lifecycle.outbox_relay.tick"
 )
 
 type OutboxRelayer interface {
@@ -80,8 +80,9 @@ func (l *OutboxRelayLifecycle) runLoop(loopCtx context.Context) {
 }
 
 func (l *OutboxRelayLifecycle) RunOnce(ctx context.Context) {
-	err := instrument.Span(ctx, outboxRelaySpan, func(spanCtx context.Context) error {
-		_, relayErr := l.svc.RelayOutbox(spanCtx, l.batch)
+	err := instrument.LinkedRootSpan(ctx, contracts.SpanOutboxRelayRun, nil, func(spanCtx context.Context) error {
+		relayed, relayErr := l.svc.RelayOutbox(spanCtx, l.batch)
+		instrument.SetAttrs(spanCtx, attribute.Int(contracts.AttrRelayBatch, l.batch), attribute.Int(contracts.AttrRelayRelayed, relayed))
 		return relayErr
 	}, attribute.String(featureAttrKey, featureAttrValue), attribute.String(roleAttrKey, roleAttrValue))
 	if err != nil {

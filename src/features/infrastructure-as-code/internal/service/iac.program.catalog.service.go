@@ -63,7 +63,7 @@ func (s *InfrastructureAsCodeService) createConnection(ctx context.Context, who 
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}
-	if err := rules.ValidateCreateCloudConnection(req); err != nil {
+	if err := ruled(ctx, "create_cloud_connection", func() error { return rules.ValidateCreateCloudConnection(req) }); err != nil {
 		return contracts.CloudConnection{}, err
 	}
 	now := s.deps.Now().UTC()
@@ -127,7 +127,11 @@ func (s *InfrastructureAsCodeService) updateConnection(ctx context.Context, who 
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}
-	next, err := rules.ApplyCloudConnectionPatch(cur, req)
+	var next contracts.CloudConnection
+	err = ruled(ctx, "cloud_connection_patch", func() (err error) {
+		next, err = rules.ApplyCloudConnectionPatch(cur, req)
+		return err
+	})
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}

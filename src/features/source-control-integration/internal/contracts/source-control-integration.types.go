@@ -28,24 +28,33 @@ type Instant = time.Time
 type Span = time.Duration
 
 const (
-	FeatureName         = "source-control-integration"
-	IntegrationLocalGit = FeatureName + "-local-git"
-	SchemaVersion       = "v1"
-	VisibilityEvents    = "integration"
-	TraceparentHeader   = "traceparent"
-	SpanServicePrefix   = FeatureName + ".service."
-	SpanAPIPrefix       = FeatureName + ".api."
-	SpanSchema          = FeatureName + ".schema.from_api"
-	SpanRelayRun        = FeatureName + ".lifecycle.outbox_relay.run"
-	SpanRelayEvent      = FeatureName + ".service.relay_event"
-	SpanPollRun         = FeatureName + ".lifecycle.ci_reconciler.run"
-	SpanProvider        = FeatureName + ".provider."
-	SpanPublishPrefix   = "publish "
-	SpanGitExecPrefix   = FeatureName + ".gitexec."
-	SpanGitExecStatus   = SpanGitExecPrefix + "status"
-	SpanDNSLookup       = FeatureName + ".netguard.dns_lookup"
-	idBytes             = 16
-	secondsPerDay       = 86400
+	FeatureName          = "source-control-integration"
+	IntegrationLocalGit  = FeatureName + "-local-git"
+	SchemaVersion        = "v1"
+	VisibilityEvents     = "integration"
+	TraceparentHeader    = "traceparent"
+	SpanServicePrefix    = FeatureName + ".service."
+	SpanAPIPrefix        = FeatureName + ".api."
+	SpanSchema           = FeatureName + ".schema.from_api"
+	SpanAdapterPrefix    = FeatureName + ".adapter.github."
+	SpanPortPrefix       = FeatureName + ".port."
+	SpanRulesPrefix      = FeatureName + ".rules."
+	SpanMachinePrefix    = FeatureName + ".machine."
+	SpanCacheGet         = "cache.get tree"
+	SpanReconcileItem    = FeatureName + ".lifecycle.ci_reconciler.item"
+	EventStateTransition = "state.transition"
+	EventCacheHit        = "cache.hit"
+	EventCacheMiss       = "cache.miss"
+	SpanRelayRun         = FeatureName + ".lifecycle.outbox_relay.run"
+	SpanRelayEvent       = FeatureName + ".service.relay_event"
+	SpanPollRun          = FeatureName + ".lifecycle.ci_reconciler.run"
+	SpanProvider         = FeatureName + ".provider."
+	SpanPublishPrefix    = "publish "
+	SpanGitExecPrefix    = FeatureName + ".gitexec."
+	SpanGitExecStatus    = SpanGitExecPrefix + "status"
+	SpanDNSLookup        = FeatureName + ".netguard.dns_lookup"
+	idBytes              = 16
+	secondsPerDay        = 86400
 )
 
 const (

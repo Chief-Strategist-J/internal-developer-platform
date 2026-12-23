@@ -23,6 +23,7 @@ import (
 	"internal-developer-platform/src/features/autoscaling/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/utils"
 
@@ -39,24 +40,39 @@ func NewAutoscalingHandler(svc contracts.AutoscalingServicePort) *AutoscalingHan
 
 func (h *AutoscalingHandler) HandleEvaluatePlan(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
-	_ = observability.WithSpan(r.Context(), "autoscaling.api.evaluate_plan", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "autoscaling.api.evaluate_plan", func(ctx context.Context) error {
 		observability.AnnotateSpan(ctx, attribute.Bool("autoscaling.tenant_header_present", meta.TenantID != ""))
-		input, status, code, err := mapRequestToInput(r, meta)
-		if err != nil {
-			annotateOutcome(ctx, "invalid_payload", status, err)
-			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+		return h.evaluatePlan(ctx, w, r, meta)
+	}, attribute.String("app.feature", "autoscaling"), attribute.String("app.role", "handler"))
+}
+
+func (h *AutoscalingHandler) evaluatePlan(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata) error {
+	var input contracts.EvaluatePlanInput
+	var status int
+	var code, detail string
+	spec := instrument.RoleSpanSpec{Feature: "autoscaling", Role: "schema", Op: "from_api", MinDepth: instrument.D2}
+	err := instrument.WrapRole(ctx, spec, func(context.Context) error {
+		var decodeErr error
+		input, status, code, decodeErr = mapRequestToInput(r, meta)
+		if decodeErr != nil {
+			detail = decodeErr.Error()
 		}
-		evaluation, err := h.svc.EvaluatePlan(ctx, input)
-		if err != nil {
-			annotateOutcome(ctx, "validation_failed", http.StatusUnprocessableEntity, err)
-			middleware.WriteProblem(w, r, http.StatusUnprocessableEntity, constants.ErrCodeValidationFailed, err.Error())
-			return err
-		}
-		annotateOutcome(ctx, evaluationOutcome(evaluation), http.StatusOK, nil)
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, evaluation)
-		return nil
+		return instrument.FromExternal(decodeErr)
 	})
+	if err != nil {
+		annotateOutcome(ctx, "invalid_payload", status, err)
+		middleware.WriteProblem(w, r, status, code, detail)
+		return err
+	}
+	evaluation, err := h.svc.EvaluatePlan(ctx, input)
+	if err != nil {
+		annotateOutcome(ctx, "validation_failed", http.StatusUnprocessableEntity, err)
+		middleware.WriteProblem(w, r, http.StatusUnprocessableEntity, constants.ErrCodeValidationFailed, err.Error())
+		return err
+	}
+	annotateOutcome(ctx, evaluationOutcome(evaluation), http.StatusOK, nil)
+	middleware.WriteSuccessEnvelope(w, r, http.StatusOK, evaluation)
+	return nil
 }
 
 func evaluationOutcome(evaluation contracts.Evaluation) string {

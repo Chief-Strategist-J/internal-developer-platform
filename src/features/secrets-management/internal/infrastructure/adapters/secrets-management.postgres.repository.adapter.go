@@ -180,7 +180,7 @@ func (a *PostgresAdapter) RunRelay(ctx context.Context, fn func(context.Context)
 func txFrom(ctx context.Context) (*sql.Tx, error) {
 	tx, ok := ctx.Value(txKey{}).(*sql.Tx)
 	if !ok {
-		return nil, errors.New("secrets repository requires a unit of work")
+		return nil, instrument.NewError(string(kernel.PortErrorInternal), "secrets repository requires a unit of work")
 	}
 	return tx, nil
 }
@@ -386,7 +386,7 @@ func (a *PostgresAdapter) AppendEvent(ctx context.Context, ev contracts.OutboxEv
 	payload, payloadErr := json.Marshal(ev.Payload)
 	headers, headersErr := json.Marshal(ev.Headers)
 	if err := errors.Join(payloadErr, headersErr); err != nil {
-		return err
+		return originate(err)
 	}
 	return exec(ctx, "db.insert secrets_outbox", queries.FlowInsertOutbox,
 		ev.ID, ev.TenantID, ev.AggregateType, ev.AggregateID, ev.Type,

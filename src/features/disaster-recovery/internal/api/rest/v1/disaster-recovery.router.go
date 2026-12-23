@@ -22,7 +22,9 @@ package restv1
 import (
 	"net/http"
 
+	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
@@ -58,21 +60,21 @@ func (r *DisasterRecoveryRouter) RegisterRoutes(mux *http.ServeMux) {
 		action  authz.Action
 		handler http.HandlerFunc
 	}{
-		{constants.EndpointDRPlans, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlans, r.handler.HandlePlans)},
-		{constants.EndpointDRPlansPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlansPrefix, r.handler.HandleSinglePlan)},
-		{constants.EndpointDRIncidentsDeclare, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsDeclare, r.handler.HandleDeclareIncident)},
-		{constants.EndpointDRIncidentsApprovePrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsApprovePrefix, r.handler.HandleApproveIncident)},
-		{constants.EndpointDRFailovers, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailovers, r.handler.HandleFailovers)},
-		{constants.EndpointDRFailoversPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailoversPrefix, r.handler.HandleSingleFailover)},
-		{constants.EndpointDRFailbacks, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailbacks, r.handler.HandleFailback)},
-		{constants.EndpointDRFailbacksPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRFailbacks, r.handler.HandleFailback)},
-		{constants.EndpointDRDatasetsPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRDatasetsPrefix, r.handler.HandleDatasets)},
-		{constants.EndpointDRDrills, authz.ActionWrite, r.wrapIdem(constants.EndpointDRDrills, r.handler.HandleDrills)},
-		{constants.EndpointDRDrillsPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRDrills, r.handler.HandleDrills)},
-		{constants.EndpointDREvidencePrefix, authz.ActionRead, r.handler.HandleEvidence},
-		{constants.EndpointDRRestores, authz.ActionWrite, r.wrapIdem(constants.EndpointDRRestores, r.handler.HandleRestores)},
-		{constants.EndpointDRRestoresPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRRestores, r.handler.HandleRestores)},
-		{constants.EndpointDRBreakglassActivate, authz.ActionWrite, r.wrapIdem(constants.EndpointDRBreakglassActivate, r.handler.HandleBreakglass)},
+		{constants.EndpointDRPlans, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlans, instrument.TracedHandler(contracts.SpanHandlerPlans, r.handler.HandlePlans))},
+		{constants.EndpointDRPlansPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRPlansPrefix, instrument.TracedHandler(contracts.SpanHandlerSinglePlan, r.handler.HandleSinglePlan))},
+		{constants.EndpointDRIncidentsDeclare, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsDeclare, instrument.TracedHandler(contracts.SpanHandlerDeclareIncident, r.handler.HandleDeclareIncident))},
+		{constants.EndpointDRIncidentsApprovePrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRIncidentsApprovePrefix, instrument.TracedHandler(contracts.SpanHandlerApproveIncident, r.handler.HandleApproveIncident))},
+		{constants.EndpointDRFailovers, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailovers, instrument.TracedHandler(contracts.SpanHandlerFailovers, r.handler.HandleFailovers))},
+		{constants.EndpointDRFailoversPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailoversPrefix, instrument.TracedHandler(contracts.SpanHandlerSingleFailover, r.handler.HandleSingleFailover))},
+		{constants.EndpointDRFailbacks, authz.ActionWrite, r.wrapIdem(constants.EndpointDRFailbacks, instrument.TracedHandler(contracts.SpanHandlerFailback, r.handler.HandleFailback))},
+		{constants.EndpointDRFailbacksPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRFailbacks, instrument.TracedHandler(contracts.SpanHandlerFailback, r.handler.HandleFailback))},
+		{constants.EndpointDRDatasetsPrefix, authz.ActionWrite, r.wrapIdem(constants.EndpointDRDatasetsPrefix, instrument.TracedHandler(contracts.SpanHandlerDatasets, r.handler.HandleDatasets))},
+		{constants.EndpointDRDrills, authz.ActionWrite, r.wrapIdem(constants.EndpointDRDrills, instrument.TracedHandler(contracts.SpanHandlerDrills, r.handler.HandleDrills))},
+		{constants.EndpointDRDrillsPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRDrills, instrument.TracedHandler(contracts.SpanHandlerDrills, r.handler.HandleDrills))},
+		{constants.EndpointDREvidencePrefix, authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerEvidence, r.handler.HandleEvidence)},
+		{constants.EndpointDRRestores, authz.ActionWrite, r.wrapIdem(constants.EndpointDRRestores, instrument.TracedHandler(contracts.SpanHandlerRestores, r.handler.HandleRestores))},
+		{constants.EndpointDRRestoresPrefix, authz.ActionRead, r.wrapIdem(constants.EndpointDRRestores, instrument.TracedHandler(contracts.SpanHandlerRestores, r.handler.HandleRestores))},
+		{constants.EndpointDRBreakglassActivate, authz.ActionWrite, r.wrapIdem(constants.EndpointDRBreakglassActivate, instrument.TracedHandler(contracts.SpanHandlerBreakglass, r.handler.HandleBreakglass))},
 	}
 	for _, rt := range routes {
 		mux.HandleFunc(rt.pattern, r.guard(rt.action, rt.handler))

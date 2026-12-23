@@ -13,7 +13,6 @@ package restv1
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -23,7 +22,7 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
 	"internal-developer-platform/src/features/policy-as-code/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/utils"
@@ -68,7 +67,7 @@ type CreatePolicyInput struct {
 }
 
 func (h *PolicyAsCodeHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.create_policy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.create_policy", func(ctx context.Context) error {
 		var dto CreatePolicyInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
@@ -119,7 +118,7 @@ func policyRecordFromCreateInput(r *http.Request, dto CreatePolicyInput) contrac
 }
 
 func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.get_policy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.get_policy", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
@@ -141,7 +140,7 @@ func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *PolicyAsCodeHandler) ListPolicies(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.list", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.list", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
@@ -184,7 +183,7 @@ func decodePolicyPatch(w http.ResponseWriter, r *http.Request) (service.PolicyPa
 }
 
 func (h *PolicyAsCodeHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.update_policy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.update_policy", func(ctx context.Context) error {
 		tenantID, err := h.resolveQueryTenant(w, r, middleware.ExtractIngressMetadata(r))
 		if err != nil {
 			return err
@@ -227,7 +226,7 @@ func ifMatchVersion(r *http.Request) (int64, error) {
 }
 
 func (h *PolicyAsCodeHandler) TransitionLifecycle(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.transition_lifecycle", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.transition_lifecycle", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
@@ -255,7 +254,7 @@ func (h *PolicyAsCodeHandler) TransitionLifecycle(w http.ResponseWriter, r *http
 }
 
 func (h *PolicyAsCodeHandler) RequestException(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.request_exception", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.request_exception", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		policyID, err := extractPolicySubID(r.URL.Path, "exceptions")
 		if err != nil {
@@ -295,7 +294,7 @@ func (h *PolicyAsCodeHandler) decodeExceptionInput(w http.ResponseWriter, r *htt
 }
 
 func (h *PolicyAsCodeHandler) EvaluateAdmission(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.evaluate_admission", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.evaluate_admission", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		var input workflows.AdmissionEvaluationInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &input); err != nil {
@@ -324,7 +323,7 @@ type ResolveViolationRequest struct {
 }
 
 func (h *PolicyAsCodeHandler) ListViolations(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.list_violations", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.list_violations", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
@@ -351,7 +350,7 @@ func (h *PolicyAsCodeHandler) ListViolations(w http.ResponseWriter, r *http.Requ
 }
 
 func (h *PolicyAsCodeHandler) ResolveViolation(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.resolve_violation", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.resolve_violation", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
@@ -377,7 +376,7 @@ func (h *PolicyAsCodeHandler) ResolveViolation(w http.ResponseWriter, r *http.Re
 }
 
 func (h *PolicyAsCodeHandler) ExecuteAuditScan(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.execute_audit_scan", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.execute_audit_scan", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		var input workflows.AuditScanInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &input); err != nil {
@@ -406,7 +405,7 @@ type ReconcileExceptionsResponse struct {
 }
 
 func (h *PolicyAsCodeHandler) ReconcileExceptions(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "policy.handler.reconcile_exceptions", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "policy.handler.reconcile_exceptions", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		tenantID, err := h.resolveQueryTenant(w, r, meta)
 		if err != nil {
@@ -458,11 +457,11 @@ func extractPolicyID(urlPath string) (string, error) {
 	trimmed := strings.Trim(urlPath, "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) < 4 {
-		return "", errors.New("missing policy id in path")
+		return "", appErrors.NewValidationError("missing policy id in path")
 	}
 	id := parts[len(parts)-1]
 	if id == "" {
-		return "", errors.New("invalid policy id in path")
+		return "", appErrors.NewValidationError("invalid policy id in path")
 	}
 	return id, nil
 }
@@ -471,14 +470,14 @@ func extractPolicySubID(urlPath string, expectedSub string) (string, error) {
 	trimmed := strings.Trim(urlPath, "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) < 5 {
-		return "", errors.New("missing policy id in path")
+		return "", appErrors.NewValidationError("missing policy id in path")
 	}
 	if parts[len(parts)-1] != expectedSub {
-		return "", errors.New("invalid sub-resource path")
+		return "", appErrors.NewValidationError("invalid sub-resource path")
 	}
 	id := parts[len(parts)-2]
 	if id == "" {
-		return "", errors.New("invalid policy id in path")
+		return "", appErrors.NewValidationError("invalid policy id in path")
 	}
 	return id, nil
 }
@@ -487,15 +486,15 @@ func extractPolicyViolationResolveIDs(urlPath string) (string, string, error) {
 	trimmed := strings.Trim(urlPath, "/")
 	parts := strings.Split(trimmed, "/")
 	if len(parts) < 7 {
-		return "", "", errors.New("invalid violation resolve path")
+		return "", "", appErrors.NewValidationError("invalid violation resolve path")
 	}
 	if parts[len(parts)-1] != "resolve" || parts[len(parts)-3] != "violations" {
-		return "", "", errors.New("invalid violation resolve path")
+		return "", "", appErrors.NewValidationError("invalid violation resolve path")
 	}
 	policyID := parts[len(parts)-4]
 	violationID := parts[len(parts)-2]
 	if policyID == "" || violationID == "" {
-		return "", "", errors.New("missing policy or violation id in path")
+		return "", "", appErrors.NewValidationError("missing policy or violation id in path")
 	}
 	return policyID, violationID, nil
 }

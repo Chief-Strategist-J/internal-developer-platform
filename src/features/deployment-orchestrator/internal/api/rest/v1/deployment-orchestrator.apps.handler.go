@@ -36,7 +36,7 @@ func resolvePrincipalIdentity(w http.ResponseWriter, r *http.Request) (string, s
 func decodeStrictClosedJSON[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
 	if status, code, err := middleware.DecodeStrictJSON(r, dst); err != nil {
 		setSpanHeader(w, r.Context())
-		middleware.WriteProblem(w, r, status, code, err.Error())
+		writeDecodeProblem(w, r, status, code, err)
 		return false
 	}
 	return true

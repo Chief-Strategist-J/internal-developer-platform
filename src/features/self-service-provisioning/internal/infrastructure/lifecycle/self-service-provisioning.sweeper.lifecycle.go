@@ -30,6 +30,7 @@ const (
 	sweeperLeaseKey        = "ssp:lease:sweeper"
 	sweeperLeaseTTL        = 15 * time.Minute
 	spanSweeperLease       = "cache.setnx ssp_sweeper_lease"
+	spanSweeperRun         = "self_service.lifecycle.sweeper.run"
 )
 
 type SelfServiceSweeperLifecycle struct {
@@ -107,6 +108,12 @@ func (l *SelfServiceSweeperLifecycle) acquireLease(ctx context.Context) (bool, e
 }
 
 func (l *SelfServiceSweeperLifecycle) runCycleWithLease(ctx context.Context) {
+	if err := instrument.LinkedRootSpan(ctx, spanSweeperRun, nil, l.sweep, attribute.String("component", "selfservice.sweeper")); err != nil {
+		observability.GetLogger().Error(ctx, "ssp sweeper cycle execution failed", observability.String("error", err.Error()))
+	}
+}
+
+func (l *SelfServiceSweeperLifecycle) sweep(ctx context.Context) error {
 	logger := observability.GetLogger()
 	if l.redisClient != nil {
 		acquired, err := l.acquireLease(ctx)
@@ -114,25 +121,20 @@ func (l *SelfServiceSweeperLifecycle) runCycleWithLease(ctx context.Context) {
 			logger.Warn(ctx, "ssp sweeper failed to query leader lease; running cycle unleased", observability.String("error", err.Error()))
 		} else if !acquired {
 			logger.Info(ctx, "ssp sweeper leader lease held by peer replica; skipping cycle")
-			return
+			return nil
 		}
 	}
 
-	_ = observability.WithSpan(ctx, "self_service.sweeper.cycle", func(ctx context.Context) error {
-		report, err := l.svc.RunSweeper(db.WithPlatformScope(ctx))
-		if err != nil {
-			logger.Error(ctx, "ssp sweeper cycle execution failed", observability.String("error", err.Error()))
-			return err
-		}
-		metrics := observability.GetSSPMetrics()
-		metrics.SweeperOrphanedDirty.Set(float64(len(report.UntrackedIntents)))
-		metrics.SweeperDuplicates.Set(float64(len(report.DuplicateTargets)))
-		logger.Info(ctx, "ssp sweeper cycle completed",
-			observability.Int("untracked_intents_count", len(report.UntrackedIntents)),
-			observability.Int("duplicate_targets_count", len(report.DuplicateTargets)),
-		)
-		return nil
-	},
-		attribute.String("component", "selfservice.sweeper"),
+	report, err := l.svc.RunSweeper(db.WithPlatformScope(ctx))
+	if err != nil {
+		return err
+	}
+	metrics := observability.GetSSPMetrics()
+	metrics.SweeperOrphanedDirty.Set(float64(len(report.UntrackedIntents)))
+	metrics.SweeperDuplicates.Set(float64(len(report.DuplicateTargets)))
+	logger.Info(ctx, "ssp sweeper cycle completed",
+		observability.Int("untracked_intents_count", len(report.UntrackedIntents)),
+		observability.Int("duplicate_targets_count", len(report.DuplicateTargets)),
 	)
+	return nil
 }

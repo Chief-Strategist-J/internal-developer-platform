@@ -20,18 +20,25 @@ import (
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func chainHead(ctx context.Context, tx *sql.Tx, tenantID string) (rules.Link, error) {
 	var head rules.Link
-	if _, err := tx.ExecContext(ctx, queries.FlowLockAuditChain, tenantID); err != nil {
+	if err := instrument.ClientSpan(ctx, "db.lock audit_chain", func(ctx context.Context) error {
+		_, e := tx.ExecContext(ctx, queries.FlowLockAuditChain, tenantID)
+		return mapError(e)
+	}); err != nil {
 		return head, err
 	}
 	var hash []byte
-	err := tx.QueryRowContext(ctx, queries.FlowSelectAuditChainHead, tenantID).Scan(&head.Seq, &hash)
-	if errors.Is(err, sql.ErrNoRows) {
-		return head, nil
-	}
+	err := instrument.ClientSpan(ctx, "db.select audit_events", func(ctx context.Context) error {
+		e := tx.QueryRowContext(ctx, queries.FlowSelectAuditChainHead, tenantID).Scan(&head.Seq, &hash)
+		if errors.Is(e, sql.ErrNoRows) {
+			return nil
+		}
+		return mapError(e)
+	})
 	copy(head.Hash[:], hash)
 	return head, err
 }
@@ -62,5 +69,10 @@ func nextLink(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent, row cont
 	if _, err = rand.Read(nonce); err != nil {
 		return head, err
 	}
-	return rules.NextLink(head, canonical, nonce), nil
+	var link rules.Link
+	instrument.Step(ctx, contracts.SpanRulesHashChain, func(context.Context) string {
+		link = rules.NextLink(head, canonical, nonce)
+		return ""
+	})
+	return link, nil
 }

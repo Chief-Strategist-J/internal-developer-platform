@@ -98,7 +98,7 @@ func (l *PreviewReaperLifecycle) RunOnce(ctx context.Context) {
 
 func (l *PreviewReaperLifecycle) runOnce(ctx context.Context) {
 	ctx = db.WithPlatformScope(ctx)
-	if err := instrument.Span(ctx, "environment-management.lifecycle.reaper.tick", l.executeReaperSteps,
+	if err := instrument.LinkedRootSpan(ctx, contracts.SpanReaperRun, nil, l.executeReaperSteps,
 		attribute.String("app.feature", "environment-management"), attribute.String("app.role", "lifecycle")); err != nil {
 		instrument.Log(ctx, observability.LogLevelWarn, "preview reaper iteration error", observability.String("error", err.Error()))
 	}

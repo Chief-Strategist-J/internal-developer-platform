@@ -101,17 +101,20 @@ func (a *RunnerHTTPEngineAdapter) roundTrip(ctx context.Context, path, key strin
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return unavailable("runner unreachable", err)
+		return unavailable("runner unreachable", instrument.FromExternal(err))
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, runnerBodyLimit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, runnerBodyLimit))
+	if err != nil {
+		return unavailable("runner response unreadable", instrument.FromExternal(err))
+	}
 	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
 		return unavailable("runner unavailable", nil)
 	}
 	if resp.StatusCode >= http.StatusBadRequest {
 		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "runner rejected the request"}
 	}
-	return json.Unmarshal(body, out)
+	return instrument.FromExternal(json.Unmarshal(body, out))
 }
 
 type runnerPlanWire struct {

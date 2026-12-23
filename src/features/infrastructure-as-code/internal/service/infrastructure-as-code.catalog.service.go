@@ -21,7 +21,13 @@ import (
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
-func (s *InfrastructureAsCodeService) Modules(who contracts.Principal) ([]contracts.Module, error) {
+func (s *InfrastructureAsCodeService) Modules(ctx context.Context, who contracts.Principal) ([]contracts.Module, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"modules", func(context.Context) ([]contracts.Module, error) {
+		return s.modules(who)
+	})
+}
+
+func (s *InfrastructureAsCodeService) modules(who contracts.Principal) ([]contracts.Module, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}

@@ -144,6 +144,7 @@ func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec
 	if exitCode != ExitSuccess {
 		return nil, exitCode
 	}
+	instrument.SetSnapshotHMACKey(cfg.Observability.SnapshotHMACKey)
 	deps := Dependencies{Config: cfg, DB: dbConn, Logger: logger, Tracer: observability.GetTracer()}
 	services, buildErr := spec.BuildServices(deps)
 	if buildErr != nil {

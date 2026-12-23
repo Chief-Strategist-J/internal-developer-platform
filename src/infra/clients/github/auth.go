@@ -18,6 +18,13 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"internal-developer-platform/src/infra/observability/instrument"
+)
+
+const (
+	spanInstallationToken = "github.token.installation"
+	spanOAuthToken        = "github.token.oauth"
 )
 
 func MintAppJWT(appID, privateKeyPEM string, now time.Time) (string, error) {
@@ -39,6 +46,12 @@ func MintAppJWT(appID, privateKeyPEM string, now time.Time) (string, error) {
 }
 
 func (c *Client) ExchangeInstallationToken(ctx context.Context, opts RequestOptions, installationID, appJWT string) (InstallationTokenResponse, error) {
+	return instrument.SpanResult(ctx, spanInstallationToken, func(ctx context.Context) (InstallationTokenResponse, error) {
+		return c.exchangeInstallationToken(ctx, opts, installationID, appJWT)
+	})
+}
+
+func (c *Client) exchangeInstallationToken(ctx context.Context, opts RequestOptions, installationID, appJWT string) (InstallationTokenResponse, error) {
 	opts.Token = appJWT
 	path := "/app/installations/" + url.PathEscape(strings.TrimSpace(installationID)) + "/access_tokens"
 	rep, err := c.doRaw(ctx, rawCall{opts: opts, method: http.MethodPost, path: path, body: []byte("{}")})
@@ -53,6 +66,12 @@ func (c *Client) ExchangeInstallationToken(ctx context.Context, opts RequestOpti
 }
 
 func (c *Client) ExchangeOAuthCode(ctx context.Context, opts RequestOptions, req OAuthTokenRequest) (OAuthTokenResponse, error) {
+	return instrument.SpanResult(ctx, spanOAuthToken, func(ctx context.Context) (OAuthTokenResponse, error) {
+		return c.exchangeOAuthCode(ctx, opts, req)
+	})
+}
+
+func (c *Client) exchangeOAuthCode(ctx context.Context, opts RequestOptions, req OAuthTokenRequest) (OAuthTokenResponse, error) {
 	raw, err := json.Marshal(req)
 	if err != nil {
 		return OAuthTokenResponse{}, &APIError{StatusCode: http.StatusBadRequest, Kind: ErrKindInvalid}

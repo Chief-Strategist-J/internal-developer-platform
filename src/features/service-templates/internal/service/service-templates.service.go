@@ -115,7 +115,9 @@ func (s *ServiceTemplatesService) PublishTemplate(ctx context.Context, tpl contr
 
 func (s *ServiceTemplatesService) runPublishVerification(ctx context.Context, tpl *contracts.TemplateVersion) error {
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{Feature: "service-templates", Role: "rules", Op: "publish_gates", MinDepth: instrument.D1}, func(c context.Context) error {
-		return instrument.FromExternal(rules.EvaluatePublishGates(*tpl, s.deps.PolicyConfig))
+		gErr := rules.EvaluatePublishGates(*tpl, s.deps.PolicyConfig)
+		instrument.AddEvent(c, "rule.decision", attribute.String("rule.table", "publish_gates"), attribute.Bool("rule.allowed", gErr == nil))
+		return instrument.FromExternal(gErr)
 	})
 	if err != nil {
 		instrument.AddEvent(ctx, "publish.gates_rejected", attribute.String("reason", err.Error()))
@@ -176,6 +178,9 @@ func (s *ServiceTemplatesService) transitionTemplateInRole(ctx context.Context, 
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{Feature: "service-templates", Role: "machine", Op: "template_lifecycle", MinDepth: instrument.D1}, func(c context.Context) error {
 		var tErr error
 		next, tErr = machines.TransitionTemplateVersion(cur, ev, gates)
+		if tErr == nil {
+			addTransitionEvent(c, string(cur), string(next), string(ev))
+		}
 		return instrument.FromExternal(tErr)
 	})
 	return next, err
@@ -516,7 +521,12 @@ func (s *ServiceTemplatesService) TriggerFleetUpgrade(ctx context.Context, cmd c
 func (s *ServiceTemplatesService) processFleetUpgrades(ctx context.Context, targetTpl contracts.TemplateVersion, lineages []contracts.ServiceLineage, cmd contracts.UpgradeBatchCommand) ([]contracts.UpgradePR, error) {
 	results := make([]contracts.UpgradePR, 0, len(lineages))
 	for _, lin := range lineages {
-		if !rules.ShouldUpgradeLineage(lin, targetTpl) {
+		var eligible bool
+		instrument.Step(ctx, "service-templates.rules.upgrade_eligibility", func(context.Context) string {
+			eligible = rules.ShouldUpgradeLineage(lin, targetTpl)
+			return ""
+		})
+		if !eligible {
 			continue
 		}
 		pr, err := s.upgradeSingleService(ctx, targetTpl, lin, cmd)
@@ -626,11 +636,8 @@ func (s *ServiceTemplatesService) ResolveUpgradePR(ctx context.Context, in Resol
 		if vErr := checkExpectedVersion(c, in.ExpectedVersion, pr.Version); vErr != nil {
 			return nil, vErr
 		}
-		var next contracts.UpgradePRStatus
-		if err := pureSpan(c, "service-templates.machine.upgrade_state", func() (tErr error) {
-			next, tErr = machines.TransitionUpgradeState(pr.Status, machines.UpgradeEvent(in.Event))
-			return tErr
-		}); err != nil {
+		next, err := transitionUpgrade(c, pr.Status, in.Event)
+		if err != nil {
 			return nil, err
 		}
 		pr.CIPassed, pr.PolicyPassed, pr.Status, pr.Version, pr.UpdatedAt = in.CIPassed, in.PolicyPassed, next, in.ExpectedVersion+1, s.deps.Clock.NowUTC()
@@ -695,6 +702,23 @@ func pureSpan(ctx context.Context, name string, fn func() error) error {
 	return instrument.HelperSpan(ctx, name, func(context.Context) error { return instrument.FromExternal(fn()) })
 }
 
+func transitionUpgrade(ctx context.Context, cur contracts.UpgradePRStatus, event string) (contracts.UpgradePRStatus, error) {
+	var next contracts.UpgradePRStatus
+	err := instrument.HelperSpan(ctx, "service-templates.machine.upgrade_state", func(c context.Context) error {
+		var tErr error
+		next, tErr = machines.TransitionUpgradeState(cur, machines.UpgradeEvent(event))
+		if tErr == nil {
+			addTransitionEvent(c, string(cur), string(next), event)
+		}
+		return instrument.FromExternal(tErr)
+	})
+	return next, err
+}
+
+func addTransitionEvent(ctx context.Context, from string, to string, event string) {
+	instrument.AddEvent(ctx, "state.transition", attribute.String("from", from), attribute.String("to", to), attribute.String("event", event))
+}
+
 func checkExpectedVersion(ctx context.Context, expected int64, current int64) error {
 	return pureSpan(ctx, "service-templates.rules.expected_version", func() error {
 		return rules.ValidateExpectedVersion(expected, current)
@@ -703,9 +727,13 @@ func checkExpectedVersion(ctx context.Context, expected int64, current int64) er
 
 func transitionScaffold(ctx context.Context, cur contracts.ScaffoldRequestStatus, ev machines.ScaffoldEvent) (contracts.ScaffoldRequestStatus, error) {
 	var next contracts.ScaffoldRequestStatus
-	err := pureSpan(ctx, "service-templates.machine.scaffold_state", func() (tErr error) {
+	err := instrument.HelperSpan(ctx, "service-templates.machine.scaffold_state", func(c context.Context) error {
+		var tErr error
 		next, tErr = machines.TransitionScaffoldState(cur, ev)
-		return tErr
+		if tErr == nil {
+			addTransitionEvent(c, string(cur), string(next), string(ev))
+		}
+		return instrument.FromExternal(tErr)
 	})
 	return next, err
 }
@@ -716,6 +744,10 @@ func mapPortErr(ctx context.Context, err error) error {
 	}
 	var domErr *contracts.DomainError
 	if stderrors.As(err, &domErr) {
+		var marked originMarker
+		if stderrors.As(err, &marked) {
+			return err
+		}
 		return instrument.FromExternal(err)
 	}
 	var portErr *kernel.PortError

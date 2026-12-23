@@ -32,7 +32,7 @@ func (s *InfrastructureAsCodeService) createProject(ctx context.Context, who con
 	if err := requirePrincipal(who); err != nil {
 		return contracts.InfrastructureProject{}, err
 	}
-	if err := rules.ValidateCreateProject(req); err != nil {
+	if err := ruled(ctx, "create_project", func() error { return rules.ValidateCreateProject(req) }); err != nil {
 		return contracts.InfrastructureProject{}, err
 	}
 	repo, err := s.progRepo()
@@ -189,7 +189,7 @@ func (s *InfrastructureAsCodeService) createWorkspace(ctx context.Context, who c
 	if err := requirePrincipal(who); err != nil {
 		return contracts.TerraformWorkspace{}, err
 	}
-	if err := rules.ValidateCreateWorkspace(req); err != nil {
+	if err := ruled(ctx, "create_workspace", func() error { return rules.ValidateCreateWorkspace(req) }); err != nil {
 		return contracts.TerraformWorkspace{}, err
 	}
 	repo, err := s.progRepo()
@@ -479,7 +479,7 @@ func (s *InfrastructureAsCodeService) approveOrRejectPlan(ctx context.Context, w
 	if err != nil {
 		return contracts.TerraformPlan{}, err
 	}
-	if err := rules.CheckPlanDecision(cur, who.ID, dec.Approve); err != nil {
+	if err := ruled(ctx, "plan_decision", func() error { return rules.CheckPlanDecision(cur, who.ID, dec.Approve) }); err != nil {
 		return contracts.TerraformPlan{}, err
 	}
 	nextStatus := "REJECTED"
@@ -511,7 +511,7 @@ func (s *InfrastructureAsCodeService) applyPlan(ctx context.Context, who contrac
 	if plan.Version != want {
 		return contracts.TerraformProgramRun{}, sharederrors.NewPreconditionFailedError("If-Match version mismatch")
 	}
-	if err := rules.CheckPlanApplicable(plan); err != nil {
+	if err := ruled(ctx, "plan_applicable", func() error { return rules.CheckPlanApplicable(plan) }); err != nil {
 		return contracts.TerraformProgramRun{}, err
 	}
 	if pErr := s.enforceApplyPolicyGate(ctx, who.TenantID, &plan); pErr != nil {
@@ -633,7 +633,7 @@ func (s *InfrastructureAsCodeService) createInfraTarget(ctx context.Context, who
 	if err := requirePrincipal(who); err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
-	if err := rules.ValidateCreateInfraTarget(appID, req); err != nil {
+	if err := ruled(ctx, "create_infra_target", func() error { return rules.ValidateCreateInfraTarget(appID, req) }); err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
 	repo, err := s.progRepo()

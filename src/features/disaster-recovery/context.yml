@@ -31,7 +31,7 @@ ports:
   - name: repository
     adapters: [postgres]
   - name: cloud-dr
-    adapters: [cloud, gcp]
+    adapters: [gcp, unconfigured]
 
 lifecycles:
   - name: readiness-prober

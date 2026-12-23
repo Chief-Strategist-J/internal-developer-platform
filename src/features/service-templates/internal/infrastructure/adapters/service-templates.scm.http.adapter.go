@@ -64,7 +64,7 @@ func NewHTTPSCMRepositoryAdapter(cfg SCMConfig) *HTTPSCMRepositoryAdapter {
 func (a *HTTPSCMRepositoryAdapter) CreateProtectedRepo(ctx context.Context, in ports.CreateRepoInput) (ports.CreateRepoResult, error) {
 	return instrument.ClientSpanResult(ctx, "scm.service_templates.create_repo", func(c context.Context) (ports.CreateRepoResult, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
-			return ports.CreateRepoResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true}
+			return ports.CreateRepoResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true})
 		}
 		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
 			return ports.CreateRepoResult{}, err
@@ -91,7 +91,7 @@ func (a *HTTPSCMRepositoryAdapter) CreateProtectedRepo(ctx context.Context, in p
 func (a *HTTPSCMRepositoryAdapter) FetchRepoFiles(ctx context.Context, in ports.FetchRepoTreeInput) ([]contracts.RenderedFile, error) {
 	return instrument.ClientSpanResult(ctx, "scm.service_templates.fetch_tree", func(c context.Context) ([]contracts.RenderedFile, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
-			return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true}
+			return nil, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true})
 		}
 		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
 			return nil, err
@@ -114,7 +114,7 @@ func (a *HTTPSCMRepositoryAdapter) FetchRepoFiles(ctx context.Context, in ports.
 func (a *HTTPSCMRepositoryAdapter) OpenUpgradePR(ctx context.Context, in ports.OpenUpgradePRInput) (ports.OpenUpgradePRResult, error) {
 	return instrument.ClientSpanResult(ctx, "scm.service_templates.open_upgrade_pr", func(c context.Context) (ports.OpenUpgradePRResult, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
-			return ports.OpenUpgradePRResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true}
+			return ports.OpenUpgradePRResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true})
 		}
 		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
 			return ports.OpenUpgradePRResult{}, err
@@ -231,10 +231,10 @@ func mapSCMHTTPStatus(code int) error {
 		return nil
 	}
 	if code == http.StatusConflict {
-		return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "SCM resource conflict"}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorConflict, Message: "SCM resource conflict"})
 	}
 	if code == http.StatusNotFound {
-		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "SCM resource not found"}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "SCM resource not found"})
 	}
-	return &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("SCM HTTP %d", code), Retryable: code >= 500}
+	return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("SCM HTTP %d", code), Retryable: code >= 500})
 }

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -27,29 +28,29 @@ func NewFailClosedDeliveryAdapter(reason string) *FailClosedDeliveryAdapter {
 }
 
 func (a *FailClosedDeliveryAdapter) CheckMeshHealth(_ context.Context, _, _ string) error {
-	return errors.NewConflictError(a.reason)
+	return instrument.FromExternal(errors.NewConflictError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) SetTrafficWeight(_ context.Context, _, _ string, _ int) error {
-	return errors.NewDownstreamUnavailableError(a.reason)
+	return instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) GetTrafficWeight(_ context.Context, _, _ string) (int, error) {
-	return 0, errors.NewDownstreamUnavailableError(a.reason)
+	return 0, instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) GetCanaryHealth(_ context.Context, _, _ string) (contracts.PodHealthReport, error) {
-	return contracts.PodHealthReport{}, errors.NewDownstreamUnavailableError(a.reason)
+	return contracts.PodHealthReport{}, instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) ScaleCanaryReplicas(_ context.Context, _, _ string, _ int) error {
-	return errors.NewDownstreamUnavailableError(a.reason)
+	return instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) PromoteStableRevision(_ context.Context, _, _, _ string) error {
-	return errors.NewDownstreamUnavailableError(a.reason)
+	return instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) QueryMetricSamples(_ context.Context, _, _, _ string, _ time.Duration) ([]float64, error) {
-	return nil, errors.NewDownstreamUnavailableError(a.reason)
+	return nil, instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }

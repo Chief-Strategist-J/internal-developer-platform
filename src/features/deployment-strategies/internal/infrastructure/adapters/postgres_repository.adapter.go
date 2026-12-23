@@ -23,7 +23,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -33,7 +33,8 @@ const (
 )
 
 func beginStrategiesTx(ctx context.Context, conn *sql.DB, tenantID string) (*sql.Tx, error) {
-	return db.BeginFeatureTx(ctx, conn, db.FeatureTxScope{Schema: strategiesDBSchema, Role: strategiesDBRole, TenantID: tenantID})
+	tx, err := db.BeginFeatureTx(ctx, conn, db.FeatureTxScope{Schema: strategiesDBSchema, Role: strategiesDBRole, TenantID: tenantID})
+	return tx, instrument.FromExternal(err)
 }
 
 func sanitizeUUID(val string) string {
@@ -52,7 +53,7 @@ func NewPostgresRepositoryAdapter(db *sql.DB) *PostgresRepositoryAdapter {
 }
 
 func (a *PostgresRepositoryAdapter) CreatePlan(ctx context.Context, plan contracts.RolloutPlan) error {
-	return observability.WithClientSpan(ctx, "deployment_strategies.postgres.create_plan", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "db.insert deployment_strategies.rollout_plans", func(ctx context.Context) error {
 		return a.execInsertPlan(ctx, plan)
 	},
 		attribute.String("db.system", "postgresql"),
@@ -64,11 +65,11 @@ func (a *PostgresRepositoryAdapter) CreatePlan(ctx context.Context, plan contrac
 
 func (a *PostgresRepositoryAdapter) execInsertPlan(ctx context.Context, plan contracts.RolloutPlan) error {
 	if a.db == nil {
-		return errors.NewInternalError("postgres database connection is nil")
+		return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 	}
 	stepsJSON, err := json.Marshal(plan.Steps)
 	if err != nil {
-		return fmt.Errorf("failed to marshal rollout plan steps: %w", err)
+		return instrument.FromExternal(fmt.Errorf("failed to marshal rollout plan steps: %w", err))
 	}
 	tx, err := beginStrategiesTx(ctx, a.db, plan.TenantID)
 	if err != nil {
@@ -79,16 +80,16 @@ func (a *PostgresRepositoryAdapter) execInsertPlan(ctx context.Context, plan con
 		plan.ID, plan.PublicID, plan.TenantID, plan.Name, string(plan.StrategyType),
 		stepsJSON, plan.FailureThreshold, sanitizeUUID(plan.CorrelationID), plan.Version, plan.Replicas,
 	); err != nil {
-		return fmt.Errorf("failed to insert rollout plan: %w", err)
+		return instrument.FromExternal(fmt.Errorf("failed to insert rollout plan: %w", err))
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresRepositoryAdapter) GetPlan(ctx context.Context, tenantID, planID string) (*contracts.RolloutPlan, error) {
 	var plan contracts.RolloutPlan
 	var strategyTypeStr string
 	var stepsJSON []byte
-	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.get_plan", func(ctx context.Context) error {
+	err := instrument.ClientSpan(ctx, "db.select deployment_strategies.rollout_plans", func(ctx context.Context) error {
 		return a.queryAndScanPlan(ctx, [2]string{tenantID, planID}, &plan, &strategyTypeStr, &stepsJSON)
 	},
 		attribute.String("db.system", "postgresql"),
@@ -106,7 +107,7 @@ func (a *PostgresRepositoryAdapter) queryAndScanPlan(
 	plan *contracts.RolloutPlan, strategyTypeStr *string, stepsJSON *[]byte,
 ) error {
 	if a.db == nil {
-		return errors.NewInternalError("postgres database connection is nil")
+		return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 	}
 	tx, err := beginStrategiesTx(ctx, a.db, args[0])
 	if err != nil {
@@ -120,19 +121,19 @@ func (a *PostgresRepositoryAdapter) queryAndScanPlan(
 		&plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt, &plan.Replicas,
 	)
 	if scanErr == sql.ErrNoRows {
-		return errors.NewNotFoundError(fmt.Sprintf("rollout plan %s not found", args[1]))
+		return instrument.FromExternal(errors.NewNotFoundError(fmt.Sprintf("rollout plan %s not found", args[1])))
 	}
 	if scanErr != nil {
-		return fmt.Errorf("failed to query rollout plan: %w", scanErr)
+		return instrument.FromExternal(fmt.Errorf("failed to query rollout plan: %w", scanErr))
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func finalizePlanScan(plan *contracts.RolloutPlan, strategyTypeStr string, stepsJSON []byte) (*contracts.RolloutPlan, error) {
 	plan.StrategyType = contracts.StrategyType(strategyTypeStr)
 	if len(stepsJSON) > 0 {
 		if unmarshalErr := json.Unmarshal(stepsJSON, &plan.Steps); unmarshalErr != nil {
-			return nil, fmt.Errorf("failed to unmarshal rollout plan steps: %w", unmarshalErr)
+			return nil, instrument.FromExternal(fmt.Errorf("failed to unmarshal rollout plan steps: %w", unmarshalErr))
 		}
 	}
 	return plan, nil
@@ -147,9 +148,9 @@ func (a *PostgresRepositoryAdapter) ListPlansPage(ctx context.Context, tenantID,
 		limit = 50
 	}
 	var out []contracts.RolloutPlan
-	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.list_plans", func(ctx context.Context) error {
+	err := instrument.ClientSpan(ctx, "db.select deployment_strategies.rollout_plans", func(ctx context.Context) error {
 		if a.db == nil {
-			return errors.NewInternalError("postgres database connection is nil")
+			return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 		}
 		tx, err := beginStrategiesTx(ctx, a.db, tenantID)
 		if err != nil {
@@ -158,13 +159,13 @@ func (a *PostgresRepositoryAdapter) ListPlansPage(ctx context.Context, tenantID,
 		defer func() { _ = tx.Rollback() }()
 		rows, err := tx.QueryContext(ctx, queries.QueryListPlansPageByTenant, tenantID, cursor, limit)
 		if err != nil {
-			return fmt.Errorf("failed to list rollout plans: %w", err)
+			return instrument.FromExternal(fmt.Errorf("failed to list rollout plans: %w", err))
 		}
 		defer func() { _ = rows.Close() }()
 		if out, err = scanPlans(rows); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return instrument.FromExternal(tx.Commit())
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "SELECT"),
@@ -183,18 +184,18 @@ func scanPlans(rows *sql.Rows) ([]contracts.RolloutPlan, error) {
 			&plan.ID, &plan.PublicID, &plan.TenantID, &plan.Name, &strategy, &steps,
 			&plan.FailureThreshold, &plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt, &plan.Replicas,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan rollout plan: %w", err)
+			return nil, instrument.FromExternal(fmt.Errorf("failed to scan rollout plan: %w", err))
 		}
 		if _, err := finalizePlanScan(&plan, strategy, steps); err != nil {
 			return nil, err
 		}
 		out = append(out, plan)
 	}
-	return out, rows.Err()
+	return out, instrument.FromExternal(rows.Err())
 }
 
 func (a *PostgresRepositoryAdapter) CreateExecution(ctx context.Context, execution contracts.RolloutExecution) error {
-	return observability.WithClientSpan(ctx, "deployment_strategies.postgres.create_execution", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "db.insert deployment_strategies.rollout_executions", func(ctx context.Context) error {
 		return a.execInsertExecution(ctx, execution)
 	},
 		attribute.String("db.system", "postgresql"),
@@ -206,7 +207,7 @@ func (a *PostgresRepositoryAdapter) CreateExecution(ctx context.Context, executi
 
 func (a *PostgresRepositoryAdapter) execInsertExecution(ctx context.Context, e contracts.RolloutExecution) error {
 	if a.db == nil {
-		return errors.NewInternalError("postgres database connection is nil")
+		return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 	}
 	tx, err := beginStrategiesTx(ctx, a.db, e.TenantID)
 	if err != nil {
@@ -219,15 +220,15 @@ func (a *PostgresRepositoryAdapter) execInsertExecution(ctx context.Context, e c
 		string(e.Status), e.CurrentStepIndex, e.CurrentWeightPct, e.ErrorMessage,
 		sanitizeUUID(e.CorrelationID), e.Version, sql.NullString{String: e.DeployRunID, Valid: e.DeployRunID != ""},
 	); err != nil {
-		return fmt.Errorf("failed to insert rollout execution: %w", err)
+		return instrument.FromExternal(fmt.Errorf("failed to insert rollout execution: %w", err))
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresRepositoryAdapter) GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error) {
 	var exec contracts.RolloutExecution
-	notFound := errors.NewNotFoundError(fmt.Sprintf("rollout execution %s not found", executionID))
-	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.get_execution", func(ctx context.Context) error {
+	notFound := instrument.FromExternal(errors.NewNotFoundError(fmt.Sprintf("rollout execution %s not found", executionID)))
+	err := instrument.ClientSpan(ctx, "db.select deployment_strategies.rollout_executions", func(ctx context.Context) error {
 		return a.queryExecutionRow(ctx, queries.QueryGetExecutionByID, [2]string{tenantID, executionID}, &exec, notFound)
 	},
 		attribute.String("db.system", "postgresql"),
@@ -249,7 +250,7 @@ func (a *PostgresRepositoryAdapter) ListExecutionsPage(ctx context.Context, tena
 		limit = 50
 	}
 	var out []contracts.RolloutExecution
-	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.list_executions", func(ctx context.Context) error {
+	err := instrument.ClientSpan(ctx, "db.select deployment_strategies.rollout_executions", func(ctx context.Context) error {
 		var qErr error
 		out, qErr = a.queryExecutionsPageTx(ctx, tenantID, cursor, limit)
 		return qErr
@@ -262,7 +263,7 @@ func (a *PostgresRepositoryAdapter) ListExecutionsPage(ctx context.Context, tena
 
 func (a *PostgresRepositoryAdapter) queryExecutionsPageTx(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.RolloutExecution, error) {
 	if a.db == nil {
-		return nil, errors.NewInternalError("postgres database connection is nil")
+		return nil, instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 	}
 	tx, err := beginStrategiesTx(ctx, a.db, tenantID)
 	if err != nil {
@@ -271,14 +272,14 @@ func (a *PostgresRepositoryAdapter) queryExecutionsPageTx(ctx context.Context, t
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, queries.QueryListExecutionsPageByTenant, tenantID, cursor, limit)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list rollout executions: %w", err)
+		return nil, instrument.FromExternal(fmt.Errorf("failed to list rollout executions: %w", err))
 	}
 	defer func() { _ = rows.Close() }()
 	out, err := scanExecutions(rows)
 	if err != nil {
 		return nil, err
 	}
-	return out, tx.Commit()
+	return out, instrument.FromExternal(tx.Commit())
 }
 
 func scanExecutions(rows *sql.Rows) ([]contracts.RolloutExecution, error) {
@@ -292,17 +293,17 @@ func scanExecutions(rows *sql.Rows) ([]contracts.RolloutExecution, error) {
 			&status, &e.CurrentStepIndex, &e.CurrentWeightPct, &e.ErrorMessage,
 			&e.CorrelationID, &e.Version, &e.CreatedAt, &e.UpdatedAt, &runID,
 		); err != nil {
-			return nil, fmt.Errorf("failed to scan rollout execution: %w", err)
+			return nil, instrument.FromExternal(fmt.Errorf("failed to scan rollout execution: %w", err))
 		}
 		e.Status, e.DeployRunID = contracts.RolloutStatus(status), runID.String
 		out = append(out, e)
 	}
-	return out, rows.Err()
+	return out, instrument.FromExternal(rows.Err())
 }
 
 func (a *PostgresRepositoryAdapter) GetActiveExecutionForWorkload(ctx context.Context, tenantID, workloadID string) (*contracts.RolloutExecution, error) {
 	var exec contracts.RolloutExecution
-	err := observability.WithClientSpan(ctx, "deployment_strategies.postgres.get_active_execution", func(ctx context.Context) error {
+	err := instrument.ClientSpan(ctx, "db.select deployment_strategies.rollout_executions", func(ctx context.Context) error {
 		return a.queryExecutionRow(ctx, queries.QueryGetActiveExecutionForWorkload, [2]string{tenantID, workloadID}, &exec, nil)
 	},
 		attribute.String("db.system", "postgresql"),
@@ -319,7 +320,7 @@ func (a *PostgresRepositoryAdapter) queryExecutionRow(
 	ctx context.Context, queryStr string, args [2]string, exec *contracts.RolloutExecution, notFoundErr error,
 ) error {
 	if a.db == nil {
-		return errors.NewInternalError("postgres database connection is nil")
+		return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 	}
 	tx, err := beginStrategiesTx(ctx, a.db, args[0])
 	if err != nil {
@@ -335,17 +336,17 @@ func (a *PostgresRepositoryAdapter) queryExecutionRow(
 		&exec.CorrelationID, &exec.Version, &exec.CreatedAt, &exec.UpdatedAt, &runID,
 	)
 	if scanErr == sql.ErrNoRows {
-		return notFoundErr
+		return instrument.FromExternal(notFoundErr)
 	}
 	if scanErr != nil {
-		return fmt.Errorf("failed to query rollout execution: %w", scanErr)
+		return instrument.FromExternal(fmt.Errorf("failed to query rollout execution: %w", scanErr))
 	}
 	exec.Status, exec.DeployRunID = contracts.RolloutStatus(statusStr), runID.String
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresRepositoryAdapter) UpdateExecutionStatus(ctx context.Context, upd contracts.ExecutionStatusUpdate) error {
-	return observability.WithClientSpan(ctx, "deployment_strategies.postgres.update_execution_status", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "db.update deployment_strategies.rollout_executions", func(ctx context.Context) error {
 		return a.execUpdateExecutionStatus(ctx, upd)
 	},
 		attribute.String("db.system", "postgresql"),
@@ -357,7 +358,7 @@ func (a *PostgresRepositoryAdapter) UpdateExecutionStatus(ctx context.Context, u
 
 func (a *PostgresRepositoryAdapter) execUpdateExecutionStatus(ctx context.Context, upd contracts.ExecutionStatusUpdate) error {
 	if a.db == nil {
-		return errors.NewInternalError("postgres database connection is nil")
+		return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 	}
 	tx, err := beginStrategiesTx(ctx, a.db, upd.TenantID)
 	if err != nil {
@@ -370,22 +371,22 @@ func (a *PostgresRepositoryAdapter) execUpdateExecutionStatus(ctx context.Contex
 		upd.TenantID, upd.ExecutionID, upd.ExpectedVersion,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to update rollout execution status: %w", err)
+		return instrument.FromExternal(fmt.Errorf("failed to update rollout execution status: %w", err))
 	}
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		return fmt.Errorf("failed to verify rows affected: %w", err)
+		return instrument.FromExternal(fmt.Errorf("failed to verify rows affected: %w", err))
 	}
 	if rowsAffected == 0 {
-		return errors.NewConflictError("optimistic concurrency conflict: execution version mismatch")
+		return instrument.FromExternal(errors.NewConflictError("optimistic concurrency conflict: execution version mismatch"))
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresRepositoryAdapter) RecordAnalysisRun(ctx context.Context, run contracts.RolloutAnalysisRun) error {
-	return observability.WithClientSpan(ctx, "deployment_strategies.postgres.record_analysis_run", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "db.insert deployment_strategies.rollout_analysis_runs", func(ctx context.Context) error {
 		if a.db == nil {
-			return errors.NewInternalError("postgres database connection is nil")
+			return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 		}
 		tx, err := beginStrategiesTx(ctx, a.db, run.TenantID)
 		if err != nil {
@@ -397,9 +398,9 @@ func (a *PostgresRepositoryAdapter) RecordAnalysisRun(ctx context.Context, run c
 			run.ID, run.PublicID, run.TenantID, run.ExecutionID, run.MetricName,
 			run.Query, run.MeasuredValue, run.ThresholdValue, string(run.Verdict), sanitizeUUID(run.CorrelationID),
 		); err != nil {
-			return fmt.Errorf("failed to record analysis run: %w", err)
+			return instrument.FromExternal(fmt.Errorf("failed to record analysis run: %w", err))
 		}
-		return tx.Commit()
+		return instrument.FromExternal(tx.Commit())
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "INSERT"),

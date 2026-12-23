@@ -270,4 +270,18 @@ const (
 	SpanRulesGroupMapping = "identity.rules.group_mapping"
 	SpanRulesCITrust      = "identity.rules.ci_trust"
 	SpanUserTransition    = "identity.machine.transition"
+	SpanRulesDesiredRoles = "identity.rules.desired_roles"
+	SpanRulesReconRatio   = "identity.rules.reconciliation_ratio"
+	SpanRulesCITrustHCL   = "identity.rules.ci_trust_terraform"
+	SpanRulesMFA          = "identity.rules.phishing_resistant_mfa"
+	SpanMiddlewareBody    = "middleware.read_body"
+	SpanMiddlewareOwnID   = "middleware.own_identity"
+
+	EventRuleDecision    = "rule.decision"
+	EventStateTransition = "state.transition"
+	EventOutboxAppended  = "outbox.appended"
+	EventErrorRecovered  = "error.recovered"
+
+	DecisionAllow = "allow"
+	DecisionDeny  = "deny"
 )

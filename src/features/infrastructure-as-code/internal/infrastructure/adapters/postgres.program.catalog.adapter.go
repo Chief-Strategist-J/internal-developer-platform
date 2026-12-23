@@ -17,10 +17,12 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -28,13 +30,25 @@ func insertProgOutbox(ctx context.Context, tx *sql.Tx, tenantID string, evt port
 	if evt.ID == "" || evt.EventType == "" {
 		return nil
 	}
-	b, _ := json.Marshal(evt.Payload)
-	trace, err := json.Marshal(stampTrace(ctx, nil))
-	if err != nil {
-		return err
+	return instrument.SpanWithDepth(ctx, contracts.SpanOutboxAppend, instrument.D3, func(ctx context.Context) error {
+		b, err := json.Marshal(evt.Payload)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		trace, err := json.Marshal(stampTrace(ctx, nil))
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		_, err = tx.ExecContext(ctx, queries.InsertProgramOutboxSQL, tenantID, evt.ID, evt.AggregateID, evt.EventType, string(b), at, string(trace))
+		return mapProgSQLError(err)
+	}, attribute.String(contracts.AttrEventType, evt.EventType), attribute.String(contracts.AttrEventID, evt.ID))
+}
+
+func decodeColumn(raw []byte, dst any) error {
+	if len(raw) == 0 {
+		return nil
 	}
-	_, err = tx.ExecContext(ctx, queries.InsertProgramOutboxSQL, tenantID, evt.ID, evt.AggregateID, evt.EventType, string(b), at, string(trace))
-	return mapProgSQLError(err)
+	return instrument.FromExternal(json.Unmarshal(raw, dst))
 }
 
 func mapProgSQLError(err error) error {
@@ -68,7 +82,7 @@ func progMarshal(v any, fallback string) string {
 }
 
 func (a *PostgresRepositoryAdapter) CreateConnection(ctx context.Context, c contracts.CloudConnection, evt ports.ProgramOutboxEvent) (contracts.CloudConnection, error) {
-	err := a.inTx(ctx, c.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertCloudConnections, c.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertCloudConnSQL,
 			c.TenantID, c.ConnectionID, c.Name, c.Provider, c.AuthType, c.Status,
 			c.AccountID, c.RoleARN, c.ExternalIDReference, c.ProjectID, c.ServiceAccount, c.CredentialReference,
@@ -83,7 +97,7 @@ func (a *PostgresRepositoryAdapter) CreateConnection(ctx context.Context, c cont
 
 func (a *PostgresRepositoryAdapter) GetConnection(ctx context.Context, tenantID, connID string) (contracts.CloudConnection, error) {
 	var out contracts.CloudConnection
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectCloudConnections, tenantID, func(tx *sql.Tx) error {
 		c, sErr := scanConnRow(tx.QueryRowContext(ctx, queries.SelectCloudConnSQL, tenantID, connID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("cloud connection not found")
@@ -99,7 +113,7 @@ func (a *PostgresRepositoryAdapter) GetConnection(ctx context.Context, tenantID,
 
 func (a *PostgresRepositoryAdapter) ListConnections(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.CloudConnection, error) {
 	items := []contracts.CloudConnection{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectCloudConnections, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListCloudConnsSQL, tenantID, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -118,7 +132,7 @@ func (a *PostgresRepositoryAdapter) ListConnections(ctx context.Context, tenantI
 }
 
 func (a *PostgresRepositoryAdapter) UpdateConnection(ctx context.Context, c contracts.CloudConnection, expectedVer int64, evt ports.ProgramOutboxEvent) (contracts.CloudConnection, error) {
-	err := a.inTx(ctx, c.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpdateCloudConnections, c.TenantID, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, queries.UpdateCloudConnSQL,
 			c.TenantID, c.ConnectionID, expectedVer, c.Name, c.DefaultRegion, progMarshal(c.AllowedRegions, "[]"),
 			c.RoleARN, c.ExternalIDReference, c.ServiceAccount, c.CredentialReference,
@@ -136,7 +150,7 @@ func (a *PostgresRepositoryAdapter) UpdateConnection(ctx context.Context, c cont
 
 func (a *PostgresRepositoryAdapter) ListModules(ctx context.Context, tenantID, provider, lastID string, limit int) ([]contracts.TerraformModuleRecord, error) {
 	items := []contracts.TerraformModuleRecord{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformModules, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListModulesSQL, tenantID, provider, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -156,7 +170,7 @@ func (a *PostgresRepositoryAdapter) ListModules(ctx context.Context, tenantID, p
 
 func (a *PostgresRepositoryAdapter) GetModule(ctx context.Context, tenantID, modID string) (contracts.TerraformModuleRecord, error) {
 	var out contracts.TerraformModuleRecord
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformModules, tenantID, func(tx *sql.Tx) error {
 		m, sErr := scanModRow(tx.QueryRowContext(ctx, queries.SelectModuleSQL, tenantID, modID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("terraform module not found")
@@ -178,7 +192,7 @@ func (a *PostgresRepositoryAdapter) ListModuleVersions(ctx context.Context, tena
 }
 
 func (a *PostgresRepositoryAdapter) CreateTemplate(ctx context.Context, tpl contracts.InfrastructureTemplate, ver contracts.TemplateVersionRecord, evt ports.ProgramOutboxEvent) (contracts.InfrastructureTemplate, error) {
-	err := a.inTx(ctx, tpl.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertInfrastructureTemplates, tpl.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertTemplateSQL,
 			tpl.TenantID, tpl.TemplateID, tpl.TenantScope, tpl.Name, tpl.DisplayName, tpl.Description,
 			tpl.Provider, tpl.Kind, tpl.ModuleID, tpl.DefaultVersion, tpl.LatestVersion, tpl.Status,
@@ -194,7 +208,7 @@ func (a *PostgresRepositoryAdapter) CreateTemplate(ctx context.Context, tpl cont
 
 func (a *PostgresRepositoryAdapter) ListTemplates(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.InfrastructureTemplate, error) {
 	items := []contracts.InfrastructureTemplate{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureTemplates, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListTemplatesSQL, tenantID, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -214,7 +228,7 @@ func (a *PostgresRepositoryAdapter) ListTemplates(ctx context.Context, tenantID,
 
 func (a *PostgresRepositoryAdapter) GetTemplate(ctx context.Context, tenantID, tplID string) (contracts.InfrastructureTemplate, error) {
 	var out contracts.InfrastructureTemplate
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureTemplates, tenantID, func(tx *sql.Tx) error {
 		it, sErr := scanTemplateRow(tx.QueryRowContext(ctx, queries.SelectTemplateSQL, tenantID, tplID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("infrastructure template not found")
@@ -226,7 +240,7 @@ func (a *PostgresRepositoryAdapter) GetTemplate(ctx context.Context, tenantID, t
 }
 
 func (a *PostgresRepositoryAdapter) UpdateTemplate(ctx context.Context, tpl contracts.InfrastructureTemplate, expectedVer int64, evt ports.ProgramOutboxEvent) (contracts.InfrastructureTemplate, error) {
-	err := a.inTx(ctx, tpl.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpdateInfrastructureTemplates, tpl.TenantID, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, queries.UpdateTemplateSQL,
 			tpl.TenantID, tpl.TemplateID, expectedVer, tpl.DisplayName, tpl.Description,
 			tpl.Status, tpl.DefaultVersion, progMarshal(tpl.Labels, "[]"), tpl.UpdatedAt).Scan(&tpl.Version)
@@ -255,7 +269,7 @@ func (a *PostgresRepositoryAdapter) ListTemplateVersions(ctx context.Context, te
 }
 
 func (a *PostgresRepositoryAdapter) CreateProject(ctx context.Context, p contracts.InfrastructureProject, evt ports.ProgramOutboxEvent) (contracts.InfrastructureProject, error) {
-	err := a.inTx(ctx, p.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertInfrastructureProjects, p.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertInfraProjectSQL,
 			p.TenantID, p.ProjectID, p.Name, p.Slug, p.Description, p.OwnerTeam, p.CostCenter,
 			p.Status, progMarshal(p.Labels, "[]"), p.Version, p.CreatedAt, p.UpdatedAt); err != nil {
@@ -268,7 +282,7 @@ func (a *PostgresRepositoryAdapter) CreateProject(ctx context.Context, p contrac
 
 func (a *PostgresRepositoryAdapter) ListProjects(ctx context.Context, tenantID, status, lastID string, limit int) ([]contracts.InfrastructureProject, error) {
 	items := []contracts.InfrastructureProject{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureProjects, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListInfraProjectsSQL, tenantID, status, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -288,7 +302,7 @@ func (a *PostgresRepositoryAdapter) ListProjects(ctx context.Context, tenantID, 
 
 func (a *PostgresRepositoryAdapter) GetProject(ctx context.Context, tenantID, projID string) (contracts.InfrastructureProject, error) {
 	var out contracts.InfrastructureProject
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureProjects, tenantID, func(tx *sql.Tx) error {
 		p, sErr := scanProjectRow(tx.QueryRowContext(ctx, queries.SelectInfraProjectSQL, tenantID, projID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("infrastructure project not found")
@@ -300,7 +314,7 @@ func (a *PostgresRepositoryAdapter) GetProject(ctx context.Context, tenantID, pr
 }
 
 func (a *PostgresRepositoryAdapter) UpdateProject(ctx context.Context, p contracts.InfrastructureProject, expectedVer int64, evt ports.ProgramOutboxEvent) (contracts.InfrastructureProject, error) {
-	err := a.inTx(ctx, p.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpdateInfrastructureProjects, p.TenantID, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, queries.UpdateInfraProjectSQL,
 			p.TenantID, p.ProjectID, expectedVer, p.Name, p.Description, p.OwnerTeam, p.CostCenter,
 			p.Status, progMarshal(p.Labels, "[]"), p.ArchivedAt, p.UpdatedAt).Scan(&p.Version)
@@ -316,7 +330,7 @@ func (a *PostgresRepositoryAdapter) UpdateProject(ctx context.Context, p contrac
 }
 
 func (a *PostgresRepositoryAdapter) CreateEnvironment(ctx context.Context, e contracts.InfrastructureEnvironment, evt ports.ProgramOutboxEvent) (contracts.InfrastructureEnvironment, error) {
-	err := a.inTx(ctx, e.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertInfrastructureEnvironments, e.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertInfraEnvSQL,
 			e.TenantID, e.EnvironmentID, e.ProjectID, e.Name, e.Tier, e.ConnectionID,
 			e.DefaultRegion, e.ApprovalsRequired, e.EnvironmentManagementUID, e.Version, e.CreatedAt, e.UpdatedAt); err != nil {
@@ -329,7 +343,7 @@ func (a *PostgresRepositoryAdapter) CreateEnvironment(ctx context.Context, e con
 
 func (a *PostgresRepositoryAdapter) GetEnvironment(ctx context.Context, tenantID, envID string) (contracts.InfrastructureEnvironment, error) {
 	var out contracts.InfrastructureEnvironment
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureEnvironments, tenantID, func(tx *sql.Tx) error {
 		e, sErr := scanEnvRow(tx.QueryRowContext(ctx, queries.SelectInfraEnvSQL, tenantID, envID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("infrastructure environment not found")
@@ -342,7 +356,7 @@ func (a *PostgresRepositoryAdapter) GetEnvironment(ctx context.Context, tenantID
 
 func (a *PostgresRepositoryAdapter) ListEnvironments(ctx context.Context, tenantID, projID, lastID string, limit int) ([]contracts.InfrastructureEnvironment, error) {
 	items := []contracts.InfrastructureEnvironment{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureEnvironments, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListInfraEnvsSQL, tenantID, projID, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -374,7 +388,9 @@ func scanConnRow(row progScanner) (contracts.CloudConnection, error) {
 	); err != nil {
 		return c, err
 	}
-	_ = json.Unmarshal(regRaw, &c.AllowedRegions)
+	if err := decodeColumn(regRaw, &c.AllowedRegions); err != nil {
+		return c, err
+	}
 	if len(idRaw) > 2 && string(idRaw) != "null" {
 		var iv contracts.CloudIdentityView
 		if json.Unmarshal(idRaw, &iv) == nil {
@@ -401,7 +417,9 @@ func scanTemplateRow(row progScanner) (contracts.InfrastructureTemplate, error) 
 		return t, err
 	}
 	t.Labels = []string{}
-	_ = json.Unmarshal(lblRaw, &t.Labels)
+	if err := decodeColumn(lblRaw, &t.Labels); err != nil {
+		return t, err
+	}
 	return t, nil
 }
 
@@ -413,7 +431,9 @@ func scanProjectRow(row progScanner) (contracts.InfrastructureProject, error) {
 		return p, err
 	}
 	p.Labels = []string{}
-	_ = json.Unmarshal(lblRaw, &p.Labels)
+	if err := decodeColumn(lblRaw, &p.Labels); err != nil {
+		return p, err
+	}
 	if arch.Valid {
 		t := arch.Time.UTC()
 		p.ArchivedAt = &t

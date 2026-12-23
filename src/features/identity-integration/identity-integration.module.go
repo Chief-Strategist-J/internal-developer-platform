@@ -208,7 +208,7 @@ func (l *directoryReconciliationLifecycle) runReconcileLoop(loopCtx context.Cont
 }
 
 func (l *directoryReconciliationLifecycle) runReconcileTick(loopCtx context.Context) {
-	if spanErr := instrument.Span(loopCtx, "identity.lifecycle.reconcile.run", func(iterCtx context.Context) error {
+	if spanErr := instrument.LinkedRootSpan(loopCtx, "identity.lifecycle.reconcile.run", nil, func(iterCtx context.Context) error {
 		_, recErr := l.svc.TriggerReconciliation(iterCtx, "default", nil)
 		if recErr != nil {
 			instrument.Log(iterCtx, observability.LogLevelError, "directory reconciliation run failed",

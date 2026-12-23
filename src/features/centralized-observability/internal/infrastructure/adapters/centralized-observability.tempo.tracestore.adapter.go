@@ -104,13 +104,13 @@ func batchSpans(batch tempoBatch) []contracts.Span {
 
 func (a *TempoAdapter) fetch(ctx context.Context, traceID string) (tempoTrace, error) {
 	var body tempoTrace
-	err := instrument.ClientSpan(ctx, contracts.FeatureName+".adapter.tempo.trace", func(ctx context.Context) error {
-		raw, err := a.vendor.get(ctx, a.baseURL+"/api/traces/"+traceID)
+	err := instrument.Span(ctx, contracts.FeatureName+".adapter.tempo.trace", func(ctx context.Context) error {
+		raw, err := a.vendor.get(ctx, "trace", a.baseURL+"/api/traces/"+traceID)
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(raw, &body) != nil {
-			return portError(kernel.PortErrorUnknown, "tempo response is not readable", nil)
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return portError(kernel.PortErrorUnknown, "tempo response is not readable", err)
 		}
 		if body.Error != "" || body.Message != "" {
 			return portError(kernel.PortErrorInternal, "tempo answered an error body", nil)

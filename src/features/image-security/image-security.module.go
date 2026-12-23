@@ -196,7 +196,7 @@ func (l *runtimeInventoryLifecycle) Start(ctx context.Context) error {
 }
 
 func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
-	_ = instrument.Span(runCtx, "image-security.lifecycle.runtime_inventory.tick", func(iterCtx context.Context) error {
+	_ = instrument.LinkedRootSpan(runCtx, "image-security.lifecycle.runtime-inventory-freshness-rescan.run", nil, func(iterCtx context.Context) error {
 		var err error
 		l.exclusive.Run(iterCtx, func(lockedCtx context.Context) { err = l.executeRescanTick(lockedCtx) })
 		return err
@@ -205,11 +205,13 @@ func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
 
 func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) error {
 	if l.k8sInv != nil {
-		if podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx); kErr == nil {
-			for _, pe := range podEntries {
-				if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
-					warnRescan(runCtx, "record", pe.TenantID, err)
-				}
+		podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx)
+		if kErr != nil {
+			warnRescan(runCtx, "collect", "", kErr)
+		}
+		for _, pe := range podEntries {
+			if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
+				warnRescan(runCtx, "record", pe.TenantID, err)
 			}
 		}
 	}
@@ -235,6 +237,7 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 }
 
 func warnRescan(ctx context.Context, step, tenantID string, err error) {
+	service.RecordRecovered(ctx, step, err)
 	observability.GetLogger().Warn(ctx, "runtime inventory rescan failed", observability.String("step", step),
 		observability.String("tenant.id", tenantID), observability.String("error", err.Error()))
 }
@@ -348,6 +351,9 @@ func reportOnlyVerdict(ctx context.Context, req AdmissionCheckRequest, verdict c
 	reason := verdict.BlockReason
 	if cause != nil && reason == "" {
 		reason = cause.Error()
+	}
+	if cause != nil {
+		service.RecordRecovered(ctx, "report_only_admission", cause)
 	}
 	slog.WarnContext(ctx, "image admitted in report-only mode", "repository", req.ImageRepository, "digest", req.ImageDigest, "reason", reason)
 	verdict.Admitted, verdict.BlockReason = true, reason

@@ -12,10 +12,12 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+	"internal-developer-platform/src/features/secrets-management/internal/domain/machines"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -49,6 +51,36 @@ func (s *SecretsService) observe(ctx context.Context, op string, fn func(context
 	}))
 }
 
+func decide(ctx context.Context, table string, rule func() error) error {
+	return instrument.HelperSpan(ctx, contracts.SpanRulesPrefix+table, func(ctx context.Context) error {
+		err := rule()
+		decision, ruleID := "allow", ""
+		if err != nil {
+			decision, ruleID = "deny", contracts.ErrorCode(err)
+		}
+		instrument.AddEvent(ctx, "rule.decision", attribute.String("rule.table", table), attribute.String("rule.id", ruleID), attribute.String("decision", decision))
+		return instrument.Originate(contracts.ErrorType(err), err)
+	})
+}
+
+func transitionLease(ctx context.Context, from, to string) (state string, err error) {
+	err = instrument.HelperSpan(ctx, contracts.SpanMachinePrefix+"lease_transition", func(ctx context.Context) (e error) {
+		state, e = machines.TransitionLease(from, to)
+		instrument.AddEvent(ctx, "state.transition", attribute.String("from", from), attribute.String("to", to), attribute.Bool("guard.passed", e == nil))
+		return instrument.Originate(contracts.ErrorType(e), e)
+	})
+	return state, err
+}
+
+func recovered(ctx context.Context, err error, kind string) {
+	var marked interface{ OriginSpanID() string }
+	origin := ""
+	if errors.As(err, &marked) {
+		origin = marked.OriginSpanID()
+	}
+	instrument.AddEvent(ctx, "error.recovered", attribute.String("origin.span_id", origin), attribute.String("recovery.kind", kind))
+}
+
 type auditRecord struct {
 	eventType     string
 	tenantID      string
@@ -66,19 +98,21 @@ func secretRecord(eventType string, secret contracts.Secret, actor string) audit
 }
 
 func (s *SecretsService) audit(ctx context.Context, r auditRecord) error {
-	id, err := s.rt.IDs.NewID()
-	if err != nil {
+	return instrument.HelperSpan(ctx, contracts.SpanOutboxAppend, func(ctx context.Context) error {
+		id, err := s.rt.IDs.NewID()
+		if err != nil {
+			return instrument.Originate(contracts.ErrorType(err), err)
+		}
+		carrier := map[string]string{}
+		instrument.InjectMap(ctx, carrier)
+		err = s.repo.AppendEvent(ctx, contracts.OutboxEvent{
+			ID: id, TenantID: r.tenantID, AggregateType: r.aggregateType, AggregateID: r.aggregateID,
+			Type: r.eventType, Payload: r.payload, OccurredAt: s.rt.Clock.Now(),
+			Headers: contracts.EventHeaders{SchemaVersion: contracts.SchemaVersion, Traceparent: carrier[contracts.TraceparentHeader]},
+		})
+		if err == nil {
+			instrument.AddEvent(ctx, "outbox.appended", attribute.String("event.type", r.eventType), attribute.String("event.id", id))
+		}
 		return err
-	}
-	carrier := map[string]string{}
-	instrument.InjectMap(ctx, carrier)
-	err = s.repo.AppendEvent(ctx, contracts.OutboxEvent{
-		ID: id, TenantID: r.tenantID, AggregateType: r.aggregateType, AggregateID: r.aggregateID,
-		Type: r.eventType, Payload: r.payload, OccurredAt: s.rt.Clock.Now(),
-		Headers: contracts.EventHeaders{SchemaVersion: contracts.SchemaVersion, Traceparent: carrier[contracts.TraceparentHeader]},
 	})
-	if err == nil {
-		instrument.AddEvent(ctx, "outbox.appended", attribute.String("event.type", r.eventType), attribute.String("event.id", id))
-	}
-	return err
 }

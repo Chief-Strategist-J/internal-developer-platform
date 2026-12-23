@@ -40,8 +40,8 @@ func (a *PostgresRepositoryAdapter) GetSettings(ctx context.Context, tenantID st
 				return scanErr
 			}
 			out = rec
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
+			return mapPGError(tx.Commit())
+		}, dbAttrs("SELECT", queries.QueryGetTenantSettings)...)
 	})
 	return out, err
 }
@@ -57,7 +57,7 @@ func scanSettingsRow(row *sql.Row) (*contracts.TenantSettings, error) {
 		return nil, mapPGError(err)
 	}
 	if uErr := json.Unmarshal(raw, &ts.Overrides); uErr != nil {
-		return nil, sharederrors.NewInternalError("corrupt rollback settings payload", uErr)
+		return nil, instrument.Originate("internal", sharederrors.NewInternalError("corrupt rollback settings payload", uErr))
 	}
 	return &ts, nil
 }
@@ -72,13 +72,11 @@ func (a *PostgresRepositoryAdapter) SaveSettings(ctx context.Context, next contr
 			return err
 		}
 		defer func() { _ = tx.Rollback() }()
-		return instrument.ClientSpan(ctx, "db.upsert automated_rollback.rollback_settings", func(dctx context.Context) error {
-			if err := writeSettingsTx(dctx, tx, next, expected); err != nil {
-				return err
-			}
-			saved.Version = expected + 1
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPSERT"))
+		if err := writeSettingsTx(ctx, tx, next, expected); err != nil {
+			return err
+		}
+		saved.Version = expected + 1
+		return commitTx(ctx, tx)
 	}, attribute.String("tenant.id", next.TenantID))
 	return saved, err
 }
@@ -86,16 +84,19 @@ func (a *PostgresRepositoryAdapter) SaveSettings(ctx context.Context, next contr
 func writeSettingsTx(ctx context.Context, tx *sql.Tx, next contracts.TenantSettings, expected int64) error {
 	body, err := json.Marshal(next.Overrides)
 	if err != nil {
-		return sharederrors.NewInternalError("marshal rollback settings failed", err)
+		return instrument.Originate("internal", sharederrors.NewInternalError("marshal rollback settings failed", err))
 	}
-	if _, err := tx.ExecContext(ctx, queries.QueryUpsertTenantRef, next.TenantID); err != nil {
-		return mapPGError(err)
+	if err := upsertTenantRef(ctx, tx, next.TenantID); err != nil {
+		return err
 	}
 	if err := upsertSettingsRow(ctx, tx, next, body, expected); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, queries.QueryInsertSettingsHistory, next.TenantID, uuid.NewString(), expected+1, body, next.UpdatedBy, next.UpdatedAt); err != nil {
-		return mapPGError(err)
+	if err := instrument.ClientSpan(ctx, "db.insert automated_rollback.rollback_settings_history", func(dctx context.Context) error {
+		_, hErr := tx.ExecContext(dctx, queries.QueryInsertSettingsHistory, next.TenantID, uuid.NewString(), expected+1, body, next.UpdatedBy, next.UpdatedAt)
+		return mapPGError(hErr)
+	}, dbAttrs("INSERT", queries.QueryInsertSettingsHistory)...); err != nil {
+		return err
 	}
 	return appendOutboxTx(ctx, tx, outboxEntry{
 		tenantID: next.TenantID, aggregateID: next.TenantID, eventType: string(contracts.LedgerEventSettingsChanged),
@@ -104,18 +105,22 @@ func writeSettingsTx(ctx context.Context, tx *sql.Tx, next contracts.TenantSetti
 }
 
 func upsertSettingsRow(ctx context.Context, tx *sql.Tx, next contracts.TenantSettings, body []byte, expected int64) error {
-	var res sql.Result
-	var err error
-	if expected == 0 {
-		res, err = tx.ExecContext(ctx, queries.QueryInsertTenantSettings, next.TenantID, body, next.UpdatedBy, next.UpdatedAt)
-	} else {
-		res, err = tx.ExecContext(ctx, queries.QueryUpdateTenantSettingsCAS, body, next.UpdatedBy, next.UpdatedAt, next.TenantID, expected)
+	statement, args := queries.QueryInsertTenantSettings, []any{next.TenantID, body, next.UpdatedBy, next.UpdatedAt}
+	if expected != 0 {
+		statement, args = queries.QueryUpdateTenantSettingsCAS, []any{body, next.UpdatedBy, next.UpdatedAt, next.TenantID, expected}
 	}
-	if err != nil {
-		return mapPGError(err)
-	}
-	if rows, _ := res.RowsAffected(); rows == 0 {
-		return sharederrors.NewPreconditionFailedError("settings version does not match the current version")
-	}
-	return nil
+	return instrument.ClientSpan(ctx, "db.upsert automated_rollback.rollback_settings", func(dctx context.Context) error {
+		res, err := tx.ExecContext(dctx, statement, args...)
+		if err != nil {
+			return mapPGError(err)
+		}
+		rows, err := affectedRows(res)
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return instrument.Originate("conflict", sharederrors.NewPreconditionFailedError("settings version does not match the current version"))
+		}
+		return nil
+	}, dbAttrs("UPSERT", statement)...)
 }

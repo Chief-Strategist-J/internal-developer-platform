@@ -63,6 +63,7 @@ import (
 	"internal-developer-platform/src/features/role-based-access-control/internal/domain/machines"
 	"internal-developer-platform/src/features/role-based-access-control/internal/domain/rules"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/recovery"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -290,7 +291,12 @@ func (s *RBACService) evaluateSidecarTraced(ctx context.Context, req rbacContrac
 			return cached, nil
 		}
 	}
-	result := rules.EvaluateSidecarPDPFallback(s.evalSidecarPort(ctx, req), req, now)
+	sidecarDecision := s.evalSidecarPort(ctx, req)
+	var result rbacContracts.EvaluationResult
+	_ = traceRule(ctx, "evaluate_sidecar_pdp_fallback", func() (bool, error) {
+		result = rules.EvaluateSidecarPDPFallback(sidecarDecision, req, now)
+		return result.Granted, nil
+	})
 	if result.Granted {
 		if !shouldBypassPermitCache(req) && s.permitCache != nil {
 			s.permitCache.set(cacheKey, req.Subject.ID, result, now)
@@ -307,6 +313,7 @@ func (s *RBACService) checkSidecarRevocation(ctx context.Context, req rbacContra
 	}
 	revoked, err := s.revocationStore.IsRevoked(ctx, req.Subject.ID, req.Subject.JTI)
 	if err != nil {
+		recovery.Note(ctx, "revocation_fail_closed", err)
 		return rbacContracts.EvaluationResult{Granted: false, Reason: "revocation store unavailable; failing closed", ViolationCode: "ERR_REVOCATION_CHECK_FAILED"}, true
 	}
 	if revoked {
@@ -326,6 +333,7 @@ func (s *RBACService) evalSidecarPort(ctx context.Context, req rbacContracts.Eva
 		Action: req.Action, Environment: req.TargetEnvironment,
 	})
 	if err != nil {
+		recovery.Note(ctx, "sidecar_local_fallback", err)
 		return nil
 	}
 	return &res
@@ -339,7 +347,7 @@ func (s *RBACService) recordSidecarAudit(ctx context.Context, req rbacContracts.
 	if res.Granted {
 		decisionLabel = "ALLOW"
 	}
-	_ = s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
+	recovery.Note(ctx, "audit_enqueue_skipped", s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
 		SubjectID:     req.Subject.ID,
 		TenantID:      req.TargetTenantID,
 		Resource:      req.Resource,
@@ -348,22 +356,38 @@ func (s *RBACService) recordSidecarAudit(ctx context.Context, req rbacContracts.
 		Reason:        res.Reason,
 		ViolationCode: res.ViolationCode,
 		OccurredAt:    now,
+	}))
+}
+
+func traceRule(ctx context.Context, op string, fn func() (bool, error)) error {
+	spec := instrument.RoleSpanSpec{Feature: rbacFeatureName, Role: "rules", Op: op, MinDepth: instrument.D2}
+	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		granted, err := fn()
+		instrument.AddEvent(ctx, "rule.decision", attribute.Bool("decision", granted), attribute.String("rule.id", op))
+		return err
 	})
 }
 
-func (s *RBACService) AnalyzeLeastPrivilege(roles map[rbacContracts.RoleName][]rbacContracts.Permission, usage []rbacContracts.PermissionUsageRecord, staleWindow time.Duration) rbacContracts.LeastPrivilegeReport {
-	return rules.AnalyzeLeastPrivilege(roles, usage, staleWindow, time.Now().UTC())
+func (s *RBACService) AnalyzeLeastPrivilege(ctx context.Context, roles map[rbacContracts.RoleName][]rbacContracts.Permission, usage []rbacContracts.PermissionUsageRecord, staleWindow time.Duration) rbacContracts.LeastPrivilegeReport {
+	var report rbacContracts.LeastPrivilegeReport
+	_ = traceRule(ctx, "analyze_least_privilege", func() (bool, error) {
+		report = rules.AnalyzeLeastPrivilege(roles, usage, staleWindow, time.Now().UTC())
+		return true, nil
+	})
+	return report
 }
 
 func (s *RBACService) RunLeastPrivilegeAuditCycle(ctx context.Context, staleWindow time.Duration) (rbacContracts.LeastPrivilegeReport, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".least_privilege_audit_cycle", func(ctx context.Context) (rbacContracts.LeastPrivilegeReport, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".least_privilege_audit_cycle", func(ctx context.Context) (rbacContracts.LeastPrivilegeReport, error) {
 		roles := rules.DefaultRoleDefinitions
 		if s.roleDefRepo != nil {
-			if loaded, err := s.roleDefRepo.LoadRolePermissions(ctx); err == nil && len(loaded) > 0 {
+			loaded, err := s.roleDefRepo.LoadRolePermissions(ctx)
+			recovery.Note(ctx, "default_role_definitions", err)
+			if err == nil && len(loaded) > 0 {
 				roles = loaded
 			}
 		}
-		report := rules.AnalyzeLeastPrivilege(roles, nil, staleWindow, time.Now().UTC())
+		report := s.AnalyzeLeastPrivilege(ctx, roles, nil, staleWindow)
 		if len(report.Findings) > 0 {
 			observability.GetLogger().Info(ctx, "least privilege audit cycle identified unused permissions",
 				observability.Int("total_roles", report.TotalRoles),
@@ -377,9 +401,11 @@ func (s *RBACService) RunLeastPrivilegeAuditCycle(ctx context.Context, staleWind
 func (s *RBACService) PruneUnusedPermissions(ctx context.Context, roles map[rbacContracts.RoleName][]rbacContracts.Permission, usage []rbacContracts.PermissionUsageRecord, staleWindow time.Duration) (map[rbacContracts.RoleName][]rbacContracts.Permission, rbacContracts.LeastPrivilegeReport) {
 	var pruned map[rbacContracts.RoleName][]rbacContracts.Permission
 	var report rbacContracts.LeastPrivilegeReport
-	_ = instrument.Span(ctx, rbacSpanPrefix+".prune_unused_permissions", func(context.Context) error {
-		pruned, report = pruneByFindings(roles, usage, staleWindow)
-		return nil
+	_ = instrument.Span(ctx, rbacSpanPrefix+".prune_unused_permissions", func(ctx context.Context) error {
+		return traceRule(ctx, "prune_unused_permissions", func() (bool, error) {
+			pruned, report = pruneByFindings(roles, usage, staleWindow)
+			return true, nil
+		})
 	})
 	return pruned, report
 }
@@ -407,9 +433,12 @@ func (s *RBACService) EnforceEBPFHook(ctx context.Context, event rbacContracts.E
 }
 
 func (s *RBACService) enforceEBPFHookTraced(ctx context.Context, event rbacContracts.EBPFHookEvent, policy rbacContracts.EBPFHookPolicy) error {
-	err := rules.EvaluateEBPFHookEnforcement(event, policy)
+	err := traceRule(ctx, "evaluate_ebpf_hook", func() (bool, error) {
+		ruleErr := rules.EvaluateEBPFHookEnforcement(event, policy)
+		return ruleErr == nil, ruleErr
+	})
 	if err != nil && s.auditOutbox != nil {
-		_ = s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
+		recovery.Note(ctx, "audit_enqueue_skipped", s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
 			SubjectID:     event.WorkloadID,
 			TenantID:      event.Namespace,
 			Resource:      rbacContracts.Resource(event.TargetPath),
@@ -418,13 +447,13 @@ func (s *RBACService) enforceEBPFHookTraced(ctx context.Context, event rbacContr
 			Reason:        err.Error(),
 			ViolationCode: "ERR_EBPF_HOOK_DENIED",
 			OccurredAt:    time.Now().UTC(),
-		})
+		}))
 	}
 	return err
 }
 
 func (s *RBACService) AuthenticateToken(ctx context.Context, rawToken string) (*rbacContracts.Subject, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".authenticate_token", func(ctx context.Context) (*rbacContracts.Subject, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".authenticate_token", func(ctx context.Context) (*rbacContracts.Subject, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return nil, err
 		}
@@ -435,6 +464,7 @@ func (s *RBACService) AuthenticateToken(ctx context.Context, rawToken string) (*
 		if s.revocationStore != nil {
 			revoked, err := s.revocationStore.IsRevoked(ctx, subject.ID, subject.JTI)
 			if err != nil {
+				recovery.Note(ctx, "revocation_fail_closed", err)
 				return nil, errors.NewUnauthorizedError(constants.ErrRevocationStoreUnavailable)
 			}
 			if revoked {
@@ -446,7 +476,7 @@ func (s *RBACService) AuthenticateToken(ctx context.Context, rawToken string) (*
 }
 
 func (s *RBACService) Authorize(ctx context.Context, subject rbacContracts.Subject, targetTenant string, resource rbacContracts.Resource, action rbacContracts.Action) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".authorize", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".authorize", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -470,7 +500,7 @@ func (s *RBACService) AuthenticateAndAuthorize(ctx context.Context, rawToken str
 }
 
 func (s *RBACService) AuthenticateAndAuthorizeWithContext(ctx context.Context, rawToken string, req rbacContracts.EvaluationRequest) (*rbacContracts.Subject, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".authenticate_and_authorize", func(ctx context.Context) (*rbacContracts.Subject, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".authenticate_and_authorize", func(ctx context.Context) (*rbacContracts.Subject, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return nil, err
 		}
@@ -488,7 +518,7 @@ func (s *RBACService) AuthenticateAndAuthorizeWithContext(ctx context.Context, r
 				return nil, errors.NewForbiddenError(sidecarRes.Reason)
 			}
 		}
-		if _, err := observability.RunTraced(ctx, rbacSpanPrefix+".authorize", func(ctx context.Context) (rbacContracts.EvaluationResult, error) {
+		if _, err := instrument.SpanResult(ctx, rbacSpanPrefix+".authorize", func(ctx context.Context) (rbacContracts.EvaluationResult, error) {
 			return s.AuthorizeWithContext(ctx, req)
 		}); err != nil {
 			return nil, err
@@ -498,7 +528,7 @@ func (s *RBACService) AuthenticateAndAuthorizeWithContext(ctx context.Context, r
 }
 
 func (s *RBACService) VerifyTokenIssuanceAccess(ctx context.Context, bootstrapHeader string, authHeader string) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".verify_token_issuance_access", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".verify_token_issuance_access", func(ctx context.Context) error {
 		logger := observability.GetLogger()
 		if s.bootstrapSecret != "" && bootstrapHeader != "" {
 			if hmac.Equal([]byte(bootstrapHeader), []byte(s.bootstrapSecret)) {
@@ -539,31 +569,41 @@ func (s *RBACService) authorizeTokenGrantTraced(ctx context.Context, bootstrapHe
 	if err != nil {
 		return err
 	}
-	return rules.CheckTokenGrant(*caller, requested)
+	return traceRule(ctx, "check_token_grant", func() (bool, error) {
+		ruleErr := rules.CheckTokenGrant(*caller, requested)
+		return ruleErr == nil, ruleErr
+	})
 }
 
 func (s *RBACService) IssueApprovedToken(ctx context.Context, subject rbacContracts.Subject) (string, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".issue_approved_token", func(context.Context) (string, error) {
-		return s.tokenVerifier.IssueToken(subject)
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".issue_approved_token", func(ctx context.Context) (string, error) {
+		return s.signToken(ctx, subject)
 	}, attribute.String("subject.id", subject.ID), attribute.String("tenant_id", subject.TenantID))
 }
 
 func (s *RBACService) IssueToken(subject rbacContracts.Subject) (string, error) {
 	ctx := context.Background()
-	return observability.RunTraced(ctx, rbacSpanPrefix+".issue_token", func(ctx context.Context) (string, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".issue_token", func(ctx context.Context) (string, error) {
 		resolvedSubject := subject
 		if len(resolvedSubject.Roles) == 0 && s.bindingRepo != nil {
 			roles, err := s.bindingRepo.GetUserRoles(ctx, resolvedSubject.TenantID, resolvedSubject.ID)
+			recovery.Note(ctx, "token_without_bound_roles", err)
 			if err == nil && len(roles) > 0 {
 				resolvedSubject.Roles = roles
 			}
 		}
-		return s.tokenVerifier.IssueToken(resolvedSubject)
+		return s.signToken(ctx, resolvedSubject)
 	}, attribute.String("subject.id", subject.ID), attribute.String("tenant_id", subject.TenantID))
 }
 
+func (s *RBACService) signToken(ctx context.Context, subject rbacContracts.Subject) (string, error) {
+	return instrument.SpanResult(ctx, "jwt.token.sign", func(context.Context) (string, error) {
+		return s.tokenVerifier.IssueToken(subject)
+	})
+}
+
 func (s *RBACService) RevokeSubject(ctx context.Context, subjectID string) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".revoke_subject", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".revoke_subject", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -575,7 +615,8 @@ func (s *RBACService) RevokeSubject(ctx context.Context, subjectID string) error
 				return err
 			}
 			if ackStore, ok := s.revocationStore.(ports.InvalidationAckPort); ok {
-				_, _ = ackStore.PublishInvalidationWithAck(ctx, subjectID, 1, 500*time.Millisecond)
+				_, ackErr := ackStore.PublishInvalidationWithAck(ctx, subjectID, 1, 500*time.Millisecond)
+				recovery.Note(ctx, "invalidation_ack_skipped", ackErr)
 			}
 		}
 		return nil
@@ -583,7 +624,7 @@ func (s *RBACService) RevokeSubject(ctx context.Context, subjectID string) error
 }
 
 func (s *RBACService) RevokeJTI(ctx context.Context, jti string) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".revoke_jti", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".revoke_jti", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -598,7 +639,7 @@ func (s *RBACService) RevokeJTI(ctx context.Context, jti string) error {
 }
 
 func (s *RBACService) ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".force_revoke_identity_session", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".force_revoke_identity_session", func(ctx context.Context) error {
 		if err := s.revokeSubjectAndGrants(ctx, tenantID, subjectID); err != nil {
 			return err
 		}
@@ -607,11 +648,11 @@ func (s *RBACService) ForceRevokeIdentitySession(ctx context.Context, tenantID, 
 				return err
 			}
 		}
-		s.closeMatchingStreams(subjectID, sessionID)
-		_ = s.dispatchLifecycleAudit(ctx, lifecycleAuditSpec{
+		s.closeMatchingStreams(ctx, subjectID, sessionID)
+		recovery.Note(ctx, "audit_enqueue_skipped", s.dispatchLifecycleAudit(ctx, lifecycleAuditSpec{
 			tenantID: tenantID, subjectID: subjectID, resource: rbacContracts.ResourceAuth,
 			action: rbacContracts.ActionWrite, decision: "DENY", reason: "identity revocation cascade: " + reason,
-		})
+		}))
 		return nil
 	}, attribute.String("tenant_id", tenantID), attribute.String("subject.id", subjectID), attribute.String("session.id", sessionID))
 }
@@ -638,7 +679,7 @@ func (s *RBACService) revokeSubjectAndGrants(ctx context.Context, tenantID, subj
 	return nil
 }
 
-func (s *RBACService) closeMatchingStreams(subjectID, sessionID string) {
+func (s *RBACService) closeMatchingStreams(ctx context.Context, subjectID, sessionID string) {
 	s.streamingSessions.Range(func(key, value interface{}) bool {
 		sid, okKey := key.(string)
 		sess, okVal := value.(activeStreamingSession)
@@ -646,7 +687,7 @@ func (s *RBACService) closeMatchingStreams(subjectID, sessionID string) {
 			return true
 		}
 		if (sessionID != "" && (sid == sessionID || sess.jti == sessionID)) || (subjectID != "" && sess.subjectID == subjectID) {
-			_ = sess.conn.Close()
+			recovery.Note(ctx, "stream_close_failed", sess.conn.Close())
 			s.streamingSessions.Delete(sid)
 		}
 		return true
@@ -660,18 +701,24 @@ func (s *RBACService) InvalidateLocalCache(subjectID string) {
 }
 
 func (s *RBACService) ApproveJITAccess(ctx context.Context, approver rbacContracts.Subject, req rbacContracts.AccessGrantRequest) (*rbacContracts.AccessGrantRecord, error) {
-	if err := rules.ValidateJITApprover(approver, req); err != nil {
+	if err := traceRule(ctx, "validate_jit_approver", func() (bool, error) {
+		ruleErr := rules.ValidateJITApprover(approver, req)
+		return ruleErr == nil, ruleErr
+	}); err != nil {
 		return nil, err
 	}
 	return s.RequestJITAccess(ctx, req)
 }
 
 func (s *RBACService) RequestJITAccess(ctx context.Context, req rbacContracts.AccessGrantRequest) (*rbacContracts.AccessGrantRecord, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".request_jit_access", func(ctx context.Context) (*rbacContracts.AccessGrantRecord, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".request_jit_access", func(ctx context.Context) (*rbacContracts.AccessGrantRecord, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return nil, err
 		}
-		if err := s.validateJITPolicy(req); err != nil {
+		if err := traceRule(ctx, "validate_jit_request", func() (bool, error) {
+			ruleErr := s.validateJITPolicy(req)
+			return ruleErr == nil, ruleErr
+		}); err != nil {
 			return nil, err
 		}
 		record := buildInitialGrantRecord(req, time.Now().UTC())
@@ -692,7 +739,7 @@ func (s *RBACService) RequestJITAccess(ctx context.Context, req rbacContracts.Ac
 }
 
 func (s *RBACService) RevokeJITAccess(ctx context.Context, tenantID, grantID string) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".revoke_jit_access", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".revoke_jit_access", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -733,7 +780,7 @@ type pagedGrantRepo interface {
 }
 
 func (s *RBACService) ListActiveGrantsWithCursor(ctx context.Context, tenantID, subjectID, cursor string, limit int) ([]rbacContracts.AccessGrantRecord, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".list_active_grants_cursor", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".list_active_grants_cursor", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return nil, err
 		}
@@ -748,7 +795,7 @@ func (s *RBACService) ListActiveGrantsWithCursor(ctx context.Context, tenantID, 
 }
 
 func (s *RBACService) ListActiveGrants(ctx context.Context, tenantID, subjectID string) ([]rbacContracts.AccessGrantRecord, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".list_active_grants", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".list_active_grants", func(ctx context.Context) ([]rbacContracts.AccessGrantRecord, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return nil, err
 		}
@@ -757,7 +804,7 @@ func (s *RBACService) ListActiveGrants(ctx context.Context, tenantID, subjectID 
 }
 
 func (s *RBACService) ListActiveGrantsPage(ctx context.Context, tenantID string, subjectID string, pageSize int, cursor string) (rbacContracts.AccessGrantPage, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".list_active_grants_page", func(ctx context.Context) (rbacContracts.AccessGrantPage, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".list_active_grants_page", func(ctx context.Context) (rbacContracts.AccessGrantPage, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return rbacContracts.AccessGrantPage{}, err
 		}
@@ -788,7 +835,7 @@ func (s *RBACService) ListActiveGrantsPage(ctx context.Context, tenantID string,
 }
 
 func (s *RBACService) BindUserRole(ctx context.Context, binding rbacContracts.UserBindingRecord) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".bind_user_role", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".bind_user_role", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -808,7 +855,7 @@ func (s *RBACService) BindUserRole(ctx context.Context, binding rbacContracts.Us
 }
 
 func (s *RBACService) UnbindUserRole(ctx context.Context, tenantID string, subjectID string, role rbacContracts.RoleName) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".unbind_user_role", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".unbind_user_role", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -819,7 +866,8 @@ func (s *RBACService) UnbindUserRole(ctx context.Context, tenantID string, subje
 			s.permitCache.invalidateSubject(subjectID)
 		}
 		if ackStore, ok := s.revocationStore.(ports.InvalidationAckPort); ok {
-			_, _ = ackStore.PublishInvalidationWithAck(ctx, subjectID, 1, 500*time.Millisecond)
+			_, ackErr := ackStore.PublishInvalidationWithAck(ctx, subjectID, 1, 500*time.Millisecond)
+			recovery.Note(ctx, "invalidation_ack_skipped", ackErr)
 		}
 		return s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
 			if err := s.removeUserBinding(txCtx, tenantID, subjectID, role); err != nil {
@@ -834,7 +882,7 @@ func (s *RBACService) UnbindUserRole(ctx context.Context, tenantID string, subje
 }
 
 func (s *RBACService) GetUserRoles(ctx context.Context, tenantID string, subjectID string) ([]rbacContracts.RoleName, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".get_user_roles", func(ctx context.Context) ([]rbacContracts.RoleName, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".get_user_roles", func(ctx context.Context) ([]rbacContracts.RoleName, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return nil, err
 		}
@@ -850,7 +898,7 @@ func (s *RBACService) GetUserRoles(ctx context.Context, tenantID string, subject
 
 func (s *RBACService) AuthorizeWithContext(ctx context.Context, req rbacContracts.EvaluationRequest) (rbacContracts.EvaluationResult, error) {
 	ctx = observability.WithTenantID(ctx, req.TargetTenantID)
-	return observability.RunTraced(ctx, rbacSpanPrefix+".authorize_with_context", func(ctx context.Context) (rbacContracts.EvaluationResult, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".authorize_with_context", func(ctx context.Context) (rbacContracts.EvaluationResult, error) {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return rbacContracts.EvaluationResult{}, err
 		}
@@ -866,7 +914,7 @@ func (s *RBACService) authorizeTraced(ctx context.Context, req rbacContracts.Eva
 	bypassCache, cacheKey := shouldBypassPermitCache(req), buildPermitCacheKey(req)
 	if !bypassCache && s.permitCache != nil {
 		if cached, ok := s.permitCache.get(cacheKey, now); ok {
-			_ = s.dispatchAuditDecision(ctx, req, "PERMIT", cached)
+			recovery.Note(ctx, "audit_enqueue_skipped", s.dispatchAuditDecision(ctx, req, "PERMIT", cached))
 			return cached, nil
 		}
 	}
@@ -896,7 +944,7 @@ func (s *RBACService) evaluateAndFinalizeAuth(ctx context.Context, req rbacContr
 	if cacheable && s.permitCache != nil {
 		s.permitCache.set(cacheKey, req.Subject.ID, decision, now)
 	}
-	_ = s.dispatchAuditDecision(ctx, req, "PERMIT", decision)
+	recovery.Note(ctx, "audit_enqueue_skipped", s.dispatchAuditDecision(ctx, req, "PERMIT", decision))
 	return decision, nil
 }
 
@@ -944,11 +992,14 @@ func (s *RBACService) PermitCacheSize() int {
 }
 
 func (s *RBACService) ValidateRoleHierarchy(ctx context.Context, edges map[string][]string) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".validate_role_hierarchy", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".validate_role_hierarchy", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
-		if err := rules.ValidateRoleHierarchyDAG(edges); err != nil {
+		if err := traceRule(ctx, "validate_role_hierarchy", func() (bool, error) {
+			ruleErr := rules.ValidateRoleHierarchyDAG(edges)
+			return ruleErr == nil, ruleErr
+		}); err != nil {
 			observability.GetLogger().Warn(ctx, "rbac role hierarchy validation failed",
 				observability.Int("edge_count", len(edges)),
 				observability.String("error", err.Error()),
@@ -960,8 +1011,11 @@ func (s *RBACService) ValidateRoleHierarchy(ctx context.Context, edges map[strin
 }
 
 func (s *RBACService) VerifyImpersonation(ctx context.Context, callerMTLS bool, hasImpersonateGrant bool, targetProtectedAdmin bool) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".verify_impersonation", func(ctx context.Context) error {
-		if err := rules.EvaluateImpersonation(callerMTLS, hasImpersonateGrant, targetProtectedAdmin); err != nil {
+	return instrument.Span(ctx, rbacSpanPrefix+".verify_impersonation", func(ctx context.Context) error {
+		if err := traceRule(ctx, "evaluate_impersonation", func() (bool, error) {
+			ruleErr := rules.EvaluateImpersonation(callerMTLS, hasImpersonateGrant, targetProtectedAdmin)
+			return ruleErr == nil, ruleErr
+		}); err != nil {
 			observability.GetLogger().Warn(ctx, "rbac impersonation verification failed",
 				observability.Bool("caller_mtls", callerMTLS),
 				observability.Bool("has_impersonate_grant", hasImpersonateGrant),
@@ -976,8 +1030,11 @@ func (s *RBACService) VerifyImpersonation(ctx context.Context, callerMTLS bool, 
 
 func (s *RBACService) VerifyDelegationScope(ctx context.Context, isTenantDelegation bool, tokenTenantID string, targetTenantID string) error {
 	ctx = observability.WithTenantID(ctx, targetTenantID)
-	return observability.WithSpan(ctx, rbacSpanPrefix+".verify_delegation_scope", func(ctx context.Context) error {
-		if err := rules.EvaluateDelegationScope(isTenantDelegation, tokenTenantID, targetTenantID); err != nil {
+	return instrument.Span(ctx, rbacSpanPrefix+".verify_delegation_scope", func(ctx context.Context) error {
+		if err := traceRule(ctx, "evaluate_delegation_scope", func() (bool, error) {
+			ruleErr := rules.EvaluateDelegationScope(isTenantDelegation, tokenTenantID, targetTenantID)
+			return ruleErr == nil, ruleErr
+		}); err != nil {
 			observability.GetLogger().Warn(ctx, "rbac delegation scope verification failed",
 				observability.Bool("is_tenant_delegation", isTenantDelegation),
 				observability.String("token_tenant_id", tokenTenantID),
@@ -991,8 +1048,12 @@ func (s *RBACService) VerifyDelegationScope(ctx context.Context, isTenantDelegat
 }
 
 func (s *RBACService) EvaluateTaskLease(ctx context.Context, req rbacContracts.TaskExecutionLeaseRequest) (rbacContracts.TaskExecutionLeaseResult, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".evaluate_task_lease", func(ctx context.Context) (rbacContracts.TaskExecutionLeaseResult, error) {
-		res := rules.EvaluateTaskExecutionLease(req)
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".evaluate_task_lease", func(ctx context.Context) (rbacContracts.TaskExecutionLeaseResult, error) {
+		var res rbacContracts.TaskExecutionLeaseResult
+		_ = traceRule(ctx, "evaluate_task_execution_lease", func() (bool, error) {
+			res = rules.EvaluateTaskExecutionLease(req)
+			return res.Granted, nil
+		})
 		if !res.Granted {
 			observability.GetLogger().Warn(ctx, "task execution lease denied",
 				observability.String("violation_code", res.ViolationCode),
@@ -1005,13 +1066,17 @@ func (s *RBACService) EvaluateTaskLease(ctx context.Context, req rbacContracts.T
 }
 
 func (s *RBACService) EvaluateAsyncJobDrift(ctx context.Context, subjectID string, jti string, queueLatency time.Duration, oidcIntrospect func(ctx context.Context) (bool, error)) (rbacContracts.AsyncJobRevocationResult, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".evaluate_async_job_drift", func(ctx context.Context) (rbacContracts.AsyncJobRevocationResult, error) {
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".evaluate_async_job_drift", func(ctx context.Context) (rbacContracts.AsyncJobRevocationResult, error) {
 		revoked, err := s.checkAsyncRevocation(ctx, subjectID, jti)
 		if err != nil {
 			return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: constants.ErrRevocationStoreUnavailable, ViolationCode: "ERR_REVOCATION_UNAVAILABLE"}, errors.NewUnauthorizedError(constants.ErrRevocationStoreUnavailable)
 		}
 		oidcChecked, oidcActive, oidcErr := evalOIDCIntrospectIfNeeded(ctx, revoked, queueLatency, oidcIntrospect)
-		res := rules.EvaluateAsyncJobRevocationDrift(revoked, queueLatency, oidcChecked, oidcActive, oidcErr)
+		var res rbacContracts.AsyncJobRevocationResult
+		_ = traceRule(ctx, "evaluate_async_job_revocation_drift", func() (bool, error) {
+			res = rules.EvaluateAsyncJobRevocationDrift(revoked, queueLatency, oidcChecked, oidcActive, oidcErr)
+			return res.Granted, nil
+		})
 		if !res.Granted {
 			observability.GetLogger().Warn(ctx, "async job drift evaluation denied",
 				observability.String("subject_id", subjectID), observability.String("directive", res.Directive),
@@ -1058,8 +1123,12 @@ func SplitBrainHTTPStatus(directive rbacContracts.SplitBrainDirective) int {
 }
 
 func (s *RBACService) EvaluateSplitBrain(ctx context.Context, globalAuthorityReachable bool, isRoleMutation bool, snapshotAge time.Duration) (rbacContracts.RegionalSplitBrainResult, error) {
-	return observability.RunTraced(ctx, rbacSpanPrefix+".evaluate_split_brain", func(ctx context.Context) (rbacContracts.RegionalSplitBrainResult, error) {
-		res := rules.EvaluateRegionalSplitBrain(globalAuthorityReachable, isRoleMutation, snapshotAge)
+	return instrument.SpanResult(ctx, rbacSpanPrefix+".evaluate_split_brain", func(ctx context.Context) (rbacContracts.RegionalSplitBrainResult, error) {
+		var res rbacContracts.RegionalSplitBrainResult
+		_ = traceRule(ctx, "evaluate_regional_split_brain", func() (bool, error) {
+			res = rules.EvaluateRegionalSplitBrain(globalAuthorityReachable, isRoleMutation, snapshotAge)
+			return res.Granted, nil
+		})
 		res.HTTPStatus = SplitBrainHTTPStatus(res.Directive)
 		if !res.Granted {
 			observability.GetLogger().Warn(ctx, "regional split-brain guard denied request",
@@ -1090,8 +1159,11 @@ func (s *RBACService) runInUnitOfWork(ctx context.Context, fn func(txCtx context
 func (s *RBACService) enrichEvaluationRequest(ctx context.Context, req rbacContracts.EvaluationRequest) rbacContracts.EvaluationRequest {
 	req = s.enrichDefaultsAndBreakGlass(ctx, req)
 	if s.roleDefRepo != nil && len(req.ResolvedRolePermissions) == 0 {
-		if defs, err := s.roleDefRepo.LoadRolePermissions(ctx); err == nil && len(defs) > 0 {
-			edges, _ := s.roleDefRepo.GetRoleHierarchyEdges(ctx)
+		defs, err := s.roleDefRepo.LoadRolePermissions(ctx)
+		recovery.Note(ctx, "default_role_definitions", err)
+		if err == nil && len(defs) > 0 {
+			edges, edgesErr := s.roleDefRepo.GetRoleHierarchyEdges(ctx)
+			recovery.Note(ctx, "flat_role_hierarchy", edgesErr)
 			req.ResolvedRolePermissions = rules.FlattenRoleHierarchyPermissions(req.Subject.Roles, req.Subject.GroupMemberships, defs, edges)
 		}
 	}
@@ -1113,7 +1185,9 @@ func (s *RBACService) enrichDefaultsAndBreakGlass(ctx context.Context, req rbacC
 		req.AllowedEndHourUTC = s.allowedEndHourUTC
 	}
 	if req.BreakGlass != nil && !req.BreakGlass.TicketApproved && s.ticketVerifier != nil {
-		if approved, err := s.ticketVerifier.VerifyTicketApproval(ctx, req.BreakGlass.TicketID); err == nil && approved {
+		approved, err := s.ticketVerifier.VerifyTicketApproval(ctx, req.BreakGlass.TicketID)
+		recovery.Note(ctx, "breakglass_ticket_unverified", err)
+		if err == nil && approved {
 			bgCopy := *req.BreakGlass
 			bgCopy.TicketApproved = true
 			req.BreakGlass = &bgCopy
@@ -1180,7 +1254,7 @@ func (s *RBACService) EvaluateAsyncJobDriftWithOIDC(ctx context.Context, subject
 }
 
 func (s *RBACService) ClaimExclusiveRoleBinding(ctx context.Context, tenantID string, subjectID string, role rbacContracts.RoleName) error {
-	return observability.WithSpan(ctx, rbacSpanPrefix+".claim_exclusive_role_binding", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".claim_exclusive_role_binding", func(ctx context.Context) error {
 		if err := resilience.ValidateDeadlineBudget(ctx, rbacDeadlineMargin, 0); err != nil {
 			return err
 		}
@@ -1216,6 +1290,15 @@ func (s *RBACService) TrackStreamingSession(sessionID, subjectID, jti string, co
 }
 
 func (s *RBACService) ReapExpiredStreamingSessions(ctx context.Context) int {
+	reaped := 0
+	_ = instrument.Span(ctx, rbacSpanPrefix+".reap_expired_streaming_sessions", func(ctx context.Context) error {
+		reaped = s.reapStreams(ctx)
+		return nil
+	})
+	return reaped
+}
+
+func (s *RBACService) reapStreams(ctx context.Context) int {
 	now := time.Now().UTC()
 	reaped := 0
 	s.streamingSessions.Range(func(key, value interface{}) bool {
@@ -1223,7 +1306,7 @@ func (s *RBACService) ReapExpiredStreamingSessions(ctx context.Context) int {
 		sess := value.(activeStreamingSession)
 		res := rules.EvaluateStreamingSessionHeartbeat(sess.expiresAt, sess.startedAt, now)
 		if res.Terminate || s.streamRevoked(ctx, sess) {
-			_ = sess.conn.Close()
+			recovery.Note(ctx, "stream_close_failed", sess.conn.Close())
 			s.streamingSessions.Delete(sessionID)
 			reaped++
 			observability.GetLogger().Warn(ctx, "terminated expired streaming session",
@@ -1243,6 +1326,7 @@ func (s *RBACService) streamRevoked(ctx context.Context, sess activeStreamingSes
 		return false
 	}
 	revoked, err := s.revocationStore.IsRevoked(ctx, sess.subjectID, sess.jti)
+	recovery.Note(ctx, "revocation_fail_closed", err)
 	return revoked || err != nil
 }
 
@@ -1250,7 +1334,7 @@ func (s *RBACService) emitBreakGlassSIEMAlert(ctx context.Context, req rbacContr
 	if s.siemAlertEmitter == nil {
 		return
 	}
-	_ = s.siemAlertEmitter.EmitSecurityAlert(ctx, rbacContracts.RBACAuditEvent{
+	recovery.Note(ctx, "siem_alert_skipped", s.siemAlertEmitter.EmitSecurityAlert(ctx, rbacContracts.RBACAuditEvent{
 		ID:            fmt.Sprintf("rbac-siem-%d", time.Now().UnixNano()),
 		TenantID:      req.TargetTenantID,
 		SubjectID:     req.Subject.ID,
@@ -1260,7 +1344,7 @@ func (s *RBACService) emitBreakGlassSIEMAlert(ctx context.Context, req rbacContr
 		Reason:        decision.Reason,
 		ViolationCode: decision.ViolationCode,
 		OccurredAt:    time.Now().UTC(),
-	})
+	}))
 }
 
 func (s *RBACService) loadGrant(ctx context.Context, tenantID string, grantID string) (*rbacContracts.AccessGrantRecord, error) {
@@ -1327,7 +1411,7 @@ func (s *RBACService) dispatchAuditDecision(ctx context.Context, req rbacContrac
 	if subjectID == "" {
 		subjectID = "anonymous"
 	}
-	return observability.WithSpan(ctx, rbacSpanPrefix+".dispatch_audit_decision", func(ctx context.Context) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".dispatch_audit_decision", func(ctx context.Context) error {
 		return s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
 			ID:            fmt.Sprintf("rbac-aud-%d", time.Now().UnixNano()),
 			TenantID:      tenantID,
@@ -1379,15 +1463,18 @@ func (s *RBACService) writeDenyFailoverLog(ctx context.Context, req rbacContract
 	}
 	payload, err := json.Marshal(event)
 	if err != nil {
+		recovery.Note(ctx, "failover_log_lost", instrument.FromExternal(err))
 		return
 	}
 	logPath := filepath.Join(os.TempDir(), constants.RBACDenyFailoverLogName)
 	f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 	if err != nil {
+		recovery.Note(ctx, "failover_log_lost", instrument.FromExternal(err))
 		return
 	}
 	defer f.Close()
-	_, _ = f.Write(append(payload, '\n'))
+	_, err = f.Write(append(payload, '\n'))
+	recovery.Note(ctx, "failover_log_lost", instrument.FromExternal(err))
 }
 
 func transitionGrantTraced(ctx context.Context, currentStatus string) (string, error) {

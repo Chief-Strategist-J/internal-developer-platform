@@ -117,11 +117,10 @@ func (a *K8sArgoRolloutsAdapter) getRollout(ctx context.Context, rolloutID strin
 	if a.dyn == nil {
 		return nil, instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
 	}
-	rollout, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(ctx, rolloutID, metav1.GetOptions{})
-	if err != nil {
-		return nil, instrument.FromExternal(err)
-	}
-	return rollout, nil
+	return instrument.ClientSpanResult(ctx, "GET kubernetes rollout", func(cctx context.Context) (*unstructured.Unstructured, error) {
+		rollout, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(cctx, rolloutID, metav1.GetOptions{})
+		return rollout, instrument.FromExternal(err)
+	})
 }
 
 func (a *K8sArgoRolloutsAdapter) SetCanaryWeightZero(ctx context.Context, _, _, rolloutID string) error {
@@ -163,9 +162,12 @@ func (a *K8sArgoRolloutsAdapter) VerifyStableCapacity(ctx context.Context, _, _,
 }
 
 func (a *K8sArgoRolloutsAdapter) availableReplicas(ctx context.Context, stableHash string) (int64, error) {
-	list, err := a.dyn.Resource(replicaSetGVR).Namespace(a.namespace).List(ctx, metav1.ListOptions{LabelSelector: rolloutPodTemplateHashLabel + "=" + stableHash})
+	list, err := instrument.ClientSpanResult(ctx, "LIST kubernetes replicasets", func(cctx context.Context) (*unstructured.UnstructuredList, error) {
+		l, lErr := a.dyn.Resource(replicaSetGVR).Namespace(a.namespace).List(cctx, metav1.ListOptions{LabelSelector: rolloutPodTemplateHashLabel + "=" + stableHash})
+		return l, instrument.FromExternal(lErr)
+	})
 	if err != nil {
-		return 0, instrument.FromExternal(err)
+		return 0, err
 	}
 	var total int64
 	for i := range list.Items {

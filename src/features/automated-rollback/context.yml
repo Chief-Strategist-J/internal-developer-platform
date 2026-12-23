@@ -36,12 +36,30 @@ ports:
     adapters: [postgres]
   - name: deploy_history
     adapters: [bridge]
+  - name: forensic_pods
+    adapters: [kubernetes, fail-closed]
+  - name: forensic_telemetry
+    adapters: [tempo-pprof, fail-closed]
+  - name: forensic_store
+    adapters: [s3, gcs, fail-closed]
+  - name: peers
+    adapters: [prometheus, fail-closed]
+  - name: flags
+    adapters: [http, fail-closed]
+  - name: probe
+    adapters: [http]
+  - name: notifier
+    adapters: [pagerduty, webhook]
+  - name: publisher
+    adapters: [bridge]
 roles:
   - rules
   - machine
   - workflow
   - queries
-lifecycles: []
+lifecycles:
+  - automated-rollback-outbox-relay
+  - automated-rollback-quarantine-reaper
 ingress:
   rest: contracts/openapi/automated-rollback/v1/openapi.yaml
 tiers: [rules, machine, workflow]

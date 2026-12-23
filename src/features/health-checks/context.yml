@@ -16,7 +16,7 @@ projections: []
 
 ports:
   - name: repository
-    adapters: [memory]
+    adapters: [postgres, redis]
 
 lifecycles: []
 

@@ -32,6 +32,12 @@ ports:
     adapters: [postgres]
   - name: sweeper
     adapters: [postgres]
+  - name: cluster_registry
+    adapters: [postgres]
+  - name: cloud_discovery
+    adapters: [postgres]
+  - name: cloud_provider
+    adapters: [http]
 roles:
   - rules
   - machine

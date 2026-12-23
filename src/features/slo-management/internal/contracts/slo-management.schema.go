@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -186,7 +188,8 @@ func CreateSLODTOToDomain(ctx context.Context, dto CreateSLORequestDTO) (SLODefi
 		Feature: "slo-management", Role: "schema", Op: "create_slo_to_domain", MinDepth: instrument.D1,
 	}, func(c context.Context) error {
 		if strings.TrimSpace(dto.ServiceName) == "" || strings.TrimSpace(dto.Name) == "" {
-			return NewDomainError(DomainErrValidation, "SLO-SCHEMA-01", "serviceName and name are required")
+			instrument.AddEvent(c, "validation.result", attribute.String("outcome", "rejected"))
+			return instrument.FromExternal(NewDomainError(DomainErrValidation, "SLO-SCHEMA-01", "serviceName and name are required"))
 		}
 		out = buildSLODomainFromDTO(dto)
 		return nil

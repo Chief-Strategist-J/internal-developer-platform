@@ -19,7 +19,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -137,11 +139,12 @@ func kindForStatus(status int) string {
 }
 
 func ErrorKind(err error) string {
-	var declared interface{ Kind() string }
-	if errors.As(err, &declared) {
-		if kind := declared.Kind(); kind != "" && !strings.ContainsAny(kind, "*.") {
+	if kind := declaredKind(err); kind != "" {
+		if kind != strings.ToUpper(kind) {
 			return kind
 		}
+		spec, _ := appErrors.CatalogProblemSpec(kind)
+		return kindForStatus(spec.Status)
 	}
 	var appErr *appErrors.ApplicationError
 	if errors.As(err, &appErr) {
@@ -150,12 +153,60 @@ func ErrorKind(err error) string {
 	return kindInternal
 }
 
+func declaredKind(err error) string {
+	for ; err != nil; err = errors.Unwrap(err) {
+		kind := ""
+		if declared, ok := err.(interface{ Kind() string }); ok {
+			kind = declared.Kind()
+		} else if v := reflect.Indirect(reflect.ValueOf(err)); v.Kind() == reflect.Struct {
+			if f := v.FieldByName("Kind"); f.IsValid() && f.Kind() == reflect.String {
+				kind = f.String()
+			}
+		}
+		if kind != "" && !strings.ContainsAny(kind, "*.") {
+			return kind
+		}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			for _, member := range joined.Unwrap() {
+				if found := declaredKind(member); found != "" {
+					return found
+				}
+			}
+		}
+	}
+	return ""
+}
+
+func constructedAt(err error) (string, runtime.Frame, bool) {
+	var appErr *appErrors.ApplicationError
+	if !errors.As(err, &appErr) || len(appErr.Callers()) == 0 {
+		return "", runtime.Frame{}, false
+	}
+	frames := runtime.CallersFrames(appErr.Callers())
+	var b strings.Builder
+	var top runtime.Frame
+	for {
+		f, more := frames.Next()
+		if top.Function == "" {
+			top = f
+		}
+		fmt.Fprintf(&b, "%s\n\t%s:%d\n", f.Function, RepoRelative(f.File), f.Line)
+		if !more {
+			break
+		}
+	}
+	return b.String(), top, !strings.HasSuffix(top.Function, ".init")
+}
+
 func originOf(err error) (stack, function, file string, line int) {
 	var stacked interface {
 		Origin() (string, string, string, int)
 	}
 	if errors.As(err, &stacked) {
 		return stacked.Origin()
+	}
+	if stack, f, ok := constructedAt(err); ok {
+		return stack, f.Function, RepoRelative(f.File), f.Line
 	}
 	stack, f := appOrigin()
 	return stack, f.Function, RepoRelative(f.File), f.Line

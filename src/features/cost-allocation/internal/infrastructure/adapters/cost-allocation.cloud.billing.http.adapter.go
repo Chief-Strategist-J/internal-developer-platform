@@ -67,22 +67,27 @@ func (a *BillingHTTPAdapter) postCostQuery(ctx context.Context, query awsCEPaylo
 	body, _ := json.Marshal(query)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.awsCostExplorerURL, bytes.NewReader(body))
 	if err != nil {
-		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "failed to construct billing query", Retryable: true, Cause: err}
+		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "failed to construct billing query", Retryable: true, Cause: instrument.FromExternal(err)}
 	}
 	req.Header.Set("Content-Type", "application/json")
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "cloud billing endpoint unavailable", Retryable: true, Cause: err}
+		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "cloud billing endpoint unavailable", Retryable: true, Cause: instrument.FromExternal(err)}
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= http.StatusBadRequest {
 		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("cloud billing returned status %d", resp.StatusCode), Retryable: true}
 	}
-	raw, _ := io.ReadAll(io.LimitReader(resp.Body, a.maxResponseBytes))
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, a.maxResponseBytes))
+	if err != nil {
+		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "failed to read billing response", Retryable: true, Cause: instrument.FromExternal(err)}
+	}
 	var out struct {
 		Records []contracts.CloudCostRecord `json:"records"`
 	}
-	_ = json.Unmarshal(raw, &out)
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "invalid billing response", Cause: instrument.FromExternal(err)}
+	}
 	return out.Records, nil
 }

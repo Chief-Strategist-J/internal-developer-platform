@@ -11,6 +11,7 @@ package deploymentorchestrator
 
 import (
 	"context"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/adapters"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/lifecycle"
@@ -51,7 +52,7 @@ func wireBuild(svc *service.DeploymentOrchestratorService, deps ModuleDeps) {
 	if entitle == nil && deps.Config != nil {
 		entitle = configEntitlement{ciEnabled: deps.Config.Build.CIEnabled}
 	}
-	svc.WithBuild(deps.ImageBuilder, deps.CIBuild, entitle, deps.ImageGate, buildSettings(deps))
+	svc.WithBuild(adapters.TraceImageBuilder(deps.ImageBuilder), adapters.TraceCIBuild(deps.CIBuild), adapters.TraceBuildEntitlement(entitle), adapters.TraceImageGate(deps.ImageGate), buildSettings(deps))
 }
 
 func buildWorkerLifecycles(svc *service.DeploymentOrchestratorService, deps ModuleDeps) []kernel.Lifecycle {

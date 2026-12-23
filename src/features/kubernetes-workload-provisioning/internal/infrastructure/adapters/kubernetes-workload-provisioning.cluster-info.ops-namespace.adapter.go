@@ -34,7 +34,8 @@ func (a *ClusterInfoAdapter) GetNamespace(ctx context.Context, namespace string)
 		return contracts.NamespaceInfo{}, err
 	}
 	info := a.toNamespaceInfo(*ns)
-	info.Quotas, info.LimitRanges, _ = a.namespaceLimits(ctx, ns.Name)
+	info.Quotas, info.LimitRanges, err = a.namespaceLimits(ctx, ns.Name)
+	recordRecovered(ctx, contracts.RecoveryNamespaceLimits, err)
 	return info, nil
 }
 
@@ -60,7 +61,8 @@ func (a *ClusterInfoAdapter) UpdateNamespace(ctx context.Context, namespace stri
 		return contracts.NamespaceInfo{}, err
 	}
 	info := a.toNamespaceInfo(*updated)
-	info.Quotas, info.LimitRanges, _ = a.namespaceLimits(ctx, updated.Name)
+	info.Quotas, info.LimitRanges, err = a.namespaceLimits(ctx, updated.Name)
+	recordRecovered(ctx, contracts.RecoveryNamespaceLimits, err)
 	return info, nil
 }
 

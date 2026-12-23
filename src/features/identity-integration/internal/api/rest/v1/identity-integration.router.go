@@ -10,6 +10,7 @@ package restv1
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	stderrors "errors"
 	"internal-developer-platform/src/shared/errors"
@@ -17,7 +18,9 @@ import (
 	"net/http"
 	"strings"
 
+	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -53,7 +56,12 @@ type bodyIdentity struct {
 
 func requireOwnIdentity(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, req *http.Request) {
-		raw, err := io.ReadAll(req.Body)
+		var raw []byte
+		err := instrument.SpanWithDepth(req.Context(), contracts.SpanMiddlewareBody, instrument.D2, func(context.Context) error {
+			var readErr error
+			raw, readErr = io.ReadAll(req.Body)
+			return instrument.FromExternal(readErr)
+		})
 		var tooLarge *http.MaxBytesError
 		if stderrors.As(err, &tooLarge) {
 			middleware.WriteProblem(w, req, http.StatusRequestEntityTooLarge, constants.ErrCodePayloadTooLarge, errUnreadableBody)
@@ -66,7 +74,9 @@ func requireOwnIdentity(next http.HandlerFunc) http.HandlerFunc {
 		req.Body = io.NopCloser(bytes.NewReader(raw))
 		var claimed bodyIdentity
 		_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&claimed)
-		if err := checkOwnIdentity(req, claimed); err != nil {
+		if err := instrument.SpanWithDepth(req.Context(), contracts.SpanMiddlewareOwnID, instrument.D2, func(ctx context.Context) error {
+			return checkOwnIdentity(req.WithContext(ctx), claimed)
+		}); err != nil {
 			middleware.WriteDomainError(w, req, err, http.StatusForbidden)
 			return
 		}

@@ -23,6 +23,8 @@ import (
 const (
 	spanSvcPutGCPConnection = "self_service.service.put_gcp_connection"
 	spanSvcGetGCPConnection = "self_service.service.get_gcp_connection"
+
+	spanSvcStoreGCPCredential = "self_service.gcp_credentials.store"
 )
 
 const gcpCredentialSecretName = "self-service-provisioning/gcp-connection"
@@ -75,12 +77,15 @@ func (s *SelfServiceProvisioningService) putGCPConnection(ctx context.Context, t
 	if tenantID == "" {
 		return nil, errors.NewUnauthorizedError("tenant scope is required")
 	}
-	if err := s.validateGCPConnection(&req); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.gcp_connection", func() error { return s.validateGCPConnection(&req) }); err != nil {
 		return nil, err
 	}
-	ref, err := s.gcpCredentials.Store(ctx, tenantID, gcpCredentialSecretName, req.Credential)
+	ref, err := instrument.ClientSpanResult(ctx, spanSvcStoreGCPCredential, func(ctx context.Context) (string, error) {
+		value, storeErr := s.gcpCredentials.Store(ctx, tenantID, gcpCredentialSecretName, req.Credential)
+		return value, instrument.FromExternal(storeErr)
+	})
 	if err != nil {
-		return nil, errors.NewDownstreamUnavailableError("gcp credential could not be stored")
+		return nil, contracts.WithCause(errors.NewDownstreamUnavailableError("gcp credential could not be stored"), err)
 	}
 	return s.gcpConnections.SaveConnection(ctx, contracts.GCPConnection{
 		TenantID: tenantID, ProjectID: req.ProjectID, APIBaseURL: req.APIBaseURL, CredentialRef: ref,

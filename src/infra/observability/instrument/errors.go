@@ -29,7 +29,7 @@ type OriginError struct {
 }
 
 func (e *OriginError) Error() string {
-	if e.Cause != nil {
+	if e.Cause != nil && e.Cause.Error() != e.Message {
 		return fmt.Sprintf("%s: %s: %v", e.Type, e.Message, e.Cause)
 	}
 	if e.Type != "" {
@@ -91,6 +91,15 @@ func NewError(errType, message string, cause ...error) error {
 		File:     file,
 		Line:     line,
 	}
+}
+
+func NewErrorSkip(skip int, errType, message string, cause ...error) error {
+	var c error
+	if len(cause) > 0 {
+		c = cause[0]
+	}
+	stack, fn, file, line := captureStack(2 + skip)
+	return &OriginError{Type: errType, Message: message, Cause: c, Stack: stack, Function: fn, File: file, Line: line}
 }
 
 func FromExternal(err error) error {

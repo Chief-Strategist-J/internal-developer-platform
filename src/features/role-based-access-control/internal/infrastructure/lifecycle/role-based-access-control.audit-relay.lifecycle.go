@@ -12,6 +12,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -19,6 +20,7 @@ import (
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/recovery"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -101,17 +103,20 @@ func (l *AuditOutboxRelayLifecycle) relayBatch(ctx context.Context) {
 	if l.outbox == nil || l.emitter == nil {
 		return
 	}
-	_ = instrument.Span(ctx, "role-based-access-control.lifecycle.audit_relay.tick", func(iterCtx context.Context) error {
+	err := instrument.LinkedRootSpan(ctx, "role-based-access-control.lifecycle.audit_relay.tick", nil, func(iterCtx context.Context) error {
 		events, err := l.outbox.ListPendingAuditEvents(iterCtx, defaultAuditRelayBatchSize)
 		if err != nil {
 			return err
 		}
+		var failures []error
 		for _, ev := range events {
 			if emitErr := l.emitter.EmitSecurityAlert(iterCtx, ev); emitErr != nil {
+				failures = append(failures, emitErr)
 				continue
 			}
-			_ = l.outbox.MarkAuditEventPublished(iterCtx, ev.ID)
+			failures = append(failures, l.outbox.MarkAuditEventPublished(iterCtx, ev.ID))
 		}
-		return nil
+		return errors.Join(failures...)
 	}, attribute.String("app.feature", "role-based-access-control"), attribute.String("app.role", "lifecycle"))
+	recovery.Note(ctx, "retry_next_tick", err)
 }

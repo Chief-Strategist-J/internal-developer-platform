@@ -32,12 +32,12 @@ func insertOutboxInTx(ctx context.Context, tx *sql.Tx, tenantID string, evt port
 	}
 	payload, err := json.Marshal(evt.Payload)
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return instrument.FromExternal(sharedErrors.NewInternalError(err.Error()))
 	}
 	return instrument.SpanWithDepth(ctx, "image-security.outbox.append", instrument.D3, func(ctx context.Context) error {
 		_, err := tx.ExecContext(ctx, queries.InsertImageSecurityOutbox,
 			tenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.EventType, string(payload))
-		return mapRegistryPGError(err)
+		return instrument.FromExternal(mapRegistryPGError(err))
 	}, attribute.String("event.type", evt.EventType), attribute.String("event.id", evt.ID))
 }
 
@@ -70,18 +70,18 @@ func (a *PostgresRepositoryAdapter) CreateRegistry(ctx context.Context, reg cont
 	return instrument.ClientSpanResult(ctx, "db.insert registries", func(ctx context.Context) (contracts.Registry, error) {
 		err := a.withTenantTx(ctx, reg.TenantID, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, reg.TenantID); err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
 			if reg.IsDefault {
 				if _, err := tx.ExecContext(ctx, queries.ClearDefaultRegistryForTenant, reg.TenantID); err != nil {
-					return mapRegistryPGError(err)
+					return instrument.FromExternal(mapRegistryPGError(err))
 				}
 			}
 			if _, err := tx.ExecContext(ctx, queries.InsertRegistry,
 				reg.TenantID, reg.ID, reg.Name, string(reg.Type), reg.URL, reg.Namespace,
 				string(reg.AuthType), reg.CredentialRef, reg.HasCredentials, string(reg.Status),
 				reg.IsDefault, reg.LastTestedAt, reg.Version, reg.CreatedAt, reg.UpdatedAt); err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
 			return insertOutboxInTx(ctx, tx, reg.TenantID, evt)
 		})
@@ -93,7 +93,7 @@ func (a *PostgresRepositoryAdapter) CountRegistries(ctx context.Context, tenantI
 	return instrument.ClientSpanResult(ctx, "db.count registries", func(ctx context.Context) (int, error) {
 		var total int
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			return mapRegistryPGError(tx.QueryRowContext(ctx, queries.CountTenantRegistries, tenantID).Scan(&total))
+			return instrument.FromExternal(mapRegistryPGError(tx.QueryRowContext(ctx, queries.CountTenantRegistries, tenantID).Scan(&total)))
 		})
 		return total, err
 	})
@@ -109,7 +109,7 @@ func (a *PostgresRepositoryAdapter) GetRegistryByID(ctx context.Context, tenantI
 				return sharedErrors.NewNotFoundError("registry not found")
 			}
 			if sErr != nil {
-				return mapRegistryPGError(sErr)
+				return instrument.FromExternal(mapRegistryPGError(sErr))
 			}
 			out = scanned
 			return nil
@@ -124,17 +124,17 @@ func (a *PostgresRepositoryAdapter) ListRegistries(ctx context.Context, filter c
 		err := a.withTenantTx(ctx, filter.TenantID, func(tx *sql.Tx) error {
 			rows, err := tx.QueryContext(ctx, queries.ListRegistriesCursor, filter.TenantID, filter.Type, filter.LastID, filter.Limit+1)
 			if err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
 			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				item, sErr := scanRegistryRow(rows)
 				if sErr != nil {
-					return mapRegistryPGError(sErr)
+					return instrument.FromExternal(mapRegistryPGError(sErr))
 				}
 				items = append(items, item)
 			}
-			return mapRegistryPGError(rows.Err())
+			return instrument.FromExternal(mapRegistryPGError(rows.Err()))
 		})
 		return items, err
 	})
@@ -145,7 +145,7 @@ func (a *PostgresRepositoryAdapter) UpdateRegistry(ctx context.Context, reg cont
 		err := a.withTenantTx(ctx, reg.TenantID, func(tx *sql.Tx) error {
 			if reg.IsDefault {
 				if _, err := tx.ExecContext(ctx, queries.ClearDefaultRegistryForTenant, reg.TenantID); err != nil {
-					return mapRegistryPGError(err)
+					return instrument.FromExternal(mapRegistryPGError(err))
 				}
 			}
 			var nextVer int64
@@ -157,7 +157,7 @@ func (a *PostgresRepositoryAdapter) UpdateRegistry(ctx context.Context, reg cont
 				return sharedErrors.NewPreconditionFailedError("If-Match version does not match current registry version")
 			}
 			if err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
 			reg.Version = nextVer
 			return insertOutboxInTx(ctx, tx, reg.TenantID, evt)
@@ -171,16 +171,19 @@ func (a *PostgresRepositoryAdapter) DeleteRegistry(ctx context.Context, tenantID
 		return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 			var imageCount int
 			if err := tx.QueryRowContext(ctx, queries.CountImagesByRegistry, tenantID, registryID).Scan(&imageCount); err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
 			if imageCount > 0 {
 				return sharedErrors.NewConflictError("registry still has cataloged images")
 			}
 			res, err := tx.ExecContext(ctx, queries.DeleteRegistryOptimistic, tenantID, registryID, expectedVersion)
 			if err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
-			affected, _ := res.RowsAffected()
+			affected, err := res.RowsAffected()
+			if err != nil {
+				return instrument.FromExternal(mapRegistryPGError(err))
+			}
 			if affected == 0 {
 				return sharedErrors.NewPreconditionFailedError("If-Match version does not match current registry version")
 			}
@@ -193,7 +196,7 @@ func (a *PostgresRepositoryAdapter) UpdateRegistryTestResult(ctx context.Context
 	return instrument.ClientSpan(ctx, "db.update registries", func(ctx context.Context) error {
 		return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, queries.UpdateRegistryTestStatus, tenantID, registryID, string(status), res.CheckedAt)
-			return mapRegistryPGError(err)
+			return instrument.FromExternal(mapRegistryPGError(err))
 		})
 	})
 }
@@ -207,7 +210,7 @@ func (a *PostgresRepositoryAdapter) GetImageByID(ctx context.Context, tenantID, 
 				return sharedErrors.NewNotFoundError("image not found")
 			}
 			if sErr != nil {
-				return mapRegistryPGError(sErr)
+				return instrument.FromExternal(mapRegistryPGError(sErr))
 			}
 			out = scanned
 			return nil
@@ -223,17 +226,17 @@ func (a *PostgresRepositoryAdapter) ListImages(ctx context.Context, filter contr
 			rows, err := tx.QueryContext(ctx, queries.ListRegistryImagesCursor,
 				filter.TenantID, filter.RegistryID, filter.Repository, filter.AppID, filter.Digest, filter.LastID, filter.Limit+1)
 			if err != nil {
-				return mapRegistryPGError(err)
+				return instrument.FromExternal(mapRegistryPGError(err))
 			}
 			defer func() { _ = rows.Close() }()
 			for rows.Next() {
 				item, sErr := scanRegistryImageRow(rows)
 				if sErr != nil {
-					return mapRegistryPGError(sErr)
+					return instrument.FromExternal(mapRegistryPGError(sErr))
 				}
 				items = append(items, item)
 			}
-			return mapRegistryPGError(rows.Err())
+			return instrument.FromExternal(mapRegistryPGError(rows.Err()))
 		})
 		return items, err
 	})
@@ -289,14 +292,20 @@ func scanRegistryImageRow(row rowScanner) (contracts.RegistryImage, error) {
 	if err != nil {
 		return out, err
 	}
-	populateImageFields(&out, s)
+	if err := populateImageFields(&out, s); err != nil {
+		return out, err
+	}
 	populateImageScan(&out, s)
 	return out, nil
 }
 
-func populateImageFields(out *contracts.RegistryImage, s scannedRegImageFields) {
+func populateImageFields(out *contracts.RegistryImage, s scannedRegImageFields) error {
 	out.Tags = []string{}
-	_ = json.Unmarshal(s.tagsRaw, &out.Tags)
+	if len(s.tagsRaw) > 0 {
+		if err := json.Unmarshal(s.tagsRaw, &out.Tags); err != nil {
+			return instrument.FromExternal(err)
+		}
+	}
 	if s.size.Valid {
 		v := s.size.Int64
 		out.SizeBytes = &v
@@ -310,6 +319,7 @@ func populateImageFields(out *contracts.RegistryImage, s scannedRegImageFields) 
 		t := s.pushedAt.Time.UTC()
 		out.PushedAt = &t
 	}
+	return nil
 }
 
 func populateImageScan(out *contracts.RegistryImage, s scannedRegImageFields) {

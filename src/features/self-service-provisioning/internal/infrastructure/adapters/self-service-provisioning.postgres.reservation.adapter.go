@@ -25,12 +25,14 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
 const (
 	defaultReservationTTLSeconds = 900
 	reservationStatusReserved    = "RESERVED"
+	spanRuleCapacity             = "self_service.rules.capacity_reservation"
 )
 
 type PostgresProvisioningReservationAdapter struct {
@@ -62,28 +64,30 @@ func (a *PostgresProvisioningReservationAdapter) reserveInTx(ctx context.Context
 	}
 	rec := buildReservationRecord(req, time.Now())
 	if err := insertReservationTx(ctx, tx, rec, time.Now().Add(time.Duration(ttl)*time.Second)); err != nil {
-		return nil, err
+		return nil, contracts.WithCause(err, instrument.FromExternal(err))
 	}
 	if err := tx.Commit(); err != nil {
-		return nil, fmt.Errorf("failed to commit reservation: %w", err)
+		return nil, fmt.Errorf("failed to commit reservation: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
 	return &rec, nil
 }
 
 func validateReservationInTx(ctx context.Context, tx *sql.Tx, req contracts.ReservationRequest) error {
 	if _, err := tx.ExecContext(ctx, queries.ExpireStaleReservationsSQL); err != nil {
-		return fmt.Errorf("failed to expire stale reservations: %w", err)
+		return fmt.Errorf("failed to expire stale reservations: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
 	ceiling := rules.DefaultTenantCapacityCeiling(req.TenantID)
 	row := tx.QueryRowContext(ctx, queries.SelectTenantCapacityCeilingSQL, req.TenantID)
 	if scanErr := row.Scan(&ceiling.MaxQuotaUnits, &ceiling.MaxIPCIDRBlocks, &ceiling.MaxClusterIPUtilPct); scanErr != nil && !stderrors.Is(scanErr, sql.ErrNoRows) {
-		return fmt.Errorf("failed to load tenant capacity ceiling: %w", scanErr)
+		return fmt.Errorf("failed to load tenant capacity ceiling: %w", contracts.WithCause(scanErr, instrument.FromExternal(scanErr)))
 	}
 	var quotaUsed, ipUsed int
 	if err := tx.QueryRowContext(ctx, queries.SumTenantActiveReservationsSQL, req.TenantID).Scan(&quotaUsed, &ipUsed); err != nil {
-		return fmt.Errorf("failed to sum tenant active reservations: %w", err)
+		return fmt.Errorf("failed to sum tenant active reservations: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
-	return rules.ValidateCapacityReservation(quotaUsed, ipUsed, req, ceiling)
+	return instrument.SpanWithDepth(ctx, spanRuleCapacity, instrument.D3, func(context.Context) error {
+		return rules.ValidateCapacityReservation(quotaUsed, ipUsed, req, ceiling)
+	})
 }
 
 func insertReservationTx(ctx context.Context, tx *sql.Tx, rec contracts.ReservationRecord, expiresAt time.Time) error {
@@ -96,7 +100,7 @@ func insertReservationTx(ctx context.Context, tx *sql.Tx, rec contracts.Reservat
 	if stderrors.As(err, &pqErr) && pqErr.Code == "23505" {
 		return errors.NewConflictError(fmt.Sprintf("resource name %q is already reserved", rec.NormalizedName))
 	}
-	return fmt.Errorf("failed to insert reservation: %w", err)
+	return fmt.Errorf("failed to insert reservation: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 }
 
 func (a *PostgresProvisioningReservationAdapter) Commit(ctx context.Context, reservationID string) error {
@@ -110,9 +114,12 @@ func (a *PostgresProvisioningReservationAdapter) Commit(ctx context.Context, res
 		}
 		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.ExecContext(ctx, queries.CommitProvisioningReservationSQL, reservationID); err != nil {
-			return err
+			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		return tx.Commit()
+		if cErr := tx.Commit(); cErr != nil {
+			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+		}
+		return nil
 	}, attribute.String("db.system", "postgresql"), attribute.String("reservation.id", reservationID))
 }
 
@@ -127,9 +134,12 @@ func (a *PostgresProvisioningReservationAdapter) Release(ctx context.Context, re
 		}
 		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.ExecContext(ctx, queries.ReleaseProvisioningReservationSQL, reservationID); err != nil {
-			return err
+			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		return tx.Commit()
+		if cErr := tx.Commit(); cErr != nil {
+			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+		}
+		return nil
 	}, attribute.String("db.system", "postgresql"), attribute.String("reservation.id", reservationID))
 }
 
@@ -144,9 +154,12 @@ func (a *PostgresProvisioningReservationAdapter) SetTenantCeiling(ctx context.Co
 		}
 		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.ExecContext(ctx, queries.UpsertTenantCapacityCeilingSQL, ceiling.TenantID, ceiling.MaxQuotaUnits, ceiling.MaxIPCIDRBlocks, ceiling.MaxClusterIPUtilPct); err != nil {
-			return err
+			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		return tx.Commit()
+		if cErr := tx.Commit(); cErr != nil {
+			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+		}
+		return nil
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", ceiling.TenantID))
 }
 

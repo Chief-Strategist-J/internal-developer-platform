@@ -11,6 +11,7 @@ package adapters
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -39,22 +40,24 @@ func (a *GitExecAdapter) ExecuteJob(ctx context.Context, target contracts.Provid
 	req := a.buildRequest(target, repo, ws, job)
 	defer req.Auth.Zeroize()
 	res, err := instrument.SpanResult(ctx, contracts.SpanGitExecPrefix+job.Operation, func(ctx context.Context) (gitexec.ExecResult, error) {
-		return a.dispatchOp(ctx, job.Operation, req)
+		out, err := a.dispatchOp(ctx, job.Operation, req)
+		return out, originateGitExec(err)
 	})
 	if err != nil {
-		return contracts.LocalGitResult{}, nil, mapGitExecError(err)
+		return contracts.LocalGitResult{}, nil, err
 	}
 	return mapExecResult(res), mapExecLogs(res.Logs, job.PublicID), nil
 }
 
 func (a *GitExecAdapter) Status(ctx context.Context, ws contracts.LocalWorkspace) (contracts.LocalGitStatus, error) {
 	st, err := instrument.SpanResult(ctx, contracts.SpanGitExecStatus, func(ctx context.Context) (gitexec.StatusResult, error) {
-		return a.client.Status(ctx, gitexec.OperationRequest{
+		out, err := a.client.Status(ctx, gitexec.OperationRequest{
 			Repo: gitexec.RepoRef{TenantID: ws.TenantID, UserID: ws.OwnerSubjectID, RepositoryID: ws.RepositoryID, WorkspaceRelPath: ws.RelPath},
 		})
+		return out, originateGitExec(err)
 	})
 	if err != nil {
-		return contracts.LocalGitStatus{}, mapGitExecError(err)
+		return contracts.LocalGitStatus{}, err
 	}
 	return contracts.LocalGitStatus{
 		WorkspaceID: ws.PublicID, RepositoryID: ws.RepositoryID, State: ws.State,
@@ -136,6 +139,14 @@ func mapExecLogs(logs []gitexec.LogEntry, jobID string) []contracts.ExecutionLog
 		out = append(out, contracts.ExecutionLog{JobID: jobID, Seq: i, Stream: l.Stream, Chunk: l.Chunk})
 	}
 	return out
+}
+
+func originateGitExec(err error) error {
+	if err == nil {
+		return nil
+	}
+	mapped := mapGitExecError(err)
+	return instrument.Originate(contracts.ErrorType(mapped), fmt.Errorf("%w: %w", mapped, err))
 }
 
 func mapGitExecError(err error) error {

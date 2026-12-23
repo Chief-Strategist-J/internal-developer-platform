@@ -12,7 +12,6 @@ package adapters
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -377,33 +376,35 @@ func scanBuildRow(row appRowScanner) (contracts.Build, error) {
 		return b, err
 	}
 	b.StartedAt, b.CompletedAt = nullTimePtr(startedAt), nullTimePtr(completedAt)
-	unmarshalBuildJSON(&b, buildRawCols{trig: trigRaw, src: srcRaw, stg: stgRaw, img: imgRaw, scan: scanRaw})
-	return b, nil
+	return b, unmarshalBuildJSON(&b, buildRawCols{trig: trigRaw, src: srcRaw, stg: stgRaw, img: imgRaw, scan: scanRaw})
 }
 
 type buildRawCols struct {
 	trig, src, stg, img, scan []byte
 }
 
-func unmarshalBuildJSON(b *contracts.Build, r buildRawCols) {
-	_ = json.Unmarshal(r.trig, &b.Trigger)
-	_ = json.Unmarshal(r.src, &b.Source)
-	_ = json.Unmarshal(r.stg, &b.Stages)
+func unmarshalBuildJSON(b *contracts.Build, r buildRawCols) error {
+	if err := errors.Join(decodeJSON(r.trig, &b.Trigger), decodeJSON(r.src, &b.Source), decodeJSON(r.stg, &b.Stages)); err != nil {
+		return err
+	}
 	if b.Stages == nil {
 		b.Stages = []contracts.BuildStage{}
 	}
 	if len(r.img) > 2 && string(r.img) != "null" {
 		var img contracts.ImageRef
-		if json.Unmarshal(r.img, &img) == nil {
-			b.ImageRef = &img
+		if err := decodeJSON(r.img, &img); err != nil {
+			return err
 		}
+		b.ImageRef = &img
 	}
 	if len(r.scan) > 2 && string(r.scan) != "null" {
 		var sc contracts.BuildScanSummary
-		if json.Unmarshal(r.scan, &sc) == nil {
-			b.Scan = &sc
+		if err := decodeJSON(r.scan, &sc); err != nil {
+			return err
 		}
+		b.Scan = &sc
 	}
+	return nil
 }
 
 func scanAppDeployRow(row appRowScanner) (contracts.ApplicationDeployment, error) {
@@ -419,38 +420,39 @@ func scanAppDeployRow(row appRowScanner) (contracts.ApplicationDeployment, error
 		return d, err
 	}
 	d.CompletedAt = nullTimePtr(completedAt)
-	unmarshalDeployJSON(&d, deployRawCols{tgt: tgtRaw, img: imgRaw, run: runRaw, str: strRaw, ph: phRaw, fail: failRaw, rb: rbRaw, req: reqRaw})
-	return d, nil
+	return d, unmarshalDeployJSON(&d, deployRawCols{tgt: tgtRaw, img: imgRaw, run: runRaw, str: strRaw, ph: phRaw, fail: failRaw, rb: rbRaw, req: reqRaw})
 }
 
 type deployRawCols struct {
 	tgt, img, run, str, ph, fail, rb, req []byte
 }
 
-func unmarshalDeployJSON(d *contracts.ApplicationDeployment, r deployRawCols) {
-	_ = json.Unmarshal(r.tgt, &d.Target)
-	_ = json.Unmarshal(r.img, &d.Image)
-	_ = json.Unmarshal(r.run, &d.Runtime)
-	_ = json.Unmarshal(r.str, &d.Strategy)
-	_ = json.Unmarshal(r.ph, &d.Phases)
+func unmarshalDeployJSON(d *contracts.ApplicationDeployment, r deployRawCols) error {
+	if err := errors.Join(decodeJSON(r.tgt, &d.Target), decodeJSON(r.img, &d.Image), decodeJSON(r.run, &d.Runtime), decodeJSON(r.str, &d.Strategy), decodeJSON(r.ph, &d.Phases)); err != nil {
+		return err
+	}
 	if len(r.fail) > 2 && string(r.fail) != "null" {
 		var f contracts.DeploymentFailure
-		if json.Unmarshal(r.fail, &f) == nil {
-			d.Failure = &f
+		if err := decodeJSON(r.fail, &f); err != nil {
+			return err
 		}
+		d.Failure = &f
 	}
 	if len(r.rb) > 2 && string(r.rb) != "null" {
 		var rb contracts.RollbackInfo
-		if json.Unmarshal(r.rb, &rb) == nil {
-			d.Rollback = &rb
+		if err := decodeJSON(r.rb, &rb); err != nil {
+			return err
 		}
+		d.Rollback = &rb
 	}
 	if len(r.req) > 2 && string(r.req) != "null" {
 		var a contracts.ActorRef
-		if json.Unmarshal(r.req, &a) == nil {
-			d.RequestedBy = &a
+		if err := decodeJSON(r.req, &a); err != nil {
+			return err
 		}
+		d.RequestedBy = &a
 	}
+	return nil
 }
 
 func scanComposeRow(row appRowScanner) (contracts.ComposeProject, error) {
@@ -465,13 +467,15 @@ func scanComposeRow(row appRowScanner) (contracts.ComposeProject, error) {
 		return p, err
 	}
 	p.UpdatedAt = nullTimePtr(updatedAt)
-	_ = json.Unmarshal(fileRaw, &p.File)
-	_ = json.Unmarshal(svcRaw, &p.Services)
+	if err := errors.Join(decodeJSON(fileRaw, &p.File), decodeJSON(svcRaw, &p.Services)); err != nil {
+		return p, err
+	}
 	if len(opRaw) > 2 && string(opRaw) != "null" {
 		var op contracts.AsyncOperation
-		if json.Unmarshal(opRaw, &op) == nil {
-			p.LastOperation = &op
+		if err := decodeJSON(opRaw, &op); err != nil {
+			return p, err
 		}
+		p.LastOperation = &op
 	}
 	return p, nil
 }

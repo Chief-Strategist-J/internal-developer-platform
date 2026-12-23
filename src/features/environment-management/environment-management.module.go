@@ -30,6 +30,8 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -270,6 +272,8 @@ func resolveInfraClients(deps ModuleDeps) (*kubernetes.KubernetesClient, *argocd
 	if k8s == nil && deps.Config != nil && (deps.Config.Kubernetes.KubeconfigPath != "" || deps.Config.Kubernetes.Endpoint != "") {
 		if realK8s, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, resilience.DefaultResilienceConfig()); err == nil {
 			k8s = realK8s
+		} else {
+			instrument.Log(context.Background(), observability.LogLevelWarn, "environment-management kubernetes client unavailable", observability.String("error", err.Error()))
 		}
 	}
 	argo := deps.ArgoClient

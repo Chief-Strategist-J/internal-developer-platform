@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"strings"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
@@ -80,9 +81,9 @@ func (s *SourceControlService) externalRunner(ctx context.Context, c ciContext, 
 	}
 	creds := map[string]contracts.Credential{}
 	if c.binding.CredentialRef != "" {
-		value, err := s.secrets.Resolve(ctx, c.binding.TenantID, c.binding.CredentialRef)
+		value, err := s.resolveSecret(ctx, c.binding.TenantID, c.binding.CredentialRef)
 		if err != nil {
-			return nil, contracts.ProviderTarget{}, fmt.Errorf("%w: ci credential", contracts.ErrSecretUnresolved)
+			return nil, contracts.ProviderTarget{}, fmt.Errorf("ci credential: %w", err)
 		}
 		creds[contracts.CredentialKeyToken] = value
 	}
@@ -97,14 +98,14 @@ func (s *SourceControlService) triggerRequest(c ciContext, ref, sha, key string)
 func (s *SourceControlService) CreateBinding(ctx context.Context, cmd contracts.CreateBinding) (contracts.CIBinding, error) {
 	var out contracts.CIBinding
 	err := s.observe(ctx, contracts.OpCreateBinding, func(ctx context.Context) error {
-		if err := cmd.Normalize(s.cfg); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, func() error { return cmd.Normalize(s.cfg) }); err != nil {
 			return err
 		}
 		repo, conn, err := s.repositoryAndConnection(ctx, cmd.Ref)
 		if err != nil {
 			return err
 		}
-		spec, err := s.bindingSpec(conn, repo, cmd)
+		spec, err := s.bindingSpec(ctx, conn, repo, cmd)
 		if err != nil {
 			return err
 		}
@@ -120,24 +121,27 @@ func (s *SourceControlService) CreateBinding(ctx context.Context, cmd contracts.
 	return out, err
 }
 
-func (s *SourceControlService) bindingSpec(conn contracts.Connection, repo contracts.Repository, cmd contracts.CreateBinding) (contracts.CISpec, error) {
+func (s *SourceControlService) bindingSpec(ctx context.Context, conn contracts.Connection, repo contracts.Repository, cmd contracts.CreateBinding) (contracts.CISpec, error) {
 	spec, err := s.ciSpec(cmd.CISystem)
 	if err != nil {
 		return spec, err
 	}
 	if spec.Kind == contracts.KindProvider && spec.Provider != conn.Provider {
-		return spec, fmt.Errorf("%w: %s requires a %s connection", contracts.ErrInvalid, spec.ID, spec.Provider)
+		return spec, instrument.Originate(contracts.ErrorType(contracts.ErrInvalid), fmt.Errorf("%w: %s requires a %s connection", contracts.ErrInvalid, spec.ID, spec.Provider))
 	}
 	if spec.Kind == contracts.KindJenkins && (cmd.Endpoint == "" || cmd.CredentialRef == "") {
-		return spec, fmt.Errorf("%w: jenkins needs endpoint and credentialRef", contracts.ErrInvalid)
+		return spec, instrument.Originate(contracts.ErrorType(contracts.ErrInvalid), fmt.Errorf("%w: jenkins needs endpoint and credentialRef", contracts.ErrInvalid))
 	}
 	if cmd.Endpoint != "" {
-		if _, err = rules.ValidateBaseURL(cmd.Endpoint, rules.URLPolicy{AllowedHosts: s.cfg.HostsFor(conn.TenantID), AllowInsecureLoopback: s.cfg.AllowInsecureLoopback}); err != nil {
+		if err = s.decide(ctx, contracts.SpanRulesPrefix+"base_url", func() error {
+			_, err := rules.ValidateBaseURL(cmd.Endpoint, rules.URLPolicy{AllowedHosts: s.cfg.HostsFor(conn.TenantID), AllowInsecureLoopback: s.cfg.AllowInsecureLoopback})
+			return err
+		}); err != nil {
 			return spec, err
 		}
 	}
 	if !repo.AllowsPurpose(contracts.PurposeCITrigger) {
-		return spec, fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, contracts.PurposeCITrigger)
+		return spec, instrument.Originate(contracts.ErrorType(contracts.ErrInsufficientScope), fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, contracts.PurposeCITrigger))
 	}
 	return spec, nil
 }
@@ -252,7 +256,7 @@ func (s *SourceControlService) newOperation(tenantID, parent, integration, diges
 func (s *SourceControlService) TriggerRun(ctx context.Context, cmd contracts.TriggerRun) (contracts.CIRun, error) {
 	var out contracts.CIRun
 	err := s.observe(ctx, contracts.OpTriggerRun, func(ctx context.Context) error {
-		if err := cmd.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, cmd.Normalize); err != nil {
 			return err
 		}
 		c, err := s.loadCI(ctx, cmd.TenantID, cmd.BindingID)
@@ -419,7 +423,7 @@ func (s *SourceControlService) applyRunStateTx(ctx context.Context, key contract
 	var out contracts.CIRun
 	for _, step := range machines.RunPath(run.State, state) {
 		from := run.State
-		if run.State, err = machines.TransitionRun(run.State, step); err != nil {
+		if run.State, err = s.machineStep(ctx, contracts.SpanMachinePrefix+"run", run.State, step, machines.TransitionRun); err != nil {
 			return run, err
 		}
 		if err = s.saveRun(ctx, &run, from, result, &out); err != nil {
@@ -482,7 +486,9 @@ func (s *SourceControlService) ReconcileRuns(ctx context.Context, limit int) (in
 		}
 		var joined error
 		for _, key := range keys {
-			if err := s.reconcileOne(ctx, key); err != nil {
+			if err := instrument.Span(ctx, contracts.SpanReconcileItem, func(ctx context.Context) error {
+				return s.reconcileOne(ctx, key)
+			}); err != nil {
 				joined = errors.Join(joined, err)
 				continue
 			}
@@ -505,7 +511,9 @@ func (s *SourceControlService) reconcilePendingConfirmations(ctx context.Context
 	}
 	resolved := 0
 	for _, op := range ops {
-		if err := s.resolvePendingConfirmOp(ctx, op); err != nil {
+		if err := instrument.Span(ctx, contracts.SpanReconcileItem, func(ctx context.Context) error {
+			return s.resolvePendingConfirmOp(ctx, op)
+		}); err != nil {
 			continue
 		}
 		resolved++

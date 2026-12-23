@@ -84,7 +84,7 @@ func (s *SourceControlService) repoExplorer(ctx context.Context, tenantID, repoI
 func (s *SourceControlService) ExchangeGitHubOAuth(ctx context.Context, cmd contracts.ExchangeOAuthCommand) (contracts.OAuthExchangeResult, error) {
 	var out contracts.OAuthExchangeResult
 	err := s.observe(ctx, contracts.OpExchangeOAuth, func(ctx context.Context) error {
-		if err := cmd.Normalize(s.cfg); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, func() error { return cmd.Normalize(s.cfg) }); err != nil {
 			return err
 		}
 		p, err := s.provider("github")
@@ -101,9 +101,9 @@ func (s *SourceControlService) ExchangeGitHubOAuth(ctx context.Context, cmd cont
 		if err != nil {
 			return err
 		}
-		ref, err := s.secrets.Store(ctx, cmd.TenantID, cmd.SecretName, contracts.NewCredential(rawToken))
+		ref, err := s.storeSecret(ctx, cmd.TenantID, cmd.SecretName, contracts.NewCredential(rawToken))
 		if err != nil {
-			return contracts.ErrSecretUnresolved
+			return err
 		}
 		out = contracts.OAuthExchangeResult{Provider: "github", Login: id.Login, CredentialRef: ref}
 		return s.storeOAuthAudit(ctx, cmd, ref)
@@ -225,7 +225,7 @@ func listedRepository(cmd contracts.SyncRepositoriesCommand, purposes []string, 
 }
 
 func (s *SourceControlService) registerListed(ctx context.Context, cmd contracts.RegisterRepository, item contracts.RemoteRepository) (contracts.Repository, error) {
-	if err := cmd.Normalize(s.cfg); err != nil {
+	if err := s.decide(ctx, contracts.SpanSchema, func() error { return cmd.Normalize(s.cfg) }); err != nil {
 		return contracts.Repository{}, err
 	}
 	conn, err := s.loadForRegister(ctx, cmd)
@@ -315,7 +315,7 @@ func (s *SourceControlService) ListCommits(ctx context.Context, q contracts.Comm
 func (s *SourceControlService) CompareRefs(ctx context.Context, q contracts.CompareQuery) (contracts.CompareResult, error) {
 	var out contracts.CompareResult
 	err := s.observe(ctx, contracts.OpCompareRefs, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, exp, target, err := s.repoExplorer(ctx, q.TenantID, q.RepositoryID)

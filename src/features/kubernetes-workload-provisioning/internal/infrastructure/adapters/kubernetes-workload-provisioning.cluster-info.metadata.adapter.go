@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
 	"time"
 
 	"github.com/lib/pq"
@@ -170,7 +171,11 @@ func (a *PostgresClusterMetadataAdapter) Emit(ctx context.Context, evt contracts
 }
 
 func insertClusterEvent(ctx context.Context, q clusterRowQuerier, evt contracts.ClusterEvent) error {
-	body, err := json.Marshal(evt.Payload)
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	payload := map[string]any{contracts.OutboxTraceKey: carrier}
+	maps.Copy(payload, evt.Payload)
+	body, err := json.Marshal(payload)
 	if err != nil {
 		return sharedErrors.NewInternalError("cluster event payload could not be encoded")
 	}

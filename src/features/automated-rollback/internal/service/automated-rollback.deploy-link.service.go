@@ -15,32 +15,46 @@ import (
 	"strings"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 func (s *AutomatedRollbackService) lookupRun(ctx context.Context, tenantID, rawID string) (contracts.DeployRunRef, error) {
-	runID, err := contracts.ValidateDeployRunID(rawID)
+	runID, err := validateInput(ctx, rawID, contracts.ValidateDeployRunID)
 	if err != nil {
 		return contracts.DeployRunRef{}, err
 	}
 	if s.deps.DeployHistory == nil {
-		return contracts.DeployRunRef{}, sharederrors.NewDownstreamUnavailableError(contracts.MsgDeployHistoryNotReady)
+		return contracts.DeployRunRef{}, instrument.Originate("unavailable", sharederrors.NewDownstreamUnavailableError(contracts.MsgDeployHistoryNotReady))
 	}
-	run, found, err := s.deps.DeployHistory.GetRun(ctx, tenantID, runID)
+	var run contracts.DeployRunRef
+	var found bool
+	err = portStep(ctx, "deploy_history.get_run", func(pctx context.Context) error {
+		var gErr error
+		run, found, gErr = s.deps.DeployHistory.GetRun(pctx, tenantID, runID)
+		return gErr
+	})
 	if err != nil {
 		return contracts.DeployRunRef{}, err
 	}
 	if !found {
-		return contracts.DeployRunRef{}, sharederrors.NewRuleViolationError(string(contracts.RuleIDRB13), contracts.MsgDeployRunNotFound)
+		return contracts.DeployRunRef{}, instrument.Originate("rejected", sharederrors.NewRuleViolationError(string(contracts.RuleIDRB13), contracts.MsgDeployRunNotFound))
 	}
 	return run, nil
 }
 
 func (s *AutomatedRollbackService) previousRun(ctx context.Context, tenantID, runID string) (contracts.DeployRunRef, bool, error) {
 	if s.deps.DeployHistory == nil {
-		return contracts.DeployRunRef{}, false, sharederrors.NewDownstreamUnavailableError(contracts.MsgDeployHistoryNotReady)
+		return contracts.DeployRunRef{}, false, instrument.Originate("unavailable", sharederrors.NewDownstreamUnavailableError(contracts.MsgDeployHistoryNotReady))
 	}
-	return s.deps.DeployHistory.PreviousGoodRun(ctx, tenantID, runID)
+	var run contracts.DeployRunRef
+	var found bool
+	err := portStep(ctx, "deploy_history.previous_good_run", func(pctx context.Context) error {
+		var gErr error
+		run, found, gErr = s.deps.DeployHistory.PreviousGoodRun(pctx, tenantID, runID)
+		return gErr
+	})
+	return run, found, err
 }
 
 func (s *AutomatedRollbackService) resolveTrigger(ctx context.Context, in contracts.TriggerRollbackInput) (contracts.TriggerRollbackInput, error) {
@@ -56,10 +70,16 @@ func (s *AutomatedRollbackService) resolveTrigger(ctx context.Context, in contra
 		return in, err
 	}
 	if !found {
-		return in, sharederrors.NewRuleViolationError(string(contracts.RuleIDRB15), contracts.MsgNoPreviousGoodRun)
+		return in, instrument.Originate("rejected", sharederrors.NewRuleViolationError(string(contracts.RuleIDRB15), contracts.MsgNoPreviousGoodRun))
 	}
 	in.DeployRunID = current.RunID
-	return contracts.ApplyRunToTrigger(in, current, previous)
+	var out contracts.TriggerRollbackInput
+	err = wrapRoleStep(ctx, "rules", "apply_run_to_trigger", func(context.Context) error {
+		var aErr error
+		out, aErr = contracts.ApplyRunToTrigger(in, current, previous)
+		return instrument.Originate("rejected", aErr)
+	})
+	return out, err
 }
 
 func (s *AutomatedRollbackService) resolvePreflight(ctx context.Context, in contracts.PreflightInput) (contracts.PreflightInput, error) {
@@ -71,7 +91,13 @@ func (s *AutomatedRollbackService) resolvePreflight(ctx context.Context, in cont
 		return in, err
 	}
 	in.DeployRunID = current.RunID
-	return contracts.ApplyRunToPreflight(in, current)
+	var out contracts.PreflightInput
+	err = wrapRoleStep(ctx, "rules", "apply_run_to_preflight", func(context.Context) error {
+		var aErr error
+		out, aErr = contracts.ApplyRunToPreflight(in, current)
+		return instrument.Originate("rejected", aErr)
+	})
+	return out, err
 }
 
 func (s *AutomatedRollbackService) PreviewRollbackTarget(ctx context.Context, tenantID, rawRunID string) (contracts.RollbackTargetPreview, error) {

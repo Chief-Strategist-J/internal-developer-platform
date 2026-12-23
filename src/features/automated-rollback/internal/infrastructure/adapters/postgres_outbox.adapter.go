@@ -16,8 +16,6 @@ import (
 	"context"
 	"database/sql"
 
-	"go.opentelemetry.io/otel/attribute"
-
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
@@ -25,11 +23,7 @@ import (
 )
 
 func (a *PostgresRepositoryAdapter) beginPlatformTx(ctx context.Context) (*sql.Tx, error) {
-	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "automated_rollback", Role: "svc_automated_rollback", Platform: true})
-	if err != nil {
-		return nil, instrument.FromExternal(err)
-	}
-	return tx, nil
+	return a.begin(ctx, db.FeatureTxScope{Schema: "automated_rollback", Role: "svc_automated_rollback", Platform: true})
 }
 
 func (a *PostgresRepositoryAdapter) FetchUnpublishedOutbox(ctx context.Context, limit int) ([]contracts.OutboxRecord, error) {
@@ -49,8 +43,8 @@ func (a *PostgresRepositoryAdapter) FetchUnpublishedOutbox(ctx context.Context, 
 			if out, err = collectOutboxRows(rows); err != nil {
 				return err
 			}
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
+			return mapPGError(tx.Commit())
+		}, dbAttrs("SELECT", queries.QueryFetchUnpublishedOutbox)...)
 	})
 	return out, err
 }
@@ -78,8 +72,8 @@ func (a *PostgresRepositoryAdapter) MarkOutboxPublished(ctx context.Context, rec
 			if _, err := tx.ExecContext(dctx, queries.QueryMarkOutboxPublished, rec.TenantID, rec.ID); err != nil {
 				return mapPGError(err)
 			}
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
+			return mapPGError(tx.Commit())
+		}, dbAttrs("UPDATE", queries.QueryMarkOutboxPublished)...)
 	})
 }
 
@@ -95,8 +89,8 @@ func (a *PostgresRepositoryAdapter) RecordOutboxFailure(ctx context.Context, rec
 			if err := tx.QueryRowContext(dctx, queries.QueryRecordOutboxFailure, rec.TenantID, rec.ID, errKind, maxAttempts).Scan(&parked); err != nil {
 				return mapPGError(err)
 			}
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
+			return mapPGError(tx.Commit())
+		}, dbAttrs("UPDATE", queries.QueryRecordOutboxFailure)...)
 	})
 	return parked, err
 }

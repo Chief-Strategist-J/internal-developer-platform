@@ -26,6 +26,7 @@ import (
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -56,7 +57,7 @@ func (a *PostgresTemplateRepositoryAdapter) withTenantTx(ctx context.Context, te
 		return instrument.NewError("PortErrorUnavailable", "postgres database connection is nil")
 	}
 	if strings.TrimSpace(tenantID) == "" {
-		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "tenant_id is required for RLS context"}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: "tenant_id is required for RLS context"})
 	}
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
 		Schema:   "service_templates",
@@ -67,7 +68,9 @@ func (a *PostgresTemplateRepositoryAdapter) withTenantTx(ctx context.Context, te
 		return mapPGError("begin transaction", err)
 	}
 	if err := fn(tx); err != nil {
-		_ = tx.Rollback()
+		if rbErr := tx.Rollback(); rbErr != nil {
+			instrument.Log(ctx, observability.LogLevelWarn, "transaction rollback failed", observability.String("error", rbErr.Error()))
+		}
 		return err
 	}
 	if err := tx.Commit(); err != nil {
@@ -414,6 +417,9 @@ func execInsertOutbox(ctx context.Context, tx *sql.Tx, evt contracts.OutboxEvent
 		_, err := tx.ExecContext(c, queries.FlowInsertOutboxEvent,
 			evt.TenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.AggregateVersion,
 			evt.EventType, evt.SchemaVersion, evt.PayloadJSON, evt.OccurredAt)
+		if err == nil {
+			instrument.AddEvent(c, "outbox.appended", attribute.String("event.type", evt.EventType), attribute.String("event.id", evt.ID))
+		}
 		return mapPGError("insert outbox event", err)
 	}, attribute.String("event.type", evt.EventType), attribute.String("event.id", evt.ID))
 }
@@ -518,7 +524,7 @@ func requireOneRowAffected(res sql.Result, msg string) error {
 		return mapPGError("rows affected", err)
 	}
 	if affected == 0 {
-		return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: msg}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorConflict, Message: msg})
 	}
 	return nil
 }
@@ -528,15 +534,15 @@ func mapPGError(op string, err error) error {
 		return nil
 	}
 	if stderrors.Is(err, sql.ErrNoRows) {
-		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: op + ": not found", Cause: err}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorNotFound, Message: op + ": not found", Cause: err})
 	}
 	var pqErr *pq.Error
 	if stderrors.As(err, &pqErr) && pqErr.Code == "23505" {
-		return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: op + ": duplicate conflict", Cause: err}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorConflict, Message: op + ": duplicate conflict", Cause: err})
 	}
 	var portErr *kernel.PortError
 	if stderrors.As(err, &portErr) {
-		return portErr
+		return err
 	}
 	return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorInternal, Message: op, Cause: err})
 }

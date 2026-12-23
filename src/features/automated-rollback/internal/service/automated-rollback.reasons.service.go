@@ -13,13 +13,14 @@ import (
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 func (s *AutomatedRollbackService) reasonRepo() (ports.ReasonRepositoryPort, error) {
 	repo, ok := s.deps.Repo.(ports.ReasonRepositoryPort)
 	if !ok {
-		return nil, sharederrors.NewDownstreamUnavailableError("rollback reasons store is unavailable")
+		return nil, instrument.Originate("unavailable", sharederrors.NewDownstreamUnavailableError("rollback reasons store is unavailable"))
 	}
 	return repo, nil
 }
@@ -82,5 +83,5 @@ func reasonConflict(existing, wanted contracts.RollbackReason) error {
 	if existing == wanted {
 		return nil
 	}
-	return sharederrors.NewConflictError(contracts.MsgReasonConflict)
+	return instrument.Originate("conflict", sharederrors.NewConflictError(contracts.MsgReasonConflict))
 }

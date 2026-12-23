@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -63,7 +62,7 @@ type atomicRunOutcomeRepo interface {
 }
 
 func (s *DeploymentOrchestratorService) recoverRunOutcome(ctx context.Context, ledger ports.OrchestrationDurabilityPort, run contracts.DeploymentRun) error {
-	if err := machines.Transition(&run, contracts.RunStatusFailed); err != nil {
+	if err := transition(ctx, &run, contracts.RunStatusFailed); err != nil {
 		return err
 	}
 	now := time.Now().UTC()

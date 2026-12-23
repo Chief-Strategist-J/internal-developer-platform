@@ -21,7 +21,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -59,6 +58,7 @@ func (s *DeploymentOrchestratorService) buildPolicy(ctx context.Context, tenantI
 	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil && prefix != ""}
 	if mode == contracts.BuildModeCI && s.build.ci != nil && s.build.entitle != nil {
 		allowed, err := s.build.entitle.Allow(ctx, tenantID, mode)
+		recovered(ctx, "build_entitlement_denied", err)
 		policy.CIAllowed = err == nil && allowed && s.build.settings.CIAllowed
 	}
 	return policy
@@ -227,7 +227,7 @@ func (s *DeploymentOrchestratorService) advanceBuild(ctx context.Context, queue 
 		run.BuildStartedAt = time.Now().UTC()
 	}
 	if time.Since(run.CreatedAt) > s.build.settings.TotalDeadline {
-		return s.finishBuild(ctx, queue, &run, errors.New(contracts.RuleBuildTimeout+": "+contracts.MsgBuildDeadline))
+		return s.finishBuild(ctx, queue, &run, instrument.NewError(contracts.RuleBuildTimeout, contracts.MsgBuildDeadline))
 	}
 	done, err := s.advanceWithinDeadline(ctx, &run)
 	if err != nil {
@@ -247,7 +247,7 @@ func (s *DeploymentOrchestratorService) advanceWithinDeadline(ctx context.Contex
 	defer cancel()
 	done, err := s.advanceByMode(dctx, run)
 	if err != nil && ctx.Err() == nil && errors.Is(dctx.Err(), context.DeadlineExceeded) {
-		err = errors.New(contracts.RuleBuildTimeout + ": " + contracts.MsgBuildDeadline)
+		err = instrument.NewError(contracts.RuleBuildTimeout, contracts.MsgBuildDeadline, err)
 	}
 	return done, err
 }
@@ -299,7 +299,7 @@ func (s *DeploymentOrchestratorService) releaseTo(ctx context.Context, queue por
 func requestFromRun(run contracts.DeploymentRun) (contracts.DeployRequest, error) {
 	var req contracts.DeployRequest
 	if err := json.Unmarshal([]byte(run.BuildRequest), &req); err != nil || req.TenantID != run.TenantID {
-		return req, errors.New(contracts.RuleBuildFailed + ": " + contracts.MsgBuildRequest)
+		return req, instrument.NewError(contracts.RuleBuildFailed, contracts.MsgBuildRequest, err)
 	}
 	return req, nil
 }
@@ -320,7 +320,7 @@ func (s *DeploymentOrchestratorService) finishBuild(ctx context.Context, queue p
 	outcome := contracts.BuildOutcomeSucceeded
 	if cause != nil {
 		outcome = contracts.BuildOutcomeFailed
-		if err := machines.Transition(run, contracts.RunStatusFailed); err != nil {
+		if err := transition(ctx, run, contracts.RunStatusFailed); err != nil {
 			return err
 		}
 		run.FailureReason = bound(cause.Error())

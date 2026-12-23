@@ -29,7 +29,7 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/utils"
@@ -44,7 +44,7 @@ func NewKubernetesWorkloadHandler(s *service.WorkloadProvisioningService) *Kuber
 }
 
 func (h *KubernetesWorkloadHandler) ProvisionWorkload(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.provision", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "kubernetes_workload.handler.provision", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		cmd, status, code, err := decodeProvisionPayload(r, meta)
 		if err != nil {
@@ -66,11 +66,11 @@ func (h *KubernetesWorkloadHandler) ProvisionWorkload(w http.ResponseWriter, r *
 }
 
 func (h *KubernetesWorkloadHandler) ListWorkloads(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.list", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "kubernetes_workload.handler.list", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		if meta.TenantID == "" {
 			middleware.WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "tenantId is required")
-			return nil
+			return appErrors.NewValidationError("tenantId is required")
 		}
 		items, err := h.service.ListWorkloads(ctx, contracts.FilterCriteria{TenantID: meta.TenantID, Limit: 100})
 		if err != nil {
@@ -83,7 +83,7 @@ func (h *KubernetesWorkloadHandler) ListWorkloads(w http.ResponseWriter, r *http
 }
 
 func (h *KubernetesWorkloadHandler) GetWorkload(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.get", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "kubernetes_workload.handler.get", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
 		id, err := extractWorkloadID(r.URL.Path)
 		if err != nil {
@@ -132,7 +132,7 @@ func extractWorkloadID(urlPath string) (string, error) {
 
 func (h *KubernetesWorkloadHandler) RecordTimelineEvent(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
-	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.record_timeline", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "kubernetes_workload.handler.record_timeline", func(ctx context.Context) error {
 		var ev contracts.IncidentTimelineEvent
 		if status, code, err := middleware.DecodeStrictJSON(r, &ev); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
@@ -156,7 +156,7 @@ func (h *KubernetesWorkloadHandler) RecordTimelineEvent(w http.ResponseWriter, r
 
 func (h *KubernetesWorkloadHandler) ListTimelineEvents(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
-	_ = observability.WithSpan(r.Context(), "kubernetes_workload.handler.list_timeline", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "kubernetes_workload.handler.list_timeline", func(ctx context.Context) error {
 		workloadID := r.URL.Query().Get("workloadId")
 		filterHash := middleware.BuildFilterHash("workloadId=" + workloadID)
 		if _, pErr := middleware.ParsePageRequest(r, filterHash); pErr != nil {

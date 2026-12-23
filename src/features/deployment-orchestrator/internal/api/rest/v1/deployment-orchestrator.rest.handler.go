@@ -36,7 +36,19 @@ func setSpanHeader(w http.ResponseWriter, ctx context.Context) {
 	w.Header().Set("X-Span-Id", instrument.SpanID(ctx))
 }
 
+func recordRejection(ctx context.Context, err error) {
+	_ = instrument.Span(ctx, "deployment-orchestrator.request.reject", func(context.Context) error {
+		return instrument.Originate("request_rejected", err)
+	})
+}
+
+func writeDecodeProblem(w http.ResponseWriter, r *http.Request, status int, code string, err error) {
+	recordRejection(r.Context(), err)
+	middleware.WriteProblem(w, r, status, code, err.Error())
+}
+
 func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
+	recordRejection(r.Context(), err)
 	setSpanHeader(w, r.Context())
 	if _, ok := errors.AsApplicationError(err); ok {
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
@@ -77,7 +89,7 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 		var req contracts.DeployRequest
 		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			setSpanHeader(w, ctx)
-			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			writeDecodeProblem(w, r.WithContext(ctx), status, code, err)
 			return nil
 		}
 		if err := middleware.VerifyPrincipalMatch(r, req.TenantID); err != nil {
@@ -121,7 +133,7 @@ func (h *DeploymentOrchestratorHandler) HandleRollbackDeployment(w http.Response
 		var in contracts.RollbackDeploymentRequest
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			setSpanHeader(w, ctx)
-			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			writeDecodeProblem(w, r.WithContext(ctx), status, code, err)
 			return nil
 		}
 		run, created, err := h.svc.RollbackDeployment(ctx, ownTenant(r, ""), runID, principalSubjectID(r), in)
@@ -155,6 +167,7 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 		}
 		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), runs, func(run contracts.DeploymentRun) string { return run.ID }, middleware.BuildFilterHash("tenant_id="+tenantID))
 		if pErr != nil {
+			recordRejection(ctx, pErr)
 			middleware.WriteDomainError(w, r.WithContext(ctx), pErr, http.StatusBadRequest)
 			return nil
 		}
@@ -199,7 +212,7 @@ func (h *DeploymentOrchestratorHandler) HandleUpdateSettings(w http.ResponseWrit
 		var in contracts.UpdateBuildSettingsRequest
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			setSpanHeader(w, ctx)
-			middleware.WriteProblem(w, r.WithContext(ctx), status, code, err.Error())
+			writeDecodeProblem(w, r.WithContext(ctx), status, code, err)
 			return nil
 		}
 		view, err := h.svc.UpdateBuildSettings(ctx, ownTenant(r, ""), in)

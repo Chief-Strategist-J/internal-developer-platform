@@ -52,24 +52,24 @@ func newDomainHexID(prefix string) string {
 
 func (s *ServiceCatalogService) requireDomRepo() error {
 	if s.domRepo == nil {
-		return sharedErrors.NewInternalError("domain repository is not configured")
+		return instrument.FromExternal(sharedErrors.NewInternalError("domain repository is not configured"))
 	}
 	return nil
 }
 
 func (s *ServiceCatalogService) ensureAppExists(ctx context.Context, tenantID, appID string) error {
 	if !rules.IsValidAppID(appID) {
-		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+		return instrument.FromExternal(sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$"))
 	}
 	if s.appLookup == nil {
 		return nil
 	}
-	ok, err := s.appLookup.ApplicationExists(ctx, tenantID, appID)
+	ok, err := instrument.SpanResult(ctx, catalogContracts.SpanPortPrefix+"app_lookup", func(ctx context.Context) (bool, error) { return s.appLookup.ApplicationExists(ctx, tenantID, appID) })
 	if err != nil {
 		return err
 	}
 	if !ok {
-		return sharedErrors.NewNotFoundError("application not found")
+		return instrument.FromExternal(sharedErrors.NewNotFoundError("application not found"))
 	}
 	return nil
 }
@@ -82,7 +82,7 @@ func (s *ServiceCatalogService) CreateAppDomain(ctx context.Context, tenantID, a
 		if err := s.ensureAppExists(ctx, tenantID, appID); err != nil {
 			return catalogContracts.AppDomain{}, err
 		}
-		if err := rules.ValidateCreateDomain(appID, req); err != nil {
+		if err := instrument.SpanWithDepth(ctx, catalogContracts.SpanRulesPrefix+"create_domain", instrument.D2, func(context.Context) error { return rules.ValidateCreateDomain(appID, req) }); err != nil {
 			return catalogContracts.AppDomain{}, err
 		}
 		if err := s.enforceDomainQuota(ctx, tenantID, appID); err != nil {
@@ -103,7 +103,7 @@ func (s *ServiceCatalogService) enforceDomainQuota(ctx context.Context, tenantID
 		return err
 	}
 	if cnt >= s.domParams.MaxDomainsPerApp {
-		return sharedErrors.NewConflictError("application custom domain quota reached")
+		return instrument.FromExternal(sharedErrors.NewConflictError("application custom domain quota reached"))
 	}
 	return nil
 }
@@ -148,7 +148,7 @@ func (s *ServiceCatalogService) UpdateAppDomain(ctx context.Context, in catalogC
 		if err := s.requireDomRepo(); err != nil {
 			return catalogContracts.AppDomain{}, err
 		}
-		want, err := rules.ParseIfMatchVersion(in.IfMatch)
+		want, err := instrument.SpanResultWithDepth(ctx, catalogContracts.SpanRulesPrefix+"if_match", instrument.D2, func(context.Context) (int64, error) { return rules.ParseIfMatchVersion(in.IfMatch) })
 		if err != nil {
 			return catalogContracts.AppDomain{}, err
 		}
@@ -157,9 +157,9 @@ func (s *ServiceCatalogService) UpdateAppDomain(ctx context.Context, in catalogC
 			return catalogContracts.AppDomain{}, err
 		}
 		if want != cur.Version {
-			return catalogContracts.AppDomain{}, sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version")
+			return catalogContracts.AppDomain{}, instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version"))
 		}
-		next, err := rules.ApplyDomainPatch(cur, in.Req)
+		next, err := instrument.SpanResultWithDepth(ctx, catalogContracts.SpanRulesPrefix+"domain_patch", instrument.D2, func(context.Context) (catalogContracts.AppDomain, error) { return rules.ApplyDomainPatch(cur, in.Req) })
 		if err != nil {
 			return catalogContracts.AppDomain{}, err
 		}
@@ -175,7 +175,7 @@ func (s *ServiceCatalogService) DeleteAppDomain(ctx context.Context, tenantID, a
 		if err := s.requireDomRepo(); err != nil {
 			return err
 		}
-		want, err := rules.ParseIfMatchVersion(ifMatch)
+		want, err := instrument.SpanResultWithDepth(ctx, catalogContracts.SpanRulesPrefix+"if_match", instrument.D2, func(context.Context) (int64, error) { return rules.ParseIfMatchVersion(ifMatch) })
 		if err != nil {
 			return err
 		}
@@ -184,7 +184,7 @@ func (s *ServiceCatalogService) DeleteAppDomain(ctx context.Context, tenantID, a
 			return err
 		}
 		if want != cur.Version {
-			return sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version")
+			return instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version"))
 		}
 		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: cur.ID, EventType: "service_catalog.domain.deleted", Payload: map[string]any{"domainId": cur.ID}}
 		return s.domRepo.DeleteDomain(ctx, ports.DeleteDomainInput{TenantID: tenantID, AppID: appID, DomainID: domainID, ExpectedVersion: want, Event: evt})
@@ -201,7 +201,7 @@ func (s *ServiceCatalogService) VerifyAppDomain(ctx context.Context, tenantID, a
 			return catalogContracts.AppDomain{}, err
 		}
 		if s.dnsVerifier == nil {
-			return catalogContracts.AppDomain{}, sharedErrors.NewDownstreamUnavailableError("DNS verifier adapter is unavailable")
+			return catalogContracts.AppDomain{}, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError("DNS verifier adapter is unavailable"))
 		}
 		return s.evaluateDomainDNSVerification(ctx, dom)
 	})
@@ -235,7 +235,7 @@ func (s *ServiceCatalogService) IssueDomainCertificate(ctx context.Context, tena
 		if err != nil {
 			return catalogContracts.DomainAsyncOperation{}, err
 		}
-		if err := rules.ValidateIssueCertRequest(dom, req); err != nil {
+		if err := instrument.SpanWithDepth(ctx, catalogContracts.SpanRulesPrefix+"issue_certificate", instrument.D2, func(context.Context) error { return rules.ValidateIssueCertRequest(dom, req) }); err != nil {
 			return catalogContracts.DomainAsyncOperation{}, err
 		}
 		cert, err := s.resolveIssuedCert(ctx, dom, req)
@@ -253,7 +253,7 @@ func (s *ServiceCatalogService) resolveIssuedCert(ctx context.Context, dom catal
 		return s.resolveCustomCert(ctx, dom, req.CustomCertificateRef)
 	}
 	if s.tlsIssuer == nil {
-		return catalogContracts.Certificate{}, sharedErrors.NewDownstreamUnavailableError("TLS issuer is unavailable")
+		return catalogContracts.Certificate{}, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError("TLS issuer is unavailable"))
 	}
 	ch := req.Challenge
 	if ch == "" {
@@ -272,12 +272,12 @@ func (s *ServiceCatalogService) resolveIssuedCert(ctx context.Context, dom catal
 
 func (s *ServiceCatalogService) resolveCustomCert(ctx context.Context, dom catalogContracts.AppDomain, ref string) (catalogContracts.Certificate, error) {
 	if s.secretVerifier != nil {
-		ok, err := s.secretVerifier.SecretExists(ctx, dom.TenantID, ref)
+		ok, err := instrument.SpanResult(ctx, catalogContracts.SpanPortPrefix+"secret_ref", func(ctx context.Context) (bool, error) { return s.secretVerifier.SecretExists(ctx, dom.TenantID, ref) })
 		if err != nil {
 			return catalogContracts.Certificate{}, err
 		}
 		if !ok {
-			return catalogContracts.Certificate{}, sharedErrors.NewNotFoundError("customCertificateRef secret not found")
+			return catalogContracts.Certificate{}, instrument.FromExternal(sharedErrors.NewNotFoundError("customCertificateRef secret not found"))
 		}
 	}
 	now := s.clock.Now().UTC()
@@ -306,7 +306,9 @@ func (s *ServiceCatalogService) RenewDomainCertificate(ctx context.Context, tena
 			return catalogContracts.DomainAsyncOperation{}, err
 		}
 		now := s.clock.Now().UTC()
-		if err := rules.CanRenewCertificate(cert, now, s.domParams.CertRenewalWindowDays, force); err != nil {
+		if err := instrument.SpanWithDepth(ctx, catalogContracts.SpanRulesPrefix+"renew_certificate", instrument.D2, func(context.Context) error {
+			return rules.CanRenewCertificate(cert, now, s.domParams.CertRenewalWindowDays, force)
+		}); err != nil {
 			return catalogContracts.DomainAsyncOperation{}, err
 		}
 		cert.Status, cert.LastRenewalAt = "RENEWING", &now
@@ -321,7 +323,7 @@ func (s *ServiceCatalogService) loadDomainForApp(ctx context.Context, tenantID, 
 		return catalogContracts.AppDomain{}, err
 	}
 	if !rules.IsValidDomainID(domainID) {
-		return catalogContracts.AppDomain{}, sharedErrors.NewValidationError("domainId must match ^dom_[0-9a-f]{26}$")
+		return catalogContracts.AppDomain{}, instrument.FromExternal(sharedErrors.NewValidationError("domainId must match ^dom_[0-9a-f]{26}$"))
 	}
 	return s.domRepo.GetDomainByID(ctx, tenantID, appID, domainID)
 }

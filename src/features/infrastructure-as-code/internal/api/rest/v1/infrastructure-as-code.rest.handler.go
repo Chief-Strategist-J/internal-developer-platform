@@ -64,6 +64,7 @@ func principalOf(r *http.Request) (contracts.Principal, error) {
 
 func (h *InfrastructureAsCodeHandler) handle(op string, fn func(c call) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		instrument.RecordRoute(r)
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx := observability.WithTenantID(r.Context(), meta.TenantID)
 		spec := instrument.RoleSpanSpec{Feature: featureName, Role: "handler", Op: op, MinDepth: instrument.D2}
@@ -79,6 +80,12 @@ func (h *InfrastructureAsCodeHandler) handle(op string, fn func(c call) error) h
 			return err
 		}, attribute.String("http.method", r.Method))
 	}
+}
+
+func fromAPI[T any](c call, parse func() (T, error)) (T, error) {
+	return instrument.SpanResultWithDepth(c.ctx, contracts.SpanSchemaFromAPI, instrument.D2, func(context.Context) (T, error) {
+		return parse()
+	})
 }
 
 func decode[T any](c call) (T, error) {
@@ -128,7 +135,7 @@ func paginate[T any](c call, items []T, id func(T) string, seed string) error {
 
 func (h *InfrastructureAsCodeHandler) Modules() http.HandlerFunc {
 	return h.handle("modules", func(c call) error {
-		items, err := h.svc.Modules(c.who)
+		items, err := h.svc.Modules(c.ctx, c.who)
 		if err != nil {
 			return err
 		}
@@ -156,7 +163,7 @@ func (h *InfrastructureAsCodeHandler) PlanPreview() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		in, err := contracts.FromAPIRequest(body)
+		in, err := fromAPI(c, func() (contracts.CreateInput, error) { return contracts.FromAPIRequest(body) })
 		if err != nil {
 			return err
 		}
@@ -174,7 +181,7 @@ func (h *InfrastructureAsCodeHandler) CreateRun() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		in, err := contracts.FromAPIRequest(body)
+		in, err := fromAPI(c, func() (contracts.CreateInput, error) { return contracts.FromAPIRequest(body) })
 		if err != nil {
 			return err
 		}
@@ -212,7 +219,7 @@ func (h *InfrastructureAsCodeHandler) ApproveRun() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		hash, err := contracts.FromAPIApprove(body)
+		hash, err := fromAPI(c, func() (string, error) { return contracts.FromAPIApprove(body) })
 		if err != nil {
 			return err
 		}
@@ -263,9 +270,13 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 	for {
 		if run.Version != last {
 			if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
+				logStreamEnd(c.ctx, err)
 				return nil
 			}
-			writeSSE(c.w, run)
+			if err := writeSSE(c.w, run); err != nil {
+				logStreamEnd(c.ctx, err)
+				return nil
+			}
 			flusher.Flush()
 			last = run.Version
 		}
@@ -278,6 +289,7 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 		case <-ticker.C:
 			next, err := h.svc.GetRun(c.ctx, c.who, run.PublicID)
 			if err != nil {
+				logStreamEnd(c.ctx, err)
 				return nil
 			}
 			run = next
@@ -306,7 +318,7 @@ func (h *InfrastructureAsCodeHandler) PatchResource() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		patch, err := contracts.FromAPIPatch(body)
+		patch, err := fromAPI(c, func() (map[string]any, error) { return contracts.FromAPIPatch(body) })
 		if err != nil {
 			return err
 		}
@@ -385,7 +397,7 @@ func (h *InfrastructureAsCodeHandler) ResolveDrift() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		action, err := contracts.FromAPIResolve(body)
+		action, err := fromAPI(c, func() (string, error) { return contracts.FromAPIResolve(body) })
 		if err != nil {
 			return err
 		}
@@ -418,7 +430,11 @@ func (h *InfrastructureAsCodeHandler) PutSettings() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		budget, threshold, err := contracts.FromAPISettings(body)
+		var budget, threshold float64
+		err = instrument.SpanWithDepth(c.ctx, contracts.SpanSchemaFromAPI, instrument.D2, func(context.Context) (err error) {
+			budget, threshold, err = contracts.FromAPISettings(body)
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -430,7 +446,15 @@ func (h *InfrastructureAsCodeHandler) PutSettings() http.HandlerFunc {
 	})
 }
 
-func writeSSE(w http.ResponseWriter, run contracts.Run) {
-	raw, _ := json.Marshal(run)
-	_, _ = fmt.Fprintf(w, "event: run\ndata: %s\n\n", raw)
+func logStreamEnd(ctx context.Context, err error) {
+	instrument.Log(ctx, observability.LogLevelWarn, "infrastructure-as-code run stream ended early", observability.String("error", err.Error()))
+}
+
+func writeSSE(w http.ResponseWriter, run contracts.Run) error {
+	raw, err := json.Marshal(run)
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
+	_, err = fmt.Fprintf(w, "event: run\ndata: %s\n\n", raw)
+	return instrument.FromExternal(err)
 }

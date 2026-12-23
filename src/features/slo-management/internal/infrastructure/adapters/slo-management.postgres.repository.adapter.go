@@ -47,7 +47,7 @@ func (a *PostgresSLORepositoryAdapter) withTenantTx(ctx context.Context, tenantI
 		return instrument.NewError("PortErrorUnavailable", "postgres database connection is nil")
 	}
 	if strings.TrimSpace(tenantID) == "" {
-		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "tenant_id is required for RLS context"}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: "tenant_id is required for RLS context"})
 	}
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
 		Schema:   "slo_management",
@@ -475,6 +475,9 @@ func execInsertOutbox(ctx context.Context, tx *sql.Tx, evt contracts.OutboxEvent
 		evt.TenantID, evt.ID, evt.AggregateType, evt.AggregateID, evt.AggregateVersion,
 		evt.EventType, evt.SchemaVersion, evt.PayloadJSON, evt.OccurredAt,
 	)
+	if err == nil {
+		instrument.AddEvent(ctx, "outbox.appended", attribute.String("event.type", evt.EventType), attribute.String("event.id", evt.ID))
+	}
 	return mapPGError("insert outbox event", err)
 }
 
@@ -596,7 +599,7 @@ func requireOneRowAffected(res sql.Result, msg string) error {
 		return mapPGError("rows affected", err)
 	}
 	if affected == 0 {
-		return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: msg}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorConflict, Message: msg})
 	}
 	return nil
 }
@@ -606,25 +609,25 @@ func mapPGError(op string, err error) error {
 		return nil
 	}
 	if stderrors.Is(err, sql.ErrNoRows) {
-		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: op + ": not found", Cause: err}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorNotFound, Message: op + ": not found", Cause: err})
 	}
 	var pqErr *pq.Error
 	if stderrors.As(err, &pqErr) {
 		switch pqErr.Code {
 		case "23505":
-			return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: op + ": duplicate conflict", Cause: err}
+			return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorConflict, Message: op + ": duplicate conflict", Cause: err})
 		case "23503":
-			return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: op + ": foreign key rejected", Cause: err}
+			return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: op + ": foreign key rejected", Cause: err})
 		case "P0001":
 			if strings.Contains(pqErr.Message, "optimistic version conflict") {
-				return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: op + ": optimistic version conflict", Cause: err}
+				return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorConflict, Message: op + ": optimistic version conflict", Cause: err})
 			}
-			return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: op + ": database policy rejected", Cause: err}
+			return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: op + ": database policy rejected", Cause: err})
 		}
 	}
 	var portErr *kernel.PortError
 	if stderrors.As(err, &portErr) {
-		return portErr
+		return instrument.FromExternal(portErr)
 	}
 	return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorInternal, Message: op, Cause: err})
 }

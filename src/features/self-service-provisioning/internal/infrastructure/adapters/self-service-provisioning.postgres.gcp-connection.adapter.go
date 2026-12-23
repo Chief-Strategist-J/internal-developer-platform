@@ -42,11 +42,11 @@ func NewPostgresGCPConnectionAdapter(conn *sql.DB) *PostgresGCPConnectionAdapter
 func (a *PostgresGCPConnectionAdapter) begin(ctx context.Context, tenantID string) (*sql.Tx, error) {
 	sc, err := db.ScopeFromContext(ctx)
 	if err != nil || sc.TenantID == "" || sc.TenantID != tenantID {
-		return nil, sharedErrors.NewUnauthorizedError("tenant scope is required")
+		return nil, contracts.WithCause(sharedErrors.NewUnauthorizedError("tenant scope is required"), instrument.FromExternal(err))
 	}
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, TenantID: tenantID})
 	if err != nil {
-		return nil, sharedErrors.NewDownstreamUnavailableError("gcp connection store is unavailable")
+		return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection store is unavailable"), instrument.FromExternal(err))
 	}
 	return tx, nil
 }
@@ -63,10 +63,10 @@ func (a *PostgresGCPConnectionAdapter) SaveConnection(ctx context.Context, conn 
 			conn.PollIntervalSeconds, conn.OperationTimeoutSeconds).Scan(&out.ProjectID, &out.APIBaseURL, &out.CredentialRef,
 			&out.PollIntervalSeconds, &out.OperationTimeoutSeconds, &out.CreatedAt, &out.UpdatedAt)
 		if err != nil {
-			return nil, sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved")
+			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved"), instrument.FromExternal(err))
 		}
 		if err = tx.Commit(); err != nil {
-			return nil, sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved")
+			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved"), instrument.FromExternal(err))
 		}
 		return &out, nil
 	}, attribute.String(attrDBSystem, dbSystemPostgres))
@@ -86,7 +86,7 @@ func (a *PostgresGCPConnectionAdapter) GetConnection(ctx context.Context, tenant
 			return nil, sharedErrors.NewNotFoundError("gcp connection not found")
 		}
 		if err != nil {
-			return nil, sharedErrors.NewDownstreamUnavailableError("gcp connection could not be read")
+			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection could not be read"), instrument.FromExternal(err))
 		}
 		return &out, nil
 	}, attribute.String(attrDBSystem, dbSystemPostgres))

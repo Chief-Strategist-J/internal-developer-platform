@@ -33,6 +33,10 @@ const (
 	SpanRelayRun      = FeatureName + ".lifecycle.outbox_relay.run"
 	SpanRelayEvent    = FeatureName + ".service.relay_event"
 	SpanPublishPrefix = "publish "
+	SpanRulesPrefix   = FeatureName + ".rules."
+	SpanMachinePrefix = FeatureName + ".machine."
+	SpanOutboxAppend  = FeatureName + ".outbox.append"
+	SpanDropUpstream  = FeatureName + ".service.drop_upstream"
 
 	OpRegisterKey  = "register_tenant_key"
 	OpCreateSecret = "create_secret"

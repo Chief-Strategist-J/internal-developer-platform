@@ -266,6 +266,7 @@ type Transition struct {
 }
 
 type Run struct {
+	TraceContext      map[string]string `json:"-"`
 	ID                string            `json:"-"`
 	PublicID          string            `json:"id"`
 	TenantID          string            `json:"tenantId"`

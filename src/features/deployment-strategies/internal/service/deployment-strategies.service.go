@@ -16,6 +16,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
@@ -41,21 +43,29 @@ func (s *DeploymentStrategiesService) applyDeployRun(ctx context.Context, input 
 	if strings.TrimSpace(input.DeployRunID) == "" {
 		return input, nil
 	}
-	runID, err := contracts.ValidateDeployRunID(input.DeployRunID)
+	var runID string
+	err := checkSchema(ctx, "deploy_run_id", func() (vErr error) {
+		runID, vErr = contracts.ValidateDeployRunID(input.DeployRunID)
+		return vErr
+	})
 	if err != nil {
 		return input, err
 	}
 	if s.runs == nil {
-		return input, errors.NewDownstreamUnavailableError(contracts.MsgDeployRunBridgeDown)
+		return input, instrument.FromExternal(errors.NewDownstreamUnavailableError(contracts.MsgDeployRunBridgeDown))
 	}
 	run, found, err := s.runs.GetRunSummary(ctx, input.TenantID, runID)
 	if err != nil {
 		return input, err
 	}
 	if !found {
-		return input, errors.NewRuleViolationError(contracts.RuleIDDS01, contracts.MsgDeployRunNotFound)
+		return input, instrument.FromExternal(errors.NewRuleViolationError(contracts.RuleIDDS01, contracts.MsgDeployRunNotFound))
 	}
-	return contracts.ApplyRunToStart(input, run)
+	err = checkSchema(ctx, "apply_deploy_run", func() (vErr error) {
+		input, vErr = contracts.ApplyRunToStart(input, run)
+		return vErr
+	})
+	return input, err
 }
 
 func NewDeploymentStrategiesService(
@@ -65,7 +75,7 @@ func NewDeploymentStrategiesService(
 	analysis ports.AnalysisPort,
 	drGuard ports.DRGuardPort,
 ) *DeploymentStrategiesService {
-	workflow := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard)
+	workflow := workflows.NewCanaryRolloutWorkflow(traffic, orchestrator, analysis, repo, drGuard, rolloutObserver{})
 	return &DeploymentStrategiesService{
 		repo:     repo,
 		traffic:  traffic,
@@ -96,8 +106,13 @@ func (s *DeploymentStrategiesService) CreatePlan(ctx context.Context, plan *cont
 }
 
 func (s *DeploymentStrategiesService) createPlan(ctx context.Context, plan *contracts.RolloutPlan) error {
-	if err := contracts.ValidateRolloutPlan(*plan); err != nil {
-		return errors.NewValidationError(err.Error())
+	if err := checkSchema(ctx, "rollout_plan", func() error {
+		if err := contracts.ValidateRolloutPlan(*plan); err != nil {
+			return errors.NewValidationError(err.Error())
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	if err := s.defaultPlanReplicas(ctx, plan); err != nil {
 		return err
@@ -162,13 +177,20 @@ func (s *DeploymentStrategiesService) startRollout(ctx context.Context, input co
 	if err := s.repo.CreateExecution(ctx, execution); err != nil {
 		return nil, err
 	}
-	_ = s.progressRollout(ctx, input.TenantID, execution.ID)
+	if err := s.progressRollout(ctx, input.TenantID, execution.ID); err != nil {
+		rolloutObserver{}.Recovered(ctx, "rollout.progression", err)
+	}
 	return s.repo.GetExecution(ctx, input.TenantID, execution.ID)
 }
 
 func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context, input contracts.StartRolloutInput) (*contracts.RolloutPlan, *contracts.RolloutExecution, error) {
-	if err := contracts.ValidateStartRolloutInput(input); err != nil {
-		return nil, nil, errors.NewValidationError(err.Error())
+	if err := checkSchema(ctx, "start_rollout_input", func() error {
+		if err := contracts.ValidateStartRolloutInput(input); err != nil {
+			return errors.NewValidationError(err.Error())
+		}
+		return nil
+	}); err != nil {
+		return nil, nil, err
 	}
 	if err := checkMigration(ctx, input.MigrationMetadata); err != nil {
 		return nil, nil, err
@@ -188,7 +210,7 @@ func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context
 		if active.PlanID == input.PlanID && active.TargetImage == input.TargetImage {
 			return plan, active, nil
 		}
-		return nil, nil, errors.NewConflictError(fmt.Sprintf("rollout execution %s already active for workload %s", active.ID, input.WorkloadID))
+		return nil, nil, instrument.FromExternal(errors.NewConflictError(fmt.Sprintf("rollout execution %s already active for workload %s", active.ID, input.WorkloadID)))
 	}
 	return plan, nil, nil
 }
@@ -237,7 +259,9 @@ func (s *DeploymentStrategiesService) abortRollout(ctx context.Context, input co
 	if err := checkTransition(ctx, exec.Status, contracts.RolloutStatusAborting); err != nil {
 		return err
 	}
-	_ = s.traffic.SetTrafficWeight(ctx, input.TenantID, exec.WorkloadID, 0)
+	if err := s.traffic.SetTrafficWeight(ctx, input.TenantID, exec.WorkloadID, 0); err != nil {
+		rolloutObserver{}.Recovered(ctx, "abort.zero_traffic", err)
+	}
 	return s.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 		TenantID:        input.TenantID,
 		ExecutionID:     exec.ID,
@@ -272,9 +296,9 @@ func (s *DeploymentStrategiesService) GetExecution(ctx context.Context, tenantID
 
 func checkMigration(ctx context.Context, metadata string) error {
 	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleRules, Op: contracts.OpExpandContractMigration, MinDepth: instrument.D2}
-	return instrument.WrapRole(ctx, spec, func(context.Context) error {
+	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
 		if err := rules.ValidateExpandContractMigration(metadata); err != nil {
-			return errors.NewValidationError(err.Error())
+			return instrument.FromExternal(errors.NewValidationError(err.Error()))
 		}
 		return nil
 	})
@@ -282,7 +306,18 @@ func checkMigration(ctx context.Context, metadata string) error {
 
 func checkTransition(ctx context.Context, from, to contracts.RolloutStatus) error {
 	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleMachine, Op: contracts.OpMachineTransition, MinDepth: instrument.D2}
-	return instrument.WrapRole(ctx, spec, func(context.Context) error {
-		return machines.ValidateTransition(from, to)
+	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		instrument.AddEvent(ctx, "state.transition",
+			attribute.String("from", string(from)), attribute.String("to", string(to)))
+		return instrument.FromExternal(machines.ValidateTransition(from, to))
+	})
+}
+
+func checkSchema(ctx context.Context, op string, fn func() error) error {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleSchema, Op: op, MinDepth: instrument.D2}
+	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		err := instrument.FromExternal(fn())
+		instrument.AddEvent(ctx, "validation.result", attribute.Bool("valid", err == nil))
+		return err
 	})
 }

@@ -16,9 +16,12 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -67,7 +70,7 @@ func (s *CloudDiscoveryService) ListCloudResources(ctx context.Context, tenantID
 }
 
 func (s *CloudDiscoveryService) listCloudResources(ctx context.Context, tenantID string, f contracts.CloudResourceFilter) ([]contracts.CloudResource, error) {
-	if err := rules.ValidateCloudProviderFilter(f.Provider); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_provider_filter", func() error { return rules.ValidateCloudProviderFilter(f.Provider) }); err != nil {
 		return nil, err
 	}
 	res, err := s.repo.ListCloudResources(ctx, tenantID, f)
@@ -81,7 +84,7 @@ func (s *CloudDiscoveryService) GetCloudResource(ctx context.Context, tenantID, 
 }
 
 func (s *CloudDiscoveryService) getCloudResource(ctx context.Context, tenantID, id string) (contracts.CloudResource, error) {
-	if err := rules.ValidateCloudID(id, "id"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(id, "id") }); err != nil {
 		return contracts.CloudResource{}, err
 	}
 	res, _, _, err := s.repo.GetCloudResource(ctx, tenantID, id)
@@ -95,7 +98,7 @@ func (s *CloudDiscoveryService) DeleteCloudResource(ctx context.Context, tenantI
 }
 
 func (s *CloudDiscoveryService) deleteCloudResource(ctx context.Context, tenantID, id string) error {
-	if err := rules.ValidateCloudID(id, "id"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(id, "id") }); err != nil {
 		return err
 	}
 	return mapSSPServiceErr(s.repo.MarkCloudResourceDeleted(ctx, tenantID, id))
@@ -108,7 +111,7 @@ func (s *CloudDiscoveryService) ListRelationships(ctx context.Context, tenantID,
 }
 
 func (s *CloudDiscoveryService) listRelationships(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceRelationship, error) {
-	if err := rules.ValidateCloudID(resourceID, "resourceId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(resourceID, "resourceId") }); err != nil {
 		return nil, err
 	}
 	_, rels, _, err := s.repo.GetCloudResource(ctx, tenantID, resourceID)
@@ -128,7 +131,7 @@ func (s *CloudDiscoveryService) ListHistory(ctx context.Context, tenantID, resou
 }
 
 func (s *CloudDiscoveryService) listHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
-	if err := rules.ValidateCloudID(resourceID, "resourceId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(resourceID, "resourceId") }); err != nil {
 		return nil, err
 	}
 	if _, _, _, err := s.repo.GetCloudResource(ctx, tenantID, resourceID); err != nil {
@@ -163,7 +166,11 @@ func (s *CloudDiscoveryService) GetMetrics(ctx context.Context, tenantID, resour
 }
 
 func (s *CloudDiscoveryService) getMetrics(ctx context.Context, tenantID, resourceID, windowRaw string) (contracts.ResourceMetrics, error) {
-	win, err := rules.ValidateMetricsWindow(windowRaw)
+	var win string
+	err := ruleSpan(ctx, "self_service.rules.metrics_window", func() (ruleErr error) {
+		win, ruleErr = rules.ValidateMetricsWindow(windowRaw)
+		return ruleErr
+	})
 	if err != nil {
 		return contracts.ResourceMetrics{}, err
 	}
@@ -173,7 +180,15 @@ func (s *CloudDiscoveryService) getMetrics(ctx context.Context, tenantID, resour
 	}
 	series, mErr := s.provider.FetchProviderMetrics(ctx, res.Provider, res.ProviderResourceID, win)
 	if mErr != nil {
-		return contracts.ResourceMetrics{}, mapSSPServiceErr(mErr)
+		var portErr *kernel.PortError
+		if !stderrors.As(mErr, &portErr) || portErr.Kind != kernel.PortErrorRejected {
+			return contracts.ResourceMetrics{}, mapSSPServiceErr(mErr)
+		}
+		recordRecovered(ctx, "empty_metrics", mErr)
+		series = []contracts.ResourceMetricSeries{}
+	}
+	if series == nil {
+		series = []contracts.ResourceMetricSeries{}
 	}
 	return contracts.ResourceMetrics{TenantID: tenantID, ResourceID: resourceID, Window: win, Series: series, CollectedAt: s.now().UTC().Format(time.RFC3339)}, nil
 }
@@ -185,7 +200,7 @@ func (s *CloudDiscoveryService) GetTerraformLink(ctx context.Context, tenantID, 
 }
 
 func (s *CloudDiscoveryService) getTerraformLink(ctx context.Context, tenantID, resourceID string) (contracts.ResourceTerraformLink, error) {
-	if err := rules.ValidateCloudID(resourceID, "resourceId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(resourceID, "resourceId") }); err != nil {
 		return contracts.ResourceTerraformLink{}, err
 	}
 	_, _, tfLink, err := s.repo.GetCloudResource(ctx, tenantID, resourceID)
@@ -215,7 +230,7 @@ func (s *CloudDiscoveryService) GetOperation(ctx context.Context, tenantID, oper
 }
 
 func (s *CloudDiscoveryService) getOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
-	if err := rules.ValidateCloudID(operationID, "operationId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(operationID, "operationId") }); err != nil {
 		return contracts.CloudOperation{}, err
 	}
 	op, err := s.repo.GetCloudOperation(ctx, tenantID, operationID)
@@ -230,11 +245,15 @@ func (s *CloudDiscoveryService) StartOrStopInstance(ctx context.Context, in cont
 
 func (s *CloudDiscoveryService) startOrStopInstance(ctx context.Context, in contracts.InstanceActionInput) (contracts.CloudOperation, error) {
 	if in.Provider == "AWS" {
-		if err := rules.ValidateAwsInstanceAction(in.InstanceID, contracts.AwsInstanceActionRequest{ConnectionID: in.ConnectionID, Region: in.Location}); err != nil {
+		if err := ruleSpan(ctx, "self_service.rules.aws_instance_action", func() error {
+			return rules.ValidateAwsInstanceAction(in.InstanceID, contracts.AwsInstanceActionRequest{ConnectionID: in.ConnectionID, Region: in.Location})
+		}); err != nil {
 			return contracts.CloudOperation{}, err
 		}
 	} else {
-		if err := rules.ValidateGcpInstanceAction(in.InstanceID, contracts.GcpInstanceActionRequest{ConnectionID: in.ConnectionID, Zone: in.Location}); err != nil {
+		if err := ruleSpan(ctx, "self_service.rules.gcp_instance_action", func() error {
+			return rules.ValidateGcpInstanceAction(in.InstanceID, contracts.GcpInstanceActionRequest{ConnectionID: in.ConnectionID, Zone: in.Location})
+		}); err != nil {
 			return contracts.CloudOperation{}, err
 		}
 	}
@@ -262,7 +281,7 @@ func (s *CloudDiscoveryService) RegisterClusterFromInfra(ctx context.Context, te
 }
 
 func (s *CloudDiscoveryService) registerClusterFromInfra(ctx context.Context, tenantID, actorID string, req contracts.RegisterClusterFromInfrastructureRequest) (contracts.ClusterInfrastructureLink, error) {
-	if err := rules.ValidateRegisterClusterFromInfra(req); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.register_cluster_from_infra", func() error { return rules.ValidateRegisterClusterFromInfra(req) }); err != nil {
 		return contracts.ClusterInfrastructureLink{}, err
 	}
 	link := contracts.ClusterInfrastructureLink{
@@ -281,7 +300,7 @@ func (s *CloudDiscoveryService) GetClusterInfra(ctx context.Context, tenantID, c
 }
 
 func (s *CloudDiscoveryService) getClusterInfra(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, error) {
-	if err := rules.ValidateCloudID(clusterID, "clusterId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(clusterID, "clusterId") }); err != nil {
 		return contracts.ClusterInfrastructureLink{}, err
 	}
 	link, _, err := s.repo.GetClusterInfraLink(ctx, tenantID, clusterID)
@@ -314,7 +333,7 @@ func (s *CloudDiscoveryService) GetClusterConnectionStatus(ctx context.Context, 
 }
 
 func (s *CloudDiscoveryService) getClusterConnectionStatus(ctx context.Context, tenantID, clusterID string) (contracts.ClusterConnectionStatus, error) {
-	if err := rules.ValidateCloudID(clusterID, "clusterId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(clusterID, "clusterId") }); err != nil {
 		return contracts.ClusterConnectionStatus{}, err
 	}
 	_, st, err := s.repo.GetClusterInfraLink(ctx, tenantID, clusterID)
@@ -338,15 +357,32 @@ func mapSSPServiceErr(err error) error {
 	}
 	var portErr *kernel.PortError
 	if !stderrors.As(err, &portErr) {
-		return sharederrors.NewInternalError("self-service discovery failure", err)
+		return contracts.WithCause(sharederrors.NewInternalError("self-service discovery failure", err), err)
 	}
 	switch portErr.Kind {
 	case kernel.PortErrorNotFound:
-		return sharederrors.NewNotFoundError(portErr.Message)
+		return contracts.WithCause(sharederrors.NewNotFoundError(portErr.Message), err)
 	case kernel.PortErrorConflict:
-		return sharederrors.NewConflictError(portErr.Message)
+		return contracts.WithCause(sharederrors.NewConflictError(portErr.Message), err)
 	case kernel.PortErrorUnavailable:
-		return sharederrors.NewDownstreamUnavailableError(portErr.Message)
+		return contracts.WithCause(sharederrors.NewDownstreamUnavailableError(portErr.Message), err)
 	}
-	return sharederrors.NewInternalError("self-service discovery failure", err)
+	return contracts.WithCause(sharederrors.NewInternalError("self-service discovery failure", err), err)
+}
+
+func ruleSpan(ctx context.Context, name string, fn func() error) error {
+	if instrument.ActiveDepth(ctx) < instrument.D3 {
+		return fn()
+	}
+	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
+		err := fn()
+		instrument.AddEvent(ctx, "rule.decision", attribute.String("rule.id", name), attribute.Bool("rule.allowed", err == nil))
+		return err
+	})
+}
+
+func recordRecovered(ctx context.Context, recovery string, err error) {
+	instrument.AddEvent(ctx, "error.recovered", attribute.String("recovery.kind", recovery))
+	instrument.Log(ctx, observability.LogLevelWarn, "self-service recovered from a failure",
+		observability.String("recovery.kind", recovery), observability.String("error", err.Error()))
 }

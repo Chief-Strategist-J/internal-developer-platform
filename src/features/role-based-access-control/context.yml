@@ -55,6 +55,12 @@ ports:
     adapters: [postgres]
   - name: sidecar-pdp
     adapters: [http]
+  - name: ticket-verifier
+    adapters: [http]
+  - name: siem-alert
+    adapters: [http]
+  - name: oidc-introspector
+    adapters: [http]
 
 lifecycles:
   - name: invalidation-listener

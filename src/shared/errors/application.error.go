@@ -2,6 +2,7 @@ package errors
 
 import (
 	stdErrors "errors"
+	"runtime"
 	"sort"
 	"strings"
 )
@@ -44,7 +45,18 @@ type ApplicationError struct {
 	RuleID        string
 	ExistingID    string
 	Fields        []ProblemFieldError
+	callers       []uintptr
 }
+
+const stackDepth = 16
+
+func stacked(e *ApplicationError) *ApplicationError {
+	pcs := make([]uintptr, stackDepth)
+	e.callers = pcs[:runtime.Callers(3, pcs)]
+	return e
+}
+
+func (e *ApplicationError) Callers() []uintptr { return e.callers }
 
 func (e *ApplicationError) Error() string {
 	return e.Message
@@ -233,83 +245,83 @@ func AsApplicationError(err error) (*ApplicationError, bool) {
 }
 
 func NewRuleViolationError(ruleID, message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 422, CanonicalCode: "RULE_VIOLATED", Message: message, RuleID: ruleID}
+	return stacked(&ApplicationError{StatusCode: 422, CanonicalCode: "RULE_VIOLATED", Message: message, RuleID: ruleID})
 }
 
 func NewPreconditionRequiredError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 428, CanonicalCode: "PRECONDITION_REQUIRED", Message: message}
+	return stacked(&ApplicationError{StatusCode: 428, CanonicalCode: "PRECONDITION_REQUIRED", Message: message})
 }
 
 func NewPreconditionFailedError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 412, CanonicalCode: "PRECONDITION_FAILED", Message: message}
+	return stacked(&ApplicationError{StatusCode: 412, CanonicalCode: "PRECONDITION_FAILED", Message: message})
 }
 
 func NewValidationError(message string, fields ...ProblemFieldError) *ApplicationError {
-	return &ApplicationError{StatusCode: 400, CanonicalCode: "VALIDATION_FAILED", Message: message, Fields: fields}
+	return stacked(&ApplicationError{StatusCode: 400, CanonicalCode: "VALIDATION_FAILED", Message: message, Fields: fields})
 }
 
 func NewCursorInvalidError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 400, CanonicalCode: "CURSOR_INVALID", Message: message}
+	return stacked(&ApplicationError{StatusCode: 400, CanonicalCode: "CURSOR_INVALID", Message: message})
 }
 
 func NewAPIVersionMismatchError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 400, CanonicalCode: "API_VERSION_MISMATCH", Message: message}
+	return stacked(&ApplicationError{StatusCode: 400, CanonicalCode: "API_VERSION_MISMATCH", Message: message})
 }
 
 func NewIdempotencyKeyMissingError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 400, CanonicalCode: "IDEMPOTENCY_KEY_MISSING", Message: message}
+	return stacked(&ApplicationError{StatusCode: 400, CanonicalCode: "IDEMPOTENCY_KEY_MISSING", Message: message})
 }
 
 func NewIdempotencyInProgressError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 409, CanonicalCode: "IDEMPOTENCY_IN_PROGRESS", Message: message, Retryable: true}
+	return stacked(&ApplicationError{StatusCode: 409, CanonicalCode: "IDEMPOTENCY_IN_PROGRESS", Message: message, Retryable: true})
 }
 
 func NewIdempotencyKeyReusedError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 422, CanonicalCode: "IDEMPOTENCY_KEY_REUSED", Message: message}
+	return stacked(&ApplicationError{StatusCode: 422, CanonicalCode: "IDEMPOTENCY_KEY_REUSED", Message: message})
 }
 
 func NewNotFoundError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 404, CanonicalCode: "NOT_FOUND", Message: message}
+	return stacked(&ApplicationError{StatusCode: 404, CanonicalCode: "NOT_FOUND", Message: message})
 }
 
 func NewConflictError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 409, CanonicalCode: "STATE_CONFLICT", Message: message}
+	return stacked(&ApplicationError{StatusCode: 409, CanonicalCode: "STATE_CONFLICT", Message: message})
 }
 
 func NewDuplicateResourceError(message, existingPublicID string) *ApplicationError {
-	return &ApplicationError{StatusCode: 409, CanonicalCode: "DUPLICATE_RESOURCE", Message: message, ExistingID: existingPublicID}
+	return stacked(&ApplicationError{StatusCode: 409, CanonicalCode: "DUPLICATE_RESOURCE", Message: message, ExistingID: existingPublicID})
 }
 
 func NewUnauthorizedError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 401, CanonicalCode: "UNAUTHENTICATED", Message: message}
+	return stacked(&ApplicationError{StatusCode: 401, CanonicalCode: "UNAUTHENTICATED", Message: message})
 }
 
 func NewForbiddenError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 403, CanonicalCode: "FORBIDDEN", Message: message}
+	return stacked(&ApplicationError{StatusCode: 403, CanonicalCode: "FORBIDDEN", Message: message})
 }
 
 func NewTenantMismatchError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 403, CanonicalCode: "TENANT_MISMATCH", Message: message}
+	return stacked(&ApplicationError{StatusCode: 403, CanonicalCode: "TENANT_MISMATCH", Message: message})
 }
 
 func NewPlanLimitReachedError(ruleID, message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 422, CanonicalCode: "PLAN_LIMIT_REACHED", Message: message, RuleID: ruleID}
+	return stacked(&ApplicationError{StatusCode: 422, CanonicalCode: "PLAN_LIMIT_REACHED", Message: message, RuleID: ruleID})
 }
 
 func NewDownstreamUnavailableError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 503, CanonicalCode: "DEPENDENCY_UNAVAILABLE", Message: message, Retryable: true}
+	return stacked(&ApplicationError{StatusCode: 503, CanonicalCode: "DEPENDENCY_UNAVAILABLE", Message: message, Retryable: true})
 }
 
 func NewOverloadedError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 503, CanonicalCode: "OVERLOADED", Message: message, Retryable: true}
+	return stacked(&ApplicationError{StatusCode: 503, CanonicalCode: "OVERLOADED", Message: message, Retryable: true})
 }
 
 func NewDownstreamRateLimitedError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 429, CanonicalCode: "RATE_LIMITED", Message: message, Retryable: true}
+	return stacked(&ApplicationError{StatusCode: 429, CanonicalCode: "RATE_LIMITED", Message: message, Retryable: true})
 }
 
 func NewDeadlineExceededError(message string) *ApplicationError {
-	return &ApplicationError{StatusCode: 504, CanonicalCode: "DEADLINE_EXCEEDED", Message: message, Retryable: true}
+	return stacked(&ApplicationError{StatusCode: 504, CanonicalCode: "DEADLINE_EXCEEDED", Message: message, Retryable: true})
 }
 
 func NewInternalError(message string, cause ...error) *ApplicationError {
@@ -317,7 +329,7 @@ func NewInternalError(message string, cause ...error) *ApplicationError {
 	if len(cause) > 0 && cause[0] != nil {
 		errMsg = message + ": " + cause[0].Error()
 	}
-	return &ApplicationError{StatusCode: 500, CanonicalCode: "INTERNAL_ERROR", Message: errMsg}
+	return stacked(&ApplicationError{StatusCode: 500, CanonicalCode: "INTERNAL_ERROR", Message: errMsg})
 }
 
 func IsValidationError(err error) bool {

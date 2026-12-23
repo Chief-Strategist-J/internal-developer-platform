@@ -25,12 +25,11 @@ import (
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/trace"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -51,69 +50,66 @@ func NewPostgresWorkloadRepositoryAdapter(db *sql.DB) *PostgresWorkloadRepositor
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) Save(ctx context.Context, record contracts.WorkloadProvisionRecord) error {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.save", "INSERT", record.TenantID, record.ID)
-	defer span.End()
+	return instrument.ClientSpan(ctx, contracts.SpanDBWorkloadInsert, func(ctx context.Context) error {
+		return a.save(ctx, record)
+	}, workloadDBAttrs(contracts.DBOpInsert, record.TenantID, record.ID)...)
+}
 
+func (a *PostgresWorkloadRepositoryAdapter) save(ctx context.Context, record contracts.WorkloadProvisionRecord) error {
 	if record.TenantID == "" || record.ID == "" {
-		err := errors.NewValidationError("tenantId and id are required")
-		observability.RecordError(span, err)
-		return err
+		return errors.NewValidationError("tenantId and id are required")
 	}
 
 	args := resolveRecordFields(record)
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, record.TenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return err
+		return instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, queries.FLOW_INSERT_WORKLOAD_PROVISION, args...); err != nil {
-		conflictErr := errors.NewConflictError(err.Error())
-		observability.RecordError(span, conflictErr)
-		return conflictErr
+		return errors.NewConflictError(err.Error())
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) GetByID(ctx context.Context, tenantID string, id string) (*contracts.WorkloadProvisionRecord, error) {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.get_by_id", "SELECT", tenantID, id)
-	defer span.End()
+	return instrument.ClientSpanResult(ctx, contracts.SpanDBWorkloadSelect, func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
+		return a.getByID(ctx, tenantID, id)
+	}, workloadDBAttrs(contracts.DBOpSelect, tenantID, id)...)
+}
+
+func (a *PostgresWorkloadRepositoryAdapter) getByID(ctx context.Context, tenantID string, id string) (*contracts.WorkloadProvisionRecord, error) {
 	if tenantID == "" || id == "" {
-		err := errors.NewValidationError("tenantId and id are required")
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, errors.NewValidationError("tenantId and id are required")
 	}
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, tenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	rec, err := scanWorkloadRecord(tx.QueryRowContext(ctx, queries.FLOW_SELECT_WORKLOAD_BY_ID, tenantID, id))
 	if err == sql.ErrNoRows {
-		notFoundErr := errors.NewNotFoundError("workload provision record not found")
-		observability.RecordError(span, notFoundErr)
-		return nil, notFoundErr
+		return nil, errors.NewNotFoundError("workload provision record not found")
 	}
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
-	return rec, tx.Commit()
+	return rec, instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) GetByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.WorkloadProvisionRecord, error) {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.get_by_idempotency", "SELECT", tenantID, "")
-	defer span.End()
+	return instrument.ClientSpanResult(ctx, contracts.SpanDBWorkloadSelect, func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
+		return a.getByIdempotencyKey(ctx, tenantID, key)
+	}, workloadDBAttrs(contracts.DBOpSelect, tenantID, "")...)
+}
+
+func (a *PostgresWorkloadRepositoryAdapter) getByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.WorkloadProvisionRecord, error) {
 	if tenantID == "" || key == "" {
-		err := errors.NewValidationError("tenantId and key are required")
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, errors.NewValidationError("tenantId and key are required")
 	}
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, tenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	rec, err := scanWorkloadRecord(tx.QueryRowContext(ctx, queries.FLOW_SELECT_WORKLOAD_BY_IDEMPOTENCY, tenantID, key))
@@ -121,65 +117,64 @@ func (a *PostgresWorkloadRepositoryAdapter) GetByIdempotencyKey(ctx context.Cont
 		return nil, nil
 	}
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
-	return rec, tx.Commit()
+	return rec, instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) List(ctx context.Context, filter contracts.FilterCriteria) ([]contracts.WorkloadProvisionRecord, error) {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.list", "SELECT", filter.TenantID, "")
-	defer span.End()
+	return instrument.ClientSpanResult(ctx, contracts.SpanDBWorkloadSelect, func(ctx context.Context) ([]contracts.WorkloadProvisionRecord, error) {
+		return a.list(ctx, filter)
+	}, workloadDBAttrs(contracts.DBOpSelect, filter.TenantID, "")...)
+}
+
+func (a *PostgresWorkloadRepositoryAdapter) list(ctx context.Context, filter contracts.FilterCriteria) ([]contracts.WorkloadProvisionRecord, error) {
 	if filter.TenantID == "" {
-		err := errors.NewValidationError("tenantId is required")
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, errors.NewValidationError("tenantId is required")
 	}
 	limit, offset := sanitizePagination(filter.Limit, filter.Offset)
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, filter.TenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_WORKLOAD_PROVISIONS, filter.TenantID, limit, offset)
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
 	defer rows.Close()
 	out, scanErr := scanWorkloadRows(rows)
 	if scanErr != nil {
-		return nil, scanErr
+		return nil, instrument.FromExternal(scanErr)
 	}
-	return out, tx.Commit()
+	return out, instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) Update(ctx context.Context, record contracts.WorkloadProvisionRecord) error {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.update", "UPDATE", record.TenantID, record.ID)
-	defer span.End()
+	return instrument.ClientSpan(ctx, contracts.SpanDBWorkloadUpdate, func(ctx context.Context) error {
+		return a.update(ctx, record)
+	}, workloadDBAttrs(contracts.DBOpUpdate, record.TenantID, record.ID)...)
+}
+
+func (a *PostgresWorkloadRepositoryAdapter) update(ctx context.Context, record contracts.WorkloadProvisionRecord) error {
 	if record.TenantID == "" || record.ID == "" {
-		err := errors.NewValidationError("tenantId and id are required")
-		observability.RecordError(span, err)
-		return err
+		return errors.NewValidationError("tenantId and id are required")
 	}
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, record.TenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return err
+		return instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	res, err := tx.ExecContext(ctx, queries.FLOW_UPDATE_WORKLOAD_PROVISION,
 		string(record.Status), record.UpdatedAt, record.TenantID, record.ID, record.Version,
 	)
 	if err != nil {
-		observability.RecordError(span, err)
+		return instrument.FromExternal(err)
+	}
+	if err := verifyRowsAffected(res); err != nil {
 		return err
 	}
-	if err := verifyRowsAffected(res, span); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func scanWorkloadRecord(s rowScanner) (*contracts.WorkloadProvisionRecord, error) {
@@ -244,14 +239,13 @@ func scanWorkloadRows(rows *sql.Rows) ([]contracts.WorkloadProvisionRecord, erro
 	return records, rows.Err()
 }
 
-func startWorkloadSpan(ctx context.Context, name, op, tenantID, workloadID string) (context.Context, trace.Span) {
-	tracer := observability.GetTracer()
-	return tracer.StartSpan(ctx, name,
-		attribute.String("db.system", "postgresql"),
-		attribute.String("db.operation", op),
-		attribute.String("tenant.id", tenantID),
-		attribute.String("workload.id", workloadID),
-	)
+func workloadDBAttrs(op, tenantID, workloadID string) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String(contracts.AttrDBSystem, contracts.DBSystemPostgres),
+		attribute.String(contracts.AttrDBOperation, op),
+		attribute.String(contracts.AttrDBTenantID, tenantID),
+		attribute.String(contracts.AttrDBWorkloadID, workloadID),
+	}
 }
 
 func resolveStrategy(strategy contracts.DeploymentStrategy) string {
@@ -304,75 +298,80 @@ func sanitizePagination(limit, offset int) (int, int) {
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) RecordTimelineEvent(ctx context.Context, event contracts.IncidentTimelineEvent) error {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.record_timeline", "INSERT", event.TenantID, event.WorkloadID)
-	defer span.End()
-	metaJSON, _ := json.Marshal(event.Metadata)
+	return instrument.ClientSpan(ctx, contracts.SpanDBTimelineInsert, func(ctx context.Context) error {
+		return a.recordTimelineEvent(ctx, event)
+	}, workloadDBAttrs(contracts.DBOpInsert, event.TenantID, event.WorkloadID)...)
+}
+
+func (a *PostgresWorkloadRepositoryAdapter) recordTimelineEvent(ctx context.Context, event contracts.IncidentTimelineEvent) error {
+	metaJSON, err := json.Marshal(event.Metadata)
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
 	createdAt := event.CreatedAt
 	if createdAt.IsZero() {
 		createdAt = time.Now()
 	}
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, event.TenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return err
+		return instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	_, err = tx.ExecContext(ctx, queries.FLOW_INSERT_INCIDENT_TIMELINE_EVENT, event.ID, event.TenantID, event.WorkloadID, event.EventType, event.Description, event.Actor, string(metaJSON), createdAt)
 	if err != nil {
-		observability.RecordError(span, err)
-		return err
+		return instrument.FromExternal(err)
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) ListTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
-	ctx, span := startWorkloadSpan(ctx, "postgres.workload.list_timeline", "SELECT", tenantID, workloadID)
-	defer span.End()
+	return instrument.ClientSpanResult(ctx, contracts.SpanDBTimelineSelect, func(ctx context.Context) ([]contracts.IncidentTimelineEvent, error) {
+		return a.listTimelineEvents(ctx, tenantID, workloadID, limit, offset)
+	}, workloadDBAttrs(contracts.DBOpSelect, tenantID, workloadID)...)
+}
+
+func (a *PostgresWorkloadRepositoryAdapter) listTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
 	limit, offset = sanitizePagination(limit, offset)
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, tenantID)
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_INCIDENT_TIMELINE_EVENTS, tenantID, workloadID, limit, offset)
 	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
+		return nil, instrument.FromExternal(err)
 	}
 	defer rows.Close()
-	events, scanErr := scanTimelineRows(ctx, rows, span)
+	events, scanErr := scanTimelineRows(rows)
 	if scanErr != nil {
-		return nil, scanErr
+		return nil, instrument.FromExternal(scanErr)
 	}
-	return events, tx.Commit()
+	return events, instrument.FromExternal(tx.Commit())
 }
 
-func scanTimelineRows(ctx context.Context, rows *sql.Rows, span trace.Span) ([]contracts.IncidentTimelineEvent, error) {
+func scanTimelineRows(rows *sql.Rows) ([]contracts.IncidentTimelineEvent, error) {
 	events := []contracts.IncidentTimelineEvent{}
 	for rows.Next() {
 		var ev contracts.IncidentTimelineEvent
 		var metaJSON string
 		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.WorkloadID, &ev.EventType, &ev.Description, &ev.Actor, &metaJSON, &ev.CreatedAt); err != nil {
-			observability.RecordError(span, err)
 			return nil, err
 		}
-		_ = json.Unmarshal([]byte(metaJSON), &ev.Metadata)
+		if err := json.Unmarshal([]byte(metaJSON), &ev.Metadata); err != nil {
+			return nil, err
+		}
 		events = append(events, ev)
 	}
 	return events, rows.Err()
 }
 
-func verifyRowsAffected(res sql.Result, span trace.Span) error {
+func verifyRowsAffected(res sql.Result) error {
 	rowsAffected, err := res.RowsAffected()
 	if err != nil {
-		observability.RecordError(span, err)
-		return err
+		return instrument.FromExternal(err)
 	}
 	if rowsAffected == 0 {
-		conflictErr := errors.NewConflictError("optimistic lock failed: version mismatch or record not found")
-		observability.RecordError(span, conflictErr)
-		return conflictErr
+		return errors.NewConflictError("optimistic lock failed: version mismatch or record not found")
 	}
 	return nil
 }

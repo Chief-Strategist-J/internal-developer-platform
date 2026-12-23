@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	stderrors "errors"
 	"strings"
 	"time"
 
@@ -168,7 +169,7 @@ func (s *ImageSecurityService) checkDigestQuarantined(ctx context.Context, tenan
 	q, qReason, qErr := s.quarantines.IsDigestQuarantined(ctx, tenantID, digest)
 	if qErr != nil {
 		instrument.Log(ctx, observability.LogLevelError, quarantineCheckFailedReason, observability.String("error", qErr.Error()))
-		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: quarantineCheckFailedReason}, true, errors.NewDownstreamUnavailableError(quarantineCheckFailedReason)
+		return contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: quarantineCheckFailedReason}, true, contracts.WithCause(errors.NewDownstreamUnavailableError(quarantineCheckFailedReason), qErr)
 	}
 	if q {
 		observability.IncImageSecurityQuarantined()
@@ -201,6 +202,8 @@ func (s *ImageSecurityService) scanCommandIfEmpty(ctx context.Context, cmd contr
 	if cmd.SBOM == nil {
 		if sbom, sbomErr := s.scanner.GetSBOMAttestation(ctx, cmd.ImageDigest); sbomErr == nil {
 			cmd.SBOM = sbom
+		} else {
+			RecordRecovered(ctx, "get_sbom", sbomErr)
 		}
 	}
 	return cmd, nil
@@ -216,6 +219,7 @@ func (s *ImageSecurityService) verifyAttestationForCommand(ctx context.Context, 
 	}
 	reason := "attestation verification failed (fail-closed)"
 	if attErr != nil {
+		RecordRecovered(ctx, "verify_attestation", attErr)
 		reason = "attestation verifier unavailable (fail-closed): " + attErr.Error()
 	} else if attRes.Reason != "" {
 		reason = "attestation verification failed: " + attRes.Reason
@@ -226,14 +230,20 @@ func (s *ImageSecurityService) verifyAttestationForCommand(ctx context.Context, 
 func (s *ImageSecurityService) applyWaiversAndVEX(ctx context.Context, cmd contracts.ImageScanCommand) contracts.ImageScanCommand {
 	if s.waivers != nil && cmd.ActiveWaiver == nil {
 		for _, v := range cmd.Vulnerabilities {
-			if w, wErr := s.waivers.GetActiveWaiver(ctx, cmd.TenantID, cmd.ImageDigest, v.CVEID); wErr == nil && w != nil {
+			w, wErr := s.waivers.GetActiveWaiver(ctx, cmd.TenantID, cmd.ImageDigest, v.CVEID)
+			if wErr != nil {
+				RecordRecovered(ctx, "get_waiver", wErr)
+			} else if w != nil {
 				cmd.ActiveWaiver = w
 				break
 			}
 		}
 	}
 	if s.vex != nil && len(cmd.VEXStatements) == 0 {
-		if vexList, vexErr := s.vex.ListActiveVEXByDigest(ctx, cmd.TenantID, cmd.ImageDigest); vexErr == nil && len(vexList) > 0 {
+		vexList, vexErr := s.vex.ListActiveVEXByDigest(ctx, cmd.TenantID, cmd.ImageDigest)
+		if vexErr != nil {
+			RecordRecovered(ctx, "list_vex", vexErr)
+		} else if len(vexList) > 0 {
 			cmd.VEXStatements = vexList
 		}
 	}
@@ -258,7 +268,7 @@ func (s *ImageSecurityService) evaluateAndPersistVerdict(ctx context.Context, cm
 		if err := s.scans.SaveScanRecord(ctx, storedScanFromVerdict(cmd, verdict)); err != nil {
 			instrument.Log(ctx, observability.LogLevelError, scanRecordFailedReason, observability.String("error", err.Error()))
 			verdict.Admitted, verdict.ScanStatus, verdict.BlockReason = false, contracts.ScanStatusBlocked, scanRecordFailedReason
-			return verdict, errors.NewDownstreamUnavailableError(scanRecordFailedReason)
+			return verdict, contracts.WithCause(errors.NewDownstreamUnavailableError(scanRecordFailedReason), err)
 		}
 	}
 	return verdict, nil
@@ -285,6 +295,7 @@ func recordOpenVulnMetrics(v contracts.ImageAdmissionVerdict) {
 func emitScanTransitionEvents(ctx context.Context, admitted bool) {
 	toState, err := machines.TransitionScanState(contracts.ScanStatusPending, machines.EventStartScan)
 	if err != nil {
+		RecordRecovered(ctx, "state_transition", err)
 		return
 	}
 	instrument.AddEvent(ctx, "state.transition", attribute.String("from", string(contracts.ScanStatusPending)), attribute.String("to", string(toState)), attribute.String("event", string(machines.EventStartScan)))
@@ -292,7 +303,11 @@ func emitScanTransitionEvents(ctx context.Context, admitted bool) {
 	if admitted {
 		ev = machines.EventScanPass
 	}
-	finalState, _ := machines.TransitionScanState(contracts.ScanStatusScanning, ev)
+	finalState, err := machines.TransitionScanState(contracts.ScanStatusScanning, ev)
+	if err != nil {
+		RecordRecovered(ctx, "state_transition", err)
+		return
+	}
 	instrument.AddEvent(ctx, "state.transition", attribute.String("from", string(contracts.ScanStatusScanning)), attribute.String("to", string(finalState)), attribute.String("event", string(ev)))
 }
 
@@ -304,6 +319,15 @@ func storedScanFromVerdict(cmd contracts.ImageScanCommand, v contracts.ImageAdmi
 		Prio0Count: v.Prio0Count, Prio1Count: v.Prio1Count, Prio2Count: v.Prio2Count, PrioUCount: v.PrioUCount,
 		SecretsCount: v.SecretsCount, HasValidSBOM: v.HasValidSBOM, WaiverApplied: v.WaiverApplied, CreatedAt: time.Now().UTC(),
 	}
+}
+
+func RecordRecovered(ctx context.Context, step string, err error) {
+	attrs := []attribute.KeyValue{attribute.String("step", step)}
+	var origin interface{ OriginSpanID() string }
+	if stderrors.As(err, &origin) {
+		attrs = append(attrs, attribute.String("app.error.origin_span_id", origin.OriginSpanID()))
+	}
+	instrument.AddEvent(ctx, "error.recovered", attrs...)
 }
 
 func validateWithSpan(ctx context.Context, cmd contracts.ImageScanCommand) error {
@@ -494,9 +518,12 @@ func (s *ImageSecurityService) rescanExpiredEntries(ctx context.Context, entries
 	rescanned := 0
 	for _, entry := range entries {
 		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
-			_, _ = s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
+			if _, err := s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
 				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName, TenantID: entry.TenantID, Namespace: entry.Namespace,
-			})
+			}); err != nil {
+				RecordRecovered(ctx, "rescan", err)
+				instrument.Log(ctx, observability.LogLevelWarn, "image rescan failed", observability.String("error", err.Error()))
+			}
 			rescanned++
 		}
 	}

@@ -14,7 +14,9 @@ import (
 	"database/sql"
 	"strings"
 
+	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const (
@@ -25,11 +27,13 @@ const (
 func beginSSPFeatureTx(ctx context.Context, conn *sql.DB, tenantID string) (*sql.Tx, error) {
 	trimmed := strings.TrimSpace(tenantID)
 	if trimmed != "" {
-		return db.BeginFeatureTx(ctx, conn, db.FeatureTxScope{Schema: sspDBSchema, Role: sspDBRole, TenantID: trimmed})
+		tx, err := db.BeginFeatureTx(ctx, conn, db.FeatureTxScope{Schema: sspDBSchema, Role: sspDBRole, TenantID: trimmed})
+		return tx, contracts.WithCause(err, instrument.FromExternal(err))
 	}
 	sc, err := db.ScopeFromContext(ctx)
 	if err != nil {
-		return nil, err
+		return nil, contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	return db.BeginFeatureTx(ctx, conn, db.FeatureTxScope{Schema: sspDBSchema, Role: sspDBRole, TenantID: sc.TenantID, Platform: sc.Platform})
+	tx, err := db.BeginFeatureTx(ctx, conn, db.FeatureTxScope{Schema: sspDBSchema, Role: sspDBRole, TenantID: sc.TenantID, Platform: sc.Platform})
+	return tx, contracts.WithCause(err, instrument.FromExternal(err))
 }

@@ -11,7 +11,6 @@ package adapters
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"time"
 
@@ -22,7 +21,7 @@ import (
 )
 
 func (a *PostgresRepositoryAdapter) CreateWorkspace(ctx context.Context, ws contracts.TerraformWorkspace, evt ports.ProgramOutboxEvent) (contracts.TerraformWorkspace, error) {
-	err := a.inTx(ctx, ws.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertTerraformWorkspaces, ws.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertTFWorkspaceSQL,
 			ws.TenantID, ws.WorkspaceID, ws.ProjectID, ws.EnvironmentID, ws.Name,
 			ws.TemplateID, ws.TemplateVersion, ws.RepositoryID, ws.Ref, ws.WorkingDir,
@@ -38,7 +37,7 @@ func (a *PostgresRepositoryAdapter) CreateWorkspace(ctx context.Context, ws cont
 
 func (a *PostgresRepositoryAdapter) GetWorkspace(ctx context.Context, tenantID, wsID string) (contracts.TerraformWorkspace, error) {
 	var out contracts.TerraformWorkspace
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformWorkspaces, tenantID, func(tx *sql.Tx) error {
 		ws, sErr := scanWSRow(tx.QueryRowContext(ctx, queries.SelectTFWorkspaceSQL, tenantID, wsID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("terraform workspace not found")
@@ -51,7 +50,7 @@ func (a *PostgresRepositoryAdapter) GetWorkspace(ctx context.Context, tenantID, 
 
 func (a *PostgresRepositoryAdapter) ListWorkspaces(ctx context.Context, tenantID string, f contracts.WorkspaceListFilter) ([]contracts.TerraformWorkspace, error) {
 	items := []contracts.TerraformWorkspace{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformWorkspaces, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListTFWorkspacesSQL, tenantID, f.ProjectID, f.EnvironmentID, f.LastID, f.Limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -70,7 +69,7 @@ func (a *PostgresRepositoryAdapter) ListWorkspaces(ctx context.Context, tenantID
 }
 
 func (a *PostgresRepositoryAdapter) UpdateWorkspace(ctx context.Context, ws contracts.TerraformWorkspace, expectedVer int64, evt ports.ProgramOutboxEvent) (contracts.TerraformWorkspace, error) {
-	err := a.inTx(ctx, ws.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpdateTerraformWorkspaces, ws.TenantID, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, queries.UpdateTFWorkspaceSQL,
 			ws.TenantID, ws.WorkspaceID, expectedVer, ws.TemplateVersion, ws.RepositoryID, ws.Ref, ws.WorkingDir,
 			ws.Status, ws.ActiveRunID, ws.ConfigurationVersionID, ws.CurrentPlanID, ws.ReconcileRequired,
@@ -88,7 +87,7 @@ func (a *PostgresRepositoryAdapter) UpdateWorkspace(ctx context.Context, ws cont
 
 func (a *PostgresRepositoryAdapter) ListWorkspaceVariables(ctx context.Context, tenantID, wsID string) ([]contracts.WorkspaceVariable, error) {
 	vars := []contracts.WorkspaceVariable{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectWorkspaceVariables, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.SelectWorkspaceVarsSQL, tenantID, wsID)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -112,7 +111,7 @@ func (a *PostgresRepositoryAdapter) ListWorkspaceVariables(ctx context.Context, 
 }
 
 func (a *PostgresRepositoryAdapter) PutWorkspaceVariables(ctx context.Context, tenantID, wsID string, vars []contracts.WorkspaceVariable, evt ports.ProgramOutboxEvent) ([]contracts.WorkspaceVariable, error) {
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpsertWorkspaceVariables, tenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.DeleteWorkspaceVarsSQL, tenantID, wsID); err != nil {
 			return mapProgSQLError(err)
 		}
@@ -132,12 +131,16 @@ func (a *PostgresRepositoryAdapter) PutWorkspaceVariables(ctx context.Context, t
 }
 
 func (a *PostgresRepositoryAdapter) DeleteWorkspaceVariable(ctx context.Context, tenantID, wsID, key string, evt ports.ProgramOutboxEvent) error {
-	return a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	return a.inTx(ctx, contracts.SpanDBDeleteWorkspaceVariables, tenantID, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, queries.DeleteSingleWorkspaceVarSQL, tenantID, wsID, key)
 		if err != nil {
 			return mapProgSQLError(err)
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return mapProgSQLError(err)
+		}
+		if n == 0 {
 			return sharederrors.NewNotFoundError("workspace variable not found")
 		}
 		return nil
@@ -145,7 +148,7 @@ func (a *PostgresRepositoryAdapter) DeleteWorkspaceVariable(ctx context.Context,
 }
 
 func (a *PostgresRepositoryAdapter) CreatePlan(ctx context.Context, p contracts.TerraformPlan, changes []contracts.TerraformPlanChange, evt ports.ProgramOutboxEvent) (contracts.TerraformPlan, error) {
-	err := a.inTx(ctx, p.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertTerraformPlans, p.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertTFPlanSQL,
 			p.TenantID, p.PlanID, p.RunID, p.WorkspaceID, p.ProjectID, p.Kind, p.Operation, p.Status,
 			progMarshal(p.Summary, "{}"), progMarshal(changes, "[]"), p.ApprovalRequired,
@@ -160,7 +163,7 @@ func (a *PostgresRepositoryAdapter) CreatePlan(ctx context.Context, p contracts.
 
 func (a *PostgresRepositoryAdapter) GetPlan(ctx context.Context, tenantID, planID string) (contracts.TerraformPlan, error) {
 	var out contracts.TerraformPlan
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformPlans, tenantID, func(tx *sql.Tx) error {
 		p, _, sErr := scanPlanRowWithChanges(tx.QueryRowContext(ctx, queries.SelectTFPlanSQL, tenantID, planID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("terraform plan not found")
@@ -173,7 +176,7 @@ func (a *PostgresRepositoryAdapter) GetPlan(ctx context.Context, tenantID, planI
 
 func (a *PostgresRepositoryAdapter) ListPlanChanges(ctx context.Context, tenantID, planID string) ([]contracts.TerraformPlanChange, error) {
 	var out []contracts.TerraformPlanChange
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformPlans, tenantID, func(tx *sql.Tx) error {
 		_, ch, sErr := scanPlanRowWithChanges(tx.QueryRowContext(ctx, queries.SelectTFPlanSQL, tenantID, planID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("terraform plan not found")
@@ -185,7 +188,7 @@ func (a *PostgresRepositoryAdapter) ListPlanChanges(ctx context.Context, tenantI
 }
 
 func (a *PostgresRepositoryAdapter) UpdatePlan(ctx context.Context, p contracts.TerraformPlan, expectedVer int64, evt ports.ProgramOutboxEvent) (contracts.TerraformPlan, error) {
-	err := a.inTx(ctx, p.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpdateTerraformPlans, p.TenantID, func(tx *sql.Tx) error {
 		err := tx.QueryRowContext(ctx, queries.UpdateTFPlanSQL,
 			p.TenantID, p.PlanID, expectedVer, p.Status, progMarshal(p.Approval, "{}"),
 			progMarshal(p.PolicyCheck, "{}"), p.AppliedRunID, p.UpdatedAt).Scan(&p.Version)
@@ -201,7 +204,7 @@ func (a *PostgresRepositoryAdapter) UpdatePlan(ctx context.Context, p contracts.
 }
 
 func (a *PostgresRepositoryAdapter) CreateProgramRun(ctx context.Context, r contracts.TerraformProgramRun, evt ports.ProgramOutboxEvent) (contracts.TerraformProgramRun, error) {
-	err := a.inTx(ctx, r.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertTerraformProgramRuns, r.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertProgRunSQL,
 			r.TenantID, r.RunID, r.WorkspaceID, r.ProjectID, r.Type, r.Status, r.PlanID,
 			r.ConfigurationVersionID, r.Trigger, r.InitiatedBy, r.Attempt, r.RetryOfRunID, r.QueuedAt, r.Version); err != nil {
@@ -214,7 +217,7 @@ func (a *PostgresRepositoryAdapter) CreateProgramRun(ctx context.Context, r cont
 
 func (a *PostgresRepositoryAdapter) GetProgramRun(ctx context.Context, tenantID, runID string) (contracts.TerraformProgramRun, error) {
 	var out contracts.TerraformProgramRun
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformProgramRuns, tenantID, func(tx *sql.Tx) error {
 		r, sErr := scanProgRunRow(tx.QueryRowContext(ctx, queries.SelectProgRunSQL, tenantID, runID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("terraform run not found")
@@ -227,7 +230,7 @@ func (a *PostgresRepositoryAdapter) GetProgramRun(ctx context.Context, tenantID,
 
 func (a *PostgresRepositoryAdapter) ListProjectRuns(ctx context.Context, tenantID, projID string) ([]contracts.TerraformProgramRun, error) {
 	items := []contracts.TerraformProgramRun{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTerraformProgramRuns, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListProjectRunsSQL, tenantID, projID)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -246,7 +249,7 @@ func (a *PostgresRepositoryAdapter) ListProjectRuns(ctx context.Context, tenantI
 }
 
 func (a *PostgresRepositoryAdapter) UpdateProgramRun(ctx context.Context, r contracts.TerraformProgramRun, evt ports.ProgramOutboxEvent) (contracts.TerraformProgramRun, error) {
-	err := a.inTx(ctx, r.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpdateTerraformProgramRuns, r.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.UpdateProgRunSQL, r.TenantID, r.RunID, r.Status, r.CancelRequestedAt, r.FinishedAt); err != nil {
 			return mapProgSQLError(err)
 		}
@@ -256,7 +259,7 @@ func (a *PostgresRepositoryAdapter) UpdateProgramRun(ctx context.Context, r cont
 }
 
 func (a *PostgresRepositoryAdapter) CreateDriftReport(ctx context.Context, rep contracts.DriftReportRecord, evt ports.ProgramOutboxEvent) (contracts.DriftReportRecord, error) {
-	err := a.inTx(ctx, rep.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertDriftReports, rep.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertDriftReportSQL,
 			rep.TenantID, rep.ReportID, rep.WorkspaceID, rep.ProjectID, rep.RunID, rep.Status,
 			rep.DetectedAt, rep.DriftedResourceCount, progMarshal(rep.Items, "[]"), rep.Version); err != nil {
@@ -269,7 +272,7 @@ func (a *PostgresRepositoryAdapter) CreateDriftReport(ctx context.Context, rep c
 
 func (a *PostgresRepositoryAdapter) GetDriftReport(ctx context.Context, tenantID, reportID string) (contracts.DriftReportRecord, error) {
 	var out contracts.DriftReportRecord
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectDriftReports, tenantID, func(tx *sql.Tx) error {
 		rep, sErr := scanDriftRow(tx.QueryRowContext(ctx, queries.SelectDriftReportSQL, tenantID, reportID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("drift report not found")
@@ -282,7 +285,7 @@ func (a *PostgresRepositoryAdapter) GetDriftReport(ctx context.Context, tenantID
 
 func (a *PostgresRepositoryAdapter) ListDriftReports(ctx context.Context, tenantID, wsID, lastID string, limit int) ([]contracts.DriftReportRecord, error) {
 	items := []contracts.DriftReportRecord{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectDriftReports, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListDriftReportsSQL, tenantID, wsID, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -301,7 +304,7 @@ func (a *PostgresRepositoryAdapter) ListDriftReports(ctx context.Context, tenant
 }
 
 func (a *PostgresRepositoryAdapter) CreateInfraTarget(ctx context.Context, tgt contracts.InfrastructureTarget, evt ports.ProgramOutboxEvent) (contracts.InfrastructureTarget, error) {
-	err := a.inTx(ctx, tgt.TenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBInsertInfrastructureTargets, tgt.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertInfraTargetSQL,
 			tgt.TenantID, tgt.TargetID, tgt.AppID, tgt.EnvironmentID, tgt.ProjectID, tgt.Provider,
 			tgt.TargetType, tgt.ResourceID, tgt.ClusterID, tgt.Namespace, tgt.IsDefault,
@@ -315,7 +318,7 @@ func (a *PostgresRepositoryAdapter) CreateInfraTarget(ctx context.Context, tgt c
 
 func (a *PostgresRepositoryAdapter) GetInfraTarget(ctx context.Context, tenantID, appID, targetID string) (contracts.InfrastructureTarget, error) {
 	var out contracts.InfrastructureTarget
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureTargets, tenantID, func(tx *sql.Tx) error {
 		tgt, sErr := scanTargetRow(tx.QueryRowContext(ctx, queries.SelectInfraTargetSQL, tenantID, appID, targetID))
 		if errors.Is(sErr, sql.ErrNoRows) {
 			return sharederrors.NewNotFoundError("infrastructure target not found")
@@ -328,7 +331,7 @@ func (a *PostgresRepositoryAdapter) GetInfraTarget(ctx context.Context, tenantID
 
 func (a *PostgresRepositoryAdapter) ListInfraTargets(ctx context.Context, tenantID, appID, lastID string, limit int) ([]contracts.InfrastructureTarget, error) {
 	items := []contracts.InfrastructureTarget{}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectInfrastructureTargets, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListInfraTargetsSQL, tenantID, appID, lastID, limit+1)
 		if err != nil {
 			return mapProgSQLError(err)
@@ -347,12 +350,16 @@ func (a *PostgresRepositoryAdapter) ListInfraTargets(ctx context.Context, tenant
 }
 
 func (a *PostgresRepositoryAdapter) DeleteInfraTarget(ctx context.Context, in ports.DeleteInfraTargetInput) error {
-	return a.inTx(ctx, in.TenantID, func(tx *sql.Tx) error {
+	return a.inTx(ctx, contracts.SpanDBDeleteInfrastructureTargets, in.TenantID, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, queries.DeleteInfraTargetSQL, in.TenantID, in.AppID, in.TargetID, in.ExpectedVer)
 		if err != nil {
 			return mapProgSQLError(err)
 		}
-		if n, _ := res.RowsAffected(); n == 0 {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return mapProgSQLError(err)
+		}
+		if n == 0 {
 			return sharederrors.NewPreconditionFailedError("If-Match version mismatch")
 		}
 		return nil
@@ -372,9 +379,13 @@ func scanWSRow(row progScanner) (contracts.TerraformWorkspace, error) {
 	); err != nil {
 		return ws, err
 	}
-	_ = json.Unmarshal(ddRaw, &ws.DriftDetection)
+	if err := decodeColumn(ddRaw, &ws.DriftDetection); err != nil {
+		return ws, err
+	}
 	ws.Labels = []string{}
-	_ = json.Unmarshal(lblRaw, &ws.Labels)
+	if err := decodeColumn(lblRaw, &ws.Labels); err != nil {
+		return ws, err
+	}
 	if arch.Valid {
 		t := arch.Time.UTC()
 		ws.ArchivedAt = &t
@@ -392,15 +403,27 @@ func scanPlanRowWithChanges(row progScanner) (contracts.TerraformPlan, []contrac
 	); err != nil {
 		return p, nil, err
 	}
-	_ = json.Unmarshal(sumRaw, &p.Summary)
-	_ = json.Unmarshal(appRaw, &p.Approval)
-	_ = json.Unmarshal(polRaw, &p.PolicyCheck)
-	_ = json.Unmarshal(bindRaw, &p.Bindings)
+	if err := decodeColumn(sumRaw, &p.Summary); err != nil {
+		return p, nil, err
+	}
+	if err := decodeColumn(appRaw, &p.Approval); err != nil {
+		return p, nil, err
+	}
+	if err := decodeColumn(polRaw, &p.PolicyCheck); err != nil {
+		return p, nil, err
+	}
+	if err := decodeColumn(bindRaw, &p.Bindings); err != nil {
+		return p, nil, err
+	}
 	if len(costRaw) > 2 && string(costRaw) != "null" {
-		_ = json.Unmarshal(costRaw, &p.CostEstimate)
+		if err := decodeColumn(costRaw, &p.CostEstimate); err != nil {
+			return p, nil, err
+		}
 	}
 	var ch []contracts.TerraformPlanChange
-	_ = json.Unmarshal(chRaw, &ch)
+	if err := decodeColumn(chRaw, &ch); err != nil {
+		return p, nil, err
+	}
 	return p, ch, nil
 }
 
@@ -446,7 +469,9 @@ func scanDriftRow(row progScanner) (contracts.DriftReportRecord, error) {
 		return rep, err
 	}
 	rep.Items = []any{}
-	_ = json.Unmarshal(itemsRaw, &rep.Items)
+	if err := decodeColumn(itemsRaw, &rep.Items); err != nil {
+		return rep, err
+	}
 	assignNullableTime(&rep.ReconciledAt, recAt)
 	return rep, nil
 }

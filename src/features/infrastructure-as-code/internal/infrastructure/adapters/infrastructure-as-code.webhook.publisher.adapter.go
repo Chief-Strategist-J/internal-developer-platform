@@ -66,7 +66,7 @@ func (a *WebhookPublisherAdapter) send(ctx context.Context, ev contracts.OutboxE
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return unavailable("event gateway unreachable", err)
+		return unavailable("event gateway unreachable", instrument.FromExternal(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {

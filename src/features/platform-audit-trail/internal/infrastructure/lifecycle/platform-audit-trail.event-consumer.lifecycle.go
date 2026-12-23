@@ -62,8 +62,8 @@ func (l *EventConsumerLifecycle) Stop(ctx context.Context) error {
 
 func (l *EventConsumerLifecycle) run(ctx context.Context) {
 	defer close(l.done)
-	for {
-		stop, err := l.subscribe(ctx)
+	for attempt := 1; ; attempt++ {
+		stop, err := l.subscribe(ctx, attempt)
 		if err == nil {
 			l.ready.Store(true)
 			<-ctx.Done()
@@ -78,12 +78,13 @@ func (l *EventConsumerLifecycle) run(ctx context.Context) {
 	}
 }
 
-func (l *EventConsumerLifecycle) subscribe(ctx context.Context) (stop func(), err error) {
+func (l *EventConsumerLifecycle) subscribe(ctx context.Context, attempt int) (stop func(), err error) {
 	err = instrument.LinkedRootSpan(ctx, contracts.SpanConsumerRun, nil, func(spanCtx context.Context) (subErr error) {
-		if stop, subErr = l.source.Subscribe(ctx, l.handle); subErr != nil {
+		stop, subErr = l.source.Subscribe(ctx, l.handle)
+		if subErr = instrument.FromExternal(subErr); subErr != nil {
 			instrument.Log(spanCtx, observability.LogLevelError, "audit event subscription failed", observability.String("error", subErr.Error()))
 		}
 		return subErr
-	}, attribute.String(contracts.AttrFeature, contracts.FeatureName), attribute.String(contracts.AttrRole, contracts.RoleLifecycle))
+	}, attribute.String(contracts.AttrFeature, contracts.FeatureName), attribute.String(contracts.AttrRole, contracts.RoleLifecycle), attribute.Int(contracts.AttrAttempt, attempt))
 	return stop, err
 }

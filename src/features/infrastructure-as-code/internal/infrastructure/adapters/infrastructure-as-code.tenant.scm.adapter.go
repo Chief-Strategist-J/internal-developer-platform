@@ -17,6 +17,7 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type TenantSCMAdapter struct {
@@ -44,7 +45,9 @@ func (a *TenantSCMAdapter) provider(t contracts.SCMTarget) ports.SCMPort {
 }
 
 func (a *TenantSCMAdapter) CommitConfig(ctx context.Context, run contracts.Run, config, key string) (string, error) {
-	targets, err := a.targets.Targets(ctx, run.TenantID)
+	targets, err := instrument.ClientSpanResult(ctx, contracts.SpanSCMTargets, func(ctx context.Context) ([]contracts.SCMTarget, error) {
+		return a.targets.Targets(ctx, run.TenantID)
+	})
 	if err != nil {
 		return "", err
 	}

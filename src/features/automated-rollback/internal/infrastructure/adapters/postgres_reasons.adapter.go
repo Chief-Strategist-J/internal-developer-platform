@@ -9,8 +9,6 @@ package adapters
 import (
 	"context"
 
-	"go.opentelemetry.io/otel/attribute"
-
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -40,8 +38,8 @@ func (a *PostgresRepositoryAdapter) ListReasons(ctx context.Context, tenantID st
 			if rErr := rows.Err(); rErr != nil {
 				return mapPGError(rErr)
 			}
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
+			return mapPGError(tx.Commit())
+		}, dbAttrs("SELECT", queries.QueryListRollbackReasons)...)
 	})
 	return out, err
 }
@@ -54,18 +52,21 @@ func (a *PostgresRepositoryAdapter) CreateReason(ctx context.Context, tenantID, 
 			return txErr
 		}
 		defer func() { _ = tx.Rollback() }()
+		if uErr := upsertTenantRef(ctx, tx, tenantID); uErr != nil {
+			return uErr
+		}
 		return instrument.ClientSpan(ctx, "db.insert automated_rollback.rollback_tenant_reasons", func(dctx context.Context) error {
-			if _, uErr := tx.ExecContext(dctx, queries.QueryUpsertTenantRef, tenantID); uErr != nil {
-				return mapPGError(uErr)
-			}
 			res, eErr := tx.ExecContext(dctx, queries.QueryInsertTenantReason, tenantID, reason.Code, reason.Label, reason.Category, actorID)
 			if eErr != nil {
 				return mapPGError(eErr)
 			}
-			n, _ := res.RowsAffected()
+			n, nErr := affectedRows(res)
+			if nErr != nil {
+				return nErr
+			}
 			inserted = n > 0
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "INSERT"))
+			return mapPGError(tx.Commit())
+		}, dbAttrs("INSERT", queries.QueryInsertTenantReason)...)
 	})
 	return inserted, err
 }

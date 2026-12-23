@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/queries"
@@ -46,10 +47,10 @@ func NewPostgresRepositoryAdapter(pool *sql.DB) *PostgresRepositoryAdapter {
 	return &PostgresRepositoryAdapter{db: pool}
 }
 
-func (a *PostgresRepositoryAdapter) inTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	return instrument.ClientSpan(ctx, contracts.SpanDBTx, func(spanCtx context.Context) error {
+func (a *PostgresRepositoryAdapter) inTx(ctx context.Context, span, tenantID string, fn func(tx *sql.Tx) error) error {
+	return instrument.ClientSpan(ctx, span, func(spanCtx context.Context) error {
 		return a.inTxScoped(spanCtx, tenantID, fn)
-	}, repositoryTxAttrs()...)
+	}, repositoryTxAttrs(span)...)
 }
 
 func (a *PostgresRepositoryAdapter) inTxScoped(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
@@ -58,25 +59,25 @@ func (a *PostgresRepositoryAdapter) inTxScoped(ctx context.Context, tenantID str
 	}
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: pgSchema, Role: pgRole, TenantID: tenantID})
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	return finish(tx, fn(tx))
 }
 
-func (a *PostgresRepositoryAdapter) inPlatformTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	return instrument.ClientSpan(ctx, contracts.SpanDBTx, func(spanCtx context.Context) error {
+func (a *PostgresRepositoryAdapter) inPlatformTx(ctx context.Context, span string, fn func(tx *sql.Tx) error) error {
+	return instrument.ClientSpan(ctx, span, func(spanCtx context.Context) error {
 		return a.inPlatformTxScoped(spanCtx, fn)
-	}, repositoryTxAttrs()...)
+	}, repositoryTxAttrs(span)...)
 }
 
 func (a *PostgresRepositoryAdapter) inPlatformTxScoped(ctx context.Context, fn func(tx *sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: pgSchema, Role: pgRole})
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	if _, err = tx.ExecContext(ctx, queries.SetPlatformScopeSQL); err != nil {
 		_ = tx.Rollback()
-		return err
+		return instrument.FromExternal(err)
 	}
 	return finish(tx, fn(tx))
 }
@@ -84,18 +85,24 @@ func (a *PostgresRepositoryAdapter) inPlatformTxScoped(ctx context.Context, fn f
 func finish(tx *sql.Tx, err error) error {
 	if err != nil {
 		_ = tx.Rollback()
+		var pqErr *pq.Error
+		if errors.As(err, &pqErr) {
+			return instrument.FromExternal(err)
+		}
 		return err
 	}
-	return tx.Commit()
+	return instrument.FromExternal(tx.Commit())
 }
 
 func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.OutboxEvent) error {
-	trace, err := json.Marshal(stampTrace(ctx, ev.TraceContext))
-	if err != nil {
-		return err
-	}
-	_, err = tx.ExecContext(ctx, queries.InsertOutboxSQL, ev.TenantID, ev.ID, ev.AggregateID, ev.EventType, string(ev.Payload), ev.OccurredAt, string(trace))
-	return err
+	return instrument.SpanWithDepth(ctx, contracts.SpanOutboxAppend, instrument.D3, func(ctx context.Context) error {
+		trace, err := json.Marshal(stampTrace(ctx, ev.TraceContext))
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		_, err = tx.ExecContext(ctx, queries.InsertOutboxSQL, ev.TenantID, ev.ID, ev.AggregateID, ev.EventType, string(ev.Payload), ev.OccurredAt, string(trace))
+		return instrument.FromExternal(err)
+	}, attribute.String(contracts.AttrEventType, ev.EventType), attribute.String(contracts.AttrEventID, ev.ID))
 }
 
 func optionalOutbox(ctx context.Context, tx *sql.Tx, ev *contracts.OutboxEvent) error {
@@ -109,10 +116,19 @@ func fenced(res sql.Result, err error) error {
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
+	if n == 0 {
 		return contracts.ErrVersion
 	}
 	return nil
+}
+
+type runDoc struct {
+	contracts.Run
+	TraceContext map[string]string `json:"traceContext,omitempty"`
 }
 
 func decodeRun(row interface{ Scan(...any) error }) (contracts.Run, error) {
@@ -123,9 +139,12 @@ func decodeRun(row interface{ Scan(...any) error }) (contracts.Run, error) {
 	if err := row.Scan(&id, &requester, &idem, &hash, &doc, &version); err != nil {
 		return run, err
 	}
-	if err := json.Unmarshal(doc, &run); err != nil {
+	var stored runDoc
+	if err := json.Unmarshal(doc, &stored); err != nil {
 		return run, err
 	}
+	run = stored.Run
+	run.TraceContext = stored.TraceContext
 	run.ID, run.PublicID, run.RequesterID, run.IdempotencyKey, run.RequestHash, run.Version = id, id, requester, idem, hash, version
 	return run, nil
 }
@@ -140,13 +159,21 @@ func notFound(err error) error {
 func (a *PostgresRepositoryAdapter) CreateRun(ctx context.Context, run contracts.Run, ev contracts.OutboxEvent) (contracts.Run, bool, error) {
 	created := false
 	var out contracts.Run
-	err := a.inTx(ctx, run.TenantID, func(tx *sql.Tx) error {
-		doc, _ := json.Marshal(run)
+	err := a.inTx(ctx, contracts.SpanDBInsertRuns, run.TenantID, func(tx *sql.Tx) error {
+		run.TraceContext = stampTrace(ctx, run.TraceContext)
+		doc, err := json.Marshal(runDoc{Run: run, TraceContext: run.TraceContext})
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
 		res, err := tx.ExecContext(ctx, queries.InsertRunSQL, run.TenantID, run.PublicID, run.RequesterID, run.Cloud, run.StackKey, run.Status, run.IdempotencyKey, run.RequestHash, string(doc), run.CreatedAt)
 		if err != nil {
 			return err
 		}
-		if n, _ := res.RowsAffected(); n == 1 {
+		n, err := res.RowsAffected()
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		if n == 1 {
 			created = true
 			run.Version = 1
 			out = run
@@ -163,7 +190,7 @@ func (a *PostgresRepositoryAdapter) CreateRun(ctx context.Context, run contracts
 
 func (a *PostgresRepositoryAdapter) GetRun(ctx context.Context, tenantID, publicID string) (contracts.Run, error) {
 	var run contracts.Run
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectRuns, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		run, qErr = decodeRun(tx.QueryRowContext(ctx, queries.SelectRunSQL, tenantID, publicID))
 		return notFound(qErr)
@@ -177,7 +204,7 @@ func (a *PostgresRepositoryAdapter) ListRuns(ctx context.Context, tenantID strin
 	if limit <= 0 {
 		limit = pgFetchDefault
 	}
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectRuns, tenantID, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.ListRunsSQL, tenantID, f.Status, limit)
 		if err != nil {
 			return err
@@ -196,8 +223,11 @@ func (a *PostgresRepositoryAdapter) ListRuns(ctx context.Context, tenantID strin
 }
 
 func (a *PostgresRepositoryAdapter) SaveRun(ctx context.Context, run contracts.Run, ev *contracts.OutboxEvent) error {
-	return a.inTx(ctx, run.TenantID, func(tx *sql.Tx) error {
-		doc, _ := json.Marshal(run)
+	return a.inTx(ctx, contracts.SpanDBUpdateRuns, run.TenantID, func(tx *sql.Tx) error {
+		doc, err := json.Marshal(runDoc{Run: run, TraceContext: run.TraceContext})
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
 		res, err := tx.ExecContext(ctx, queries.UpdateRunSQL, run.TenantID, run.PublicID, run.Status, string(doc), run.UpdatedAt, run.Version)
 		if err = fenced(res, err); err != nil {
 			return err
@@ -208,7 +238,7 @@ func (a *PostgresRepositoryAdapter) SaveRun(ctx context.Context, run contracts.R
 
 func (a *PostgresRepositoryAdapter) TenantSpend(ctx context.Context, tenantID string) (float64, error) {
 	var total float64
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectResources, tenantID, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, queries.TenantSpendSQL, tenantID, contracts.ResourceActive).Scan(&total)
 	})
 	return total, err
@@ -251,7 +281,7 @@ func driftVersion(f *contracts.DriftFinding, v int64) { f.Version = v }
 
 func (a *PostgresRepositoryAdapter) GetResource(ctx context.Context, tenantID, publicID string) (contracts.Resource, error) {
 	var out contracts.Resource
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectResources, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = decodeDoc(tx.QueryRowContext(ctx, queries.SelectResourceSQL, tenantID, publicID), resourceVersion)
 		return notFound(qErr)
@@ -261,7 +291,7 @@ func (a *PostgresRepositoryAdapter) GetResource(ctx context.Context, tenantID, p
 
 func (a *PostgresRepositoryAdapter) ListResources(ctx context.Context, tenantID string, f contracts.ResourceFilter) ([]contracts.Resource, error) {
 	var out []contracts.Resource
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectResources, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = queryDocs(ctx, tx, resourceVersion, queries.ListResourcesSQL, tenantID, f.Env, f.Cloud)
 		return qErr
@@ -270,16 +300,19 @@ func (a *PostgresRepositoryAdapter) ListResources(ctx context.Context, tenantID 
 }
 
 func (a *PostgresRepositoryAdapter) UpsertResource(ctx context.Context, r contracts.Resource) error {
-	return a.inTx(ctx, r.TenantID, func(tx *sql.Tx) error {
-		doc, _ := json.Marshal(r)
-		_, err := tx.ExecContext(ctx, queries.UpsertResourceSQL, r.TenantID, r.PublicID, r.StackKey, r.Cloud, r.Env, r.Module, r.DataBearing, r.Monthly, r.Status, r.ExpiresAt, string(doc))
+	return a.inTx(ctx, contracts.SpanDBUpsertResources, r.TenantID, func(tx *sql.Tx) error {
+		doc, err := json.Marshal(r)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		_, err = tx.ExecContext(ctx, queries.UpsertResourceSQL, r.TenantID, r.PublicID, r.StackKey, r.Cloud, r.Env, r.Module, r.DataBearing, r.Monthly, r.Status, r.ExpiresAt, string(doc))
 		return err
 	})
 }
 
 func (a *PostgresRepositoryAdapter) GetSettings(ctx context.Context, tenantID string) (*contracts.Settings, error) {
 	var out *contracts.Settings
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectTenantSettings, tenantID, func(tx *sql.Tx) error {
 		s := contracts.Settings{TenantID: tenantID}
 		qErr := tx.QueryRowContext(ctx, queries.SelectSettingsSQL, tenantID, settingsRowID).Scan(&s.BudgetUSD, &s.ChangeThreshold, &s.UpdatedBy, &s.UpdatedAt, &s.Version)
 		if errors.Is(qErr, sql.ErrNoRows) {
@@ -292,7 +325,7 @@ func (a *PostgresRepositoryAdapter) GetSettings(ctx context.Context, tenantID st
 }
 
 func (a *PostgresRepositoryAdapter) SaveSettings(ctx context.Context, s contracts.Settings, ev contracts.OutboxEvent) error {
-	return a.inTx(ctx, s.TenantID, func(tx *sql.Tx) error {
+	return a.inTx(ctx, contracts.SpanDBUpsertTenantSettings, s.TenantID, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, queries.UpsertSettingsSQL, s.TenantID, settingsRowID, s.BudgetUSD, s.ChangeThreshold, s.UpdatedBy, s.UpdatedAt, s.Version)
 		if err = fenced(res, err); err != nil {
 			return err
@@ -303,7 +336,7 @@ func (a *PostgresRepositoryAdapter) SaveSettings(ctx context.Context, s contract
 
 func (a *PostgresRepositoryAdapter) ListSavings(ctx context.Context, tenantID string) ([]contracts.Savings, error) {
 	var out []contracts.Savings
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectSavings, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = queryDocs(ctx, tx, savingsVersion, queries.ListSavingsSQL, tenantID)
 		return qErr
@@ -313,7 +346,7 @@ func (a *PostgresRepositoryAdapter) ListSavings(ctx context.Context, tenantID st
 
 func (a *PostgresRepositoryAdapter) GetSavings(ctx context.Context, tenantID, publicID string) (contracts.Savings, error) {
 	var out contracts.Savings
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectSavings, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = decodeDoc(tx.QueryRowContext(ctx, queries.SelectSavingsSQL, tenantID, publicID), savingsVersion)
 		return notFound(qErr)
@@ -322,8 +355,11 @@ func (a *PostgresRepositoryAdapter) GetSavings(ctx context.Context, tenantID, pu
 }
 
 func (a *PostgresRepositoryAdapter) SaveSavings(ctx context.Context, s contracts.Savings, ev *contracts.OutboxEvent) error {
-	return a.inTx(ctx, s.TenantID, func(tx *sql.Tx) error {
-		doc, _ := json.Marshal(s)
+	return a.inTx(ctx, contracts.SpanDBUpsertSavings, s.TenantID, func(tx *sql.Tx) error {
+		doc, err := json.Marshal(s)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
 		res, err := tx.ExecContext(ctx, queries.UpsertSavingsSQL, s.TenantID, s.PublicID, s.ResourceID, s.Status, string(doc), s.Version, s.CreatedAt)
 		if err = fenced(res, err); err != nil {
 			return err
@@ -334,7 +370,7 @@ func (a *PostgresRepositoryAdapter) SaveSavings(ctx context.Context, s contracts
 
 func (a *PostgresRepositoryAdapter) ListDrift(ctx context.Context, tenantID, stackKey string) ([]contracts.DriftFinding, error) {
 	var out []contracts.DriftFinding
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectDriftFindings, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = queryDocs(ctx, tx, driftVersion, queries.ListDriftSQL, tenantID, stackKey)
 		return qErr
@@ -344,7 +380,7 @@ func (a *PostgresRepositoryAdapter) ListDrift(ctx context.Context, tenantID, sta
 
 func (a *PostgresRepositoryAdapter) GetDrift(ctx context.Context, tenantID, publicID string) (contracts.DriftFinding, error) {
 	var out contracts.DriftFinding
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectDriftFindings, tenantID, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = decodeDoc(tx.QueryRowContext(ctx, queries.SelectDriftSQL, tenantID, publicID), driftVersion)
 		return notFound(qErr)
@@ -353,8 +389,11 @@ func (a *PostgresRepositoryAdapter) GetDrift(ctx context.Context, tenantID, publ
 }
 
 func (a *PostgresRepositoryAdapter) SaveDrift(ctx context.Context, f contracts.DriftFinding, ev *contracts.OutboxEvent) error {
-	return a.inTx(ctx, f.TenantID, func(tx *sql.Tx) error {
-		doc, _ := json.Marshal(f)
+	return a.inTx(ctx, contracts.SpanDBUpsertDriftFindings, f.TenantID, func(tx *sql.Tx) error {
+		doc, err := json.Marshal(f)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
 		res, err := tx.ExecContext(ctx, queries.UpsertDriftSQL, f.TenantID, f.PublicID, f.StackKey, f.Status, string(doc), f.Version, f.CreatedAt)
 		if err = fenced(res, err); err != nil {
 			return err
@@ -375,7 +414,7 @@ func scanStack(row stackScanner, st *contracts.Stack, withTenant bool) error {
 
 func (a *PostgresRepositoryAdapter) GetStack(ctx context.Context, tenantID, key string) (*contracts.Stack, error) {
 	var out *contracts.Stack
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBSelectStacks, tenantID, func(tx *sql.Tx) error {
 		st := contracts.Stack{TenantID: tenantID, Key: key}
 		qErr := scanStack(tx.QueryRowContext(ctx, queries.SelectStackSQL, tenantID, key), &st, false)
 		if errors.Is(qErr, sql.ErrNoRows) {
@@ -388,7 +427,7 @@ func (a *PostgresRepositoryAdapter) GetStack(ctx context.Context, tenantID, key 
 }
 
 func (a *PostgresRepositoryAdapter) SaveStack(ctx context.Context, st contracts.Stack) error {
-	return a.inTx(ctx, st.TenantID, func(tx *sql.Tx) error {
+	return a.inTx(ctx, contracts.SpanDBUpsertStacks, st.TenantID, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UpsertStackSQL, st.TenantID, st.Key, st.Cloud, st.Status, st.LockRunID, st.LockedAt, st.StateHash, st.Lineage, st.ResourceCount, st.Serial, st.LastDriftAt)
 		return err
 	})
@@ -396,12 +435,15 @@ func (a *PostgresRepositoryAdapter) SaveStack(ctx context.Context, st contracts.
 
 func (a *PostgresRepositoryAdapter) TryLock(ctx context.Context, tenantID, key, runID string, now time.Time) (bool, error) {
 	locked := false
-	err := a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, contracts.SpanDBUpsertStacks, tenantID, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, queries.TryLockSQL, tenantID, key, runID, now)
 		if err != nil {
 			return err
 		}
-		n, _ := res.RowsAffected()
+		n, err := res.RowsAffected()
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
 		locked = n == 1
 		return nil
 	})
@@ -409,26 +451,26 @@ func (a *PostgresRepositoryAdapter) TryLock(ctx context.Context, tenantID, key, 
 }
 
 func (a *PostgresRepositoryAdapter) Unlock(ctx context.Context, tenantID, key, runID string) error {
-	return a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	return a.inTx(ctx, contracts.SpanDBUpdateStacks, tenantID, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UnlockSQL, tenantID, key, runID)
 		return err
 	})
 }
 
 func (a *PostgresRepositoryAdapter) RecordState(ctx context.Context, tenantID, runID, key string, meta contracts.StateMeta) error {
-	return a.inTx(ctx, tenantID, func(tx *sql.Tx) error {
+	return a.inTx(ctx, contracts.SpanDBInsertStateVersions, tenantID, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.InsertStateVersionSQL, tenantID, runID+"|"+meta.Hash, runID, key, meta.Hash, meta.Lineage, meta.Serial, meta.ResourceCount)
 		return err
 	})
 }
 
 func (a *PostgresRepositoryAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
-	return a.inTx(ctx, ev.TenantID, func(tx *sql.Tx) error { return insertOutbox(ctx, tx, ev) })
+	return a.inTx(ctx, contracts.SpanDBInsertOutbox, ev.TenantID, func(tx *sql.Tx) error { return insertOutbox(ctx, tx, ev) })
 }
 
 func (a *PostgresRepositoryAdapter) PlatformActiveRuns(ctx context.Context, expiredBefore, staleBefore time.Time, limit int) ([]contracts.Run, error) {
 	var out []contracts.Run
-	err := a.inPlatformTx(ctx, func(tx *sql.Tx) error {
+	err := a.inPlatformTx(ctx, contracts.SpanDBSelectRuns, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.PlatformActiveRunsSQL, pq.Array(resumable), contracts.StatusRequested, contracts.StackFrozen,
 			contracts.StatusAwaitingApproval, expiredBefore, staleBefore, limit)
 		if err != nil {
@@ -449,7 +491,7 @@ func (a *PostgresRepositoryAdapter) PlatformActiveRuns(ctx context.Context, expi
 
 func (a *PostgresRepositoryAdapter) PlatformCountActive(ctx context.Context, cloud string) (int, error) {
 	n := 0
-	err := a.inPlatformTx(ctx, func(tx *sql.Tx) error {
+	err := a.inPlatformTx(ctx, contracts.SpanDBSelectRuns, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, queries.PlatformCountActiveSQL, cloud, pq.Array(lockHolding)).Scan(&n)
 	})
 	return n, err
@@ -457,7 +499,7 @@ func (a *PostgresRepositoryAdapter) PlatformCountActive(ctx context.Context, clo
 
 func (a *PostgresRepositoryAdapter) queryStacks(ctx context.Context, query string, args ...any) ([]contracts.Stack, error) {
 	var out []contracts.Stack
-	err := a.inPlatformTx(ctx, func(tx *sql.Tx) error {
+	err := a.inPlatformTx(ctx, contracts.SpanDBSelectStacks, func(tx *sql.Tx) error {
 		rows, qErr := tx.QueryContext(ctx, query, args...)
 		if qErr != nil {
 			return qErr
@@ -485,7 +527,7 @@ func (a *PostgresRepositoryAdapter) PlatformStacksForDrift(ctx context.Context, 
 
 func (a *PostgresRepositoryAdapter) PlatformExpiredResources(ctx context.Context, now time.Time, limit int) ([]contracts.Resource, error) {
 	var out []contracts.Resource
-	err := a.inPlatformTx(ctx, func(tx *sql.Tx) error {
+	err := a.inPlatformTx(ctx, contracts.SpanDBSelectResources, func(tx *sql.Tx) error {
 		var qErr error
 		out, qErr = queryDocs(ctx, tx, resourceVersion, queries.PlatformExpiredResourcesSQL, contracts.ResourceActive, now, limit)
 		return qErr
@@ -495,7 +537,7 @@ func (a *PostgresRepositoryAdapter) PlatformExpiredResources(ctx context.Context
 
 func (a *PostgresRepositoryAdapter) PlatformFetchUnpublished(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
 	var out []contracts.OutboxEvent
-	err := a.inPlatformTx(ctx, func(tx *sql.Tx) error {
+	err := a.inPlatformTx(ctx, contracts.SpanDBSelectOutbox, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, queries.PlatformFetchOutboxSQL, limit)
 		if err != nil {
 			return err
@@ -517,7 +559,7 @@ func (a *PostgresRepositoryAdapter) PlatformFetchUnpublished(ctx context.Context
 }
 
 func (a *PostgresRepositoryAdapter) PlatformMarkPublished(ctx context.Context, id string, now time.Time) error {
-	return a.inPlatformTx(ctx, func(tx *sql.Tx) error {
+	return a.inPlatformTx(ctx, contracts.SpanDBUpdateOutbox, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.PlatformMarkPublishedSQL, id, now)
 		return err
 	})

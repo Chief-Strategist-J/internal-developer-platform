@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"strings"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
@@ -85,7 +86,7 @@ func (s *SourceControlService) loadForRegister(ctx context.Context, cmd contract
 func (s *SourceControlService) RegisterRepository(ctx context.Context, cmd contracts.RegisterRepository) (contracts.Repository, error) {
 	var out contracts.Repository
 	err := s.observe(ctx, contracts.OpRegisterRepository, func(ctx context.Context) error {
-		if err := cmd.Normalize(s.cfg); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, func() error { return cmd.Normalize(s.cfg) }); err != nil {
 			return err
 		}
 		conn, err := s.loadForRegister(ctx, cmd)
@@ -124,7 +125,7 @@ func (s *SourceControlService) inspectRepository(ctx context.Context, conn contr
 func (s *SourceControlService) repositoryFrom(conn contracts.Connection, cmd contracts.RegisterRepository, info contracts.RepoInfo) (contracts.Repository, error) {
 	granted := rules.SelectCapabilities(conn.Scopes, info.Capabilities)
 	if missing := rules.MissingCapabilities(cmd.Purposes, granted); len(missing) > 0 {
-		return contracts.Repository{}, fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, strings.Join(missing, ","))
+		return contracts.Repository{}, instrument.Originate(contracts.ErrorType(contracts.ErrInsufficientScope), fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, strings.Join(missing, ",")))
 	}
 	return s.newRepository(conn, cmd, info)
 }
@@ -186,9 +187,9 @@ func (s *SourceControlService) attachWebhook(ctx context.Context, conn contracts
 	if err != nil {
 		return err
 	}
-	ref, err := s.secrets.Store(ctx, conn.TenantID, secretName(repo.PublicID, 1), secret)
+	ref, err := s.storeSecret(ctx, conn.TenantID, secretName(repo.PublicID, 1), secret)
 	if err != nil {
-		return fmt.Errorf("%w: webhook secret store", contracts.ErrSecretUnresolved)
+		return fmt.Errorf("webhook secret store: %w", err)
 	}
 	target, err := s.target(ctx, conn)
 	if err != nil {
@@ -271,7 +272,7 @@ func (s *SourceControlService) removeRepository(ctx context.Context, repo contra
 		return err
 	}
 	from := repo.State
-	state, err := machines.TransitionRepository(from, contracts.RepositoryRemoved)
+	state, err := s.machineStep(ctx, contracts.SpanMachinePrefix+"repository", from, contracts.RepositoryRemoved, machines.TransitionRepository)
 	if err != nil {
 		return err
 	}
@@ -289,7 +290,7 @@ func (s *SourceControlService) RotateWebhookSecret(ctx context.Context, ref cont
 			return e
 		}
 		if repo.WebhookID == "" {
-			return fmt.Errorf("%w: repository has no webhook", contracts.ErrInvalid)
+			return instrument.Originate(contracts.ErrorType(contracts.ErrInvalid), fmt.Errorf("%w: repository has no webhook", contracts.ErrInvalid))
 		}
 		if e = checkVersion(repo.Version, ref.ExpectedVersion); e != nil {
 			return e
@@ -324,9 +325,9 @@ func (s *SourceControlService) pushNewSecret(ctx context.Context, conn contracts
 	if err != nil {
 		return repo, err
 	}
-	ref, err := s.secrets.Store(ctx, conn.TenantID, secretName(repo.PublicID, repo.SecretGeneration+1), secret)
+	ref, err := s.storeSecret(ctx, conn.TenantID, secretName(repo.PublicID, repo.SecretGeneration+1), secret)
 	if err != nil {
-		return repo, fmt.Errorf("%w: webhook secret store", contracts.ErrSecretUnresolved)
+		return repo, fmt.Errorf("webhook secret store: %w", err)
 	}
 	target, err := s.target(ctx, conn)
 	adapter, aerr := s.provider(conn.Provider)

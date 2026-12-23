@@ -107,18 +107,9 @@ func (s *GitOpsReconciliationService) executeReconciliationPlan(ctx context.Cont
 		attribute.Int("manifest.count", len(manifests)),
 	)
 	defer span.End()
-	var execution workflows.WorkflowExecution
-	_ = observability.WithSpan(ctx, "gitops.workflow.fetch_manifests", func(stepCtx context.Context) error {
-		sorted := workflows.PlanReconciliationDAG(manifests)
-		batches := workflows.PlanWaveBatches(sorted)
-		_ = observability.WithSpan(stepCtx, "gitops.workflow.apply_sync_waves", func(context.Context) error {
-			return nil
-		}, attribute.Int("wave.batch_count", len(batches)))
-		execution = workflows.ExecuteReconciliationPlan(manifests)
-		return nil
-	}, attribute.Int("manifest.count", len(manifests)))
-	_ = observability.WithSpan(ctx, "gitops.workflow.verify_health", func(context.Context) error { return nil })
-	return execution
+	batches := workflows.PlanWaveBatches(workflows.PlanReconciliationDAG(manifests))
+	instrument.SetAttrs(ctx, attribute.Int("wave.batch_count", len(batches)))
+	return workflows.ExecuteReconciliationPlan(manifests)
 }
 
 func (s *GitOpsReconciliationService) runSyncLifecycle(ctx context.Context, cmd contracts.SyncCommand, lastGoodRev string, manifests []rules.ResourceManifest) (*contracts.SyncResult, error) {
@@ -134,6 +125,7 @@ func (s *GitOpsReconciliationService) runSyncLifecycle(ctx context.Context, cmd 
 	record.SyncPhase = inProgressPhase
 	hooksApplied, appHealth, syncErr := s.dispatchArgoCDSync(ctx, cmd)
 	if rules.ShouldTriggerRollback(syncErr, appHealth, lastGoodRev) {
+		recordRecovered(ctx, syncErr)
 		return s.executeStatefulRollback(ctx, &record, lastGoodRev, syncErr)
 	}
 	if syncErr != nil {
@@ -211,12 +203,11 @@ func (s *GitOpsReconciliationService) processSingleWebhook(ctx context.Context, 
 	evCtx := observability.WithTenantID(ctx, item.TenantID)
 	var payload contracts.GitOpsWebhookPayload
 	if err := json.Unmarshal(item.Body, &payload); err != nil {
-		_ = s.webhookInbox.MarkWebhookFailed(evCtx, item.TenantID, item.ID)
-		return err
+		err = instrument.FromExternal(err)
+		return stderrors.Join(err, s.webhookInbox.MarkWebhookFailed(evCtx, item.TenantID, item.ID))
 	}
 	if _, err := s.argoCD.RefreshAppsForRepo(evCtx, payload.RepositoryURL, payload.Branch); err != nil {
-		_ = s.webhookInbox.MarkWebhookFailed(evCtx, item.TenantID, item.ID)
-		return err
+		return stderrors.Join(err, s.webhookInbox.MarkWebhookFailed(evCtx, item.TenantID, item.ID))
 	}
 	return s.webhookInbox.MarkWebhookProcessed(evCtx, item.TenantID, item.ID)
 }
@@ -331,9 +322,11 @@ func (s *GitOpsReconciliationService) checkTaskLeaseGate(ctx context.Context, cm
 	if s.taskLeasePort == nil || (!cmd.TaskLeaseRequired && cmd.LeaseToken == "" && !cmd.TokenExpired && !cmd.LeaseExpired) {
 		return nil
 	}
-	leaseRes, leaseErr := s.taskLeasePort.EvaluateTaskLease(ctx, ports.TaskLeaseRequest{
-		TenantID: cmd.TenantID, TaskType: "gitops.reconcile",
-		LeaseToken: cmd.LeaseToken, TokenExpired: cmd.TokenExpired, LeaseExpired: cmd.LeaseExpired,
+	leaseRes, leaseErr := instrument.SpanResult(ctx, contracts.SpanTaskLease, func(ctx context.Context) (ports.TaskLeaseResult, error) {
+		return s.taskLeasePort.EvaluateTaskLease(ctx, ports.TaskLeaseRequest{
+			TenantID: cmd.TenantID, TaskType: "gitops.reconcile",
+			LeaseToken: cmd.LeaseToken, TokenExpired: cmd.TokenExpired, LeaseExpired: cmd.LeaseExpired,
+		})
 	})
 	if leaseErr != nil {
 		return leaseErr
@@ -363,7 +356,7 @@ func (s *GitOpsReconciliationService) ensureNoConcurrentSync(ctx context.Context
 		Limit:     10,
 	})
 	if err != nil {
-		return nil
+		return err
 	}
 	for _, r := range records {
 		if r.AppName == cmd.AppName && !rules.CanInitiateSync(r.SyncPhase) {
@@ -378,7 +371,11 @@ func (s *GitOpsReconciliationService) resolveLastGoodRevision(ctx context.Contex
 		return cmd.LastKnownGoodRevision
 	}
 	latestSynced, err := s.store.GetLatestSyncedRecord(ctx, cmd.TenantID, cmd.ServiceID)
-	if err == nil && latestSynced != nil {
+	if err != nil {
+		recordRecovered(ctx, err)
+		return ""
+	}
+	if latestSynced != nil {
 		return latestSynced.CurrentRevision
 	}
 	return ""
@@ -422,7 +419,10 @@ func (s *GitOpsReconciliationService) validateSingleManifestGuardrail(ctx contex
 func (s *GitOpsReconciliationService) validateSecretManifestRule(ctx context.Context, tenantID string, m rules.ResourceManifest) error {
 	mech := contracts.SecretMechanismSealedSecrets
 	if s.secretPort != nil {
-		if cfg, cfgErr := s.secretPort.GetSecretMechanismConfig(ctx, tenantID); cfgErr == nil && cfg != nil {
+		cfg, cfgErr := s.secretPort.GetSecretMechanismConfig(ctx, tenantID)
+		if cfgErr != nil {
+			recordRecovered(ctx, cfgErr)
+		} else if cfg != nil {
 			mech = cfg.Mechanism
 		}
 	}
@@ -464,11 +464,13 @@ func (s *GitOpsReconciliationService) dispatchArgoCDSync(ctx context.Context, cm
 	var appHealth contracts.HealthStatus = contracts.HealthStatusHealthy
 	var syncErr error
 
-	_ = observability.WithSpan(ctx, SpanPrefixGitOps+".argocd_sync", func(ctx context.Context) error {
+	syncErr = observability.WithSpan(ctx, SpanPrefixGitOps+".argocd_sync", func(ctx context.Context) error {
 		hooksApplied, syncErr = s.argoCD.TriggerSync(ctx, cmd.AppName, cmd.TargetRevision, cmd.Prune, cmd.DryRun)
 		if syncErr == nil {
 			_, health, _, err := s.argoCD.GetApplicationStatus(ctx, cmd.AppName)
-			if err == nil {
+			if err != nil {
+				recordRecovered(ctx, err)
+			} else {
 				appHealth = health
 			}
 		}
@@ -513,7 +515,10 @@ func (s *GitOpsReconciliationService) handleFailedSync(
 	targetRevision string,
 	syncErr error,
 ) error {
-	failedPhase, _ := machines.TransitionSyncState(inProgressPhase, machines.EventFailSync)
+	failedPhase, err := machines.TransitionSyncState(inProgressPhase, machines.EventFailSync)
+	if err != nil {
+		return stderrors.Join(syncErr, err)
+	}
 	record.SyncPhase = failedPhase
 	record.HealthStatus = contracts.HealthStatusDegraded
 	record.LastFailedSHA = targetRevision
@@ -530,7 +535,7 @@ func (s *GitOpsReconciliationService) handleFailedSync(
 	}); err != nil {
 		return err
 	}
-	return errors.NewConflictError("argocd sync failed: " + syncErr.Error())
+	return contracts.WithCause(errors.NewConflictError("argocd sync failed: "+syncErr.Error()), syncErr)
 }
 
 func (s *GitOpsReconciliationService) finalizeSuccessRecord(
@@ -630,7 +635,7 @@ func (s *GitOpsReconciliationService) retryTransaction(ctx context.Context, opNa
 	return observability.WithSpan(ctx, SpanPrefixGitOps+".retry_tx."+opName, func(txCtx context.Context) error {
 		var lastErr error
 		for attempt := 1; attempt <= MaxCASRetries; attempt++ {
-			lastErr = fn(txCtx)
+			lastErr = instrument.Span(txCtx, contracts.SpanRetryAttempt, fn, attribute.Int("retry.attempt", attempt))
 			if lastErr == nil {
 				return nil
 			}
@@ -740,9 +745,7 @@ func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn
 		return errors.NewDownstreamUnavailableError("outbox publisher is not configured")
 	}
 	return observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_relay.publish", func(pubCtx context.Context) error {
-		pubErr := instrument.ProducerSpan(pubCtx, contracts.SpanPublishPrefix+string(ev.EventType), func(sendCtx context.Context) error {
-			return publishFn(sendCtx, ev)
-		})
+		pubErr := publishFn(pubCtx, ev)
 		if pubErr != nil {
 			observability.GetLogger().Error(pubCtx, "failed to publish gitops outbox event",
 				observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)),
@@ -793,7 +796,9 @@ func (s *GitOpsReconciliationService) executeSingleRing(ctx context.Context, cmd
 		phase, health, errMsg := contracts.SyncPhaseSynced, contracts.HealthStatusHealthy, ""
 		if syncErr != nil {
 			phase, health, errMsg = contracts.SyncPhaseFailed, contracts.HealthStatusDegraded, syncErr.Error()
-		} else if _, h, _, hErr := s.argoCD.GetApplicationStatus(ctx, clusterApp); hErr == nil {
+		} else if _, h, _, hErr := s.argoCD.GetApplicationStatus(ctx, clusterApp); hErr != nil {
+			recordRecovered(ctx, hErr)
+		} else {
 			health = h
 		}
 		ringResults = append(ringResults, contracts.FleetTargetResult{
@@ -801,6 +806,15 @@ func (s *GitOpsReconciliationService) executeSingleRing(ctx context.Context, cmd
 		})
 	}
 	return ringResults
+}
+
+func recordRecovered(ctx context.Context, err error) {
+	var origin interface{ OriginSpanID() string }
+	var attrs []attribute.KeyValue
+	if stderrors.As(err, &origin) {
+		attrs = append(attrs, attribute.String("app.error.origin_span_id", origin.OriginSpanID()))
+	}
+	instrument.AddEvent(ctx, "error.recovered", attrs...)
 }
 
 func applyFilterAllowlist(filter contracts.FilterCriteria) contracts.FilterCriteria {

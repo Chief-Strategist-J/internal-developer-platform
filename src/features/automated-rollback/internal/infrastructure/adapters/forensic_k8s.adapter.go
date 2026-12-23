@@ -65,9 +65,12 @@ func (a *K8sForensicPodAdapter) canaryHash(ctx context.Context, rolloutID string
 	if a.dyn == nil {
 		return "", instrument.NewError("unavailable", "kubernetes dynamic client unavailable")
 	}
-	rollout, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(ctx, rolloutID, metav1.GetOptions{})
+	rollout, err := instrument.ClientSpanResult(ctx, "GET kubernetes rollout", func(cctx context.Context) (*unstructured.Unstructured, error) {
+		obj, gErr := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(cctx, rolloutID, metav1.GetOptions{})
+		return obj, instrument.FromExternal(gErr)
+	})
 	if err != nil {
-		return "", instrument.FromExternal(err)
+		return "", err
 	}
 	current, _, _ := unstructured.NestedString(rollout.Object, "status", "currentPodHash")
 	stable, _, _ := unstructured.NestedString(rollout.Object, "status", "stableRS")
@@ -86,9 +89,12 @@ func (a *K8sForensicPodAdapter) ListCanaryPods(ctx context.Context, _, _, rollou
 		if hErr != nil {
 			return nil, hErr
 		}
-		list, lErr := a.kube.CoreV1().Pods(a.namespace).List(cctx, metav1.ListOptions{LabelSelector: rolloutPodTemplateHashLabel + "=" + hash})
+		list, lErr := instrument.ClientSpanResult(cctx, "LIST kubernetes pods", func(lctx context.Context) (*corev1.PodList, error) {
+			pl, err := a.kube.CoreV1().Pods(a.namespace).List(lctx, metav1.ListOptions{LabelSelector: rolloutPodTemplateHashLabel + "=" + hash})
+			return pl, instrument.FromExternal(err)
+		})
 		if lErr != nil {
-			return nil, instrument.FromExternal(lErr)
+			return nil, lErr
 		}
 		return canaryPodsFrom(list.Items), nil
 	})
@@ -133,9 +139,12 @@ func (a *K8sForensicPodAdapter) bounded(ctx context.Context) (context.Context, c
 }
 
 func (a *K8sForensicPodAdapter) routingLabelKeys(ctx context.Context, rolloutID string) ([]string, error) {
-	rollout, err := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(ctx, rolloutID, metav1.GetOptions{})
+	rollout, err := instrument.ClientSpanResult(ctx, "GET kubernetes rollout", func(cctx context.Context) (*unstructured.Unstructured, error) {
+		obj, gErr := a.dyn.Resource(rolloutGVR).Namespace(a.namespace).Get(cctx, rolloutID, metav1.GetOptions{})
+		return obj, instrument.FromExternal(gErr)
+	})
 	if err != nil {
-		return nil, instrument.FromExternal(err)
+		return nil, err
 	}
 	matchLabels, _, _ := unstructured.NestedStringMap(rollout.Object, "spec", "selector", "matchLabels")
 	if len(matchLabels) == 0 {
@@ -164,11 +173,10 @@ func (a *K8sForensicPodAdapter) applyDenyAllPolicy(ctx context.Context, tenantID
 		WithPolicyTypes(networkingv1.PolicyTypeIngress, networkingv1.PolicyTypeEgress)
 	policy := netv1ac.NetworkPolicy(queries.BuildQuarantinePolicyName(pod.Name), a.namespace).
 		WithLabels(ownershipLabels(tenantID)).WithOwnerReferences(owner).WithSpec(spec)
-	_, err := a.kube.NetworkingV1().NetworkPolicies(a.namespace).Apply(ctx, policy, metav1.ApplyOptions{FieldManager: contracts.QuarantineFieldManager, Force: true})
-	if err != nil {
+	return instrument.ClientSpan(ctx, "APPLY kubernetes network_policy", func(cctx context.Context) error {
+		_, err := a.kube.NetworkingV1().NetworkPolicies(a.namespace).Apply(cctx, policy, metav1.ApplyOptions{FieldManager: contracts.QuarantineFieldManager, Force: true})
 		return instrument.FromExternal(err)
-	}
-	return nil
+	})
 }
 
 type isolationTarget struct {
@@ -187,10 +195,10 @@ func (a *K8sForensicPodAdapter) releaseFromRouting(ctx context.Context, t isolat
 	}
 	pod := corev1ac.Pod(t.podName, a.namespace).WithLabels(labels).
 		WithAnnotations(map[string]string{contracts.QuarantineExpiryAnnotation: t.expiresAt.UTC().Format(time.RFC3339)})
-	if _, err := a.kube.CoreV1().Pods(a.namespace).Apply(ctx, pod, metav1.ApplyOptions{FieldManager: contracts.QuarantineFieldManager, Force: true}); err != nil {
+	return instrument.ClientSpan(ctx, "APPLY kubernetes pod", func(cctx context.Context) error {
+		_, err := a.kube.CoreV1().Pods(a.namespace).Apply(cctx, pod, metav1.ApplyOptions{FieldManager: contracts.QuarantineFieldManager, Force: true})
 		return instrument.FromExternal(err)
-	}
-	return nil
+	})
 }
 
 func validateLabelValue(value string) error {
@@ -215,9 +223,12 @@ func (a *K8sForensicPodAdapter) IsolateCanaryPod(ctx context.Context, tenantID, 
 		if kErr != nil {
 			return kErr
 		}
-		pod, gErr := a.kube.CoreV1().Pods(a.namespace).Get(bctx, podName, metav1.GetOptions{})
+		pod, gErr := instrument.ClientSpanResult(bctx, "GET kubernetes pod", func(gctx context.Context) (*corev1.Pod, error) {
+			p, err := a.kube.CoreV1().Pods(a.namespace).Get(gctx, podName, metav1.GetOptions{})
+			return p, instrument.FromExternal(err)
+		})
 		if gErr != nil {
-			return instrument.FromExternal(gErr)
+			return gErr
 		}
 		if pErr := a.applyDenyAllPolicy(bctx, tenantID, rolloutID, pod); pErr != nil {
 			return pErr

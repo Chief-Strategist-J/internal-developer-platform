@@ -19,6 +19,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"go.opentelemetry.io/otel/attribute"
 	"strings"
 	"time"
 
@@ -113,8 +114,18 @@ func (s *InfrastructureAsCodeService) transitionEvent(run contracts.Run, reason 
 	return &ev
 }
 
+func ruled(ctx context.Context, table string, fn func() error) error {
+	return instrument.SpanWithDepth(ctx, contracts.SpanRulesPrefix+table, instrument.D2, func(context.Context) error {
+		return fn()
+	})
+}
+
 func (s *InfrastructureAsCodeService) move(ctx context.Context, run contracts.Run, to, reason string) (contracts.Run, error) {
-	next, err := machines.Transition(run, to, reason, s.deps.Now())
+	var next contracts.Run
+	err := instrument.SpanWithDepth(ctx, contracts.SpanMachineTransit, instrument.D2, func(context.Context) (err error) {
+		next, err = machines.Transition(run, to, reason, s.deps.Now())
+		return err
+	}, attribute.String(contracts.AttrFromStatus, run.Status), attribute.String(contracts.AttrRunStatus, to))
 	if err != nil {
 		return run, translate(err)
 	}
@@ -173,7 +184,11 @@ func (s *InfrastructureAsCodeService) approve(ctx context.Context, who contracts
 	if err != nil {
 		return run, translate(err)
 	}
-	approved, err := rules.ApplyApproval(s.deps.Policy, run, who, planHash, s.deps.Now())
+	var approved contracts.Run
+	err = ruled(ctx, "approval", func() (err error) {
+		approved, err = rules.ApplyApproval(s.deps.Policy, run, who, planHash, s.deps.Now())
+		return err
+	})
 	if err != nil {
 		return run, err
 	}

@@ -11,11 +11,13 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/domain/machines"
@@ -54,6 +56,7 @@ func NewDisasterRecoveryService(deps ServiceDeps) *DisasterRecoveryService {
 		nowFunc = contracts.DefaultClock().Now
 	}
 	wf := workflows.NewDRFailoverWorkflow(deps.Store, deps.DB, deps.Cluster, deps.Traffic, nowFunc)
+	wf.Step = workflowStep
 	return &DisasterRecoveryService{
 		storePort:   deps.Store,
 		dbPort:      deps.DB,
@@ -66,8 +69,62 @@ func NewDisasterRecoveryService(deps ServiceDeps) *DisasterRecoveryService {
 	}
 }
 
+func workflowStep(ctx context.Context, step string, fn func(context.Context) error) error {
+	return instrument.SpanWithDepth(ctx, contracts.SpanWorkflowFailover+"."+step, instrument.D2, func(spanCtx context.Context) error {
+		err := fn(spanCtx)
+		instrument.AddEvent(spanCtx, "workflow.step", attribute.String("step.id", step), attribute.Bool("succeeded", err == nil))
+		if err == nil {
+			return nil
+		}
+		return instrument.Originate(observability.ErrorKind(err), err)
+	})
+}
+
+func decide(ctx context.Context, name, event string, check func() error) error {
+	return instrument.HelperSpan(ctx, name, func(spanCtx context.Context) error {
+		err := check()
+		instrument.AddEvent(spanCtx, event, attribute.String("rule.table", name), attribute.Bool("decision", err == nil))
+		if err == nil {
+			return nil
+		}
+		return instrument.Originate(observability.ErrorKind(err), err)
+	})
+}
+
 func ruled(ctx context.Context, name string, check func() error) error {
-	return instrument.HelperSpan(ctx, name, func(context.Context) error { return check() })
+	return decide(ctx, name, "rule.decision", check)
+}
+
+func validated(ctx context.Context, check func() error) error {
+	return decide(ctx, contracts.SpanSchemaValidate, "validation.result", check)
+}
+
+func ported[T any](ctx context.Context, name string, call func(context.Context) (T, error)) (T, error) {
+	return instrument.SpanResultWithDepth(ctx, contracts.SpanPort+name, instrument.D2, call)
+}
+
+func portDo(ctx context.Context, name string, call func(context.Context) error) error {
+	return instrument.SpanWithDepth(ctx, contracts.SpanPort+name, instrument.D2, call)
+}
+
+func recovered(ctx context.Context, err error) {
+	if err == nil {
+		return
+	}
+	var origin interface{ OriginSpanID() string }
+	originID := ""
+	if stderrors.As(err, &origin) {
+		originID = origin.OriginSpanID()
+	}
+	instrument.AddEvent(ctx, "error.recovered", attribute.String("app.error.origin_span_id", originID))
+}
+
+func internalFrom(msg string, cause error) error {
+	return fmt.Errorf("%w: %w", errors.NewInternalError(msg), cause)
+}
+
+func conflict(msg string) error {
+	return instrument.Originate("conflict", errors.NewConflictError(msg))
 }
 
 func (s *DisasterRecoveryService) now() time.Time {
@@ -82,19 +139,26 @@ func (s *DisasterRecoveryService) ProbeAllPlansOnce(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	var failed []error
 	for _, p := range plans {
-		_, _ = s.CheckReadiness(ctx, p.TenantID, p.ID)
+		if _, err := s.CheckReadiness(ctx, p.TenantID, p.ID); err != nil {
+			failed = append(failed, err)
+		}
 	}
-	return nil
+	return stderrors.Join(failed...)
 }
 
 func (s *DisasterRecoveryService) CreatePlan(ctx context.Context, cmd contracts.CreateDRPlanCommand) (*contracts.DRPlanRecord, error) {
 	var record *contracts.DRPlanRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.create_plan", func(spanCtx context.Context) error {
-		if err := contracts.ValidateCreateDRPlanCommand(cmd); err != nil {
+	err := instrument.Span(ctx, "disaster_recovery.service.create_plan", func(spanCtx context.Context) error {
+		if err := validated(spanCtx, func() error { return contracts.ValidateCreateDRPlanCommand(cmd) }); err != nil {
 			return err
 		}
-		if existing, _ := s.storePort.GetPlanByIdempotencyKey(spanCtx, cmd.TenantID, cmd.IdempotencyKey); existing != nil {
+		existing, err := s.storePort.GetPlanByIdempotencyKey(spanCtx, cmd.TenantID, cmd.IdempotencyKey)
+		if err != nil && observability.ErrorKind(err) != "not_found" {
+			return err
+		}
+		if existing != nil {
 			record = existing
 			return nil
 		}
@@ -131,7 +195,7 @@ func defaultStr(val, fallback string) string {
 
 func (s *DisasterRecoveryService) GetPlan(ctx context.Context, tenantID string, planID string) (*contracts.DRPlanRecord, error) {
 	var plan *contracts.DRPlanRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_plan", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_plan", func(spanCtx context.Context) error {
 		p, err := s.storePort.GetPlanByID(spanCtx, tenantID, planID)
 		if err != nil {
 			return err
@@ -144,7 +208,7 @@ func (s *DisasterRecoveryService) GetPlan(ctx context.Context, tenantID string, 
 
 func (s *DisasterRecoveryService) ListPlans(ctx context.Context, tenantID string) ([]contracts.DRPlanRecord, error) {
 	var plans []contracts.DRPlanRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.list_plans", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.list_plans", func(spanCtx context.Context) error {
 		p, err := s.storePort.ListPlans(spanCtx, tenantID)
 		if err != nil {
 			return err
@@ -157,7 +221,7 @@ func (s *DisasterRecoveryService) ListPlans(ctx context.Context, tenantID string
 
 func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID string, planID string) (*contracts.ReadinessCheckResult, error) {
 	var result *contracts.ReadinessCheckResult
-	err := observability.WithSpan(ctx, "disaster_recovery.service.check_readiness", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.check_readiness", func(spanCtx context.Context) error {
 		plan, err := s.storePort.GetPlanByID(spanCtx, tenantID, planID)
 		if err != nil {
 			return err
@@ -170,7 +234,9 @@ func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID s
 			newStatus = contracts.StatusNotReady
 		}
 		plan.Status = newStatus
-		_ = s.storePort.UpdatePlan(spanCtx, *plan)
+		if err := s.storePort.UpdatePlan(spanCtx, *plan); err != nil {
+			return err
+		}
 		result = &contracts.ReadinessCheckResult{
 			PlanID: plan.ID, OverallStatus: newStatus, ProbeTimestamp: s.now(), DependencyProbes: probes,
 		}
@@ -181,20 +247,33 @@ func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID s
 
 func (s *DisasterRecoveryService) runCoreReadinessProbes(ctx context.Context, plan *contracts.DRPlanRecord) ([]contracts.DependencyProbeResult, bool) {
 	clusterStart := s.now()
-	clusterOk, err := s.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID)
+	clusterOk, err := ported(ctx, "cluster.verify_readiness", func(c context.Context) (bool, error) {
+		return s.clusterPort.VerifyClusterReadiness(c, plan.DRClusterID)
+	})
+	recovered(ctx, err)
 	clusterReady := clusterOk && err == nil
 	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", s.now().Sub(clusterStart).Milliseconds())
 	secStart := s.now()
-	secOk, sErr := s.secretPort.VerifySecretParity(ctx, plan.SecretSyncSource, plan.PrimaryRegion, plan.DRRegion)
+	secOk, sErr := ported(ctx, "secret.verify_parity", func(c context.Context) (bool, error) {
+		return s.secretPort.VerifySecretParity(c, plan.SecretSyncSource, plan.PrimaryRegion, plan.DRRegion)
+	})
+	recovered(ctx, sErr)
 	secReady := secOk && sErr == nil
 	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", s.now().Sub(secStart).Milliseconds())
 	dbStart := s.now()
-	lag, lErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+	lag, lErr := s.replicationLag(ctx, plan)
+	recovered(ctx, lErr)
 	dbOk := lErr == nil && lag <= plan.TargetRPOSeconds
 	dbRes := buildCoreProbe("DATA_STORE_REPLICATION", dbOk,
 		fmt.Sprintf("Database replication lag: %d seconds (target RPO: %d s)", lag, plan.TargetRPOSeconds),
 		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), s.now().Sub(dbStart).Milliseconds())
 	return []contracts.DependencyProbeResult{clusterRes, secRes, dbRes}, clusterReady && secReady && dbOk
+}
+
+func (s *DisasterRecoveryService) replicationLag(ctx context.Context, plan *contracts.DRPlanRecord) (int, error) {
+	return ported(ctx, "database.replication_lag", func(c context.Context) (int, error) {
+		return s.dbPort.GetReplicationLag(c, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+	})
 }
 
 func buildCoreProbe(name string, ok bool, passMsg, failMsg string, lat int64) contracts.DependencyProbeResult {
@@ -209,33 +288,55 @@ func (s *DisasterRecoveryService) runExtendedReadinessProbes(ctx context.Context
 	if s.probePort == nil {
 		return nil, true
 	}
-	checks := []namedProbe{
-		{"CAPACITY_RESERVATION", func() (bool, string, int64, error) {
+	return executeProbeChecks(ctx, s.extendedChecks(plan))
+}
+
+func (s *DisasterRecoveryService) extendedChecks(plan *contracts.DRPlanRecord) []namedProbe {
+	return []namedProbe{
+		{"CAPACITY_RESERVATION", func(ctx context.Context) (bool, string, int64, error) {
 			return s.probePort.CheckCapacityReservation(ctx, plan.DRRegion, plan.DRClusterID)
 		}},
-		{"CONTAINER_REGISTRY", func() (bool, string, int64, error) { return s.probePort.CheckRegistryReachability(ctx, plan.DRRegion) }},
-		{"BINARY_AUTHORIZATION", func() (bool, string, int64, error) { return s.probePort.CheckBinaryAuthorization(ctx, plan.DRRegion) }},
-		{"KMS_KEYS_AND_CMEK", func() (bool, string, int64, error) { return s.probePort.CheckKMSKeyAvailability(ctx, plan.DRRegion) }},
-		{"GITOPS_RECONCILIATION", func() (bool, string, int64, error) { return s.probePort.CheckGitOpsHealth(ctx, plan.DRRegion) }},
-		{"TRAFFIC_ROUTING_PRECREATED", func() (bool, string, int64, error) { return s.probePort.CheckDNSRoutingPrecreated(ctx, plan.PlanName) }},
-		{"CERTIFICATES_AND_TLS", func() (bool, string, int64, error) {
+		{"CONTAINER_REGISTRY", func(ctx context.Context) (bool, string, int64, error) {
+			return s.probePort.CheckRegistryReachability(ctx, plan.DRRegion)
+		}},
+		{"BINARY_AUTHORIZATION", func(ctx context.Context) (bool, string, int64, error) {
+			return s.probePort.CheckBinaryAuthorization(ctx, plan.DRRegion)
+		}},
+		{"KMS_KEYS_AND_CMEK", func(ctx context.Context) (bool, string, int64, error) {
+			return s.probePort.CheckKMSKeyAvailability(ctx, plan.DRRegion)
+		}},
+		{"GITOPS_RECONCILIATION", func(ctx context.Context) (bool, string, int64, error) {
+			return s.probePort.CheckGitOpsHealth(ctx, plan.DRRegion)
+		}},
+		{"TRAFFIC_ROUTING_PRECREATED", func(ctx context.Context) (bool, string, int64, error) {
+			return s.probePort.CheckDNSRoutingPrecreated(ctx, plan.PlanName)
+		}},
+		{"CERTIFICATES_AND_TLS", func(ctx context.Context) (bool, string, int64, error) {
 			return s.probePort.CheckCertificateValidity(ctx, plan.PlanName, plan.DRRegion)
 		}},
-		{"OBSERVABILITY_AUDIT_SINK", func() (bool, string, int64, error) { return s.probePort.CheckObservabilitySink(ctx, plan.DRRegion) }},
+		{"OBSERVABILITY_AUDIT_SINK", func(ctx context.Context) (bool, string, int64, error) {
+			return s.probePort.CheckObservabilitySink(ctx, plan.DRRegion)
+		}},
 	}
-	return executeProbeChecks(checks)
 }
 
 type namedProbe struct {
 	name string
-	fn   func() (bool, string, int64, error)
+	fn   func(ctx context.Context) (bool, string, int64, error)
 }
 
-func executeProbeChecks(checks []namedProbe) ([]contracts.DependencyProbeResult, bool) {
+func executeProbeChecks(ctx context.Context, checks []namedProbe) ([]contracts.DependencyProbeResult, bool) {
 	var probes []contracts.DependencyProbeResult
 	allReady := true
 	for _, c := range checks {
-		ok, msg, lat, _ := c.fn()
+		var ok bool
+		var msg string
+		var lat int64
+		err := portDo(ctx, "probe."+strings.ToLower(c.name), func(spanCtx context.Context) (err error) {
+			ok, msg, lat, err = c.fn(spanCtx)
+			return err
+		})
+		recovered(ctx, err)
 		if !ok {
 			allReady = false
 		}
@@ -248,8 +349,8 @@ func executeProbeChecks(checks []namedProbe) ([]contracts.DependencyProbeResult,
 
 func (s *DisasterRecoveryService) DeclareIncident(ctx context.Context, cmd contracts.DeclareIncidentCommand) (*contracts.DRIncidentRecord, error) {
 	var incident *contracts.DRIncidentRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.declare_incident", func(spanCtx context.Context) error {
-		if err := contracts.ValidateDeclareIncidentCommand(cmd); err != nil {
+	err := instrument.Span(ctx, "disaster_recovery.service.declare_incident", func(spanCtx context.Context) error {
+		if err := validated(spanCtx, func() error { return contracts.ValidateDeclareIncidentCommand(cmd) }); err != nil {
 			return err
 		}
 		plan, err := s.storePort.GetPlanByID(spanCtx, cmd.TenantID, cmd.PlanID)
@@ -273,7 +374,7 @@ func (s *DisasterRecoveryService) DeclareIncident(ctx context.Context, cmd contr
 
 func (s *DisasterRecoveryService) ApproveIncident(ctx context.Context, cmd contracts.ApproveIncidentCommand) (*contracts.DRIncidentRecord, error) {
 	var incident *contracts.DRIncidentRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.approve_incident", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.approve_incident", func(spanCtx context.Context) error {
 		inc, err := s.storePort.GetIncidentByID(spanCtx, cmd.TenantID, cmd.IncidentID)
 		if err != nil {
 			return err
@@ -285,25 +386,39 @@ func (s *DisasterRecoveryService) ApproveIncident(ctx context.Context, cmd contr
 		if err != nil {
 			return err
 		}
-		nextState, err := instrument.SpanResultWithDepth(spanCtx, contracts.SpanMachineTransition, instrument.D2, func(context.Context) (contracts.DRPlanStatus, error) {
-			return machines.TransitionDRState(plan.Status, machines.EventDeclare)
-		})
-		if err != nil {
+		if err := s.declare(spanCtx, inc, plan, cmd.Approver); err != nil {
 			return err
 		}
-		inc.SecondApprover, inc.State = cmd.Approver, "DECLARED"
-		_ = s.storePort.UpdateIncident(spanCtx, *inc)
-		plan.Status = nextState
-		_ = s.storePort.UpdatePlan(spanCtx, *plan)
 		incident = inc
 		return nil
 	})
 	return incident, err
 }
 
+func (s *DisasterRecoveryService) declare(ctx context.Context, inc *contracts.DRIncidentRecord, plan *contracts.DRPlanRecord, approver string) error {
+	nextState, err := instrument.SpanResultWithDepth(ctx, contracts.SpanMachineTransition, instrument.D2, func(spanCtx context.Context) (contracts.DRPlanStatus, error) {
+		next, err := machines.TransitionDRState(plan.Status, machines.EventDeclare)
+		instrument.AddEvent(spanCtx, "state.transition", attribute.String("from", string(plan.Status)),
+			attribute.String("to", string(next)), attribute.String("event", string(machines.EventDeclare)))
+		if err != nil {
+			return next, instrument.Originate(observability.ErrorKind(err), err)
+		}
+		return next, nil
+	})
+	if err != nil {
+		return err
+	}
+	inc.SecondApprover, inc.State = approver, "DECLARED"
+	if err := s.storePort.UpdateIncident(ctx, *inc); err != nil {
+		return err
+	}
+	plan.Status = nextState
+	return s.storePort.UpdatePlan(ctx, *plan)
+}
+
 func (s *DisasterRecoveryService) InitiateFailover(ctx context.Context, cmd contracts.InitiateFailoverCommand) (*contracts.DRFailoverOperationRecord, error) {
 	var opRecord *contracts.DRFailoverOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.initiate_failover", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.initiate_failover", func(spanCtx context.Context) error {
 		lag, planID, incID, err := s.validateFailoverPreconditions(spanCtx, cmd)
 		if err != nil {
 			return err
@@ -319,7 +434,7 @@ func (s *DisasterRecoveryService) InitiateFailover(ctx context.Context, cmd cont
 }
 
 func (s *DisasterRecoveryService) validateFailoverPreconditions(ctx context.Context, cmd contracts.InitiateFailoverCommand) (int, string, string, error) {
-	if err := contracts.ValidateInitiateFailoverCommand(cmd); err != nil {
+	if err := validated(ctx, func() error { return contracts.ValidateInitiateFailoverCommand(cmd) }); err != nil {
 		return 0, "", "", err
 	}
 	plan, err := s.storePort.GetPlanByID(ctx, cmd.TenantID, cmd.PlanID)
@@ -331,14 +446,14 @@ func (s *DisasterRecoveryService) validateFailoverPreconditions(ctx context.Cont
 		return 0, "", "", err
 	}
 	if inc.State != "DECLARED" {
-		return 0, "", "", errors.NewConflictError("incident must be fully DECLARED with two-person approval before failover")
+		return 0, "", "", conflict("incident must be fully DECLARED with two-person approval before failover")
 	}
-	lag, err := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+	lag, err := s.replicationLag(ctx, plan)
 	if err != nil {
-		return 0, "", "", errors.NewInternalError(fmt.Sprintf("unable to determine replication lag: %v", err))
+		return 0, "", "", internalFrom("unable to determine replication lag", err)
 	}
 	if cmd.Mode == contracts.FailoverModeSwitchover && lag > 0 {
-		return 0, "", "", errors.NewConflictError("switchover requires zero replication lag")
+		return 0, "", "", conflict("switchover requires zero replication lag")
 	}
 	return lag, plan.ID, inc.ID, nil
 }
@@ -355,7 +470,7 @@ func buildFailoverOp(cmd contracts.InitiateFailoverCommand, planID, incID string
 
 func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context, cmd contracts.ApproveFailoverCommand) (*contracts.DRFailoverOperationRecord, error) {
 	var completedOp *contracts.DRFailoverOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.execute_failover", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.execute_failover", func(spanCtx context.Context) error {
 		op, err := s.storePort.GetFailoverOpByID(spanCtx, cmd.TenantID, cmd.OperationID)
 		if err != nil {
 			return err
@@ -371,7 +486,9 @@ func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context,
 		}
 
 		op.Approver = cmd.Approver
-		_, _ = s.storePort.IncrementFencingEpoch(spanCtx, plan.PlanName, "DR_REPLICA")
+		if _, err := s.storePort.IncrementFencingEpoch(spanCtx, plan.PlanName, "DR_REPLICA"); err != nil {
+			return err
+		}
 
 		res, err := instrument.SpanResultWithDepth(spanCtx, contracts.SpanWorkflowFailover, instrument.D2, func(wfCtx context.Context) (*contracts.DRFailoverOperationRecord, error) {
 			return s.workflow.ExecuteFailover(wfCtx, plan, op)
@@ -387,24 +504,14 @@ func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context,
 
 func (s *DisasterRecoveryService) AbortFailover(ctx context.Context, cmd contracts.AbortFailoverCommand) (*contracts.DRFailoverOperationRecord, error) {
 	var abortedOp *contracts.DRFailoverOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.abort_failover", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.abort_failover", func(spanCtx context.Context) error {
 		op, err := s.storePort.GetFailoverOpByID(spanCtx, cmd.TenantID, cmd.OperationID)
 		if err != nil {
 			return err
 		}
 
-		if !machines.CanAbort(op.State) {
-			return errors.NewConflictError(fmt.Sprintf("cannot abort failover at state '%s' (promotion already started or completed)", op.State))
-		}
-
-		op.State = contracts.StatusAborted
-		op.StepResults["abort"] = fmt.Sprintf("Aborted by %s: %s", cmd.Actor, cmd.Reason)
-		_ = s.storePort.UpdateFailoverOp(spanCtx, *op)
-
-		plan, err := s.storePort.GetPlanByID(spanCtx, cmd.TenantID, op.PlanID)
-		if err == nil {
-			plan.Status = contracts.StatusAborted
-			_ = s.storePort.UpdatePlan(spanCtx, *plan)
+		if err := s.abort(spanCtx, op, cmd); err != nil {
+			return err
 		}
 
 		abortedOp = op
@@ -413,9 +520,31 @@ func (s *DisasterRecoveryService) AbortFailover(ctx context.Context, cmd contrac
 	return abortedOp, err
 }
 
+func (s *DisasterRecoveryService) abort(ctx context.Context, op *contracts.DRFailoverOperationRecord, cmd contracts.AbortFailoverCommand) error {
+	if err := ruled(ctx, contracts.SpanRuleAbort, func() error {
+		if machines.CanAbort(op.State) {
+			return nil
+		}
+		return errors.NewConflictError(fmt.Sprintf("cannot abort failover at state '%s' (promotion already started or completed)", op.State))
+	}); err != nil {
+		return err
+	}
+	op.State = contracts.StatusAborted
+	op.StepResults["abort"] = fmt.Sprintf("Aborted by %s: %s", cmd.Actor, cmd.Reason)
+	if err := s.storePort.UpdateFailoverOp(ctx, *op); err != nil {
+		return err
+	}
+	plan, err := s.storePort.GetPlanByID(ctx, cmd.TenantID, op.PlanID)
+	if err != nil {
+		return err
+	}
+	plan.Status = contracts.StatusAborted
+	return s.storePort.UpdatePlan(ctx, *plan)
+}
+
 func (s *DisasterRecoveryService) GetFencingEpoch(ctx context.Context, datasetID string) (*contracts.FencingEpochRecord, error) {
 	var epoch *contracts.FencingEpochRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_fencing_epoch", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_fencing_epoch", func(spanCtx context.Context) error {
 		ep, err := s.storePort.GetFencingEpoch(spanCtx, datasetID)
 		if err != nil {
 			return err
@@ -428,8 +557,8 @@ func (s *DisasterRecoveryService) GetFencingEpoch(ctx context.Context, datasetID
 
 func (s *DisasterRecoveryService) FenceDataset(ctx context.Context, cmd contracts.FenceDatasetCommand) (*contracts.FencingEpochRecord, error) {
 	var epoch *contracts.FencingEpochRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.fence_dataset", func(spanCtx context.Context) error {
-		if err := contracts.ValidateFenceDatasetCommand(cmd); err != nil {
+	err := instrument.Span(ctx, "disaster_recovery.service.fence_dataset", func(spanCtx context.Context) error {
+		if err := validated(spanCtx, func() error { return contracts.ValidateFenceDatasetCommand(cmd) }); err != nil {
 			return err
 		}
 		ep, err := s.storePort.IncrementFencingEpoch(spanCtx, cmd.DatasetID, cmd.Authority)
@@ -444,7 +573,7 @@ func (s *DisasterRecoveryService) FenceDataset(ctx context.Context, cmd contract
 
 func (s *DisasterRecoveryService) ExecuteFailback(ctx context.Context, cmd contracts.ExecuteFailbackCommand) (*contracts.DRFailbackOperationRecord, error) {
 	var opRecord *contracts.DRFailbackOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.execute_failback", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.execute_failback", func(spanCtx context.Context) error {
 		plan, err := s.validateAndExecuteFailbackSwitch(spanCtx, cmd)
 		if err != nil {
 			return err
@@ -454,7 +583,9 @@ func (s *DisasterRecoveryService) ExecuteFailback(ctx context.Context, cmd contr
 			return err
 		}
 		plan.Status = contracts.StatusNormal
-		_ = s.storePort.UpdatePlan(spanCtx, *plan)
+		if err := s.storePort.UpdatePlan(spanCtx, *plan); err != nil {
+			return err
+		}
 		opRecord = &op
 		return nil
 	})
@@ -462,7 +593,7 @@ func (s *DisasterRecoveryService) ExecuteFailback(ctx context.Context, cmd contr
 }
 
 func (s *DisasterRecoveryService) validateAndExecuteFailbackSwitch(ctx context.Context, cmd contracts.ExecuteFailbackCommand) (*contracts.DRPlanRecord, error) {
-	if err := contracts.ValidateExecuteFailbackCommand(cmd); err != nil {
+	if err := validated(ctx, func() error { return contracts.ValidateExecuteFailbackCommand(cmd) }); err != nil {
 		return nil, err
 	}
 	if err := ruled(ctx, contracts.SpanRuleFailover, func() error { return rules.ValidateTwoPersonFailover(cmd.Initiator, cmd.Approver) }); err != nil {
@@ -476,13 +607,17 @@ func (s *DisasterRecoveryService) validateAndExecuteFailbackSwitch(ctx context.C
 		return nil, err
 	}
 	if plan.Status != contracts.StatusFailedOver && plan.Status != contracts.StatusFailbackReady {
-		return nil, errors.NewConflictError("plan must be in FAILED_OVER or FAILBACK_READY state for failback")
+		return nil, conflict("plan must be in FAILED_OVER or FAILBACK_READY state for failback")
 	}
-	if err := s.dbPort.InitiateFailbackSwitchover(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.PlanName); err != nil {
-		return nil, errors.NewInternalError(fmt.Sprintf("failback database switchover failed: %v", err))
+	if err := portDo(ctx, "database.failback_switchover", func(c context.Context) error {
+		return s.dbPort.InitiateFailbackSwitchover(c, plan.DataStoreType, plan.PrimaryRegion, plan.PlanName)
+	}); err != nil {
+		return nil, internalFrom("failback database switchover failed", err)
 	}
-	if err := s.trafficPort.FailbackTrafficToPrimary(ctx, plan.PlanName, plan.PrimaryRegion); err != nil {
-		return nil, errors.NewInternalError(fmt.Sprintf("failback traffic re-routing failed: %v", err))
+	if err := portDo(ctx, "traffic.failback_to_primary", func(c context.Context) error {
+		return s.trafficPort.FailbackTrafficToPrimary(c, plan.PlanName, plan.PrimaryRegion)
+	}); err != nil {
+		return nil, internalFrom("failback traffic re-routing failed", err)
 	}
 	return plan, nil
 }
@@ -499,7 +634,7 @@ func buildFailbackRecord(cmd contracts.ExecuteFailbackCommand, planID string, no
 
 func (s *DisasterRecoveryService) RunDrill(ctx context.Context, cmd contracts.RunDrillCommand) (*contracts.DrillRunRecord, error) {
 	var drillRec *contracts.DrillRunRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.run_drill", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.run_drill", func(spanCtx context.Context) error {
 		rec, err := s.executeDrill(spanCtx, cmd)
 		drillRec = rec
 		return err
@@ -513,7 +648,7 @@ func (s *DisasterRecoveryService) executeDrill(ctx context.Context, cmd contract
 		return nil, err
 	}
 	start := s.now()
-	lag, lagErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+	lag, lagErr := s.replicationLag(ctx, plan)
 	if lagErr != nil {
 		return nil, lagErr
 	}
@@ -573,12 +708,14 @@ func (s *DisasterRecoveryService) buildDrillAndEvidence(cmd contracts.RunDrillCo
 
 func (s *DisasterRecoveryService) InitiateRestore(ctx context.Context, cmd contracts.InitiateRestoreCommand) (*contracts.DRRestoreOperationRecord, error) {
 	var restoreRec *contracts.DRRestoreOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.initiate_restore", func(spanCtx context.Context) error {
-		if err := contracts.ValidateInitiateRestoreCommand(cmd); err != nil {
+	err := instrument.Span(ctx, "disaster_recovery.service.initiate_restore", func(spanCtx context.Context) error {
+		if err := validated(spanCtx, func() error { return contracts.ValidateInitiateRestoreCommand(cmd) }); err != nil {
 			return err
 		}
-		if err := s.clusterPort.ExecuteRestorePlan(spanCtx, cmd.TargetCluster, cmd.BackupID, cmd.Namespace); err != nil {
-			return errors.NewInternalError(fmt.Sprintf("backup restore execution failed: %v", err))
+		if err := portDo(spanCtx, "cluster.execute_restore", func(c context.Context) error {
+			return s.clusterPort.ExecuteRestorePlan(c, cmd.TargetCluster, cmd.BackupID, cmd.Namespace)
+		}); err != nil {
+			return internalFrom("backup restore execution failed", err)
 		}
 		rec := buildRestoreRecord(cmd, s.now())
 		if err := s.storePort.SaveRestoreOp(spanCtx, rec); err != nil {
@@ -602,8 +739,8 @@ func buildRestoreRecord(cmd contracts.InitiateRestoreCommand, now time.Time) con
 
 func (s *DisasterRecoveryService) ActivateBreakglass(ctx context.Context, cmd contracts.ActivateBreakglassCommand) (*contracts.BreakglassGrantRecord, error) {
 	var grantRec *contracts.BreakglassGrantRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.activate_breakglass", func(spanCtx context.Context) error {
-		if err := contracts.ValidateActivateBreakglassCommand(cmd); err != nil {
+	err := instrument.Span(ctx, "disaster_recovery.service.activate_breakglass", func(spanCtx context.Context) error {
+		if err := validated(spanCtx, func() error { return contracts.ValidateActivateBreakglassCommand(cmd) }); err != nil {
 			return err
 		}
 
@@ -632,15 +769,15 @@ func (s *DisasterRecoveryService) ActivateBreakglass(ctx context.Context, cmd co
 
 func (s *DisasterRecoveryService) GetPlanRPO(ctx context.Context, tenantID, planID string) (*contracts.LiveRPOResult, error) {
 	var result *contracts.LiveRPOResult
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_plan_rpo", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_plan_rpo", func(spanCtx context.Context) error {
 		plan, err := s.storePort.GetPlanByID(spanCtx, tenantID, planID)
 		if err != nil {
 			return err
 		}
 
-		lag, err := s.dbPort.GetReplicationLag(spanCtx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
+		lag, err := s.replicationLag(spanCtx, plan)
 		if err != nil {
-			return errors.NewInternalError(fmt.Sprintf("failed to get live replication lag: %v", err))
+			return internalFrom("failed to get live replication lag", err)
 		}
 
 		result = &contracts.LiveRPOResult{
@@ -661,7 +798,7 @@ func (s *DisasterRecoveryService) GetPlanRPO(ctx context.Context, tenantID, plan
 
 func (s *DisasterRecoveryService) GetFailoverOperation(ctx context.Context, tenantID, opID string) (*contracts.DRFailoverOperationRecord, error) {
 	var op *contracts.DRFailoverOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_failover_op", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_failover_op", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetFailoverOpByID(spanCtx, tenantID, opID)
 		if err != nil {
 			return err
@@ -674,7 +811,7 @@ func (s *DisasterRecoveryService) GetFailoverOperation(ctx context.Context, tena
 
 func (s *DisasterRecoveryService) GetFailbackOperation(ctx context.Context, tenantID, opID string) (*contracts.DRFailbackOperationRecord, error) {
 	var op *contracts.DRFailbackOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_failback_op", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_failback_op", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetFailbackOpByID(spanCtx, tenantID, opID)
 		if err != nil {
 			return err
@@ -687,13 +824,13 @@ func (s *DisasterRecoveryService) GetFailbackOperation(ctx context.Context, tena
 
 func (s *DisasterRecoveryService) GetDrillRun(ctx context.Context, tenantID, runID string) (*contracts.DrillRunRecord, error) {
 	var drill *contracts.DrillRunRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_drill_run", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_drill_run", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetDrillRunByID(spanCtx, runID)
 		if err != nil {
 			return err
 		}
 		if record.TenantID != tenantID {
-			return errors.NewNotFoundError("dr drill run not found")
+			return instrument.Originate("not_found", errors.NewNotFoundError("dr drill run not found"))
 		}
 		drill = record
 		return nil
@@ -703,13 +840,13 @@ func (s *DisasterRecoveryService) GetDrillRun(ctx context.Context, tenantID, run
 
 func (s *DisasterRecoveryService) GetEvidenceBundle(ctx context.Context, tenantID, runID string) (*contracts.EvidenceBundleRecord, error) {
 	var evidence *contracts.EvidenceBundleRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_evidence_bundle", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_evidence_bundle", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetEvidenceBundleByID(spanCtx, runID)
 		if err != nil {
 			return err
 		}
 		if record.TenantID != tenantID {
-			return errors.NewNotFoundError("dr evidence bundle not found")
+			return instrument.Originate("not_found", errors.NewNotFoundError("dr evidence bundle not found"))
 		}
 		evidence = record
 		return nil
@@ -719,7 +856,7 @@ func (s *DisasterRecoveryService) GetEvidenceBundle(ctx context.Context, tenantI
 
 func (s *DisasterRecoveryService) GetRestoreOperation(ctx context.Context, tenantID, opID string) (*contracts.DRRestoreOperationRecord, error) {
 	var restore *contracts.DRRestoreOperationRecord
-	err := observability.WithSpan(ctx, "disaster_recovery.service.get_restore_op", func(spanCtx context.Context) error {
+	err := instrument.Span(ctx, "disaster_recovery.service.get_restore_op", func(spanCtx context.Context) error {
 		record, err := s.storePort.GetRestoreOpByID(spanCtx, tenantID, opID)
 		if err != nil {
 			return err

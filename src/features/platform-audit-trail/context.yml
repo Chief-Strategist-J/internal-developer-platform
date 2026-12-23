@@ -76,15 +76,15 @@ persistence:
 
 ports:
   - name: audit-outbox
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: audit-event-store
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: unit-of-work
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: inbox
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: worm-anchor
-    adapters: [memory]
+    adapters: []
 
 lifecycles:
   - name: outbox-relay

@@ -12,7 +12,6 @@ package restv1
 import (
 	"archive/zip"
 	"bytes"
-	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -24,7 +23,6 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -199,23 +197,19 @@ func (h *EnvironmentRegistryHandler) handleCreateEnvironment(w http.ResponseWrit
 }
 
 func (h *EnvironmentRegistryHandler) HandleEnvironmentByID(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "HTTP.EnvironmentByID", func(ctx context.Context) error {
-		r = r.WithContext(ctx)
-		path := strings.TrimPrefix(r.URL.Path, constants.EndpointEnvironmentsPrefix)
-		if path == "" {
-			writeProblem(w, r, http.StatusNotFound, "NOT_FOUND", "environment route not found")
-			return nil
-		}
-		if h.dispatchEnvAction(w, r, path) {
-			return nil
-		}
-		parts := strings.Split(path, "/")
-		if h.dispatchEnvSubresource(w, r, parts) {
-			return nil
-		}
-		h.handleEnvResourceMethod(w, r, parts[0])
-		return nil
-	})
+	path := strings.TrimPrefix(r.URL.Path, constants.EndpointEnvironmentsPrefix)
+	if path == "" {
+		writeProblem(w, r, http.StatusNotFound, "NOT_FOUND", "environment route not found")
+		return
+	}
+	if h.dispatchEnvAction(w, r, path) {
+		return
+	}
+	parts := strings.Split(path, "/")
+	if h.dispatchEnvSubresource(w, r, parts) {
+		return
+	}
+	h.handleEnvResourceMethod(w, r, parts[0])
 }
 
 func (h *EnvironmentRegistryHandler) dispatchEnvAction(w http.ResponseWriter, r *http.Request, path string) bool {

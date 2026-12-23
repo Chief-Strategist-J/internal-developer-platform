@@ -15,6 +15,7 @@ package restv1
 
 import (
 	"context"
+	stderrors "errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -378,7 +379,10 @@ func (h *IdentityHandler) HandleSessionsLogout(w http.ResponseWriter, r *http.Re
 			reason = "user_logout"
 		}
 		sess, err := h.svc.GetSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID)
-		if err != nil || !maySignOut(r, sess) {
+		if err != nil {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
+		}
+		if !maySignOut(r, sess) {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("session not found"))
 		}
 		if err := h.svc.RevokeSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, reason); err != nil {
@@ -397,7 +401,7 @@ func decodeSignalRequest(r *http.Request, defaultSource string) (contracts.Signa
 	if strings.HasPrefix(ct, "application/secevent+jwt") || strings.HasPrefix(ct, "application/jwt") {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
 		if err != nil {
-			return contracts.SignalEvent{}, errors.NewValidationError("failed to read JWT signal payload")
+			return contracts.SignalEvent{}, stderrors.Join(errors.NewValidationError("failed to read JWT signal payload"), instrument.FromExternal(err))
 		}
 		return contracts.SignalEvent{RawToken: strings.TrimSpace(string(raw)), Source: defaultSource}, nil
 	}
@@ -413,7 +417,7 @@ func decodeSignalRequest(r *http.Request, defaultSource string) (contracts.Signa
 
 func decodeFormSignal(r *http.Request, defaultSource string) (contracts.SignalEvent, error) {
 	if err := r.ParseForm(); err != nil {
-		return contracts.SignalEvent{}, errors.NewValidationError("malformed form signal payload")
+		return contracts.SignalEvent{}, stderrors.Join(errors.NewValidationError("malformed form signal payload"), instrument.FromExternal(err))
 	}
 	return contracts.SignalEvent{
 		LogoutToken: r.FormValue("logout_token"),
@@ -770,7 +774,10 @@ func (h *IdentityHandler) patchUserResponse(ctx context.Context, w http.Response
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 	}
 	usr, err := h.svc.GetUserByID(ctx, meta.TenantID, id)
-	if err != nil || usr == nil {
+	if err != nil {
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
+	}
+	if usr == nil {
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
 	}
 	if usr.Version != ifVer {
@@ -920,7 +927,11 @@ func (h *IdentityHandler) HandleCITrustByID(w http.ResponseWriter, r *http.Reque
 
 func (h *IdentityHandler) approveCITrustResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, id string) error {
 	var req approveByIDRequest
-	_ = decodeClosedJSON(r, &req)
+	if r.ContentLength != 0 {
+		if err := decodeClosedJSON(r, &req); err != nil {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
+		}
+	}
 	ver := req.ExpectedVersion
 	if v, ok := parseIfMatchVersion(meta.IfMatch); ok {
 		ver = v

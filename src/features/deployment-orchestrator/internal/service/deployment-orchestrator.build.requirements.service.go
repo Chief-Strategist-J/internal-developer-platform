@@ -25,6 +25,7 @@ func (s *DeploymentOrchestratorService) tenantBuildSettings(ctx context.Context,
 		return contracts.TenantBuildSettings{TenantID: tenantID}, false
 	}
 	settings, found, err := store.GetBuildSettings(ctx, tenantID)
+	recovered(ctx, "tenant_build_settings_defaulted", err)
 	return settings, err == nil && found
 }
 

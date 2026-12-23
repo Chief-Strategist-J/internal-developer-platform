@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/clients/resilience"
@@ -45,15 +47,22 @@ func (a *OCIHTTPRegistryAdapter) ProbeRegistry(ctx context.Context, reg contract
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
 			res.Error = &contracts.RegistryTestError{Code: "INVALID_URL", Message: err.Error()}
+			instrument.AddEvent(ctx, "error.recovered", attribute.String("error.type", "validation"))
 			return res, nil
 		}
 		applyRegistryAuthHeader(req, reg.AuthType, secret)
-		instrument.InjectHTTPHeaders(ctx, req.Header)
-		resp, err := a.client.Do(req)
+		var doErr error
+		resp, err := instrument.ClientSpanResult(ctx, "GET oci-registry probe", func(ctx context.Context) (*http.Response, error) {
+			instrument.InjectHTTPHeaders(ctx, req.Header)
+			var r *http.Response
+			r, doErr = a.client.Do(req)
+			return r, instrument.FromExternal(doErr)
+		})
 		elapsed := time.Since(start).Milliseconds()
 		res.LatencyMs = &elapsed
 		if err != nil {
-			res.Error = &contracts.RegistryTestError{Code: "UNREACHABLE", Message: err.Error()}
+			res.Error = &contracts.RegistryTestError{Code: "UNREACHABLE", Message: doErr.Error()}
+			instrument.AddEvent(ctx, "error.recovered", attribute.String("error.type", "unavailable"))
 			return res, nil
 		}
 		defer func() { _ = resp.Body.Close() }()

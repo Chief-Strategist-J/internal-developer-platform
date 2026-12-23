@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	stderrors "errors"
 	"net/http"
 	"time"
 
@@ -28,6 +29,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -101,10 +103,11 @@ type costBridgeProvider struct {
 
 func (p *costBridgeProvider) CheckAllocationRunExists(ctx context.Context, runID string) (bool, error) {
 	_, err := p.svc.GetRun(ctx, runID)
-	if err != nil {
+	var appErr *errors.ApplicationError
+	if stderrors.As(err, &appErr) && appErr.StatusCode == http.StatusNotFound {
 		return false, nil
 	}
-	return true, nil
+	return err == nil, err
 }
 
 func (p *costBridgeProvider) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {

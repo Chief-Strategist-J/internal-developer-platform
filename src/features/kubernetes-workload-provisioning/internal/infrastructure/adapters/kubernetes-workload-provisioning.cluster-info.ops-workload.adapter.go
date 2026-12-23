@@ -866,7 +866,9 @@ func findControllerRevision(items []appsv1.ControllerRevision, owner string, tar
 func (a *ClusterInfoAdapter) applyControllerRevision(ctx context.Context, cs kubernetes.Interface, key contracts.WorkloadInfo, cr *appsv1.ControllerRevision) (contracts.WorkloadStatusInfo, error) {
 	var tpl appsv1.StatefulSet
 	if len(cr.Data.Raw) > 0 {
-		_ = json.Unmarshal(cr.Data.Raw, &tpl)
+		if err := json.Unmarshal(cr.Data.Raw, &tpl); err != nil {
+			return contracts.WorkloadStatusInfo{}, err
+		}
 	}
 	if key.Kind == contracts.WorkloadKindStateful {
 		s, err := cs.AppsV1().StatefulSets(key.Namespace).Get(ctx, key.Name, metav1.GetOptions{})

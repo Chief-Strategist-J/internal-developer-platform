@@ -67,7 +67,32 @@ func failHandler(ctx context.Context, w http.ResponseWriter, r *http.Request, er
 		observability.String("error", err.Error()),
 	)
 	middleware.WriteDomainError(w, r, err, boundaryStatus(err, status))
-	return err
+	return instrument.Originate(errorKind(status), err)
+}
+
+func errorKind(status int) string {
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return errKindDenied
+	case status == http.StatusNotFound:
+		return "not_found"
+	case status == http.StatusConflict || status == http.StatusPreconditionRequired:
+		return errKindConflict
+	case status >= http.StatusInternalServerError:
+		return "internal"
+	default:
+		return errKindValidation
+	}
+}
+
+const (
+	errKindDenied     = "denied"
+	errKindConflict   = "conflict"
+	errKindValidation = "validation"
+)
+
+func rejected(kind, reason string) error {
+	return instrument.NewError(kind, reason)
 }
 
 func boundaryStatus(err error, fallback int) int {
@@ -147,7 +172,7 @@ func (h *AutomatedRollbackHandler) HandleTriggerRollback(w http.ResponseWriter, 
 			return failHandler(ctx, w, r, err, http.StatusForbidden)
 		}
 		if in.HeapDumpApprovedBy != "" && !middleware.BindPrincipalActor(w, r, &in.HeapDumpApprovedBy) {
-			return nil
+			return rejected(errKindDenied, "actor does not match the verified principal")
 		}
 		in.CorrelationID = meta.CorrelationID
 		instrument.Snapshot(ctx, "handler", instrument.SnapshotField{Key: "service", Value: in.ServiceName, Class: instrument.DataClassInternal})
@@ -164,7 +189,7 @@ func (h *AutomatedRollbackHandler) HandleListRollbacks(w http.ResponseWriter, r 
 	_ = wrapHandler(r, "list_rollbacks", func(ctx context.Context) error {
 		tenant, ok := principalTenantOr401(w, r)
 		if !ok {
-			return nil
+			return rejected(errKindDenied, "authenticated tenant principal is required")
 		}
 		items, err := h.svc.ListRollbacks(ctx, tenant)
 		if err != nil {
@@ -183,7 +208,7 @@ func (h *AutomatedRollbackHandler) HandlePreviewRollbackTarget(w http.ResponseWr
 	_ = wrapHandler(r, "preview_rollback_target", func(ctx context.Context) error {
 		tenant, ok := principalTenantOr401(w, r)
 		if !ok {
-			return nil
+			return rejected(errKindDenied, "authenticated tenant principal is required")
 		}
 		preview, err := h.svc.PreviewRollbackTarget(ctx, tenant, r.URL.Query().Get(constants.QueryParamDeployRunID))
 		if err != nil {
@@ -198,7 +223,7 @@ func (h *AutomatedRollbackHandler) HandleGetRollback(w http.ResponseWriter, r *h
 	_ = wrapHandler(r, "get_rollback", func(ctx context.Context) error {
 		tenant, ok := principalTenantOr401(w, r)
 		if !ok {
-			return nil
+			return rejected(errKindDenied, "authenticated tenant principal is required")
 		}
 		pubID := strings.TrimSpace(strings.TrimPrefix(r.URL.Path, constants.EndpointAutomatedRollbackPrefix))
 		ev, err := h.svc.GetRollback(ctx, tenant, pubID)
@@ -214,7 +239,7 @@ func (h *AutomatedRollbackHandler) HandleReconcileGit(w http.ResponseWriter, r *
 	_ = wrapHandler(r, "reconcile_git", func(ctx context.Context) error {
 		tenant, ok := principalTenantOr401(w, r)
 		if !ok {
-			return nil
+			return rejected(errKindDenied, "authenticated tenant principal is required")
 		}
 		var in contracts.ReconcileGitInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
@@ -227,7 +252,7 @@ func (h *AutomatedRollbackHandler) HandleReconcileGit(w http.ResponseWriter, r *
 			return failHandler(ctx, w, r, gErr, http.StatusNotFound)
 		}
 		if !middleware.RequireIfMatch(w, r, cur.Version) {
-			return nil
+			return rejected(errKindConflict, "If-Match precondition failed")
 		}
 		ev, err := h.svc.ReconcileGit(ctx, in)
 		if err != nil {
@@ -242,14 +267,14 @@ func (h *AutomatedRollbackHandler) HandleResetBreaker(w http.ResponseWriter, r *
 	_ = wrapHandler(r, "reset_breaker", func(ctx context.Context) error {
 		tenant, ok := principalTenantOr401(w, r)
 		if !ok {
-			return nil
+			return rejected(errKindDenied, "authenticated tenant principal is required")
 		}
 		var in contracts.ResetBreakerInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &in); err != nil {
 			return failDecode(ctx, w, r, decodeErrMeta{status: status, code: code}, err)
 		}
 		if !middleware.BindPrincipalActor(w, r, &in.ApprovedBy) {
-			return nil
+			return rejected(errKindDenied, "actor does not match the verified principal")
 		}
 		in.TenantID = tenant
 		in.ServiceName = strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, constants.EndpointAutomatedRollbackFreezesPrefix), "/breaker:reset")
@@ -258,7 +283,7 @@ func (h *AutomatedRollbackHandler) HandleResetBreaker(w http.ResponseWriter, r *
 			return failHandler(ctx, w, r, gErr, http.StatusNotFound)
 		}
 		if !middleware.RequireIfMatch(w, r, cur.Version) {
-			return nil
+			return rejected(errKindConflict, "If-Match precondition failed")
 		}
 		freeze, err := h.svc.ResetBreaker(ctx, in)
 		if err != nil {

@@ -20,6 +20,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
@@ -36,6 +38,12 @@ func NewPrometheusAdapter(baseURL string, client *http.Client, opts VendorOption
 }
 
 func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Values, dst any) error {
+	return instrument.ClientSpan(ctx, "GET prometheus "+strings.TrimPrefix(path, "/api/v1/"), func(ctx context.Context) error {
+		return a.attempt(ctx, path, q, dst)
+	}, attribute.Int("attempt.number", 1))
+}
+
+func (a *PrometheusAdapter) attempt(ctx context.Context, path string, q url.Values, dst any) error {
 	if a.baseURL == "" || a.client == nil {
 		return portError(kernel.PortErrorUnavailable, "prometheus url or client not configured", nil)
 	}
@@ -43,6 +51,7 @@ func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Valu
 	if err != nil {
 		return portError(kernel.PortErrorInvalid, "prometheus request is not valid", err)
 	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return portError(kernel.PortErrorUnavailable, "prometheus request failed", err)
@@ -56,7 +65,7 @@ func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Valu
 }
 
 func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from, to time.Time, step int) ([]contracts.MetricPoint, error) {
-	return instrument.ClientSpanResult(ctx, "prometheus.query_range", func(ctx context.Context) ([]contracts.MetricPoint, error) {
+	return instrument.SpanResult(ctx, contracts.FeatureName+".adapter.prometheus.query_range", func(ctx context.Context) ([]contracts.MetricPoint, error) {
 		q := url.Values{
 			"query": {promQL},
 			"start": {strconv.FormatInt(from.Unix(), 10)},
@@ -73,31 +82,34 @@ func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from,
 		if err := a.getJSON(ctx, "/api/v1/query_range", q, &body); err != nil {
 			return nil, err
 		}
-		return extractPromSeries(body.Data.Result), nil
+		return extractPromSeries(body.Data.Result)
 	})
 }
 
 func extractPromSeries(results []struct {
 	Values [][]any `json:"values"`
-}) []contracts.MetricPoint {
+}) ([]contracts.MetricPoint, error) {
 	out := []contracts.MetricPoint{}
 	if len(results) == 0 {
-		return out
+		return out, nil
 	}
 	for _, pair := range results[0].Values {
 		if len(pair) < 2 {
 			continue
 		}
-		ts, _ := pair[0].(float64)
-		valStr, _ := pair[1].(string)
-		val, _ := strconv.ParseFloat(valStr, 64)
+		ts, tsOK := pair[0].(float64)
+		valStr, valOK := pair[1].(string)
+		val, err := strconv.ParseFloat(valStr, 64)
+		if !tsOK || !valOK || err != nil {
+			return nil, portError(kernel.PortErrorUnknown, "prometheus sample is not readable", err)
+		}
 		out = append(out, contracts.MetricPoint{Timestamp: time.Unix(int64(ts), 0).UTC(), Value: val})
 	}
-	return out
+	return out, nil
 }
 
 func (a *PrometheusAdapter) QueryInstantUp(ctx context.Context, tenantID, appID string) (map[string]string, error) {
-	return instrument.ClientSpanResult(ctx, "prometheus.query_up", func(ctx context.Context) (map[string]string, error) {
+	return instrument.SpanResult(ctx, contracts.FeatureName+".adapter.prometheus.query_up", func(ctx context.Context) (map[string]string, error) {
 		q := url.Values{"query": {fmt.Sprintf(`up{tenant_id=%q,app_id=%q}`, tenantID, appID)}}
 		var body struct {
 			Data struct {
@@ -145,7 +157,7 @@ type promAlertItem struct {
 }
 
 func (a *PrometheusAdapter) ListAppAlerts(ctx context.Context, tenantID, appID, status string) ([]contracts.AppAlert, error) {
-	return instrument.ClientSpanResult(ctx, "prometheus.alerts", func(ctx context.Context) ([]contracts.AppAlert, error) {
+	return instrument.SpanResult(ctx, contracts.FeatureName+".adapter.prometheus.alerts", func(ctx context.Context) ([]contracts.AppAlert, error) {
 		var body struct {
 			Data struct {
 				Alerts []promAlertItem `json:"alerts"`

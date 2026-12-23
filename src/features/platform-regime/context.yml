@@ -30,7 +30,7 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
 
 lifecycles: []
 

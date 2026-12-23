@@ -13,11 +13,11 @@ import (
 	"context"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -31,9 +31,11 @@ func (s *PolicyAsCodeService) SetTFPRepository(r ports.TFPCheckRepositoryPort) {
 }
 
 func (s *PolicyAsCodeService) CheckTerraformPlanPolicies(ctx context.Context, tenantID, planID string) (contracts.PolicyCheckResult, error) {
-	return observability.RunTraced(ctx, "policy.service.check_terraform_plan", func(ctx context.Context) (contracts.PolicyCheckResult, error) {
-		if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesTFPPlanID, instrument.D2, func(context.Context) error {
-			return rules.ValidateTFPPlanID(planID)
+	return instrument.SpanResult(ctx, "policy.service.check_terraform_plan", func(ctx context.Context) (contracts.PolicyCheckResult, error) {
+		if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesTFPPlanID, instrument.D2, func(ctx context.Context) error {
+			err := rules.ValidateTFPPlanID(planID)
+			instrument.AddEvent(ctx, contracts.EventValidationResult, decisionAttrs("tfp_plan_id", err)...)
+			return err
 		}); err != nil {
 			return contracts.PolicyCheckResult{}, err
 		}
@@ -55,8 +57,9 @@ func (s *PolicyAsCodeService) CheckTerraformPlanPolicies(ctx context.Context, te
 }
 
 func (s *PolicyAsCodeService) evaluateTFP(ctx context.Context, plan contracts.TerraformPlanInput, policies []contracts.PolicyRecord) (contracts.PolicyCheckResult, error) {
-	return instrument.SpanResultWithDepth(ctx, contracts.SpanRulesTFPEvaluation, instrument.D2, func(context.Context) (contracts.PolicyCheckResult, error) {
+	return instrument.SpanResultWithDepth(ctx, contracts.SpanRulesTFPEvaluation, instrument.D2, func(ctx context.Context) (contracts.PolicyCheckResult, error) {
 		items, status := rules.EvaluateTFPPolicies(plan, policies)
+		instrument.AddEvent(ctx, contracts.EventRuleDecision, attribute.String("rule.table", "tfp_evaluation"), attribute.String("decision", status))
 		return contracts.PolicyCheckResult{Status: status, EvaluatedAt: s.clock.Now().UTC(), Results: items}, nil
 	})
 }

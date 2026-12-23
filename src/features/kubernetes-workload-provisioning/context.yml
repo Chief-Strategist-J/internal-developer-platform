@@ -31,7 +31,7 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: kubernetes
     adapters: [k8s]
   - name: async-drift

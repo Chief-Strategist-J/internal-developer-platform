@@ -29,10 +29,11 @@ func NewServiceCatalogRouterWithIdempotency(h *ServiceCatalogHandler, m *middlew
 }
 
 func (r *ServiceCatalogRouter) RegisterRoutes(mux *http.ServeMux) {
+	register := instrument.TracedHandler(contracts.SpanHandlerPrefix+"register", r.handler.RegisterService)
 	servicesHandler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPost:
-			r.handler.RegisterService(w, req)
+			register(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
@@ -41,7 +42,7 @@ func (r *ServiceCatalogRouter) RegisterRoutes(mux *http.ServeMux) {
 		servicesHandler = r.idempMiddle.WrapRequired(constants.EndpointServices, servicesHandler)
 	}
 
-	list := http.HandlerFunc(r.handler.ListServices)
+	list := instrument.TracedHandler(contracts.SpanHandlerPrefix+"list", r.handler.ListServices)
 	if r.rbacMiddle != nil {
 		servicesHandler = r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionWrite, servicesHandler)
 		list = r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, authz.ActionRead, list)

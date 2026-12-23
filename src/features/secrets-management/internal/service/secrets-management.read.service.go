@@ -28,7 +28,7 @@ func (s *SecretsService) authorizeRead(ctx context.Context, cmd contracts.Access
 	if err != nil {
 		return secret, err
 	}
-	return secret, rules.DecideRead(secret, bound)
+	return secret, decide(ctx, "secret_read", func() error { return rules.DecideRead(secret, bound) })
 }
 
 func (s *SecretsService) auditRead(ctx context.Context, secret contracts.Secret, cmd contracts.AccessCommand, denied error) error {

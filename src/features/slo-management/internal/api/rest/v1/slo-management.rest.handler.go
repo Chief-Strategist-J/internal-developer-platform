@@ -13,6 +13,7 @@ package restv1
 
 import (
 	"context"
+	stderrors "errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -38,11 +39,12 @@ func NewSLOManagementHandler(svc *service.SLOManagementService) *SLOManagementHa
 }
 
 func (h *SLOManagementHandler) CreateSLO(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.create_slo", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.create_slo", func(ctx context.Context) error {
 		var dto contracts.CreateSLORequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		tenantID, err := resolveTenant(r, dto.TenantID)
 		if err != nil {
@@ -64,7 +66,8 @@ func (h *SLOManagementHandler) CreateSLO(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *SLOManagementHandler) GetSLO(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.get_slo", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.get_slo", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -80,7 +83,8 @@ func (h *SLOManagementHandler) GetSLO(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *SLOManagementHandler) ListSLOs(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.list_slos", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.list_slos", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -102,7 +106,8 @@ func (h *SLOManagementHandler) ListSLOs(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *SLOManagementHandler) TransitionSLOLifecycle(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.transition_lifecycle", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.transition_lifecycle", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -111,7 +116,7 @@ func (h *SLOManagementHandler) TransitionSLOLifecycle(w http.ResponseWriter, r *
 		var dto contracts.LifecycleTransitionRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		expectedVer, err := resolveExpectedVersion(r, dto.Version)
 		if err != nil {
@@ -138,7 +143,8 @@ func (h *SLOManagementHandler) executeTransitionLifecycle(
 }
 
 func (h *SLOManagementHandler) EvaluateSLO(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.evaluate_slo", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.evaluate_slo", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -147,7 +153,7 @@ func (h *SLOManagementHandler) EvaluateSLO(w http.ResponseWriter, r *http.Reques
 		if r.ContentLength > 0 {
 			if status, code, dErr := middleware.DecodeStrictJSON(r, &dto); dErr != nil {
 				middleware.WriteProblem(w, r, status, code, dErr.Error())
-				return dErr
+				return instrument.FromExternal(dErr)
 			}
 		}
 		id := extractActionTargetID(r.URL.Path, contracts.RouteSLODefinitionsPrefix, ":evaluate")
@@ -161,7 +167,8 @@ func (h *SLOManagementHandler) EvaluateSLO(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *SLOManagementHandler) ExportSLOCRD(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.export_crd", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.export_crd", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -179,7 +186,8 @@ func (h *SLOManagementHandler) ExportSLOCRD(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *SLOManagementHandler) CheckBudgetGate(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.check_budget_gate", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.check_budget_gate", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -201,11 +209,12 @@ func (h *SLOManagementHandler) CheckBudgetGate(w http.ResponseWriter, r *http.Re
 }
 
 func (h *SLOManagementHandler) EnforceBudgetGate(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.enforce_budget_gate", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.enforce_budget_gate", func(ctx context.Context) error {
 		var dto contracts.EnforceBudgetGateRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		tenantID, err := resolveTenant(r, dto.TenantID)
 		if err != nil {
@@ -240,11 +249,12 @@ func (h *SLOManagementHandler) executeEnforceGate(
 }
 
 func (h *SLOManagementHandler) CreateOverride(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.create_override", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.create_override", func(ctx context.Context) error {
 		var dto contracts.CreateOverrideRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		tenantID, err := resolveTenant(r, dto.TenantID)
 		if err != nil {
@@ -276,7 +286,8 @@ func buildCreateOverrideCmd(r *http.Request, tenantID string, dto contracts.Crea
 }
 
 func (h *SLOManagementHandler) RevokeOverride(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.revoke_override", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.revoke_override", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -285,7 +296,7 @@ func (h *SLOManagementHandler) RevokeOverride(w http.ResponseWriter, r *http.Req
 		if r.ContentLength > 0 {
 			if status, code, dErr := middleware.DecodeStrictJSON(r, &dto); dErr != nil {
 				middleware.WriteProblem(w, r, status, code, dErr.Error())
-				return dErr
+				return instrument.FromExternal(dErr)
 			}
 		}
 		expectedVer, err := resolveExpectedVersion(r, dto.Version)
@@ -303,11 +314,12 @@ func (h *SLOManagementHandler) RevokeOverride(w http.ResponseWriter, r *http.Req
 }
 
 func (h *SLOManagementHandler) GenerateScorecard(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.generate_scorecard", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.generate_scorecard", func(ctx context.Context) error {
 		var dto contracts.GenerateScorecardRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		tenantID, err := resolveTenant(r, dto.TenantID)
 		if err != nil {
@@ -323,7 +335,8 @@ func (h *SLOManagementHandler) GenerateScorecard(w http.ResponseWriter, r *http.
 }
 
 func (h *SLOManagementHandler) ListScorecards(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "slo_management.api.list_scorecards", func(ctx context.Context) error {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.list_scorecards", func(ctx context.Context) error {
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
@@ -403,7 +416,7 @@ func writeMappedErr(ctx context.Context, w http.ResponseWriter, r *http.Request,
 		attribute.Int("http.status_code", appErr.StatusCode),
 	)
 	middleware.WriteApplicationProblem(w, r, appErr)
-	return err
+	return instrument.FromExternal(stderrors.Join(appErr, err))
 }
 
 func mapSLOsToDTO(in []contracts.SLODefinition) []contracts.SLODefinitionResponseDTO {

@@ -38,7 +38,7 @@ const (
 
 type IncidentPort interface {
 	Authenticate(credential string) (string, error)
-	AuthenticateWebhook(in contracts.WebhookAuthInput) (string, error)
+	AuthenticateWebhook(ctx context.Context, in contracts.WebhookAuthInput) (string, error)
 	Receive(ctx context.Context, tenantID string, body []byte) error
 	Acknowledge(ctx context.Context, cmd contracts.Command) (contracts.Incident, error)
 	Resolve(ctx context.Context, cmd contracts.Command) (contracts.Incident, error)
@@ -118,6 +118,7 @@ func fail(w http.ResponseWriter, r *http.Request, err error) error {
 }
 
 func traced(w http.ResponseWriter, r *http.Request, name string, fn func(*http.Request) error) {
+	instrument.RecordRoute(r)
 	_ = instrument.Span(r.Context(), spanPrefix+name+".handler", func(ctx context.Context) error {
 		req := r.WithContext(ctx)
 		if err := fn(req); err != nil {
@@ -144,12 +145,12 @@ func (h *IncidentHandler) receive(w http.ResponseWriter, r *http.Request) error 
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.maxBody))
 	var tooLarge *http.MaxBytesError
 	if stderrors.As(err, &tooLarge) {
-		return contracts.ErrPayloadTooLarge
+		return instrument.Originate("validation", stderrors.Join(contracts.ErrPayloadTooLarge, err))
 	}
 	if err != nil {
-		return contracts.ErrInvalid
+		return instrument.Originate("validation", stderrors.Join(contracts.ErrInvalid, err))
 	}
-	tenant, err := h.svc.AuthenticateWebhook(contracts.WebhookAuthInput{
+	tenant, err := h.svc.AuthenticateWebhook(r.Context(), contracts.WebhookAuthInput{
 		Credential: credential,
 		Signature:  firstWebhookHeader(r, "X-Hub-Signature-256", "X-Webhook-Signature", "X-Alertmanager-Signature-256"),
 		Timestamp:  firstWebhookHeader(r, "X-Webhook-Timestamp", "X-Hub-Timestamp", "X-Alertmanager-Timestamp"),
@@ -176,9 +177,26 @@ func ifMatch(r *http.Request) (int, error) {
 	}
 	version, err := strconv.Atoi(strings.Trim(raw, `"`))
 	if err != nil || version < 1 {
-		return 0, sharedErrors.NewPreconditionFailedError("If-Match does not match")
+		return 0, stderrors.Join(sharedErrors.NewPreconditionFailedError("If-Match does not match"), err)
 	}
 	return version, nil
+}
+
+func commandFromAPI(r *http.Request, cmd *contracts.Command) error {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: "schema", Op: "command_from_api", MinDepth: instrument.D2}
+	return instrument.WrapRole(r.Context(), spec, func(context.Context) error {
+		var body commandBody
+		if status, code, err := middleware.DecodeStrictJSON(r, &body); err != nil {
+			appErr := &sharedErrors.ApplicationError{StatusCode: status, CanonicalCode: code, Message: "request body is invalid"}
+			return instrument.Originate("validation", stderrors.Join(appErr, err))
+		}
+		version, err := ifMatch(r)
+		if err != nil {
+			return instrument.Originate(contracts.ErrorType(err), err)
+		}
+		cmd.IncidentID, cmd.ExpectedVersion = body.IncidentID, version
+		return nil
+	})
 }
 
 func (h *IncidentHandler) change(w http.ResponseWriter, r *http.Request, apply func(context.Context, contracts.Command) (contracts.Incident, error)) error {
@@ -186,15 +204,11 @@ func (h *IncidentHandler) change(w http.ResponseWriter, r *http.Request, apply f
 	if subject == nil {
 		return sharedErrors.NewUnauthorizedError("missing subject")
 	}
-	var body commandBody
-	if status, code, err := middleware.DecodeStrictJSON(r, &body); err != nil {
-		return &sharedErrors.ApplicationError{StatusCode: status, CanonicalCode: code, Message: "request body is invalid"}
-	}
-	version, err := ifMatch(r)
-	if err != nil {
+	cmd := contracts.Command{TenantID: subject.TenantID, Actor: subject.ID}
+	if err := commandFromAPI(r, &cmd); err != nil {
 		return err
 	}
-	inc, err := apply(r.Context(), contracts.Command{TenantID: subject.TenantID, Actor: subject.ID, IncidentID: body.IncidentID, ExpectedVersion: version})
+	inc, err := apply(r.Context(), cmd)
 	if err != nil {
 		return err
 	}

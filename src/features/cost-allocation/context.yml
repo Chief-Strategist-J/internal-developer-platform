@@ -18,9 +18,12 @@ ports:
   - name: repository
     adapters: [postgres]
   - name: billing-export
-    adapters: [gcp]
+    adapters: [http]
 
-lifecycles: []
+lifecycles:
+  - name: outbox-relay
+    roles: [api, worker]
+    lease: true
 
 tiers: [rules, machine]
 

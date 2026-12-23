@@ -62,7 +62,8 @@ ports:
   - name: merge-engine
     adapters: [git-merge3]
 
-lifecycles: []
+lifecycles:
+  - service-templates-outbox-relay
 
 ingress:
   rest: contracts/openapi/service-templates/v1/openapi.yaml

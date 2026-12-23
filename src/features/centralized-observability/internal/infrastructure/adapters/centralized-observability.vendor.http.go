@@ -22,6 +22,8 @@ import (
 	"strconv"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -82,7 +84,7 @@ func retryAfter(resp *http.Response) time.Duration {
 
 func (v vendorClient) failure(err error) error {
 	if isTimeout(err) {
-		return portError(kernel.PortErrorUnavailable, v.name+" request deadline exceeded", context.DeadlineExceeded)
+		return portError(kernel.PortErrorUnavailable, v.name+" request deadline exceeded", errors.Join(context.DeadlineExceeded, err))
 	}
 	return portError(kernel.PortErrorUnavailable, v.name+" request failed", err)
 }
@@ -111,13 +113,20 @@ func (v vendorClient) read(resp *http.Response) ([]byte, error) {
 	return body, nil
 }
 
-func (v vendorClient) get(ctx context.Context, target string) ([]byte, error) {
+func (v vendorClient) get(ctx context.Context, operation, target string) ([]byte, error) {
+	return instrument.ClientSpanResult(ctx, "GET "+v.name+" "+operation, func(ctx context.Context) ([]byte, error) {
+		return v.attempt(ctx, target)
+	}, attribute.Int("attempt.number", 1))
+}
+
+func (v vendorClient) attempt(ctx context.Context, target string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, v.opts.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil || req.URL.Host == "" {
-		return nil, portError(kernel.PortErrorUnavailable, v.name+" is not configured", nil)
+		return nil, portError(kernel.PortErrorUnavailable, v.name+" is not configured", err)
 	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return nil, v.failure(err)

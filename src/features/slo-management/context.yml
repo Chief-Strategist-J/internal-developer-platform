@@ -62,7 +62,8 @@ ports:
   - name: crd-exporter
     adapters: [sloth-pyrra-yaml]
 
-lifecycles: []
+lifecycles:
+  - slo-management-outbox-relay
 
 ingress:
   rest: contracts/openapi/slo-management/v1/openapi.yaml

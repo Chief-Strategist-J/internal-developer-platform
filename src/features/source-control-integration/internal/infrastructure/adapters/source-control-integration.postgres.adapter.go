@@ -88,7 +88,7 @@ func (a *PostgresAdapter) RunRelay(ctx context.Context, fn func(context.Context)
 func pgTxFrom(ctx context.Context) (*sql.Tx, error) {
 	tx, ok := ctx.Value(pgTxKey{}).(*sql.Tx)
 	if !ok {
-		return nil, errors.New("source control repository requires a unit of work")
+		return nil, instrument.NewError(contracts.ErrorType(nil), "source control repository requires a unit of work")
 	}
 	return tx, nil
 }

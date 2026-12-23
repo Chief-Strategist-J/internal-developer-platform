@@ -63,7 +63,7 @@ type ciVerifyRequestPayload struct {
 func (a *HTTPCISandboxAdapter) VerifyBuildAndAttest(ctx context.Context, in ports.CISandboxInput) (ports.CISandboxResult, error) {
 	return instrument.ClientSpanResult(ctx, "ci.service_templates.verify_sandbox", func(c context.Context) (ports.CISandboxResult, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
-			return ports.CISandboxResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-CI base URL is not configured", Retryable: true}
+			return ports.CISandboxResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-CI base URL is not configured", Retryable: true})
 		}
 		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
 			return ports.CISandboxResult{}, err
@@ -108,7 +108,7 @@ func (a *HTTPCISandboxAdapter) sendVerifyRequest(ctx context.Context, raw []byte
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ports.CISandboxResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("D-CI HTTP %d", resp.StatusCode), Retryable: resp.StatusCode >= 500}
+		return ports.CISandboxResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("D-CI HTTP %d", resp.StatusCode), Retryable: resp.StatusCode >= 500})
 	}
 	var out ports.CISandboxResult
 	if dErr := json.NewDecoder(resp.Body).Decode(&out); dErr != nil {

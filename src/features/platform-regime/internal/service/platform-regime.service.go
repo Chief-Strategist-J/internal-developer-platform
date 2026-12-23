@@ -58,7 +58,7 @@ func (s *PlatformRegimeService) RegisterRegimePolicy(ctx context.Context, cmd co
 			return nil, err
 		}
 		if err := contracts.ValidateCreateRegimePolicyCommand(cmd); err != nil {
-			return nil, err
+			return nil, instrument.Originate("validation", err)
 		}
 		record := buildRegimePolicyRecord(cmd, s.currentTime())
 		if err := s.repo.Save(ctx, record); err != nil {
@@ -74,7 +74,7 @@ func (s *PlatformRegimeService) GetActiveRegimePolicy(ctx context.Context, tenan
 			return nil, err
 		}
 		if tenantID == "" {
-			return nil, errors.NewValidationError("tenantId must not be empty")
+			return nil, instrument.Originate("validation", errors.NewValidationError("tenantId must not be empty"))
 		}
 		record, err := s.repo.GetActive(ctx, tenantID)
 		if err == nil && record != nil {
@@ -104,7 +104,7 @@ func (s *PlatformRegimeService) EvaluateWorkloadCompliance(ctx context.Context, 
 			return complianceEval{}, err
 		}
 		if regime == nil {
-			return complianceEval{}, errors.NewInternalError("active platform regime policy unavailable")
+			return complianceEval{}, instrument.Originate("internal", errors.NewInternalError("active platform regime policy unavailable"))
 		}
 		ok, violations := evaluateRegimeRules(ctx, input, *regime)
 		instrument.SetAttrs(ctx, attribute.Bool("regime.compliant", ok), attribute.Int("regime.violations", len(violations)))
@@ -134,7 +134,7 @@ func evaluateRegimeRules(ctx context.Context, input contracts.WorkloadCompliance
 		for _, v := range violations {
 			ids = append(ids, v.Rule)
 		}
-		instrument.AddEvent(ctx, "rule.decision", attribute.Bool("decision", ok), attribute.StringSlice("rule.id", ids))
+		instrument.AddEvent(ctx, "rule.decision", attribute.String("rule.table", "workload_regime"), attribute.Bool("decision", ok), attribute.StringSlice("rule.id", ids))
 		return ""
 	})
 	return ok, violations
@@ -142,9 +142,9 @@ func evaluateRegimeRules(ctx context.Context, input contracts.WorkloadCompliance
 
 func (s *PlatformRegimeService) ensureServiceReady(ctx context.Context) error {
 	if s == nil || s.repo == nil {
-		return errors.NewDownstreamUnavailableError("platform regime repository unavailable: fail-closed")
+		return instrument.Originate("unavailable", errors.NewDownstreamUnavailableError("platform regime repository unavailable: fail-closed"))
 	}
-	return resilience.ValidateDeadlineBudget(ctx, regimeDeadlineMargin, 0)
+	return instrument.Originate("unavailable", resilience.ValidateDeadlineBudget(ctx, regimeDeadlineMargin, 0))
 }
 
 func buildRegimePolicyRecord(cmd contracts.CreateRegimePolicyCommand, now time.Time) contracts.PlatformRegimePolicyRecord {

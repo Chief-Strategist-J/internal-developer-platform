@@ -63,21 +63,21 @@ func (a *HTTPSidecarPDPAdapter) EvaluateSidecar(ctx context.Context, req rbacCon
 func (a *HTTPSidecarPDPAdapter) postSidecarDecision(ctx context.Context, req rbacContracts.SidecarDecisionRequest) (rbacContracts.SidecarDecisionResult, error) {
 	body, err := a.marshalSidecarBody(req)
 	if err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
+		return rbacContracts.SidecarDecisionResult{}, instrument.FromExternal(err)
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, a.sidecarURL(), bytes.NewReader(body))
 	if err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
+		return rbacContracts.SidecarDecisionResult{}, instrument.FromExternal(err)
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
 	instrument.InjectHTTPHeaders(ctx, httpReq.Header)
 	resp, err := a.httpClient.Do(httpReq)
 	if err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
+		return rbacContracts.SidecarDecisionResult{}, instrument.FromExternal(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return rbacContracts.SidecarDecisionResult{}, fmt.Errorf("sidecar PDP returned status %d", resp.StatusCode)
+		return rbacContracts.SidecarDecisionResult{}, instrument.NewError("rbac.sidecar_status", fmt.Sprintf("sidecar PDP returned status %d", resp.StatusCode))
 	}
 	return a.decodeSidecarResponse(resp)
 }
@@ -106,7 +106,7 @@ func (a *HTTPSidecarPDPAdapter) decodeSidecarResponse(resp *http.Response) (rbac
 	if a.config.Engine == rbacContracts.SidecarEngineCedar {
 		var cr cedarResponse
 		if err := json.NewDecoder(resp.Body).Decode(&cr); err != nil {
-			return rbacContracts.SidecarDecisionResult{}, err
+			return rbacContracts.SidecarDecisionResult{}, instrument.FromExternal(err)
 		}
 		return rbacContracts.SidecarDecisionResult{
 			Allowed: strings.EqualFold(cr.Decision, "Allow"),
@@ -116,7 +116,7 @@ func (a *HTTPSidecarPDPAdapter) decodeSidecarResponse(resp *http.Response) (rbac
 	}
 	var or opaResponse
 	if err := json.NewDecoder(resp.Body).Decode(&or); err != nil {
-		return rbacContracts.SidecarDecisionResult{}, err
+		return rbacContracts.SidecarDecisionResult{}, instrument.FromExternal(err)
 	}
 	reason := "opa sidecar denied"
 	if or.Result {
@@ -137,16 +137,16 @@ func (a *HTTPSidecarPDPAdapter) getSidecarHealth(ctx context.Context) error {
 	base := strings.TrimRight(a.config.Endpoint, "/")
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/health", nil)
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	instrument.InjectHTTPHeaders(ctx, httpReq.Header)
 	resp, err := a.httpClient.Do(httpReq)
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return fmt.Errorf("sidecar PDP health check failed with status %d", resp.StatusCode)
+		return instrument.NewError("rbac.sidecar_status", fmt.Sprintf("sidecar PDP health check failed with status %d", resp.StatusCode))
 	}
 	return nil
 }

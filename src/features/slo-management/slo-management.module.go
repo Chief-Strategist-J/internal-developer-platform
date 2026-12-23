@@ -18,6 +18,8 @@ import (
 	"net/http"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	restv1 "internal-developer-platform/src/features/slo-management/internal/api/rest/v1"
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
 	"internal-developer-platform/src/features/slo-management/internal/infrastructure/adapters"
@@ -69,14 +71,24 @@ func (a *budgetGateBridgeAdapter) CheckDeploymentBudgetGate(ctx context.Context,
 	if err != nil {
 		var domErr *contracts.DomainError
 		if stderrors.As(err, &domErr) && domErr.Kind == contracts.DomainErrForbidden {
+			addRecovered(ctx, err, "gate_denied")
 			return out, nil
 		}
 		if domErr != nil && domErr.Kind == contracts.DomainErrNotFound {
+			addRecovered(ctx, err, "slo_not_defined")
 			return BudgetGateDecision{Allowed: true, ReasonCode: "SLO-NOT-DEFINED", Reason: "no SLO is defined for this service"}, nil
 		}
 		return out, err
 	}
 	return out, nil
+}
+
+func addRecovered(ctx context.Context, err error, kind string) {
+	var origin interface{ OriginSpanID() string }
+	if stderrors.As(err, &origin) {
+		instrument.AddEvent(ctx, "error.recovered",
+			attribute.String("app.error.origin_span_id", origin.OriginSpanID()), attribute.String("recovery.kind", kind))
+	}
 }
 
 func BuildModule(deps ModuleDeps) (*SLOManagementModule, error) {

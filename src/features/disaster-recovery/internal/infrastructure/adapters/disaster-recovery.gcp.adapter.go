@@ -162,18 +162,25 @@ func (g *GoogleCloudDRAdapter) executeGoogleAPI(ctx context.Context, op, method,
 	if err != nil {
 		return 0, nil, err
 	}
-	var statusCode int
+	var statusCode, attempt int
 	var raw []byte
-	execErr := instrument.ClientSpan(ctx, method+spanVendor+op, func(spanCtx context.Context) error {
-		return g.executor.Execute(spanCtx, method == http.MethodGet, func(execCtx context.Context) error {
-			req, rErr := buildGoogleAPIRequest(execCtx, method, urlStr, token, bodyData)
-			if rErr != nil {
-				return rErr
-			}
-			var sendErr error
-			statusCode, raw, sendErr = g.sendGoogleAPI(execCtx, req)
-			return sendErr
+	execErr := instrument.SpanWithDepth(ctx, contracts.SpanAdapterGCP+op, instrument.D2, func(adapterCtx context.Context) error {
+		err := g.executor.Execute(adapterCtx, method == http.MethodGet, func(execCtx context.Context) error {
+			attempt++
+			return instrument.ClientSpan(execCtx, method+spanVendor+op, func(spanCtx context.Context) error {
+				req, rErr := buildGoogleAPIRequest(spanCtx, method, urlStr, token, bodyData)
+				if rErr != nil {
+					return instrument.FromExternal(rErr)
+				}
+				var sendErr error
+				statusCode, raw, sendErr = g.sendGoogleAPI(spanCtx, req)
+				return sendErr
+			}, attribute.Int("attempt.number", attempt))
 		})
+		if err == nil && attempt > 1 {
+			instrument.AddEvent(adapterCtx, "error.recovered")
+		}
+		return err
 	})
 	return statusCode, raw, execErr
 }
@@ -182,14 +189,16 @@ func (g *GoogleCloudDRAdapter) sendGoogleAPI(ctx context.Context, req *http.Requ
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := g.httpClient.Do(req)
 	if err != nil {
-		return 0, nil, err
+		return 0, nil, instrument.Originate("unavailable", err)
 	}
 	defer resp.Body.Close()
 	var buf bytes.Buffer
-	_, _ = buf.ReadFrom(resp.Body)
+	if _, err := buf.ReadFrom(resp.Body); err != nil {
+		return resp.StatusCode, nil, instrument.Originate("unknown", err)
+	}
 	instrument.SetAttrs(ctx, attribute.Int(instrument.AttrHTTPStatusCode, resp.StatusCode))
 	if resp.StatusCode >= http.StatusInternalServerError || resp.StatusCode == http.StatusTooManyRequests {
-		return resp.StatusCode, buf.Bytes(), errors.NewDownstreamUnavailableError(fmt.Sprintf("GCP API returned HTTP %d", resp.StatusCode))
+		return resp.StatusCode, buf.Bytes(), instrument.Originate("unavailable", errors.NewDownstreamUnavailableError(fmt.Sprintf("GCP API returned HTTP %d", resp.StatusCode)))
 	}
 	return resp.StatusCode, buf.Bytes(), nil
 }
@@ -229,7 +238,7 @@ func (g *GoogleCloudDRAdapter) InitiateSwitchover(ctx context.Context, storeType
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s/switchover", g.sqlAdminBaseURL, g.projectID, dbInstance)
 	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opSwitchover, http.MethodPost, reqURL, map[string]interface{}{})
 	if err != nil {
-		return errors.NewInternalError(fmt.Sprintf("GCP Cloud SQL switchover HTTP error: %v", err))
+		return fmt.Errorf("%w: %w", errors.NewInternalError("GCP Cloud SQL switchover HTTP error"), err)
 	}
 
 	if statusCode != http.StatusOK && statusCode != http.StatusAccepted {
@@ -249,7 +258,7 @@ func (g *GoogleCloudDRAdapter) InitiateReplicaFailover(ctx context.Context, stor
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s/failover", g.sqlAdminBaseURL, g.projectID, dbInstance)
 	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opReplicaFailover, http.MethodPost, reqURL, map[string]interface{}{})
 	if err != nil {
-		return errors.NewInternalError(fmt.Sprintf("GCP Cloud SQL failover HTTP error: %v", err))
+		return fmt.Errorf("%w: %w", errors.NewInternalError("GCP Cloud SQL failover HTTP error"), err)
 	}
 
 	if statusCode != http.StatusOK && statusCode != http.StatusAccepted {
@@ -279,7 +288,7 @@ func (g *GoogleCloudDRAdapter) FenceOldPrimary(ctx context.Context, storeType co
 
 	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opFencePrimary, http.MethodPatch, reqURL, patchPayload)
 	if err != nil {
-		return errors.NewInternalError(fmt.Sprintf("failed to fence old primary Cloud SQL instance: %v", err))
+		return fmt.Errorf("%w: %w", errors.NewInternalError("failed to fence old primary Cloud SQL instance"), err)
 	}
 
 	if statusCode != http.StatusOK && statusCode != http.StatusAccepted {
@@ -310,7 +319,7 @@ func (g *GoogleCloudDRAdapter) SwitchTrafficToDR(ctx context.Context, planName s
 
 	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opDNSSwitch, http.MethodPut, reqURL, patchPayload)
 	if err != nil {
-		return errors.NewInternalError(fmt.Sprintf("failed to patch Cloud DNS routing to DR region: %v", err))
+		return fmt.Errorf("%w: %w", errors.NewInternalError("failed to patch Cloud DNS routing to DR region"), err)
 	}
 
 	if statusCode != http.StatusOK && statusCode != http.StatusAccepted {
@@ -341,7 +350,7 @@ func (g *GoogleCloudDRAdapter) FailbackTrafficToPrimary(ctx context.Context, pla
 
 	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, opDNSFailback, http.MethodPut, reqURL, patchPayload)
 	if err != nil {
-		return errors.NewInternalError(fmt.Sprintf("failed to failback Cloud DNS routing to primary region: %v", err))
+		return fmt.Errorf("%w: %w", errors.NewInternalError("failed to failback Cloud DNS routing to primary region"), err)
 	}
 
 	if statusCode != http.StatusOK && statusCode != http.StatusAccepted {

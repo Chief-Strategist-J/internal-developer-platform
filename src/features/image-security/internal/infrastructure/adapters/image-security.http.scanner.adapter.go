@@ -170,20 +170,20 @@ func mapCanonicalScannerErr(err error) error {
 	}
 	var appErr *errors.ApplicationError
 	if stderrors.As(err, &appErr) {
-		return appErr
+		return err
 	}
 	var portErr *kernel.PortError
 	if stderrors.As(err, &portErr) {
 		switch portErr.Kind {
 		case kernel.PortErrorThrottled:
-			return errors.NewDownstreamRateLimitedError(portErr.Message)
+			return contracts.WithCause(errors.NewDownstreamRateLimitedError(portErr.Message), err)
 		case kernel.PortErrorInvalid, kernel.PortErrorRejected:
-			return errors.NewValidationError(portErr.Message)
+			return contracts.WithCause(errors.NewValidationError(portErr.Message), err)
 		case kernel.PortErrorNotFound:
-			return errors.NewNotFoundError(portErr.Message)
+			return contracts.WithCause(errors.NewNotFoundError(portErr.Message), err)
 		}
 	}
-	return errors.NewDownstreamUnavailableError(err.Error())
+	return contracts.WithCause(errors.NewDownstreamUnavailableError(err.Error()), err)
 }
 
 func (a *HTTPScannerAdapter) preflightScannerCall(ctx context.Context, integrationID string) error {

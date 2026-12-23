@@ -66,7 +66,7 @@ func (h *AuditHandler) list(w http.ResponseWriter, r *http.Request) error {
 	if subject == nil {
 		return fail(w, r, instrument.Originate("rejected", sharedErrors.NewUnauthorizedError("missing subject")))
 	}
-	req, err := pageRequest(r)
+	req, err := parsePage(r)
 	if err != nil {
 		return fail(w, r, instrument.Originate("validation", err))
 	}
@@ -106,6 +106,15 @@ func closedQuery(values url.Values) error {
 		}
 	}
 	return nil
+}
+
+func parsePage(r *http.Request) (req middleware.PageRequest, err error) {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleSchema, Op: contracts.OpFromAPI, MinDepth: instrument.D2}
+	err = instrument.WrapRole(r.Context(), spec, func(context.Context) (vErr error) {
+		req, vErr = pageRequest(r)
+		return vErr
+	})
+	return req, err
 }
 
 func pageRequest(r *http.Request) (middleware.PageRequest, error) {

@@ -26,6 +26,7 @@ import (
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 
@@ -49,6 +50,7 @@ func mapPathToRunAction(path string) (runID, action string) {
 }
 
 func (h *CostAllocationHandler) HandleCreateRun(w http.ResponseWriter, r *http.Request) {
+	instrument.RecordRoute(r)
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.create_run", func(ctx context.Context) error {
 		var input contracts.AllocationInput
 		if status, code, err := middleware.DecodeStrictJSON(r, &input); err != nil {
@@ -68,6 +70,7 @@ type pagedCostService interface {
 }
 
 func (h *CostAllocationHandler) HandleListLines(w http.ResponseWriter, r *http.Request) {
+	instrument.RecordRoute(r)
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.list_lines", func(ctx context.Context) error {
 		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
 			return writeFailure(ctx, w, r, failureSpec{err: err})
@@ -94,6 +97,7 @@ func (h *CostAllocationHandler) HandleListLines(w http.ResponseWriter, r *http.R
 }
 
 func (h *CostAllocationHandler) HandleRunSubresource(w http.ResponseWriter, r *http.Request) {
+	instrument.RecordRoute(r)
 	runID, action := mapPathToRunAction(r.URL.Path)
 	_ = observability.WithSpan(r.Context(), "cost_allocation.api.run_"+actionName(action, r.Method), func(ctx context.Context) error {
 		observability.AnnotateSpan(ctx, attribute.String("cost.action", actionName(action, r.Method)))
@@ -155,6 +159,7 @@ func writeFailure(ctx context.Context, w http.ResponseWriter, r *http.Request, s
 	if spec.status != 0 {
 		message = spec.err.Error()
 	}
+	observability.RecordError(observability.CurrentSpan(ctx), spec.err)
 	observability.AnnotateSpan(ctx, attribute.String("cost.outcome", "rejected"), attribute.Int("http.response.status_code", status),
 		attribute.String("cost.reject_reason", message))
 	middleware.WriteProblem(w, r, status, code, message)

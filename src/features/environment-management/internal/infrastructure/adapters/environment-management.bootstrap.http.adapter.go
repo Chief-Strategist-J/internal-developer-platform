@@ -19,6 +19,7 @@ import (
 	"golang.org/x/oauth2/google"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -114,7 +115,7 @@ func (a *ControlPlaneHTTPAdapter) resolveBootstrapAdminToken(ctx context.Context
 	}
 	ts, err := google.DefaultTokenSource(ctx, scope)
 	if err != nil {
-		return "", errors.NewDownstreamUnavailableError("gcp admin oauth/adc token unavailable: " + err.Error())
+		return "", instrument.FromExternal(errors.NewDownstreamUnavailableError("gcp admin oauth/adc token unavailable: " + err.Error()))
 	}
 	tok, err := ts.Token()
 	if err != nil || strings.TrimSpace(tok.AccessToken) == "" {

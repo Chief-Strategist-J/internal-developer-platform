@@ -48,7 +48,8 @@ integrations:
   - service-catalog-dns-verifier
   - service-catalog-tls-issuer
 
-lifecycles: []
+lifecycles:
+  - name: service-catalog-outbox-relay
 
 ingress:
   rest: contracts/openapi/service-catalog/v1/openapi.yaml

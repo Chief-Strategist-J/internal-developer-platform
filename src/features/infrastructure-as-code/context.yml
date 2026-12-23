@@ -42,7 +42,7 @@ ports:
   - name: publisher
     adapters: [webhook]
   - name: cloud-connection
-    adapters: [http]
+    adapters: []
   - name: program-repository
     adapters: [postgres]
 roles:

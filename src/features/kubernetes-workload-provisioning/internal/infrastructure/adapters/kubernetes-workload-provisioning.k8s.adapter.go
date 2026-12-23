@@ -28,7 +28,6 @@ import (
 	"internal-developer-platform/src/infra/clients/gateway"
 	"internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/rollouts"
-	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
@@ -330,7 +329,7 @@ data:
 }
 
 func (k *KubernetesClientAdapter) GenerateManifestBundle(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) (*contracts.ManifestBundle, error) {
-	return observability.RunTraced(ctx, "k8s.manifest.generate_bundle", func(ctx context.Context) (*contracts.ManifestBundle, error) {
+	return instrument.SpanResult(ctx, "k8s.manifest.generate_bundle", func(ctx context.Context) (*contracts.ManifestBundle, error) {
 		return assembleManifestBundle(cmd, mutations), nil
 	}, attribute.String("workload.name", cmd.WorkloadName), attribute.String("namespace", cmd.Namespace))
 }
@@ -398,7 +397,7 @@ func generateBackupManifests(cmd contracts.WorkloadProvisionCommand) (string, st
 }
 
 func (k *KubernetesClientAdapter) ApplyDeployment(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) error {
-	return observability.WithSpan(ctx, "k8s.adapter.apply_deployment", func(ctx context.Context) error {
+	return instrument.Span(ctx, "k8s.adapter.apply_deployment", func(ctx context.Context) error {
 		if err := k.requireClient(); err != nil {
 			return err
 		}
@@ -413,14 +412,14 @@ func (k *KubernetesClientAdapter) ApplyDeployment(ctx context.Context, cmd contr
 }
 
 func (k *KubernetesClientAdapter) applyLiveNamespace(ctx context.Context, namespace string, labels map[string]string) error {
-	return observability.WithSpan(ctx, "k8s.adapter.apply_live_namespace", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "k8s.adapter.apply_live_namespace", func(ctx context.Context) error {
 		_, err := k.client.CreateOrUpdateNamespace(ctx, namespace, labels)
 		return err
 	}, attribute.String("namespace", namespace))
 }
 
 func (k *KubernetesClientAdapter) applyLiveDeployment(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) error {
-	return observability.WithSpan(ctx, "k8s.adapter.apply_live_deployment", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "k8s.adapter.apply_live_deployment", func(ctx context.Context) error {
 		deploy := buildDeploymentObject(cmd, mutations)
 		_, err := k.client.CreateOrUpdateDeployment(ctx, cmd.Namespace, deploy)
 		return err
@@ -476,7 +475,7 @@ func buildDeploymentTemplate(cmd contracts.WorkloadProvisionCommand, mutations r
 }
 
 func (k *KubernetesClientAdapter) ApplyPDB(ctx context.Context, namespace string, workloadName string, minAvailable int) error {
-	return observability.WithSpan(ctx, "k8s.adapter.apply_pdb", func(ctx context.Context) error {
+	return instrument.Span(ctx, "k8s.adapter.apply_pdb", func(ctx context.Context) error {
 		if err := k.requireClient(); err != nil {
 			return err
 		}
@@ -488,7 +487,7 @@ func (k *KubernetesClientAdapter) ApplyPDB(ctx context.Context, namespace string
 }
 
 func (k *KubernetesClientAdapter) applyLivePDB(ctx context.Context, namespace, workloadName string, minAvailable int) error {
-	return observability.WithSpan(ctx, "k8s.adapter.apply_live_pdb", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "k8s.adapter.apply_live_pdb", func(ctx context.Context) error {
 		pdb := buildPDBObject(workloadName, namespace, minAvailable)
 		_, err := k.client.CreateOrUpdatePDB(ctx, namespace, pdb)
 		return err
@@ -518,7 +517,7 @@ func buildPDBObject(workloadName, namespace string, minAvailable int) *policyv1.
 }
 
 func (k *KubernetesClientAdapter) GetWorkloadHealth(ctx context.Context, namespace string, workloadName string) (contracts.WorkloadStatus, error) {
-	return observability.RunTraced(ctx, "k8s.adapter.get_workload_health", func(ctx context.Context) (contracts.WorkloadStatus, error) {
+	return instrument.ClientSpanResult(ctx, "k8s.adapter.get_workload_health", func(ctx context.Context) (contracts.WorkloadStatus, error) {
 		if err := k.requireClient(); err != nil {
 			return contracts.StatusRejected, err
 		}
@@ -556,9 +555,17 @@ func (k *KubernetesClientAdapter) GetAppliedManifests(ctx context.Context, names
 		}
 		if pdb, pdbErr := k.client.Clientset().PolicyV1().PodDisruptionBudgets(namespace).Get(ctx, workloadName+constants.DefaultPDBNameSuffix, metav1.GetOptions{}); pdbErr == nil && pdb != nil && pdb.Spec.MinAvailable != nil {
 			bundle.PDBYAML = buildPDBYAML(workloadName, namespace, pdb.Spec.MinAvailable.IntValue())
+		} else {
+			recordRecovered(ctx, contracts.RecoveryOptionalPDB, pdbErr)
 		}
 		return bundle, nil
 	})
+}
+
+func recordRecovered(ctx context.Context, kind string, err error) {
+	if err != nil {
+		instrument.AddEvent(ctx, contracts.EventErrorRecovered, attribute.String(contracts.AttrRecoveryKind, kind))
+	}
 }
 
 func (k *KubernetesClientAdapter) GetNamespaceQuota(ctx context.Context, namespace string) (*contracts.ResourceQuotaSpec, error) {

@@ -15,10 +15,14 @@ import (
 	"fmt"
 	"runtime/debug"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"internal-developer-platform/src/infra/observability"
 )
+
+const panicSpan = "task.panic"
 
 func Launch(ctx context.Context, fn func(context.Context)) {
 	go func() {
@@ -26,8 +30,15 @@ func Launch(ctx context.Context, fn func(context.Context)) {
 			if r := recover(); r != nil {
 				stack := string(debug.Stack())
 				span := trace.SpanFromContext(ctx)
-				err := fmt.Errorf("panic: %v", r)
+				if !span.IsRecording() {
+					_, span = start(context.WithoutCancel(ctx), panicSpan, trace.WithNewRoot())
+					defer span.End()
+				}
+				err := NewError("panic", fmt.Sprintf("%v", r))
 				observability.RecordError(span, err)
+				if root, ok := ctx.Value(rootSpanKey{}).(trace.Span); ok {
+					root.SetStatus(codes.Error, "panic")
+				}
 				observability.GetLogger().Error(ctx, "panic recovered in launched task",
 					observability.String("error", err.Error()),
 					observability.String("stack", stack),
@@ -36,6 +47,22 @@ func Launch(ctx context.Context, fn func(context.Context)) {
 		}()
 		fn(ctx)
 	}()
+}
+
+// Note records a handled error on the current span, pointing at the span that recorded it (OB-34, OB-35).
+func Note(ctx context.Context, kind string, err error) {
+	if err == nil {
+		return
+	}
+	origin := ""
+	var marked *markedError
+	if isMarked(err, &marked) {
+		origin = marked.OriginSpanID()
+	}
+	AddEvent(ctx, "error.recovered",
+		attribute.String("app.error.origin_span_id", origin), attribute.String("app.recovery.kind", kind))
+	observability.GetLogger().Warn(ctx, "recovered error",
+		observability.String("recovery", kind), observability.String("error", err.Error()))
 }
 
 func Log(ctx context.Context, level observability.LogLevel, template string, fields ...observability.Field) {

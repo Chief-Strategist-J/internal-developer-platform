@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -69,9 +70,12 @@ func (a *PostgresProvisioningApprovalAdapter) insertApproval(ctx context.Context
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, queries.InsertProvisioningApprovalSQL, approval.ID, approval.PublicID, approval.TenantID, approval.RequesterID, approval.ApproverID, approval.PlanHash, approval.TemplateSHA, approval.PolicySHA, approval.BudgetUnits, approval.Status, approval.ExpiresAt); err != nil {
-		return err
+		return contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	return tx.Commit()
+	if cErr := tx.Commit(); cErr != nil {
+		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+	}
+	return nil
 }
 
 func (a *PostgresProvisioningApprovalAdapter) VerifyAndConsumeApproval(ctx context.Context, approvalID string, expectedPlan contracts.PinnedPlan, maxPeriodBudget int) error {
@@ -95,15 +99,20 @@ func (a *PostgresProvisioningApprovalAdapter) consumeApprovalTx(ctx context.Cont
 	}
 	var periodUsed int
 	if err := tx.QueryRowContext(ctx, queries.SumConsumedApprovalBudget30dSQL, rec.TenantID).Scan(&periodUsed); err != nil {
-		return err
+		return contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	if err := rules.ValidateApprovalAndPin(rec, expectedPlan, periodUsed, maxPeriodBudget, time.Now()); err != nil {
+	if err := instrument.SpanWithDepth(ctx, "self_service.rules.approval_and_pin", instrument.D3, func(context.Context) error {
+		return rules.ValidateApprovalAndPin(rec, expectedPlan, periodUsed, maxPeriodBudget, time.Now())
+	}); err != nil {
 		return err
 	}
 	if _, err := tx.ExecContext(ctx, queries.ConsumeProvisioningApprovalSQL, approvalID, rec.TenantID); err != nil {
-		return err
+		return contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	return tx.Commit()
+	if cErr := tx.Commit(); cErr != nil {
+		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+	}
+	return nil
 }
 
 func loadApprovalForUpdate(ctx context.Context, tx *sql.Tx, approvalID string) (contracts.ApprovalRecord, error) {
@@ -118,5 +127,5 @@ func loadApprovalForUpdate(ctx context.Context, tx *sql.Tx, approvalID string) (
 	if stderrors.Is(err, sql.ErrNoRows) {
 		return rec, errors.NewNotFoundError("approval record not found")
 	}
-	return rec, err
+	return rec, contracts.WithCause(err, instrument.FromExternal(err))
 }

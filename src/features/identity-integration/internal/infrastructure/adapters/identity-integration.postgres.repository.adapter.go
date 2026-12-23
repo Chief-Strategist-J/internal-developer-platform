@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/queries"
@@ -45,6 +46,10 @@ func mapPGError(err error) error {
 	if err == nil {
 		return nil
 	}
+	return errors.Join(classifyPGError(err), instrument.FromExternal(err))
+}
+
+func classifyPGError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		switch pqErr.Constraint {
@@ -77,7 +82,7 @@ func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID st
 		TenantID: tenantID,
 	})
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := instrument.HelperSpan(ctx, "db.insert tenant_ref", func(ctx context.Context) error {
@@ -90,7 +95,7 @@ func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID st
 		return err
 	}
 	if err := tx.Commit(); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	return nil
 }
@@ -243,7 +248,11 @@ func (a *PostgresRepositoryAdapter) execSaveUser(ctx context.Context, tx *sql.Tx
 	if err != nil {
 		return mapPGError(err)
 	}
-	if affected, _ := res.RowsAffected(); affected == 0 {
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return mapPGError(err)
+	}
+	if affected == 0 {
 		return sharedErrors.NewValidationError("412 precondition failed: user version conflict")
 	}
 	return nil
@@ -253,8 +262,13 @@ func appendOutboxEvent(ctx context.Context, tx *sql.Tx, tenantID, topic, payload
 	return instrument.HelperSpan(ctx, "identity.outbox.append", func(ctx context.Context) error {
 		carrier := map[string]string{}
 		instrument.InjectMap(ctx, carrier)
-		_, err := tx.ExecContext(ctx, queries.InsertOutboxEvent, tenantID, newPGID("out"), topic, payload, carrier["traceparent"])
-		return mapPGError(err)
+		eventID := newPGID("out")
+		if _, err := tx.ExecContext(ctx, queries.InsertOutboxEvent, tenantID, eventID, topic, payload, carrier["traceparent"]); err != nil {
+			return mapPGError(err)
+		}
+		instrument.AddEvent(ctx, contracts.EventOutboxAppended,
+			attribute.String("event.type", topic), attribute.String("event.id", eventID))
+		return nil
 	})
 }
 
@@ -404,7 +418,10 @@ func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m cont
 		if err != nil {
 			return mapPGError(err)
 		}
-		affected, _ := res.RowsAffected()
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapPGError(err)
+		}
 		if affected == 0 {
 			return sharedErrors.NewValidationError("412 precondition failed: mapping version conflict")
 		}
@@ -477,7 +494,10 @@ func (a *PostgresRepositoryAdapter) SaveCITrust(ctx context.Context, t contracts
 		if err != nil {
 			return mapPGError(err)
 		}
-		affected, _ := res.RowsAffected()
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapPGError(err)
+		}
 		if affected == 0 {
 			return sharedErrors.NewValidationError("412 precondition failed: ci-trust version conflict")
 		}

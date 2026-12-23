@@ -17,6 +17,7 @@ const (
 	SpanAPIPrefix       = "cost_allocation.api."
 	SpanServicePrefix   = "cost_allocation.service."
 	SpanBillingFetch    = "POST aws fetch_cost_records"
+	SpanDomainPrefix    = "cost_allocation.domain."
 	ExportSourceAWSCUR  = "AWS_COST_AND_USAGE_REPORT"
 	ExportSourceGCP     = "GCP_BILLING_EXPORT"
 	ExportSourceBoth    = "BOTH"

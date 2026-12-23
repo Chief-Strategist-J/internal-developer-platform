@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
 	"net/http"
 	"syscall"
@@ -60,10 +61,14 @@ func (g *NetworkGuard) Check(ctx context.Context, rawURL string, allowedHosts []
 		return nil
 	}
 	ips, err := instrument.ClientSpanResult(ctx, contracts.SpanDNSLookup, func(ctx context.Context) ([]net.IP, error) {
-		return g.resolver.LookupIP(ctx, parsed.Hostname())
+		ips, err := g.resolver.LookupIP(ctx, parsed.Hostname())
+		if err == nil && len(ips) > 0 {
+			return ips, nil
+		}
+		return nil, instrument.Originate(contracts.ErrorType(contracts.ErrProviderUnavailable), errors.Join(contracts.ErrProviderUnavailable, err))
 	})
-	if err != nil || len(ips) == 0 {
-		return contracts.ErrProviderUnavailable
+	if err != nil {
+		return err
 	}
 	for _, ip := range ips {
 		if rules.IsBlockedIP(ip, g.allowLoopback) {

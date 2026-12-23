@@ -17,6 +17,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -130,7 +131,7 @@ func buildAdapterHTTPRequest(ctx context.Context, a *HTTPIdentityClientsAdapter,
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, req.method, req.targetURL, bodyReader)
 	if err != nil {
-		return nil, errors.NewInternalError(err.Error())
+		return nil, stderrors.Join(errors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	if req.form != nil {
 		httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -150,10 +151,10 @@ func readAndDecodeAdapterJSON[T any](resp *http.Response) (T, error) {
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxIDPBodyBytes+1))
 	if readErr != nil || len(raw) > maxIDPBodyBytes {
-		return out, errors.NewDownstreamUnavailableError("identity response invalid or exceeded 4 MiB")
+		return out, stderrors.Join(errors.NewDownstreamUnavailableError("identity response invalid or exceeded 4 MiB"), instrument.FromExternal(readErr))
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, err
+		return out, instrument.FromExternal(err)
 	}
 	return out, nil
 }
@@ -161,14 +162,14 @@ func readAndDecodeAdapterJSON[T any](resp *http.Response) (T, error) {
 func executeAdapterAttempt[T any](ctx context.Context, a *HTTPIdentityClientsAdapter, req httpAdapterRequest) (T, error) {
 	return instrument.ClientSpanResult(ctx, "attempt 1", func(attemptCtx context.Context) (T, error) {
 		var zero T
-		instrument.SetAttrs(attemptCtx, attribute.String("integration.id", req.integrationID))
+		instrument.SetAttrs(attemptCtx, attribute.String("integration.id", req.integrationID), attribute.Int("attempt.number", 1))
 		httpReq, err := buildAdapterHTTPRequest(attemptCtx, a, req)
 		if err != nil {
 			return zero, err
 		}
 		resp, dErr := a.client.Do(httpReq)
 		if dErr != nil {
-			return zero, errors.NewDownstreamUnavailableError(dErr.Error())
+			return zero, stderrors.Join(errors.NewDownstreamUnavailableError(dErr.Error()), instrument.FromExternal(dErr))
 		}
 		return readAndDecodeAdapterJSON[T](resp)
 	})
@@ -312,9 +313,13 @@ func (a *HTTPIdentityClientsAdapter) FetchJWKS(ctx context.Context, jwksURL stri
 		if k.Kid == "" {
 			continue
 		}
-		if pub, decErr := decodeJWKPublicKey(k); decErr == nil {
-			keys[k.Kid] = pub
+		pub, decErr := decodeJWKPublicKey(k)
+		if decErr != nil {
+			instrument.AddEvent(ctx, contracts.EventErrorRecovered,
+				attribute.String("recovery.kind", "skip_jwk"), attribute.String("error.message", decErr.Error()))
+			continue
 		}
+		keys[k.Kid] = pub
 	}
 	return keys, nil
 }

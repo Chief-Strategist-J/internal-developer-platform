@@ -65,10 +65,10 @@ func mapOrchestratorDBError(err error) error {
 		return nil
 	}
 	mapped := db.MapPostgresError(err, orchestratorNaturalConstraints, orchestratorRuleConstraints)
-	if mapped != err {
-		return mapped
+	if mapped == err {
+		mapped = sharedErrors.NewInternalError(err.Error())
 	}
-	return sharedErrors.NewInternalError(err.Error())
+	return atBoundary(mapped, err)
 }
 
 func (r *PostgresOrchestratorRepository) withTenantTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
@@ -179,10 +179,7 @@ func scanDeploymentRun(s deploymentRowScanner, out *contracts.DeploymentRun) err
 	out.StrategyID, out.RolledBackFromRunID = strategyID.String, rolledBackFrom.String
 	out.BuildStartedAt, out.BuildFinishedAt = startedAt.Time, finishedAt.Time
 	out.Status = contracts.RunStatus(statusStr)
-	if stagesRaw != "" {
-		_ = json.Unmarshal([]byte(stagesRaw), &out.Stages)
-	}
-	return nil
+	return decodeJSON([]byte(stagesRaw), &out.Stages)
 }
 
 func (r *PostgresOrchestratorRepository) GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error) {
@@ -206,6 +203,17 @@ func (r *PostgresOrchestratorRepository) GetRunByID(ctx context.Context, tenantI
 		}
 		return &out, nil
 	})
+}
+
+func decodeJSON(raw []byte, out any) error {
+	if len(raw) == 0 {
+		return nil
+	}
+	return instrument.FromExternal(json.Unmarshal(raw, out))
+}
+
+func outboxAppended(ctx context.Context, event contracts.OutboxEventRecord) {
+	instrument.AddEvent(ctx, "outbox.appended", attribute.String("event.type", event.EventType), attribute.String("event.id", event.ID))
 }
 
 func nullableText(v string) sql.NullString {
@@ -434,6 +442,9 @@ func execOutcomeAndOutboxTx(ctx context.Context, tx *sql.Tx, outcome contracts.P
 	_, outboxErr := tx.ExecContext(ctx, queries.InsertOutboxEvent,
 		event.ID, event.TenantID, event.AggregateID, event.EventType,
 		event.SchemaVersion, event.Visibility, string(event.PayloadJSON), event.OccurredAt.UTC())
+	if outboxErr == nil {
+		outboxAppended(ctx, event)
+	}
 	return mapOrchestratorDBError(outboxErr)
 }
 

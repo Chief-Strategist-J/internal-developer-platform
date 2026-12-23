@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -54,9 +55,12 @@ func (a *PostgresProvisioningLedgerAdapter) execInsertIntent(ctx context.Context
 			observability.String("intent_id", it.ID),
 			observability.String("error", err.Error()),
 		)
-		return fmt.Errorf("failed to record provisioning intent: %w", err)
+		return fmt.Errorf("failed to record provisioning intent: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
-	return tx.Commit()
+	if cErr := tx.Commit(); cErr != nil {
+		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+	}
+	return nil
 }
 
 func (a *PostgresProvisioningLedgerAdapter) RecordOutcome(ctx context.Context, spec contracts.OutcomeRecordSpec) error {
@@ -80,13 +84,16 @@ func (a *PostgresProvisioningLedgerAdapter) execUpdateOutcome(ctx context.Contex
 	res, err := tx.ExecContext(ctx, queries.UpdateProvisioningOutcomeFencedSQL, spec.IntentID, spec.Attempt, spec.Status, spec.OutcomeID, spec.ErrMsg)
 	if err != nil {
 		logger.Error(ctx, "postgres provisioning outcome update failed", observability.String("intent_id", spec.IntentID), observability.String("error", err.Error()))
-		return fmt.Errorf("failed to record provisioning outcome: %w", err)
+		return fmt.Errorf("failed to record provisioning outcome: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
 	if rows, _ := res.RowsAffected(); rows == 0 {
 		logger.Warn(ctx, "stale attempt rejected on provisioning outcome", observability.String("intent_id", spec.IntentID), observability.Int("attempt", spec.Attempt))
 		return errors.NewConflictError("stale attempt fencing conflict on provisioning intent")
 	}
-	return tx.Commit()
+	if cErr := tx.Commit(); cErr != nil {
+		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
+	}
+	return nil
 }
 
 func (a *PostgresProvisioningLedgerAdapter) ListIntents(ctx context.Context, tenantID string, limit int) ([]contracts.ProvisioningIntent, error) {
@@ -110,19 +117,22 @@ func (a *PostgresProvisioningLedgerAdapter) queryIntentRows(ctx context.Context,
 	rows, err := tx.QueryContext(ctx, queries.ListProvisioningIntentsByTenantSQL, tenantID, limit)
 	if err != nil {
 		observability.GetLogger().Error(ctx, "postgres provisioning intents query failed", observability.String("error", err.Error()))
-		return nil, err
+		return nil, contracts.WithCause(err, instrument.FromExternal(err))
 	}
 	defer rows.Close()
 	items := make([]contracts.ProvisioningIntent, 0)
 	for rows.Next() {
 		var it contracts.ProvisioningIntent
 		if scanErr := rows.Scan(&it.ID, &it.PublicID, &it.TenantID, &it.ResourceKind, &it.TargetID, &it.Attempt, &it.Status, &it.OutcomeID, &it.ErrorMessage); scanErr != nil {
-			return nil, scanErr
+			return nil, contracts.WithCause(scanErr, instrument.FromExternal(scanErr))
 		}
 		items = append(items, it)
 	}
 	if err := rows.Err(); err != nil {
-		return nil, err
+		return nil, contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	return items, tx.Commit()
+	if cErr := tx.Commit(); cErr != nil {
+		return nil, contracts.WithCause(cErr, instrument.FromExternal(cErr))
+	}
+	return items, nil
 }

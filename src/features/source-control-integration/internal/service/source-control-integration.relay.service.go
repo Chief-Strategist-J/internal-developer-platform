@@ -25,7 +25,8 @@ func (s *SourceControlService) relayOne(ctx context.Context, ev contracts.Outbox
 		if err := instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanPublishPrefix+ev.Type, func(ctx context.Context) error {
 			instrument.InjectMap(ctx, origin)
 			ev.Headers.Traceparent = origin[contracts.TraceparentHeader]
-			return s.publisher.Publish(ctx, ev)
+			err := s.publisher.Publish(ctx, ev)
+			return instrument.Originate(contracts.ErrorType(err), err)
 		}); err != nil {
 			return err
 		}

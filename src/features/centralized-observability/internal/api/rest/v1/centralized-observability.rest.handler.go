@@ -19,6 +19,8 @@ import (
 	"net/url"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
@@ -157,10 +159,27 @@ func (h *ObservabilityHandler) logQuery(r *http.Request) (contracts.LogQuery, mi
 	return q, page, err
 }
 
+func fromAPI(ctx context.Context, parse func() error) error {
+	return instrument.Span(ctx, contracts.FeatureName+".schema.from_api", func(ctx context.Context) error {
+		err := instrument.Originate("validation", parse())
+		outcome := "valid"
+		if err != nil {
+			outcome = "invalid"
+		}
+		instrument.AddEvent(ctx, "validation.result", attribute.String("outcome", outcome))
+		return err
+	})
+}
+
 func (h *ObservabilityHandler) searchLogs(w http.ResponseWriter, r *http.Request) error {
-	q, page, err := h.logQuery(r)
+	var q contracts.LogQuery
+	var page middleware.PageRequest
+	err := fromAPI(r.Context(), func() (e error) {
+		q, page, e = h.logQuery(r)
+		return
+	})
 	if err != nil {
-		return fail(w, r, instrument.Originate("validation", err))
+		return fail(w, r, err)
 	}
 	found, err := h.svc.SearchLogs(r.Context(), q)
 	if err != nil {
@@ -191,9 +210,13 @@ func (h *ObservabilityHandler) traceRequest(r *http.Request) (string, string, er
 }
 
 func (h *ObservabilityHandler) getTrace(w http.ResponseWriter, r *http.Request) error {
-	tenant, traceID, err := h.traceRequest(r)
+	var tenant, traceID string
+	err := fromAPI(r.Context(), func() (e error) {
+		tenant, traceID, e = h.traceRequest(r)
+		return
+	})
 	if err != nil {
-		return fail(w, r, instrument.Originate("validation", err))
+		return fail(w, r, err)
 	}
 	trace, err := h.svc.GetTrace(r.Context(), tenant, traceID)
 	if err != nil {

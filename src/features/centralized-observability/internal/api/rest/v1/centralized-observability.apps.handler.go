@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -35,17 +36,38 @@ func (h *ObservabilityHandler) appSvc() (appObservabilityPort, bool) {
 	return svc, ok
 }
 
-func resolveObsPrincipal(w http.ResponseWriter, r *http.Request) (string, bool) {
+func obsTenant(r *http.Request) (string, int, error) {
 	if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
-		middleware.WriteDomainError(w, r, err, http.StatusForbidden)
-		return "", false
+		return "", http.StatusForbidden, instrument.Originate("denied", err)
 	}
 	sub := middleware.GetSubjectFromContext(r.Context())
 	if sub == nil || strings.TrimSpace(sub.TenantID) == "" {
-		middleware.WriteDomainError(w, r, errors.NewUnauthorizedError("authenticated tenant context is required"), http.StatusUnauthorized)
+		return "", http.StatusUnauthorized, instrument.Originate("denied", errors.NewUnauthorizedError("authenticated tenant context is required"))
+	}
+	return sub.TenantID, http.StatusOK, nil
+}
+
+func resolveObsPrincipal(w http.ResponseWriter, r *http.Request) (string, bool) {
+	var tenantID string
+	var status int
+	err := instrument.Span(r.Context(), spanPrefix+"resolve_principal", func(context.Context) (e error) {
+		tenantID, status, e = obsTenant(r)
+		return
+	})
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, status)
 		return "", false
 	}
-	return sub.TenantID, true
+	return tenantID, true
+}
+
+func paginate[T any](r *http.Request, items []T, key func(T) string, hash string) (paged []T, pagedReq *http.Request, err error) {
+	err = instrument.Span(r.Context(), spanPrefix+"paginate", func(context.Context) error {
+		var e error
+		paged, pagedReq, e = middleware.PaginateSlice(r, items, key, hash)
+		return instrument.Originate("validation", e)
+	})
+	return
 }
 
 func (h *ObservabilityHandler) HandleGetAppHealth(w http.ResponseWriter, r *http.Request) {
@@ -104,7 +126,12 @@ func (h *ObservabilityHandler) HandleGetAppMetrics(w http.ResponseWriter, r *htt
 	if !ok || !hasApp {
 		return
 	}
-	from, to, step, err := parseMetricsWindow(r, h.limits)
+	var from, to time.Time
+	var step int
+	err := fromAPI(r.Context(), func() (e error) {
+		from, to, step, e = parseMetricsWindow(r, h.limits)
+		return
+	})
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 		return
@@ -126,7 +153,11 @@ func (h *ObservabilityHandler) HandleGetAppLogs(w http.ResponseWriter, r *http.R
 	if !ok || !hasApp {
 		return
 	}
-	from, to, _, err := parseMetricsWindow(r, h.limits)
+	var from, to time.Time
+	err := fromAPI(r.Context(), func() (e error) {
+		from, to, _, e = parseMetricsWindow(r, h.limits)
+		return
+	})
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 		return
@@ -138,7 +169,7 @@ func (h *ObservabilityHandler) HandleGetAppLogs(w http.ResponseWriter, r *http.R
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	paged, pagedReq, pErr := middleware.PaginateSlice(r, lines, func(l contracts.AppLogLine) string { return strconv.FormatInt(l.Sequence, 10) }, middleware.BuildFilterHash("app="+r.PathValue("appId")))
+	paged, pagedReq, pErr := paginate(r, lines, func(l contracts.AppLogLine) string { return strconv.FormatInt(l.Sequence, 10) }, middleware.BuildFilterHash("app="+r.PathValue("appId")))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
@@ -158,7 +189,7 @@ func (h *ObservabilityHandler) HandleListAppAlerts(w http.ResponseWriter, r *htt
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	paged, pagedReq, pErr := middleware.PaginateSlice(r, items, func(a contracts.AppAlert) string { return a.ID }, middleware.BuildFilterHash("app="+r.PathValue("appId"), "s="+status))
+	paged, pagedReq, pErr := paginate(r, items, func(a contracts.AppAlert) string { return a.ID }, middleware.BuildFilterHash("app="+r.PathValue("appId"), "s="+status))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
@@ -172,7 +203,12 @@ func (h *ObservabilityHandler) HandleGetDockerHostMetrics(w http.ResponseWriter,
 	if !ok || !hasApp {
 		return
 	}
-	from, to, step, err := parseMetricsWindow(r, h.limits)
+	var from, to time.Time
+	var step int
+	err := fromAPI(r.Context(), func() (e error) {
+		from, to, step, e = parseMetricsWindow(r, h.limits)
+		return
+	})
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 		return

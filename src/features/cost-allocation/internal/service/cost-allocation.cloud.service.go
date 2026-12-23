@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
 	"internal-developer-platform/src/features/cost-allocation/internal/domain/rules"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -48,8 +49,16 @@ func NewCloudCostService(repo ports.CloudCostRepositoryPort, billing ports.Cloud
 	return &CloudCostService{repo: repo, billing: billing, cfg: cfg, now: now, newID: newID}
 }
 
+func dateWindow(ctx context.Context, from, to string) (start, end time.Time, err error) {
+	err = domainSpan(ctx, "parse_date_window", func() (e error) {
+		start, end, e = rules.ParseDateWindow(from, to)
+		return e
+	})
+	return start, end, err
+}
+
 func (s *CloudCostService) loadRecords(ctx context.Context, tenantID, from, to, provider string) ([]contracts.CloudCostRecord, error) {
-	if err := rules.ValidateProviderFilter(provider); err != nil {
+	if err := domainSpan(ctx, "validate_provider_filter", func() error { return rules.ValidateProviderFilter(provider) }); err != nil {
 		return nil, err
 	}
 	recs, err := s.repo.ListCloudCostRecords(ctx, tenantID, from, to, provider)
@@ -58,7 +67,9 @@ func (s *CloudCostService) loadRecords(ctx context.Context, tenantID, from, to, 
 	}
 	if len(recs) == 0 && s.billing != nil {
 		live, bErr := s.billing.FetchCloudCostRecords(ctx, tenantID, from, to, provider)
-		if bErr == nil && len(live) > 0 {
+		if bErr != nil {
+			instrument.Log(ctx, observability.LogLevelWarn, "billing export unavailable, serving stored records", observability.String("error", bErr.Error()))
+		} else if len(live) > 0 {
 			recs = live
 		}
 	}
@@ -72,7 +83,7 @@ func (s *CloudCostService) GetOverview(ctx context.Context, tenantID string, fil
 }
 
 func (s *CloudCostService) getOverview(ctx context.Context, tenantID string, filter contracts.CloudCostFilter) (contracts.CloudCostOverview, error) {
-	fromT, toT, err := rules.ParseDateWindow(filter.From, filter.To)
+	fromT, toT, err := dateWindow(ctx, filter.From, filter.To)
 	if err != nil {
 		return contracts.CloudCostOverview{}, err
 	}
@@ -114,7 +125,7 @@ func (s *CloudCostService) ListByAccount(ctx context.Context, tenantID string, f
 }
 
 func (s *CloudCostService) listByAccount(ctx context.Context, tenantID string, filter contracts.CloudCostFilter) ([]contracts.CloudCostByAccount, error) {
-	if _, _, err := rules.ParseDateWindow(filter.From, filter.To); err != nil {
+	if _, _, err := dateWindow(ctx, filter.From, filter.To); err != nil {
 		return nil, err
 	}
 	recs, err := s.loadRecords(ctx, tenantID, filter.From, filter.To, filter.Provider)
@@ -149,7 +160,7 @@ func (s *CloudCostService) ListByProject(ctx context.Context, tenantID string, f
 }
 
 func (s *CloudCostService) listByProject(ctx context.Context, tenantID string, filter contracts.CloudCostFilter) ([]contracts.CloudCostByProject, error) {
-	if _, _, err := rules.ParseDateWindow(filter.From, filter.To); err != nil {
+	if _, _, err := dateWindow(ctx, filter.From, filter.To); err != nil {
 		return nil, err
 	}
 	recs, err := s.loadRecords(ctx, tenantID, filter.From, filter.To, filter.Provider)
@@ -189,7 +200,7 @@ func (s *CloudCostService) ListByResource(ctx context.Context, tenantID string, 
 }
 
 func (s *CloudCostService) listByResource(ctx context.Context, tenantID string, filter contracts.CloudCostFilter) ([]contracts.CloudCostByResource, error) {
-	if _, _, err := rules.ParseDateWindow(filter.From, filter.To); err != nil {
+	if _, _, err := dateWindow(ctx, filter.From, filter.To); err != nil {
 		return nil, err
 	}
 	recs, err := s.loadRecords(ctx, tenantID, filter.From, filter.To, filter.Provider)
@@ -226,7 +237,7 @@ func (s *CloudCostService) ListByService(ctx context.Context, tenantID string, f
 }
 
 func (s *CloudCostService) listByService(ctx context.Context, tenantID string, filter contracts.CloudCostFilter) ([]contracts.CloudCostByService, error) {
-	if _, _, err := rules.ParseDateWindow(filter.From, filter.To); err != nil {
+	if _, _, err := dateWindow(ctx, filter.From, filter.To); err != nil {
 		return nil, err
 	}
 	recs, err := s.loadRecords(ctx, tenantID, filter.From, filter.To, filter.Provider)
@@ -263,10 +274,14 @@ func (s *CloudCostService) GetTrend(ctx context.Context, tenantID string, filter
 }
 
 func (s *CloudCostService) getTrend(ctx context.Context, tenantID string, filter contracts.CloudCostFilter) (contracts.CloudCostTrend, error) {
-	if _, _, err := rules.ParseDateWindow(filter.From, filter.To); err != nil {
+	if _, _, err := dateWindow(ctx, filter.From, filter.To); err != nil {
 		return contracts.CloudCostTrend{}, err
 	}
-	gran, err := rules.ValidateTrendGranularity(filter.Granularity, s.cfg.DefaultGranularity)
+	var gran string
+	err := domainSpan(ctx, "validate_trend_granularity", func() (e error) {
+		gran, e = rules.ValidateTrendGranularity(filter.Granularity, s.cfg.DefaultGranularity)
+		return e
+	})
 	if err != nil {
 		return contracts.CloudCostTrend{}, err
 	}
@@ -364,7 +379,11 @@ func (s *CloudCostService) CreateBudget(ctx context.Context, tenantID string, re
 }
 
 func (s *CloudCostService) createBudget(ctx context.Context, tenantID string, req contracts.CreateBudgetRequest) (contracts.CloudBudget, error) {
-	amtMinor, err := rules.ValidateCreateBudget(req, s.cfg.BudgetLimits)
+	var amtMinor int64
+	err := domainSpan(ctx, "validate_create_budget", func() (e error) {
+		amtMinor, e = rules.ValidateCreateBudget(req, s.cfg.BudgetLimits)
+		return e
+	})
 	if err != nil {
 		return contracts.CloudBudget{}, err
 	}
@@ -388,6 +407,16 @@ func (s *CloudCostService) UpdateBudget(ctx context.Context, tenantID, budgetID 
 	})
 }
 
+func patchBudget(ctx context.Context, cur contracts.BudgetRecord, req contracts.UpdateBudgetRequest, lim rules.BudgetRuleLimits) (next contracts.BudgetRecord, err error) {
+	err = domainSpan(ctx, "apply_budget_patch", func() (e error) {
+		if next, e = rules.ApplyBudgetPatch(cur, req, lim); e == nil {
+			next.Status = rules.ComputeBudgetStatus(next.AmountMinor, next.CurrentSpendMinor, next.Thresholds)
+		}
+		return e
+	})
+	return next, err
+}
+
 func (s *CloudCostService) updateBudget(ctx context.Context, tenantID, budgetID string, expectedVersion int64, req contracts.UpdateBudgetRequest) (contracts.CloudBudget, error) {
 	if !rules.ValidateBudgetID(budgetID) {
 		return contracts.CloudBudget{}, errors.NewValidationError("invalid budgetId")
@@ -399,11 +428,10 @@ func (s *CloudCostService) updateBudget(ctx context.Context, tenantID, budgetID 
 	if cur.Version != expectedVersion {
 		return contracts.CloudBudget{}, errors.NewPreconditionFailedError("If-Match version does not match current budget version")
 	}
-	next, pErr := rules.ApplyBudgetPatch(cur, req, s.cfg.BudgetLimits)
+	next, pErr := patchBudget(ctx, cur, req, s.cfg.BudgetLimits)
 	if pErr != nil {
 		return contracts.CloudBudget{}, pErr
 	}
-	next.Status = rules.ComputeBudgetStatus(next.AmountMinor, next.CurrentSpendMinor, next.Thresholds)
 	saved, uErr := s.repo.UpdateCloudBudget(ctx, next, expectedVersion)
 	if uErr != nil {
 		return contracts.CloudBudget{}, mapCloudPortErr(uErr)

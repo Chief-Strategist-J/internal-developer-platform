@@ -2,7 +2,7 @@
 //
 // Architectural Blueprint:
 // - Step 06 Service: Evaluates overall platform health and subsystem readiness.
-// - Spawns Tier-3 domain spans via observability.RunTraced.
+// - Spawns service spans via the instrument library.
 // - 100% comment-free function bodies.
 package service
 
@@ -12,7 +12,7 @@ import (
 
 	healthContracts "internal-developer-platform/src/features/health-checks/internal/contracts"
 	healthPorts "internal-developer-platform/src/features/health-checks/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type HealthCheckService struct {
@@ -37,7 +37,7 @@ func (s *HealthCheckService) currentTime() time.Time {
 }
 
 func (s *HealthCheckService) EvaluateSystemHealth(ctx context.Context) healthContracts.SystemHealthReport {
-	res, _ := observability.RunTraced(ctx, "health.service.evaluate_system_health", func(ctx context.Context) (healthContracts.SystemHealthReport, error) {
+	res, _ := instrument.SpanResult(ctx, healthContracts.SpanServiceSystemHealth, func(ctx context.Context) (healthContracts.SystemHealthReport, error) {
 		dbHealth := s.repo.GetDatabaseHealth(ctx)
 		cacheHealth := s.repo.GetCacheHealth(ctx)
 
@@ -61,14 +61,14 @@ func (s *HealthCheckService) EvaluateSystemHealth(ctx context.Context) healthCon
 }
 
 func (s *HealthCheckService) CheckLiveness(ctx context.Context) bool {
-	res, _ := observability.RunTraced(ctx, "health.service.check_liveness", func(ctx context.Context) (bool, error) {
+	res, _ := instrument.SpanResult(ctx, healthContracts.SpanServiceLiveness, func(ctx context.Context) (bool, error) {
 		return true, nil
 	})
 	return res
 }
 
 func (s *HealthCheckService) CheckReadiness(ctx context.Context) bool {
-	res, _ := observability.RunTraced(ctx, "health.service.check_readiness", func(ctx context.Context) (bool, error) {
+	res, _ := instrument.SpanResult(ctx, healthContracts.SpanServiceReadiness, func(ctx context.Context) (bool, error) {
 		dbHealth := s.repo.GetDatabaseHealth(ctx)
 		return dbHealth.Status != healthContracts.StatusUnhealthy, nil
 	})

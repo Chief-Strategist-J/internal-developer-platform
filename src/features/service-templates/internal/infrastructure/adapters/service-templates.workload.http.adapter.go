@@ -76,7 +76,7 @@ type workloadSubmitPayload struct {
 func (a *HTTPWorkloadHandoffAdapter) SubmitWorkload(ctx context.Context, spec contracts.WorkloadHandoffSpec) (ports.WorkloadHandoffResult, error) {
 	return instrument.ClientSpanResult(ctx, "workload.service_templates.submit_handoff", func(c context.Context) (ports.WorkloadHandoffResult, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
-			return ports.WorkloadHandoffResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API base URL is not configured", Retryable: true}
+			return ports.WorkloadHandoffResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API base URL is not configured", Retryable: true})
 		}
 		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
 			return ports.WorkloadHandoffResult{}, err
@@ -161,18 +161,18 @@ func extractWorkloadRequestID(body workloadSubmitEnvelope) string {
 
 func parseWorkloadSubmitResponse(resp *http.Response) (ports.WorkloadHandoffResult, error) {
 	if resp.StatusCode == http.StatusUnprocessableEntity || resp.StatusCode == http.StatusForbidden {
-		return ports.WorkloadHandoffResult{Accepted: false}, &kernel.PortError{Kind: kernel.PortErrorRejected, Message: fmt.Sprintf("Workload API rejected handoff HTTP %d", resp.StatusCode)}
+		return ports.WorkloadHandoffResult{Accepted: false}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: fmt.Sprintf("Workload API rejected handoff HTTP %d", resp.StatusCode)})
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return ports.WorkloadHandoffResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("Workload API HTTP %d", resp.StatusCode), Retryable: resp.StatusCode >= 500}
+		return ports.WorkloadHandoffResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: fmt.Sprintf("Workload API HTTP %d", resp.StatusCode), Retryable: resp.StatusCode >= 500})
 	}
 	var payload workloadSubmitEnvelope
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return ports.WorkloadHandoffResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API returned invalid JSON", Cause: err}
+		return ports.WorkloadHandoffResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API returned invalid JSON", Cause: err})
 	}
 	requestID := extractWorkloadRequestID(payload)
 	if requestID == "" {
-		return ports.WorkloadHandoffResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API response missing workload request id"}
+		return ports.WorkloadHandoffResult{}, instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API response missing workload request id"})
 	}
 	return ports.WorkloadHandoffResult{WorkloadRequestID: requestID, Accepted: true}, nil
 }

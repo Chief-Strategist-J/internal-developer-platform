@@ -123,10 +123,13 @@ func (t scmTransport) roundTrip(ctx context.Context, r scmRequest, raw []byte) (
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := t.client.Do(req)
 	if err != nil {
-		return 0, unavailable("scm unreachable", err)
+		return 0, unavailable("scm unreachable", instrument.FromExternal(err))
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, scmBodyLimit))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, scmBodyLimit))
+	if err != nil {
+		return resp.StatusCode, unavailable("scm response unreadable", instrument.FromExternal(err))
+	}
 	return decodeSCMResponse(resp.StatusCode, body, r.out)
 }
 
@@ -143,7 +146,7 @@ func decodeSCMResponse(status int, body []byte, out any) (int, error) {
 		return status, nil
 	}
 	if err := json.Unmarshal(body, out); err != nil {
-		return status, &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "decode scm response", Cause: err}
+		return status, &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "decode scm response", Cause: instrument.FromExternal(err)}
 	}
 	return status, nil
 }

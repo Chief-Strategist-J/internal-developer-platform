@@ -22,7 +22,7 @@ import (
 
 const (
 	outcomeReaperName    = "deployment-orchestrator-outcome-reaper"
-	outcomeReaperSpan    = "deployment-orchestrator.lifecycle.outcome_reaper.tick"
+	outcomeReaperSpan    = "deployment-orchestrator.lifecycle.outcome_reaper.run"
 	outcomeReaperFailLog = "outcome reaper iteration error"
 	outcomeReaperDoneLog = "outcome reaper finalized stale runs"
 	featureAttrKey       = "app.feature"

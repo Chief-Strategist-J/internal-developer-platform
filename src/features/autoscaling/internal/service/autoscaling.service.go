@@ -38,13 +38,14 @@ func NewAutoscalingService() *AutoscalingService {
 }
 
 func (s *AutoscalingService) EvaluatePlan(ctx context.Context, input contracts.EvaluatePlanInput) (contracts.Evaluation, error) {
-	return observability.RunTraced(ctx, "autoscaling.service.evaluate_plan",
+	return instrument.SpanResult(ctx, "autoscaling.service.evaluate_plan",
 		func(ctx context.Context) (contracts.Evaluation, error) {
 			observability.AnnotateSpan(ctx, mapPlanToAttributes(input)...)
 			if err := ctx.Err(); err != nil {
-				return contracts.Evaluation{}, err
+				return contracts.Evaluation{}, instrument.FromExternal(err)
 			}
 			if err := validatePlan(ctx, input); err != nil {
+				observability.RecordError(observability.CurrentSpan(ctx), err)
 				observability.AnnotateSpan(ctx,
 					attribute.Bool("autoscaling.validation.rejected", true),
 					attribute.String("autoscaling.validation.reason", err.Error()))
@@ -53,11 +54,11 @@ func (s *AutoscalingService) EvaluatePlan(ctx context.Context, input contracts.E
 			evaluation, err := decidePlan(ctx, input)
 			annotateEvaluation(ctx, evaluation)
 			return evaluation, err
-		})
+		}, attribute.String("app.feature", "autoscaling"), attribute.String("app.role", "service"))
 }
 
 func validatePlan(ctx context.Context, input contracts.EvaluatePlanInput) error {
-	spec := instrument.RoleSpanSpec{Feature: "autoscaling", Role: "schema", Op: "from_api", MinDepth: instrument.D2}
+	spec := instrument.RoleSpanSpec{Feature: "autoscaling", Role: "schema", Op: "evaluate_input", MinDepth: instrument.D2}
 	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
 		if err := contracts.EvaluateInputSchema(input); err != nil {
 			instrument.AddEvent(ctx, "validation.result", attribute.String("outcome", "rejected"))

@@ -65,7 +65,10 @@ func (s *CloudDiscoveryService) listByProviderType(ctx context.Context, tenantID
 	if s.provider == nil {
 		return items, nil
 	}
-	live, _ := s.provider.FetchProviderInventory(ctx, provider, resType, "", region)
+	live, liveErr := s.provider.FetchProviderInventory(ctx, provider, resType, "", region)
+	if liveErr != nil {
+		recordRecovered(ctx, "persisted_inventory", liveErr)
+	}
 	return mergeCloudResources(live, items), nil
 }
 
@@ -157,7 +160,7 @@ func (s *CloudDiscoveryService) GetAwsEc2(ctx context.Context, tenantID, instanc
 }
 
 func (s *CloudDiscoveryService) getAwsEc2(ctx context.Context, tenantID, instanceID string) (contracts.AwsEc2Instance, error) {
-	if err := rules.ValidateCloudID(instanceID, "instanceId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(instanceID, "instanceId") }); err != nil {
 		return contracts.AwsEc2Instance{}, err
 	}
 	items, err := s.ListAwsEc2(ctx, tenantID, "", "", "")
@@ -415,7 +418,7 @@ func (s *CloudDiscoveryService) GetGcpCompute(ctx context.Context, tenantID, ins
 }
 
 func (s *CloudDiscoveryService) getGcpCompute(ctx context.Context, tenantID, instanceID string) (contracts.GcpComputeInstance, error) {
-	if err := rules.ValidateCloudID(instanceID, "instanceId"); err != nil {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(instanceID, "instanceId") }); err != nil {
 		return contracts.GcpComputeInstance{}, err
 	}
 	items, err := s.ListGcpCompute(ctx, tenantID, "", "", "")
