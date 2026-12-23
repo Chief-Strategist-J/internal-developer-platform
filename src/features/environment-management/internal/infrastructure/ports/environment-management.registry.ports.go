@@ -71,8 +71,7 @@ type EnvironmentRegistryRepositoryPort interface {
 
 	AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error
 	ListOutbox(ctx context.Context) ([]contracts.OutboxEvent, error)
-	ListPendingOutbox(ctx context.Context, limit int) ([]contracts.OutboxEvent, error)
-	MarkOutboxPublished(ctx context.Context, id string, publishedAt time.Time) error
+	GetOutbox(ctx context.Context, tenantRef, id string) (contracts.OutboxEvent, error)
 }
 
 type ControlPlanePort interface {

@@ -11,6 +11,7 @@ import {
   PolicyEvaluationModel,
   UserBindingInputModel
 } from "../models/role-based-access-control.model";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 export interface RoleBasedAccessControlApiPort {
   issueToken(input: IssueTokenInputModel, traceId?: string): Promise<Result<AuthTokenModel, Error>>;
@@ -158,7 +159,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
   public async listActiveGrants(tenantId: string, subjectId: string, token: string, traceId?: string): Promise<Result<readonly AccessGrantRecordModel[], Error>> {
     try {
       const query = new URLSearchParams({ tenantId, subjectId }).toString();
-      const response = await fetch(`${this.baseUrl}/api/v1/auth/jit/grants?${query}`, {
+      const { response, body } = await fetchAllPages(`${this.baseUrl}/api/v1/auth/jit/grants?${query}`, {
         method: "GET",
         headers: {
           "Authorization": `Bearer ${token}`,
@@ -168,7 +169,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
       if (!response.ok) {
         return err(new Error(`List grants failed: HTTP ${response.status}`));
       }
-      const envelope = await response.json() as { data: readonly AccessGrantRecordModel[] };
+      const envelope = body as { data: readonly AccessGrantRecordModel[] };
       return ok(envelope.data);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));

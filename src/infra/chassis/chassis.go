@@ -217,7 +217,8 @@ func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec Service
 	adminWrapped := middleware.Recover(observability.IngressTelemetryMiddleware(adminMux))
 	ht := time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second
 	it := time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second
-	return &http.Server{Addr: cfg.PublicBindAddress(), Handler: wrapped, ReadTimeout: ht, WriteTimeout: ht, IdleTimeout: it},
+	wt := ht + time.Duration(max(cfg.API.Deadlines.DefaultSeconds, cfg.API.Deadlines.ReadSeconds, cfg.API.Deadlines.WriteSeconds, cfg.API.Deadlines.WebhookSeconds))*time.Second
+	return &http.Server{Addr: cfg.PublicBindAddress(), Handler: wrapped, ReadTimeout: ht, WriteTimeout: wt, IdleTimeout: it},
 		&http.Server{Addr: cfg.AdminBindAddress(), Handler: adminWrapped, ReadTimeout: ht, WriteTimeout: ht},
 		&http.Server{Addr: cfg.MetricsBindAddress(), Handler: metricsMux, ReadTimeout: ht, WriteTimeout: ht}
 }

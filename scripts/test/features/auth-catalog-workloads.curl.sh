@@ -32,7 +32,7 @@ ME_RESP=$(curl --noproxy "*" -s -i "http://127.0.0.1:${CLI_PORT}/api/v1/auth/me"
   -H "Authorization: Bearer ${DEV_TOKEN}")
 
 echo "${ME_RESP}"
-if echo "${ME_RESP}" | grep -q "200 OK" && echo "${ME_RESP}" | grep -q "${DEV_SUB}"; then
+if grep -q "200 OK" <<<"${ME_RESP}" && grep -q "${DEV_SUB}" <<<"${ME_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/auth/me returned correct authenticated subject"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with ${DEV_SUB} subject"
@@ -54,7 +54,7 @@ EVAL_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v
   }')
 
 echo "${EVAL_RESP}"
-if echo "${EVAL_RESP}" | grep -q "200 OK" && echo "${EVAL_RESP}" | grep -q '"granted":true'; then
+if grep -q "200 OK" <<<"${EVAL_RESP}" && grep -q '"granted":true' <<<"${EVAL_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/auth/evaluate confirmed granted=true"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected granted=true"
@@ -81,7 +81,7 @@ SERVICE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
 
 
 echo "${SERVICE_RESP}"
-if echo "${SERVICE_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${SERVICE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/services successfully created service descriptor"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created"
@@ -118,7 +118,7 @@ REVOKE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   }")
 
 echo "${REVOKE_RESP}"
-if echo "${REVOKE_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${REVOKE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Admin successfully revoked ${DEV_SUB} session"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Revocation failed"
@@ -133,7 +133,7 @@ POST_REVOKE_RESP=$(curl --noproxy "*" -s -i "http://127.0.0.1:${CLI_PORT}/api/v1
   -H "Authorization: Bearer ${DEV_TOKEN}")
 
 echo "${POST_REVOKE_RESP}"
-if echo "${POST_REVOKE_RESP}" | grep -q "401 Unauthorized"; then
+if grep -q "401 Unauthorized" <<<"${POST_REVOKE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Revoked token instantly denied with HTTP 401 Unauthorized"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 401 Unauthorized"
@@ -202,7 +202,7 @@ WORKLOAD_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/a
   }")
 
 echo "${WORKLOAD_RESP}"
-if echo "${WORKLOAD_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${WORKLOAD_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/workloads successfully provisioned workload"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for workload provision"
@@ -219,7 +219,7 @@ GET_WKLD_RESP=$(curl --noproxy "*" -s -i "http://127.0.0.1:${CLI_PORT}/api/v1/wo
   -H "traceparent: ${TRACEPARENT}")
 
 echo "${GET_WKLD_RESP}"
-if echo "${GET_WKLD_RESP}" | grep -q "200 OK" && echo "${GET_WKLD_RESP}" | grep -q "${WKLD_ID}"; then
+if grep -q "200 OK" <<<"${GET_WKLD_RESP}" && grep -q "${WKLD_ID}" <<<"${GET_WKLD_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/workloads/${WKLD_ID} returned correct workload state"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for workload query"

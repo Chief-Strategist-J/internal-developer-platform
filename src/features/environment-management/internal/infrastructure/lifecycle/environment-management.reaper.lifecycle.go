@@ -12,6 +12,7 @@ package lifecycle
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/environment-management/internal/service"
 	"internal-developer-platform/src/infra/clients/argocd"
 	"internal-developer-platform/src/infra/clients/kubernetes"
@@ -114,7 +116,6 @@ func (l *PreviewReaperLifecycle) executeReaperSteps(iterCtx context.Context) err
 		step("expire_elapsed_flows", func(c context.Context) error { _, err := l.svc.ExpireElapsedFlows(c, now); return err }),
 		step("promote_soaked_flows", func(c context.Context) error { _, err := l.svc.PromoteSoakedFlows(c, now); return err }),
 		func() error { l.scanDriftIfDue(iterCtx, now); return nil },
-		step("relay_outbox_events", func(c context.Context) error { _, err := l.svc.RelayOutboxEvents(c, 50); return err }),
 	}
 	var firstErr error
 	for _, run := range steps {
@@ -180,8 +181,12 @@ func (l *PreviewReaperLifecycle) shouldTeardownPreviewNS(ctx context.Context, pr
 		return true
 	}
 	p, err := l.svc.GetPreview(ctx, previewID)
-	if err != nil {
+	if errors.Is(err, adapters.ErrRegistryNotFound) {
 		return true
+	}
+	if err != nil {
+		instrument.Log(ctx, observability.LogLevelWarn, "preview lookup failed, keeping namespace", observability.String("preview_id", previewID), observability.String("error", err.Error()))
+		return false
 	}
 	return p.State == contracts.EnvironmentStateRetired || p.State == contracts.EnvironmentStateTearingDown
 }

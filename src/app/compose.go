@@ -223,7 +223,7 @@ func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		return err
 	}
 	out.IncidentModule, err = incidentmanagement.BuildModule(incidentmanagement.ModuleDeps{
-		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, Broker: mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		Config: incidentmanagement.Config{
 			WebhookTokens: cfg.IncidentManagement.WebhookTokens, PagerTargets: cfg.IncidentManagement.PagerTargets,
 			ShutdownDeadline: time.Duration(cfg.Server.ShutdownDeadlineSeconds) * time.Second,
@@ -239,9 +239,9 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
 	out.RegimeModule = platformregime.BuildModule(platformregime.ModuleDeps{DB: db, Baseline: &regimeBaseline, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
-	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, Broker: mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{
-		DB: db, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
+		DB: db, Broker: mw.broker, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
@@ -251,7 +251,7 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 		Broker:            mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{
-		DB: db, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
+		DB: db, Broker: mw.broker, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.TemplatesModule = buildServiceTemplatesModule(db, cfg, mw)
@@ -330,7 +330,7 @@ func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw shared
 		DeployHistory: bridges.NewRollbackDeployHistoryBridge(deployRunProvider(out)),
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
-		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+		DB: db, Broker: mw.broker, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
 		OperatorTenantID: cfg.CostAllocation.OperatorTenantID,
 	})
 	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second

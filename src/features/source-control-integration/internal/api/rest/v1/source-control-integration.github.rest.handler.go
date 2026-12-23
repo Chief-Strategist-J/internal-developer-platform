@@ -177,7 +177,7 @@ func (h *SourceControlHandler) HandleSyncRepos(w http.ResponseWriter, r *http.Re
 		if st, code, dErr := middleware.DecodeStrictJSON(req, &body); dErr != nil {
 			return decodeValidationErr(st, code, dErr)
 		}
-		synced, err := h.svc.SyncRepositories(req.Context(), contracts.SyncRepositoriesCommand{
+		synced, skipped, err := h.svc.SyncRepositories(req.Context(), contracts.SyncRepositoriesCommand{
 			TenantID: sub.TenantID, Actor: sub.ID, ConnectionID: req.PathValue("id"),
 			Org: body.Org, BranchPolicy: body.BranchPolicy, Purposes: body.Purposes,
 		})
@@ -187,6 +187,9 @@ func (h *SourceControlHandler) HandleSyncRepos(w http.ResponseWriter, r *http.Re
 		views := make([]repositoryView, 0, len(synced))
 		for _, item := range synced {
 			views = append(views, viewRepository(item))
+		}
+		if warnings := skipped.Warnings(); len(warnings) > 0 {
+			req = middleware.WithPageMeta(req, &types.PageMeta{Partial: true, Warnings: warnings})
 		}
 		middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, views, 0)
 		return nil

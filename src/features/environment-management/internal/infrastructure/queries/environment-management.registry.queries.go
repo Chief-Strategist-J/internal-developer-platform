@@ -238,12 +238,9 @@ const (
 		SELECT id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at, published_at
 		FROM environment_management.outbox ORDER BY occurred_at DESC LIMIT 100`
 
-	QueryListPendingOutbox = `
+	QueryGetOutbox = `
 		SELECT id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at, published_at
-		FROM environment_management.outbox WHERE published_at IS NULL ORDER BY occurred_at ASC LIMIT $1`
-
-	QueryMarkOutboxPublished = `
-		UPDATE environment_management.outbox SET published_at = $2 WHERE id = $1`
+		FROM environment_management.outbox WHERE id = $1 AND tenant_ref = $2`
 
 	QuerySetCurrentTenant = `SELECT set_config('app.current_tenant', $1, true)`
 
@@ -277,7 +274,7 @@ const (
 const (
 	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
-	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at
+	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM environment_management.outbox
 	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
 	RelayTenantScope = `SET LOCAL ROLE svc_environment_management; SELECT set_config('app.current_tenant_id', $1, true)`

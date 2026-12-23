@@ -55,7 +55,7 @@ echo "Command: curl -i -X POST http://127.0.0.1:${CLI_PORT}/api/v1/services -d '
 echo "--------------------------------------------------------------------------------"
 RESPONSE_1=$(curl -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/services" -d '{}' || true)
 echo "${RESPONSE_1}"
-if echo "${RESPONSE_1}" | grep -q "401 Unauthorized"; then
+if grep -q "401 Unauthorized" <<<"${RESPONSE_1}"; then
     echo -e "\033[1;32m[PASS]\033[0m Anonymous request correctly rejected with HTTP 401 Unauthorized"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected HTTP 401"
@@ -82,7 +82,7 @@ RESPONSE_2=$(curl -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/services" \
   }' || true)
 
 echo "${RESPONSE_2}"
-if echo "${RESPONSE_2}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${RESPONSE_2}"; then
     echo -e "\033[1;32m[PASS]\033[0m Developer Alice successfully registered service (HTTP 201 Created)"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected HTTP 201"
@@ -106,7 +106,7 @@ RESPONSE_3=$(curl -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/services" \
   }' || true)
 
 echo "${RESPONSE_3}"
-if echo "${RESPONSE_3}" | grep -q "403 Forbidden"; then
+if grep -q "403 Forbidden" <<<"${RESPONSE_3}"; then
     echo -e "\033[1;32m[PASS]\033[0m Cross-tenant attack rejected with HTTP 403 Forbidden"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected HTTP 403"
@@ -132,7 +132,7 @@ RESPONSE_4=$(curl -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/services" \
   }' || true)
 
 echo "${RESPONSE_4}"
-if echo "${RESPONSE_4}" | grep -q "403 Forbidden"; then
+if grep -q "403 Forbidden" <<<"${RESPONSE_4}"; then
     echo -e "\033[1;32m[PASS]\033[0m Viewer mutation rejected with HTTP 403 Forbidden"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected HTTP 403"
@@ -163,7 +163,7 @@ RESPONSE_6=$(curl -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/services" \
   }' || true)
 
 echo "${RESPONSE_6}"
-if echo "${RESPONSE_6}" | grep -q "401 Unauthorized"; then
+if grep -q "401 Unauthorized" <<<"${RESPONSE_6}"; then
     echo -e "\033[1;32m[PASS]\033[0m Revoked session instantly rejected with HTTP 401 Unauthorized"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected HTTP 401"

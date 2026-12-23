@@ -9835,7 +9835,7 @@ paths:
               $ref: '#/components/schemas/SyncRepositoriesRequest'
       responses:
         '200':
-          description: Synced repositories envelope
+          description: Synced repositories envelope. Repositories skipped for missing permissions are listed with the reason in meta.page.warnings, with meta.page.partial true.
           content:
             application/json:
               schema:
@@ -34604,7 +34604,7 @@ components:
           type: boolean
         partial:
           type: boolean
-          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete.
+          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete, or a repository sync skipped repositories.
         warnings:
           type: array
           maxItems: 10

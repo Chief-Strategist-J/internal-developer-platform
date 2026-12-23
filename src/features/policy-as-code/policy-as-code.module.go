@@ -18,12 +18,15 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/policy-as-code/internal/service"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
+	Broker                *messaging.Publisher
 	DB                    *sql.DB
 	TerraformPlans        TerraformPlanLookupBridge
 	RBACMiddleware        *middleware.RBACMiddleware
@@ -50,6 +53,8 @@ type PolicyAsCodeModule struct {
 	bridge  PolicyBridgeProvider
 	handler *restv1.PolicyAsCodeHandler
 	router  *restv1.PolicyAsCodeRouter
+
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *PolicyAsCodeModule {
@@ -65,6 +70,8 @@ func BuildModule(deps ModuleDeps) *PolicyAsCodeModule {
 		bridge:  &policyBridgeAdapter{svc: svc},
 		handler: handler,
 		router:  router,
+
+		lifecycles: relayLifecycles(deps.DB, deps.Broker),
 	}
 }
 
@@ -122,7 +129,7 @@ type portCheckAlias = ports.TerraformPlanPort
 func (m *PolicyAsCodeModule) Name() string                         { return "policy-as-code" }
 func (m *PolicyAsCodeModule) Routes() []kernel.Route               { return nil }
 func (m *PolicyAsCodeModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *PolicyAsCodeModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *PolicyAsCodeModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *PolicyAsCodeModule) Provides() []string                   { return nil }
 func (m *PolicyAsCodeModule) BridgeProvider() PolicyBridgeProvider { return m.bridge }
 
@@ -130,4 +137,14 @@ func (m *PolicyAsCodeModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
 	}
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "policy-as-code", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

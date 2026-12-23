@@ -56,7 +56,14 @@ func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
 			}
 			start(w, req)
 		})
-		mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, rolloutsHandler))
+		read := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, rolloutsHandler)
+		mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == http.MethodGet {
+				read(w, req)
+				return
+			}
+			start(w, req)
+		})
 		return
 	}
 	mux.HandleFunc(constants.EndpointDeploymentStrategiesCatalog, r.handler.HandleListCatalog)

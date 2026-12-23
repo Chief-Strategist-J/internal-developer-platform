@@ -14,7 +14,7 @@ DO_LIST_RESP="$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/ap
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: fintech-team" \
   -H "Traceparent: 00-${DO_TRACE_ID}-0011223344556677-01")"
-if echo "${DO_LIST_RESP}" | grep -q "200 OK" && echo "${DO_LIST_RESP}" | grep -qi "X-Trace-Id: ${DO_TRACE_ID}"; then
+if grep -q "200 OK" <<<"${DO_LIST_RESP}" && grep -qi "X-Trace-Id: ${DO_TRACE_ID}" <<<"${DO_LIST_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/deployments returned 200 OK + X-Trace-Id=${DO_TRACE_ID}"
 else
   echo "${DO_LIST_RESP}"
@@ -26,7 +26,7 @@ DO_MISS_RESP="$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/ap
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: fintech-team" \
   -H "Traceparent: 00-${DO_TRACE_ID}-0011223344556677-01")"
-if echo "${DO_MISS_RESP}" | grep -q "404 Not Found" && echo "${DO_MISS_RESP}" | grep -qi "X-Trace-Id: ${DO_TRACE_ID}"; then
+if grep -q "404 Not Found" <<<"${DO_MISS_RESP}" && grep -qi "X-Trace-Id: ${DO_TRACE_ID}" <<<"${DO_MISS_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/deployments/{id} returned 404 Not Found + X-Trace-Id=${DO_TRACE_ID}"
 else
   echo "${DO_MISS_RESP}"
@@ -41,7 +41,7 @@ DO_POST_RESP="$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/a
   -H "Traceparent: 00-${DO_TRACE_ID}-0011223344556677-01" \
   -H "Content-Type: application/json" \
   -d '{"tenant_id":"fintech-team","service_name":"payments-api","namespace":"payments","environment":"staging","image_repository":"ghcr.io/scaibu/platform-api","image_digest":"sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef","port":8080,"replicas":1,"strategy":"rolling","wait":false}')"
-if echo "${DO_POST_RESP}" | grep -qE "200 OK|201 Created|202 Accepted|403 Forbidden|422 Unprocessable Entity|503 Service Unavailable" && echo "${DO_POST_RESP}" | grep -qi "X-Trace-Id: ${DO_TRACE_ID}"; then
+if grep -qE "200 OK|201 Created|202 Accepted|403 Forbidden|422 Unprocessable Entity|503 Service Unavailable" <<<"${DO_POST_RESP}" && grep -qi "X-Trace-Id: ${DO_TRACE_ID}" <<<"${DO_POST_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/deployments enforced ID-05/policy gates + X-Trace-Id=${DO_TRACE_ID}"
 else
   echo "${DO_POST_RESP}"
@@ -67,7 +67,7 @@ DO_APP_CREATE_RESP="$(curl --noproxy "*" -s -i -X POST "${DO_BASE}/api/v1/apps" 
   -H "Content-Type: application/json" \
   -d "{\"name\":\"${DO_APP_NAME}\",\"displayName\":\"Curl App\",\"ownerTeam\":\"fintech\",\"source\":{\"repositoryId\":\"payments/repo\",\"branch\":\"main\",\"dockerfilePath\":\"Dockerfile\",\"imageRepository\":\"ghcr.io/scaibu/platform-api\"}}")"
 DO_APP_ID="$(echo "${DO_APP_CREATE_RESP}" | sed -n 's/.*"id":"\(app_[0-9a-f]\{26\}\)".*/\1/p' | head -n 1)"
-if echo "${DO_APP_CREATE_RESP}" | grep -q "201 Created" && [ -n "${DO_APP_ID}" ]; then
+if grep -q "201 Created" <<<"${DO_APP_CREATE_RESP}" && [ -n "${DO_APP_ID}" ]; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/apps created ${DO_APP_ID}"
 else
   echo "${DO_APP_CREATE_RESP}"
@@ -90,7 +90,7 @@ DO_BLD_RESP="$(curl --noproxy "*" -s -i -X POST "${DO_BASE}/api/v1/apps/${DO_APP
   -H "Content-Type: application/json" \
   -d '{"repositoryId":"payments/repo","ref":"refs/heads/main","tags":["v1"]}')"
 DO_BLD_ID="bld_00000000000000000000000000"
-if echo "${DO_BLD_RESP}" | grep -q "503 Service Unavailable"; then
+if grep -q "503 Service Unavailable" <<<"${DO_BLD_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/apps/${DO_APP_ID}/builds fails closed without a build runner"
 else
   echo "${DO_BLD_RESP}"
@@ -111,7 +111,7 @@ DO_APP_DEP_RESP="$(curl --noproxy "*" -s -i -X POST "${DO_BASE}/api/v1/apps/${DO
   -H "Content-Type: application/json" \
   -d "{\"environment\":\"staging\",\"image\":{\"repository\":\"ghcr.io/scaibu/platform-api\",\"tag\":\"v1\"},\"runtime\":{\"replicas\":1},\"strategy\":{\"type\":\"ROLLING\"}}")"
 DO_APP_DEP_ID="$(echo "${DO_APP_DEP_RESP}" | sed -n 's/.*"resource":{"type":"DEPLOYMENT","id":"\(drun_[0-9a-f]\{26\}\)".*/\1/p' | head -n 1)"
-if echo "${DO_APP_DEP_RESP}" | grep -q "202 Accepted" && [ -n "${DO_APP_DEP_ID}" ]; then
+if grep -q "202 Accepted" <<<"${DO_APP_DEP_RESP}" && [ -n "${DO_APP_DEP_ID}" ]; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/apps/${DO_APP_ID}/deployments accepted ${DO_APP_DEP_ID}"
 else
   echo "${DO_APP_DEP_RESP}"

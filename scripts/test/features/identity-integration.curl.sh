@@ -14,7 +14,7 @@ ID_ISSUER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   -H "Idempotency-Key: idem-curl-iss-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","issuerUrl":"https://curl-idp.example.com","clientId":"curl-client"}')
-if echo "${ID_ISSUER_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${ID_ISSUER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/issuers returned 201 Created"
 else
     echo "${ID_ISSUER_RESP}"
@@ -24,7 +24,7 @@ fi
 ID_PROVIDERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/providers" \
   -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
-if echo "${ID_PROVIDERS_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${ID_PROVIDERS_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/providers returned 200 OK"
 else
     echo "${ID_PROVIDERS_RESP}"
@@ -42,7 +42,7 @@ ID_SCIM_USER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
   -H "Idempotency-Key: idem-curl-scim-usr-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","issuer":"https://curl-idp.example.com","subject":"alice-curl-sub","email":"alice-curl@example.com","displayName":"Alice Curl","groups":["grp-curl-sre"]}')
-if echo "${ID_SCIM_USER_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${ID_SCIM_USER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Users returned 201 Created"
 else
     echo "${ID_SCIM_USER_RESP}"
@@ -56,7 +56,7 @@ ID_SCIM_GRP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   -H "Idempotency-Key: idem-curl-scim-grp-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","groupId":"grp-curl-sre","displayName":"Curl SRE Team"}')
-if echo "${ID_SCIM_GRP_RESP}" | grep -q "503 Service Unavailable"; then
+if grep -q "503 Service Unavailable" <<<"${ID_SCIM_GRP_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Groups refused: groups are not stored yet (503)"
 else
     echo "${ID_SCIM_GRP_RESP}"
@@ -70,7 +70,7 @@ ID_MAP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -H "Idempotency-Key: idem-curl-map-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","groupId":"grp-curl-sre","roleName":"platform-viewer","scope":"staging"}')
-if echo "${ID_MAP_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${ID_MAP_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/group-mappings returned 201 Created"
 else
     echo "${ID_MAP_RESP}"
@@ -86,7 +86,7 @@ ID_MAP_APP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   -H "Idempotency-Key: idem-curl-mapapp-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d "{\"tenantId\":\"system-admin\",\"id\":\"${ID_MAP_ID}\",\"approver\":\"sec-lead\"}")
-if echo "${ID_MAP_APP_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${ID_MAP_APP_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/group-mappings:approve returned 200 OK"
 else
     echo "${ID_MAP_APP_RESP}"
@@ -100,7 +100,7 @@ ID_RECON_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/a
   -H "Idempotency-Key: idem-curl-recon-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","roster":{"activeUsers":[{"issuer":"https://curl-idp.example.com","subject":"alice-curl-sub"}],"lastCount":1}}')
-if echo "${ID_RECON_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${ID_RECON_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/reconcile:trigger returned 200 OK"
 else
     echo "${ID_RECON_RESP}"
@@ -118,7 +118,7 @@ ID_BG_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/
   -H "Idempotency-Key: idem-curl-bg-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","holderOne":"op-1","holderTwo":"op-2","reason":"curl verification"}')
-if echo "${ID_BG_RESP}" | grep -q "503 Service Unavailable"; then
+if grep -q "503 Service Unavailable" <<<"${ID_BG_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/break-glass:activate refused with 503 (no access grant is implemented)"
 else
     echo "${ID_BG_RESP}"
@@ -132,7 +132,7 @@ ID_WIF_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -H "Idempotency-Key: idem-curl-wif-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","appName":"payments-curl","envUid":"prod-us-c1","k8sSa":"payments-sa","gcpSa":"payments@idp.iam.gserviceaccount.com","spiffeId":"spiffe://idp.svc.id.goog/ns/prod-us-c1/sa/payments-sa"}')
-if echo "${ID_WIF_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${ID_WIF_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/workload-identities returned 201 Created"
 else
     echo "${ID_WIF_RESP}"
@@ -143,7 +143,7 @@ fi
 ID_AUDIT_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/identity/audit-logs?tenantId=system-admin" \
   -H "Authorization: Bearer ${ID_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
-if echo "${ID_AUDIT_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${ID_AUDIT_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/identity/audit-logs returned 200 OK"
 else
     echo "${ID_AUDIT_RESP}"

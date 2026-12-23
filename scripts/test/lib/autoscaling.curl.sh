@@ -88,11 +88,11 @@ echo "[CURL TEST 53] POST /api/v1/autoscaling/plans:evaluate -> Compliant Plan I
 echo "--------------------------------------------------------------------------------"
 AS_OK_RESP=$(as_post "${AS_ADMIN_TOKEN}" "ok" "${AS_PLAN_OK}")
 echo "${AS_OK_RESP}"
-echo "${AS_OK_RESP}" | grep -q "200 OK" || as_fail "Expected 200 OK for compliant plan"
-echo "${AS_OK_RESP}" | grep -q '"allowed":true' || as_fail "Expected allowed=true"
-echo "${AS_OK_RESP}" | grep -q '"violations":\[\]' || as_fail "Expected violations to serialize as an empty array"
-echo "${AS_OK_RESP}" | grep -qi "x-request-id: ${AS_RUN}-req" || as_fail "x-request-id was not echoed"
-echo "${AS_OK_RESP}" | grep -q '"apiVersion":"v1"' || as_fail "Envelope meta.apiVersion missing"
+grep -q "200 OK" <<<"${AS_OK_RESP}" || as_fail "Expected 200 OK for compliant plan"
+grep -q '"allowed":true' <<<"${AS_OK_RESP}" || as_fail "Expected allowed=true"
+grep -q '"violations":\[\]' <<<"${AS_OK_RESP}" || as_fail "Expected violations to serialize as an empty array"
+grep -qi "x-request-id: ${AS_RUN}-req" <<<"${AS_OK_RESP}" || as_fail "x-request-id was not echoed"
+grep -q '"apiVersion":"v1"' <<<"${AS_OK_RESP}" || as_fail "Envelope meta.apiVersion missing"
 as_pass "Compliant plan allowed with canonical envelope, echoed headers and empty violations array"
 
 echo ""
@@ -101,9 +101,9 @@ echo "[CURL TEST 54] POST /api/v1/autoscaling/plans:evaluate -> Two Writers And 
 echo "--------------------------------------------------------------------------------"
 AS_BAD_RESP=$(as_post "${AS_ADMIN_TOKEN}" "bad" "${AS_PLAN_BAD}")
 echo "${AS_BAD_RESP}"
-echo "${AS_BAD_RESP}" | grep -q '"allowed":false' || as_fail "Expected allowed=false"
+grep -q '"allowed":false' <<<"${AS_BAD_RESP}" || as_fail "Expected allowed=false"
 for code in MULTIPLE_REPLICA_WRITERS MAX_SCALE_EXCEEDS_POD_QUOTA MAX_SCALE_EXCEEDS_CPU_QUOTA; do
-    echo "${AS_BAD_RESP}" | grep -q "\"${code}\"" || as_fail "Missing violation ${code}"
+    grep -q "\"${code}\"" <<<"${AS_BAD_RESP}" || as_fail "Missing violation ${code}"
 done
 AS_BAD_TRACE=$(echo "${AS_BAD_RESP}" | grep -i '^x-trace-id:' | awk '{print $2}' | tr -d '\r')
 expect_span_attr "${AS_BAD_TRACE}" "autoscaling.service.evaluate_plan" "autoscaling.violation.codes" "MULTIPLE_REPLICA_WRITERS"
@@ -118,7 +118,7 @@ AS_DATA_BODY=$(echo "${AS_PLAN_OK}" | sed 's/"database":{}/"database":{"talksToD
 AS_DATA_RESP=$(as_post "${AS_ADMIN_TOKEN}" "data" "${AS_DATA_BODY}")
 echo "${AS_DATA_RESP}"
 for code in DB_CONNECTION_CEILING_EXCEEDED UNBOUNDED_STORAGE_GROWTH TRANSACTION_POOLING_INCOMPATIBLE KAFKA_REPLICAS_EXCEED_PARTITIONS; do
-    echo "${AS_DATA_RESP}" | grep -q "\"${code}\"" || as_fail "Missing violation ${code}"
+    grep -q "\"${code}\"" <<<"${AS_DATA_RESP}" || as_fail "Missing violation ${code}"
 done
 as_pass "AS-INV-16, 18, 19 and 21 violations returned"
 
@@ -143,7 +143,7 @@ AS_DEV_TOKEN=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:${CLI_PORT}/api/v
 [[ -n "${AS_DEV_TOKEN}" ]] || as_fail "Could not issue a fresh Developer token"
 AS_DEV_RESP=$(as_post "${AS_DEV_TOKEN}" "dev" "${AS_PLAN_OK}")
 echo "${AS_DEV_RESP}"
-echo "${AS_DEV_RESP}" | grep -q "403 Forbidden" || as_fail "Expected 403 Forbidden for Developer"
+grep -q "403 Forbidden" <<<"${AS_DEV_RESP}" || as_fail "Expected 403 Forbidden for Developer"
 as_pass "RBAC denied the Developer role"
 
 echo ""
@@ -152,8 +152,8 @@ echo "[CURL TEST 58] POST /api/v1/autoscaling/plans:evaluate -> Closed Schema: U
 echo "--------------------------------------------------------------------------------"
 AS_UNKNOWN_RESP=$(as_post "${AS_ADMIN_TOKEN}" "unknown" '{"plan":{},"unexpected":true}')
 echo "${AS_UNKNOWN_RESP}"
-echo "${AS_UNKNOWN_RESP}" | grep -q "400 Bad Request" || as_fail "Expected 400 for unknown field"
-echo "${AS_UNKNOWN_RESP}" | grep -q '"VALIDATION_FAILED"' || as_fail "Expected VALIDATION_FAILED error code"
+grep -q "400 Bad Request" <<<"${AS_UNKNOWN_RESP}" || as_fail "Expected 400 for unknown field"
+grep -q '"VALIDATION_FAILED"' <<<"${AS_UNKNOWN_RESP}" || as_fail "Expected VALIDATION_FAILED error code"
 as_pass "Unknown field rejected (additionalProperties: false)"
 
 echo ""
@@ -177,10 +177,10 @@ echo "--------------------------------------------------------------------------
 echo "[CURL TEST 60] POST /api/v1/autoscaling/plans:evaluate -> Idempotency Replay And Key Reuse Conflict"
 echo "--------------------------------------------------------------------------------"
 AS_REPLAY_RESP=$(as_post "${AS_ADMIN_TOKEN}" "bad" "${AS_PLAN_BAD}")
-echo "${AS_REPLAY_RESP}" | grep -q "200 OK" || as_fail "Expected replay of the same key and body to return 200"
+grep -q "200 OK" <<<"${AS_REPLAY_RESP}" || as_fail "Expected replay of the same key and body to return 200"
 AS_REUSE_RESP=$(as_post "${AS_ADMIN_TOKEN}" "bad" "${AS_PLAN_OK}")
 echo "${AS_REUSE_RESP}"
-echo "${AS_REUSE_RESP}" | grep -q "422" || as_fail "Expected 422 when a key is reused with a different body"
+grep -q "422" <<<"${AS_REUSE_RESP}" || as_fail "Expected 422 when a key is reused with a different body"
 as_pass "Replay served; same key with different payload rejected"
 
 echo ""
@@ -199,11 +199,11 @@ echo "--------------------------------------------------------------------------
 AS_Z_BODY=$(echo "${AS_PLAN_OK}" | sed 's/"database":{}/"database":{"talksToDatabase":true,"perPodPoolSize":1,"dbConnectionBudget":100,"storageAutoIncreaseLimit":"500"}/; s/"ingestion":{}/"ingestion":{"backbone":"KAFKA","topicPartitions":12,"consumerMaxReplicas":4,"signal":"ACK_RATE"}/; s/"database":{"talks/"serverless":{"httpScaleToZero":true},"database":{"talks/')
 AS_Z_RESP=$(as_post "${AS_ADMIN_TOKEN}" "zero" "${AS_Z_BODY}")
 for code in HTTP_SCALE_TO_ZERO_IN_PRODUCTION HTTP_SCALE_TO_ZERO_NO_INTERCEPTOR INGEST_SIGNAL_INVALID INGEST_NO_DEAD_LETTER INGEST_NOT_LIMITED_TO_LAG INGEST_OFFSET_BEHAVIOR_UNDECIDED; do
-    echo "${AS_Z_RESP}" | grep -q "\"${code}\"" || { echo "${AS_Z_RESP}"; as_fail "Missing violation ${code}"; }
+    grep -q "\"${code}\"" <<<"${AS_Z_RESP}" || { echo "${AS_Z_RESP}"; as_fail "Missing violation ${code}"; }
 done
 AS_NONPROD_BODY=$(echo "${AS_PLAN_OK}" | sed 's/"environment":"PRODUCTION"/"environment":"NON_PRODUCTION"/; s/"minReplicas":3/"minReplicas":1/; s/"zones":3/"zones":1/')
 AS_NONPROD_RESP=$(as_post "${AS_ADMIN_TOKEN}" "nonprod" "${AS_NONPROD_BODY}")
-echo "${AS_NONPROD_RESP}" | grep -q '"allowed":true' || { echo "${AS_NONPROD_RESP}"; as_fail "Non-production plan below the tier floor must be allowed"; }
+grep -q '"allowed":true' <<<"${AS_NONPROD_RESP}" || { echo "${AS_NONPROD_RESP}"; as_fail "Non-production plan below the tier floor must be allowed"; }
 as_pass "AS-INV-22/23 violations returned; tier floors apply only in production"
 
 echo ""
@@ -212,18 +212,18 @@ echo "[TRACE TEST 62] End-to-end W3C trace: curl -> RBAC -> autoscaling handler 
 echo "--------------------------------------------------------------------------------"
 AS_TRACE_ID=$(od -An -N16 -tx1 /dev/urandom | tr -d ' \n')
 AS_TRACE_RESP=$(as_post "${AS_ADMIN_TOKEN}" "trace" "${AS_PLAN_OK}" -H "traceparent: 00-${AS_TRACE_ID}-00f067aa0ba902b7-01")
-echo "${AS_TRACE_RESP}" | grep -qi "x-trace-id: ${AS_TRACE_ID}" || as_fail "Server did not continue the caller's trace id"
-echo "${AS_TRACE_RESP}" | grep -qi "traceparent: 00-${AS_TRACE_ID}" || as_fail "traceparent was not echoed"
+grep -qi "x-trace-id: ${AS_TRACE_ID}" <<<"${AS_TRACE_RESP}" || as_fail "Server did not continue the caller's trace id"
+grep -qi "traceparent: 00-${AS_TRACE_ID}" <<<"${AS_TRACE_RESP}" || as_fail "traceparent was not echoed"
 as_pass "Response carries the caller's trace id ${AS_TRACE_ID}"
 if curl --noproxy "*" -s -o /dev/null "${TEMPO_URL}/ready" 2>/dev/null; then
     AS_SPANS=""
     for _ in {1..20}; do
         AS_SPANS=$(curl --noproxy "*" -s "${TEMPO_URL}/api/traces/${AS_TRACE_ID}" || true)
-        echo "${AS_SPANS}" | grep -q "autoscaling.service.evaluate_plan" && break
+        grep -q "autoscaling.service.evaluate_plan" <<<"${AS_SPANS}" && break
         sleep 1
     done
     for span in "POST /api/v1/autoscaling/plans:evaluate" "autoscaling.api.evaluate_plan" "autoscaling.service.evaluate_plan" "rbac.service.authorize"; do
-        echo "${AS_SPANS}" | grep -q "${span}" || as_fail "Span '${span}' missing from Tempo trace ${AS_TRACE_ID}"
+        grep -q "${span}" <<<"${AS_SPANS}" || as_fail "Span '${span}' missing from Tempo trace ${AS_TRACE_ID}"
     done
     as_pass "Tempo holds the full span tree for trace ${AS_TRACE_ID}"
     expect_span_attr "${AS_TRACE_ID}" "autoscaling.service.evaluate_plan" "autoscaling.allowed" "true"

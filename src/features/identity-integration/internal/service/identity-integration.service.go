@@ -303,9 +303,6 @@ func (s *IdentityService) resolveCallbackClaims(ctx context.Context, issuer cont
 	if req.RawIDToken != "" {
 		return s.verifyRawIDToken(ctx, issuer, req.RawIDToken)
 	}
-	if req.Claims != nil {
-		return *req.Claims, nil
-	}
 	if s.oidc == nil {
 		return contracts.OIDCTokenClaims{}, errors.NewDownstreamUnavailableError("OIDC provider client unavailable")
 	}

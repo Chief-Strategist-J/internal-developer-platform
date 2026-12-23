@@ -14,7 +14,10 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/shared/dockerfiles"
@@ -486,12 +489,23 @@ type Organization struct {
 }
 
 type RemoteRepository struct {
-	Owner         string `json:"owner"`
-	Name          string `json:"name"`
-	FullName      string `json:"fullName"`
-	DefaultBranch string `json:"defaultBranch"`
-	Private       bool   `json:"private"`
-	HTMLURL       string `json:"htmlUrl,omitempty"`
+	Owner         string   `json:"owner"`
+	Name          string   `json:"name"`
+	FullName      string   `json:"fullName"`
+	DefaultBranch string   `json:"defaultBranch"`
+	Private       bool     `json:"private"`
+	HTMLURL       string   `json:"htmlUrl,omitempty"`
+	Capabilities  []string `json:"-"`
+}
+
+type SkippedRepositories map[string][]string
+
+func (s SkippedRepositories) Warnings() []string {
+	var out []string
+	for _, reason := range slices.Sorted(maps.Keys(s)) {
+		out = append(out, "skipped ("+reason+"): "+strings.Join(s[reason], ", "))
+	}
+	return out
 }
 
 type BranchDetail struct {

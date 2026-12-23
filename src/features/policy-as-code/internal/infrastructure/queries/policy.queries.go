@@ -174,3 +174,13 @@ INSERT INTO policy_as_code.outbox (
 ) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, '{}'::jsonb, $6)
 `
 )
+
+const (
+	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
+	FROM policy_as_code.outbox
+	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_policy_as_code', true), set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE policy_as_code.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+)

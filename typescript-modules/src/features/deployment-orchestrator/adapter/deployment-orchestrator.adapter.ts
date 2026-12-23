@@ -2,6 +2,12 @@ import { ok, err, Result } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { fetchAllPages } from "../../../shared/utils.pages";
+
+/** Go serialises a nil slice as "stages": null, so every decoded run passes through here. */
+export function decodeRun(wire: DeploymentRunModel): DeploymentRunModel {
+  return { ...wire, stages: wire.stages ?? [] };
+}
 
 export interface DeploymentOrchestratorApiPort {
   triggerDeployment(input: DeployRunRequestModel, token: string, traceId?: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
@@ -36,7 +42,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       if (!response.ok || !envelope.data) {
         return err(Object.assign(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.error ?? envelope.title ?? `Failed to trigger deployment: HTTP ${response.status}`), { code: envelope.code ?? "" }));
       }
-      return ok(envelope.data);
+      return ok(decodeRun(envelope.data));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
@@ -54,7 +60,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       if (!response.ok || !envelope.data) {
         return err(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.title ?? `Rollback failed: HTTP ${response.status}`));
       }
-      return ok(envelope.data);
+      return ok(decodeRun(envelope.data));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
@@ -100,7 +106,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
 
   public async listDeployments(tenantId: string, token: string, traceId?: string): Promise<Result<DeploymentRunModel[], Error>> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/v1/deployments?tenant_id=${encodeURIComponent(tenantId || "default")}`, {
+      const { response, body } = await fetchAllPages(`${this.baseUrl}/api/v1/deployments?tenant_id=${encodeURIComponent(tenantId || "default")}`, {
         method: "GET",
         headers: {
           "Authorization": `Bearer ${token}`,
@@ -110,8 +116,8 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       if (!response.ok) {
         return err(new Error(`Failed to list deployments: HTTP ${response.status}`));
       }
-      const envelope = await response.json() as { data?: DeploymentRunModel[] };
-      return ok(envelope.data ?? []);
+      const envelope = body as { data?: DeploymentRunModel[] };
+      return ok((envelope.data ?? []).map(decodeRun));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
@@ -130,7 +136,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       if (!response.ok || !envelope.data) {
         return err(new Error(envelope.error ?? `Deployment run not found: HTTP ${response.status}`));
       }
-      return ok(envelope.data);
+      return ok(decodeRun(envelope.data));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

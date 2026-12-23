@@ -1727,38 +1727,6 @@ func (s *EnvironmentRegistryService) ScanAllEnvironmentsDrift(ctx context.Contex
 	return summary, nil
 }
 
-func (s *EnvironmentRegistryService) RelayOutboxEvents(ctx context.Context, limit int) (int, error) {
-	relayed := 0
-	err := instrument.Span(ctx, contracts.SpanOutboxRelayRun, func(runCtx context.Context) error {
-		pending, err := s.repo.ListPendingOutbox(runCtx, limit)
-		if err != nil {
-			return err
-		}
-		instrument.SetAttrs(runCtx, attribute.Int(contracts.AttrRelayBatch, len(pending)))
-		for _, ev := range pending {
-			if err := s.relayOneOutbox(runCtx, ev); err != nil {
-				return err
-			}
-			relayed++
-		}
-		instrument.SetAttrs(runCtx, attribute.Int(contracts.AttrRelayRelayed, relayed))
-		return nil
-	})
-	return relayed, err
-}
-
-func (s *EnvironmentRegistryService) relayOneOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
-	origin := instrument.ExtractMap(ctx, ev.Headers)
-	return instrument.ProducerSpan(origin, contracts.SpanOutboxPublish, func(pubCtx context.Context) error {
-		if s.controlPlane != nil {
-			if err := s.controlPlane.PublishAlertEvent(pubCtx, ev); err != nil {
-				return err
-			}
-		}
-		return s.repo.MarkOutboxPublished(pubCtx, ev.ID, s.clock.Now())
-	}, attribute.String(contracts.AttrEventType, ev.EventType), attribute.String(contracts.AttrEventID, ev.ID))
-}
-
 func (s *EnvironmentRegistryService) BootstrapGCPControlPlane(ctx context.Context, req contracts.BootstrapGCPRequest) (contracts.BootstrapGCPResult, error) {
 	return instrument.SpanResult(ctx, "environment-management.service.bootstrap_gcp", func(ctx context.Context) (contracts.BootstrapGCPResult, error) {
 		if err := contracts.ValidateBootstrapGCPRequest(req); err != nil {

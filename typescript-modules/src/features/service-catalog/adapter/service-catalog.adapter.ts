@@ -2,6 +2,7 @@ import { ok, err, Result } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { authHeaders } from "../../../shared/utils.live";
 import { RegisterServiceInputModel, ServiceDescriptorModel } from "../models/service-catalog.model";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 export interface ServiceCatalogApiPort {
   listServices(token: string, traceId?: string): Promise<Result<ServiceDescriptorModel[], Error>>;
@@ -18,7 +19,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
 
   public async listServices(token: string, traceId?: string): Promise<Result<ServiceDescriptorModel[], Error>> {
     try {
-      const response = await fetch(`${this.baseUrl}/api/v1/services`, {
+      const { response, body } = await fetchAllPages(`${this.baseUrl}/api/v1/services`, {
         method: "GET",
         headers: {
           ...authHeaders(token),
@@ -28,7 +29,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
       if (!response.ok) {
         return err(new Error(`Failed to list services: HTTP ${response.status}`));
       }
-      const envelope = await response.json() as { data: ServiceDescriptorModel[] };
+      const envelope = body as { data: ServiceDescriptorModel[] };
       return ok(envelope.data ?? []);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));

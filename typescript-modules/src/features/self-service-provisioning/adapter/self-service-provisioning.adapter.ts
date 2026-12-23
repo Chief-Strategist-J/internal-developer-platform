@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const CLUSTERS_PATH = "/api/v1/clusters";
 const GCP_CONNECTION_PATH = "/api/v1/clusters/gcp-connection";
@@ -267,7 +268,7 @@ export class SelfServiceProvisioningHttpAdapter {
   private async call<T>(token: string, method: string, path: string, body?: unknown): Promise<Result<T, Error>> {
     try {
       const isMutation = method === "POST";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -276,7 +277,7 @@ export class SelfServiceProvisioningHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

@@ -683,25 +683,37 @@ func (s *GitOpsReconciliationService) fetchOutboxBatch(ctx context.Context, limi
 
 func (s *GitOpsReconciliationService) relayOutboxBatch(ctx context.Context, events []contracts.OutboxEvent, publishFn func(context.Context, contracts.OutboxEvent) error) (int, error) {
 	relayed := 0
+	var failed []error
+	blocked := map[[2]string]bool{}
 	for _, ev := range events {
-		if err := s.relaySingleOutboxEvent(ctx, ev, publishFn); err != nil {
-			observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.relayed_count", relayed))
-			return relayed, err
+		aggregate := [2]string{ev.TenantID, ev.AggregateID}
+		if blocked[aggregate] {
+			continue
 		}
-		relayed++
+		published, err := s.relaySingleOutboxEvent(ctx, ev, publishFn)
+		if err == nil {
+			relayed++
+			continue
+		}
+		failed = append(failed, err)
+		if published {
+			break
+		}
+		blocked[aggregate] = true
 	}
 	observability.CurrentSpan(ctx).SetAttributes(attribute.Int("outbox.relayed_count", relayed))
-	return relayed, nil
+	return relayed, stderrors.Join(failed...)
 }
 
 func (s *GitOpsReconciliationService) relaySingleOutboxEvent(
 	ctx context.Context, ev contracts.OutboxEvent, publishFn func(ctx context.Context, event contracts.OutboxEvent) error,
-) error {
+) (published bool, err error) {
 	eventCtx := observability.WithTenantID(ctx, ev.TenantID)
-	return observability.WithSpan(eventCtx, SpanPrefixGitOps+".outbox_relay.process_event", func(evCtx context.Context) error {
+	err = observability.WithSpan(eventCtx, SpanPrefixGitOps+".outbox_relay.process_event", func(evCtx context.Context) error {
 		if err := publishOutboxEvent(evCtx, ev, publishFn); err != nil {
 			return err
 		}
+		published = true
 		if err := s.outboxPort.MarkPublished(evCtx, ev.ID); err != nil {
 			observability.GetLogger().Error(evCtx, "failed to mark gitops outbox event published",
 				observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)), observability.String("error", err.Error()))
@@ -716,6 +728,7 @@ func (s *GitOpsReconciliationService) relaySingleOutboxEvent(
 		attribute.String("outbox.event_type", string(ev.EventType)), attribute.String("aggregate.id", ev.AggregateID),
 		attribute.String("app.name", ev.AppName), attribute.String("git.revision", ev.Revision),
 	)
+	return published, err
 }
 
 func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn func(context.Context, contracts.OutboxEvent) error) error {

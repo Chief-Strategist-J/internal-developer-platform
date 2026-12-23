@@ -42,7 +42,7 @@ type RepositoryPort interface {
 	Unlock(ctx context.Context, tenantID, key, runID string) error
 	RecordState(ctx context.Context, tenantID, runID, key string, meta contracts.StateMeta) error
 	AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error
-	PlatformActiveRuns(ctx context.Context, limit int) ([]contracts.Run, error)
+	PlatformActiveRuns(ctx context.Context, expiredBefore, staleBefore time.Time, limit int) ([]contracts.Run, error)
 	PlatformCountActive(ctx context.Context, cloud string) (int, error)
 	PlatformStuckLocks(ctx context.Context, before time.Time) ([]contracts.Stack, error)
 	PlatformStacksForDrift(ctx context.Context, before time.Time, limit int) ([]contracts.Stack, error)

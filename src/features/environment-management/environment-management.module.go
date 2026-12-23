@@ -96,7 +96,11 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	}
 	configureAppEnvService(deps, regSvc, regRepo)
 	regSvc.SetEdgeSettingsStore(edgeStore)
-	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
+	sink := adapters.OutboxSink{Alerts: cp, Rows: regRepo}
+	if deps.Broker != nil {
+		sink.Broker = deps.Broker
+	}
+	return assembleEnvironmentModule(deps, svc, regSvc, settings, sink), nil
 }
 
 func configureAppEnvService(deps ModuleDeps, regSvc *service.EnvironmentRegistryService, regRepo ports.EnvironmentRegistryRepositoryPort) {
@@ -119,7 +123,7 @@ func (m *EnvironmentManagementModule) SetEnvAppLookupBridge(b EnvAppLookupBridge
 	m.regSvc.SetEnvAppLookup(b)
 }
 
-func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManagementService, regSvc *service.EnvironmentRegistryService, settings contracts.RegistrySettings) *EnvironmentManagementModule {
+func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManagementService, regSvc *service.EnvironmentRegistryService, settings contracts.RegistrySettings, sink adapters.OutboxSink) *EnvironmentManagementModule {
 	router := restv1.NewEnvironmentManagementRouter(restv1.NewEnvironmentManagementHandler(svc), restv1.NewEnvironmentRegistryHandler(regSvc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	if deps.Config != nil {
 		router.SetRoutePaths(deps.Config.Endpoints.RoutePaths["environment_management"])
@@ -130,7 +134,7 @@ func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManageme
 	lc.SetInfraClients(k8s, argo)
 	lc.SetExclusive(db.NewExclusive(deps.DB, lc.Name()))
 	return &EnvironmentManagementModule{
-		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc),
+		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, sink), lc),
 	}
 }
 
@@ -360,11 +364,11 @@ func (p *environmentBridgeProvider) CountTenantProjects(ctx context.Context, ten
 	return len(projects), err
 }
 
-func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
-	if pool == nil || broker == nil {
+func relayLifecycles(pool *sql.DB, sink adapters.OutboxSink) []kernel.Lifecycle {
+	if pool == nil || (sink.Broker == nil && sink.Alerts == nil) {
 		return nil
 	}
-	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, sink, messaging.Outbox{
 		Source: "environment-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
 	})}

@@ -125,3 +125,13 @@ const (
 	FROM incident_management.webhook_inbox
 	WHERE processed_at IS NOT NULL AND processed_at < received_at`
 )
+
+const (
+	RelayReadScope  = `SET LOCAL ROLE svc_incident_management_worker`
+	RelayResetScope = `RESET ROLE`
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at
+	FROM incident_management.outbox
+	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_incident_management_worker', true), set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE incident_management.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+)

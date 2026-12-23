@@ -111,7 +111,7 @@ WHERE gitops_reconciliation.webhook_inbox.expires_at <= $8
 SELECT tenant_id, id, delivery_key, repository_url, branch, commit_sha, body, received_at, processed_at, attempts, expires_at
 FROM gitops_reconciliation.webhook_inbox
 WHERE processed_at IS NULL
-ORDER BY received_at ASC
+ORDER BY attempts ASC, received_at ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED
 `

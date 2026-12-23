@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const BASE = "/api/v1/iac";
 
@@ -252,7 +253,7 @@ export class InfrastructureAsCodeHttpAdapter {
   ): Promise<Result<T, Error>> {
     try {
       const isMutation = method !== "GET";
-      const response = await fetch(`${this.baseUrl}${BASE}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${BASE}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -262,7 +263,7 @@ export class InfrastructureAsCodeHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

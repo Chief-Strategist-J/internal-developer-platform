@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT READ AND RELAY OPERATIONS
     - ReadSecret for a bound workload subject, ListSecrets metadata, RelayPending outbox publication.
  2. Invariants:
     - Allowed and denied reads are both audited; the value is zeroized if the access event cannot commit.
-    - Relay delivery is at-least-once; a publish failure leaves the batch unpublished. Zero inline comments below this header.
+    - Relay delivery is at-least-once; a publish failure leaves that aggregate unpublished and the rest of the batch proceeds (I-153). Zero inline comments below this header.
 */
 package service
 
@@ -138,38 +138,53 @@ func (s *SecretsService) ListSecrets(ctx context.Context, q contracts.ListQuery)
 	return out, err
 }
 
-func (s *SecretsService) relayOne(ctx context.Context, ev contracts.OutboxEvent) error {
+func (s *SecretsService) relayOne(ctx context.Context, ev contracts.OutboxEvent) (published bool, err error) {
 	origin := map[string]string{contracts.TraceparentHeader: ev.Headers.Traceparent}
-	return instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
+	err = instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
 		if err := s.publisher.Publish(ctx, ev); err != nil {
 			return err
 		}
+		published = true
 		return s.repo.MarkPublished(ctx, ev.TenantID, ev.ID)
 	})
+	return published, err
 }
 
 func (s *SecretsService) RelayPending(ctx context.Context, limit int) (int, error) {
 	relayed := 0
+	var failed []error
 	err := s.observe(ctx, contracts.OpRelayPending, func(ctx context.Context) error {
 		if s.publisher == nil {
 			return nil
 		}
-		return s.repo.RunRelay(ctx, func(ctx context.Context) error {
+		if err := s.repo.RunRelay(ctx, func(ctx context.Context) error {
 			pending, err := s.repo.ClaimPending(ctx, limit)
 			if err != nil {
 				return err
 			}
+			blocked := map[[3]string]bool{}
 			for _, ev := range pending {
-				if err = s.relayOne(ctx, ev); err != nil {
+				aggregate := [3]string{ev.TenantID, ev.AggregateType, ev.AggregateID}
+				if blocked[aggregate] {
+					continue
+				}
+				published, err := s.relayOne(ctx, ev)
+				if err == nil {
+					relayed++
+					continue
+				}
+				if published {
 					return err
 				}
-				relayed++
+				blocked[aggregate] = true
+				failed = append(failed, err)
 			}
 			return s.repo.PrunePublished(ctx, contracts.Days(s.cfg.OutboxRetentionDays))
-		})
+		}); err != nil {
+			relayed = 0
+			return err
+		}
+		return errors.Join(failed...)
 	})
-	if err != nil {
-		relayed = 0
-	}
 	return relayed, err
 }

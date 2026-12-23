@@ -25,8 +25,10 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/image-security/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/image-security/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -35,6 +37,7 @@ import (
 )
 
 type ModuleDeps struct {
+	Broker                *messaging.Publisher
 	DB                    *sql.DB
 	Config                *config.AppConfig
 	K8sClient             kubernetes.Interface
@@ -81,7 +84,7 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: resolveScanMaxAge(deps),
 		exclusive: infradb.NewExclusive(deps.DB, "image-security.runtime-inventory-rescan")}
 	reportOnly := deps.Config != nil && deps.Config.ImageSecurity.Enforcement == enforcementReport
-	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc}}
+	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc)}
 }
 
 func resolveScannerTimeout(deps ModuleDeps) time.Duration {
@@ -357,4 +360,14 @@ func toAdmissionFindings(in []contracts.AdmissionFinding) []AdmissionFinding {
 		out = append(out, AdmissionFinding{ID: f.ID, Package: f.Package, InstalledVersion: f.InstalledVersion, FixedVersion: f.FixedVersion, Severity: f.Severity, HasFix: f.HasFix})
 	}
 	return out
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "image-security", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

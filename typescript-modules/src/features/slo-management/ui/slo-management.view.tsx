@@ -22,6 +22,7 @@ import {
   SLOStatus,
   SloManagementHttpAdapter
 } from "../adapter/slo-management.adapter";
+import { allPages } from "../../../shared/utils.pages";
 
 const STATUS_COLOR: Record<SLOStatus, string> = {
   DRAFT: "gray",
@@ -75,7 +76,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
     }
     const [sRes, cRes] = await Promise.all([
       api.listSLOs(token, { cursor }),
-      cursor ? Promise.resolve(null) : api.listScorecards(token)
+      cursor ? Promise.resolve(null) : allPages((c) => api.listScorecards(token, c))
     ]);
     if (sRes.success) {
       setSlos((current) => (cursor ? [...current, ...sRes.data.items] : sRes.data.items));

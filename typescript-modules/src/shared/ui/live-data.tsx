@@ -12,6 +12,7 @@ import { ProblemAlert } from "./problem-alert";
 import { SectionHeader } from "./section-header";
 import { SummaryCardsSkeleton, TableSkeleton } from "./shimmer";
 import { SignInRequired } from "./sign-in-required";
+import { fetchAllPages } from "../utils.pages";
 
 export interface DataSource {
   label: string;
@@ -28,8 +29,7 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
     setState({ loading: true });
     try {
       const headers: Record<string, string> = token ? authHeaders(token) : {};
-      const res = await fetch(readUrl(source.path, headers), { headers });
-      const body = await res.json().catch(() => null) as { data?: unknown } | null;
+      const { response: res, body } = await fetchAllPages(readUrl(source.path, headers), { headers });
       if (!res.ok) setState({ loading: false, error: parseProblemPayload(res.status, body, problem(res.status)) });
       else setState({ loading: false, data: body?.data ?? body });
     } catch (e) {
@@ -95,7 +95,7 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
             <Table highlightOnHover withTableBorder>
               <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
               <Table.Tbody>
-                {rows.slice(0, 50).map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}</Table.Tr>)}
+                {rows.map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}</Table.Tr>)}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>

@@ -31,6 +31,7 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -86,7 +87,7 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 	})
 	handler := restv1.NewInfrastructureAsCodeHandler(svc, seconds(cfg.IaC.Runtime.SSEPollSeconds))
 	router := restv1.NewInfrastructureAsCodeRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &InfrastructureAsCodeModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, cfg.IaC, out.publisher)}
+	return &InfrastructureAsCodeModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(deps.DB, svc, cfg.IaC, out.publisher)}
 }
 
 func (m *InfrastructureAsCodeModule) PlanBridge() TerraformPlanBridgeProvider {
@@ -135,11 +136,13 @@ func resolveRepository(pool *sql.DB) ports.RepositoryPort {
 	return adapters.NewPostgresRepositoryAdapter(pool)
 }
 
-func buildLifecycles(svc *service.InfrastructureAsCodeService, cfg config.IaCConfig, pub ports.PublisherPort) []kernel.Lifecycle {
+func buildLifecycles(pool *sql.DB, svc *service.InfrastructureAsCodeService, cfg config.IaCConfig, pub ports.PublisherPort) []kernel.Lifecycle {
 	rt := cfg.Runtime
 	var out []kernel.Lifecycle
 	if rt.RunnerIntervalSeconds > 0 && rt.SweeperIntervalSeconds > 0 && rt.StepTimeoutSeconds > 0 && rt.ActiveScanLimit > 0 {
-		out = append(out, lifecycle.NewRunnerLifecycle(svc, seconds(rt.RunnerIntervalSeconds), seconds(rt.SweeperIntervalSeconds), seconds(rt.StepTimeoutSeconds), rt.ActiveScanLimit))
+		runner := lifecycle.NewRunnerLifecycle(svc, seconds(rt.RunnerIntervalSeconds), seconds(rt.SweeperIntervalSeconds), seconds(rt.StepTimeoutSeconds), rt.ActiveScanLimit)
+		runner.SetExclusive(db.NewExclusive(pool, runner.Name()))
+		out = append(out, runner)
 	}
 	if pub != nil && cfg.Outbox.IntervalSeconds > 0 && cfg.Outbox.BatchSize > 0 && cfg.Outbox.TimeoutSeconds > 0 {
 		out = append(out, lifecycle.NewOutboxRelayLifecycle(svc, seconds(cfg.Outbox.IntervalSeconds), seconds(cfg.Outbox.TimeoutSeconds), cfg.Outbox.BatchSize))

@@ -20,7 +20,6 @@ import (
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
-	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/workflows"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -212,15 +211,13 @@ func (s *InfrastructureAsCodeService) SweepLocks(ctx context.Context) error {
 }
 
 func (s *InfrastructureAsCodeService) DriveActive(ctx context.Context, limit int) error {
-	runs, err := s.deps.Repo.PlatformActiveRuns(ctx, limit)
+	now := s.deps.Now()
+	runs, err := s.deps.Repo.PlatformActiveRuns(ctx, now.Add(-s.deps.Policy.ApprovalTimeout), now.Add(-s.deps.Policy.PlanMaxAge), limit)
 	if err != nil {
 		return translate(err)
 	}
 	var first error
 	for _, run := range runs {
-		if !workflows.Resumable(run.Status) && run.Status != contracts.StatusAwaitingApproval {
-			continue
-		}
 		if _, dErr := s.Drive(ctx, run); dErr != nil && first == nil {
 			first = dErr
 		}

@@ -218,7 +218,6 @@ type OIDCCallbackRequest struct {
 	State         string
 	ExpectedNonce string
 	RawIDToken    string
-	Claims        *OIDCTokenClaims
 }
 
 type SuspendUserRequest struct {

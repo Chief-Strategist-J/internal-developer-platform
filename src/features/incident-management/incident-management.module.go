@@ -17,13 +17,16 @@ import (
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/lifecycle"
+	"internal-developer-platform/src/features/incident-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/incident-management/internal/service"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
+	Broker *messaging.Publisher
 	DB     *sql.DB
 	Config Config
 
@@ -54,7 +57,7 @@ func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
 	}
 	router := restv1.NewIncidentRouter(restv1.NewIncidentHandler(svc, cfg), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	worker := lifecycle.NewWorkerLifecycle(svc, cfg.WorkerInterval, db.NewExclusive(deps.DB, contracts.FeatureName+".worker"))
-	return &IncidentManagementModule{svc: svc, router: router, lifecycles: []kernel.Lifecycle{worker}}, nil
+	return &IncidentManagementModule{svc: svc, router: router, lifecycles: append(relayLifecycles(deps.DB, deps.Broker), worker)}, nil
 }
 
 func (m *IncidentManagementModule) SetAppLookupBridge(b IncidentAppLookupBridge) {
@@ -72,3 +75,13 @@ func (m *IncidentManagementModule) EventHandlers() []kernel.EventHandler { retur
 func (m *IncidentManagementModule) Lifecycles() []kernel.Lifecycle { return m.lifecycles }
 
 func (m *IncidentManagementModule) Provides() []string { return nil }
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "incident-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
+}

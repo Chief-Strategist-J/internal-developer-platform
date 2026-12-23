@@ -4,8 +4,14 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES REGISTRY ADAPTER (V.3 role 11)
  1. Role:
     - Concrete PostgreSQL implementation of EnvironmentRegistryRepositoryPort using database/sql
     with transaction-scoped RLS tenant context (app.current_tenant), operation ledger, and outbox.
+    - OutboxSink is the one publication path for environment_management.outbox (I-85): broker first, then the
+    control-plane alert.
  2. Invariants:
     - Sets app.current_tenant in transaction before tenant-scoped operations; zero inline comments below header.
+    - The relay marks a row only when every configured destination accepted it (at-least-once).
+    - No destination configured is an error, never a silent success.
+    - shortcut: one published_at covers both destinations, so a long alert outage holds rows queued and can
+    stall the broker behind a full batch; add a per-destination delivery column when that matters.
 */
 package adapters
 
@@ -21,8 +27,10 @@ import (
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
+	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -791,18 +799,15 @@ func (p *PostgresRegistryAdapter) ListOutbox(ctx context.Context) ([]contracts.O
 	return p.queryOutbox(ctx, queries.QueryListOutbox)
 }
 
-func (p *PostgresRegistryAdapter) ListPendingOutbox(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
-	if limit <= 0 {
-		limit = 50
+func (p *PostgresRegistryAdapter) GetOutbox(ctx context.Context, tenantRef, id string) (contracts.OutboxEvent, error) {
+	events, err := p.queryOutbox(db.WithPlatformScope(ctx), queries.QueryGetOutbox, id, tenantRef)
+	if err != nil {
+		return contracts.OutboxEvent{}, err
 	}
-	return p.queryOutbox(ctx, queries.QueryListPendingOutbox, limit)
-}
-
-func (p *PostgresRegistryAdapter) MarkOutboxPublished(ctx context.Context, id string, publishedAt time.Time) error {
-	return p.withTenantTx(ctx, "", func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, queries.QueryMarkOutboxPublished, id, publishedAt)
-		return mapPGError(err)
-	})
+	if len(events) == 0 {
+		return contracts.OutboxEvent{}, ErrRegistryNotFound
+	}
+	return events[0], nil
 }
 
 func (p *PostgresRegistryAdapter) queryOutbox(ctx context.Context, query string, args ...any) ([]contracts.OutboxEvent, error) {
@@ -1015,4 +1020,31 @@ func (s *PostgresEdgeSettingsStore) SaveEdgeSettings(ctx context.Context, tenant
 		_, err := tx.ExecContext(ctx, queries.SaveEdgeSettingsSQL, tenantRef, in.DNSProjectID, in.DNSZone, in.IAPBackendService, actor)
 		return err
 	})
+}
+
+var errNoOutboxDestination = errors.New("environment-management outbox has no destination")
+
+type OutboxSink struct {
+	Broker messaging.Sink
+	Alerts ports.ControlPlanePort
+	Rows   ports.EnvironmentRegistryRepositoryPort
+}
+
+func (s OutboxSink) Publish(ctx context.Context, ev messaging.Event) error {
+	if s.Broker == nil && s.Alerts == nil {
+		return errNoOutboxDestination
+	}
+	if s.Broker != nil {
+		if err := s.Broker.Publish(ctx, ev); err != nil {
+			return err
+		}
+	}
+	if s.Alerts == nil {
+		return nil
+	}
+	row, err := s.Rows.GetOutbox(ctx, ev.TenantID, ev.ID)
+	if err != nil {
+		return err
+	}
+	return s.Alerts.PublishAlertEvent(ctx, row)
 }

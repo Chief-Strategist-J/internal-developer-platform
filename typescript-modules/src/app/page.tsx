@@ -29,6 +29,8 @@ import { ConnectInfra } from "./connect-infra";
 import { FeatureStatus, FeatureStatusBadge, useFeatureChecks } from "./feature-status";
 import { FeatureDef, FEATURES, settingSpecs } from "./flows";
 import { MasterDataPage } from "./master-data";
+import { observe } from "./observe";
+import { jwtExpiryMs, nextSession, renewDelayMs, RENEW_EARLY_MS, type Session } from "./session";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { StrategyPicker } from "./strategy-picker";
@@ -39,16 +41,16 @@ const MASTER = "master-data";
 const CLUSTER = "cluster-overview";
 const NO_SOURCES: readonly DataSource[] = [];
 const SESSION = "idp-session";
-const RENEW_EARLY_MS = 60_000;
 
-function jwtExpiryMs(issued: string, fallback: number): number {
+function savedSession(): Session | null {
+  const saved = window.localStorage.getItem(SESSION);
+  if (!saved) return null;
   try {
-    const part = issued.split(".")[1];
-    if (!part) return fallback;
-    const payload = JSON.parse(atob(part.replaceAll("-", "+").replaceAll("_", "/"))) as { exp?: number };
-    return typeof payload.exp === "number" ? Math.min(fallback, payload.exp * 1000) : fallback;
+    const { token, until } = JSON.parse(saved) as Session;
+    return { token, until: jwtExpiryMs(token, until) };
   } catch {
-    return fallback;
+    window.localStorage.removeItem(SESSION);
+    return null;
   }
 }
 const LISTED = FEATURES.map((f) => ({ id: f.id, name: f.name, category: f.category, planned: Boolean(f.planned) }));
@@ -71,14 +73,6 @@ const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
 function CategoryIcon({ category }: { category: string }) {
   const Icon = CATEGORY_ICONS[category] ?? IconRocket;
   return <Icon size={16} />;
-}
-
-function observe<T extends object>(controller: T, methods: Array<keyof T>, done: () => void): T {
-  for (const name of methods) {
-    const original = (controller[name] as (...a: unknown[]) => Promise<unknown>).bind(controller);
-    controller[name] = (async (...args: unknown[]) => { const res = await original(...args); done(); return res; }) as T[keyof T];
-  }
-  return controller;
 }
 
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
@@ -127,7 +121,10 @@ export default function DeveloperPortalPage() {
   const [k8sFocus, setK8sFocus] = useState<ClusterFocus | null>(null);
   const [query, setQuery] = useState("");
   const [menuOpen, menu] = useDisclosure(false);
-  const [expires, setExpires] = useState(0);
+  // WHY: a new object after every attempt, so a kept session gets its next timer.
+  const [renewal, setRenewal] = useState<{ until: number } | null>(null);
+  // WHY: bumped when a session ends, so nothing loaded for it outlives it.
+  const [epoch, setEpoch] = useState(0);
   const [hydrated, setHydrated] = useState(false);
   useEffect(() => { setHydrated(true); }, []);
   const searchBoxRef = useRef<HTMLDivElement>(null);
@@ -161,11 +158,13 @@ export default function DeveloperPortalPage() {
     const deployState = new DeploymentOrchestratorState();
     return {
       rbacState, catalogState, deployState,
-      rbac: observe(new RoleBasedAccessControlController(rbacState, new RoleBasedAccessControlHttpAdapter(backendUrl)), ["login", "evaluateAccess"], done),
-      catalog: observe(new ServiceCatalogController(catalogState, new ServiceCatalogHttpAdapter(backendUrl)), ["fetchCatalog", "registerNewService"], done),
-      deploy: observe(new DeploymentOrchestratorController(deployState, new DeploymentOrchestratorHttpAdapter(backendUrl)), ["triggerDeployment", "fetchRuns"], done)
+      rbac: observe(new RoleBasedAccessControlController(rbacState, new RoleBasedAccessControlHttpAdapter(backendUrl)), done),
+      catalog: observe(new ServiceCatalogController(catalogState, new ServiceCatalogHttpAdapter(backendUrl)), done),
+      deploy: observe(new DeploymentOrchestratorController(deployState, new DeploymentOrchestratorHttpAdapter(backendUrl)), done)
     };
-  }, [backendUrl]);
+  }, [backendUrl, epoch]);
+  const appsRef = useRef(apps);
+  appsRef.current = apps;
 
   const token = apps.rbacState.token || "";
   const repositoryNames = useCallback(async (issued: string) => {
@@ -186,65 +185,55 @@ export default function DeveloperPortalPage() {
   const signInRef = useRef<Promise<void> | null>(null);
   const closeMenuRef = useRef(menu.close);
   closeMenuRef.current = menu.close;
+  const endSession = useCallback(() => {
+    window.localStorage.removeItem(SESSION);
+    signInRef.current = null;
+    setRenewal(null);
+    setK8sFocus(null);
+    setEpoch((e) => e + 1);
+  }, []);
   const signIn = useCallback(async () => {
     if (signInRef.current) return signInRef.current;
     const task = (async () => {
       const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
-      const body = res?.ok ? await res.json() as { data?: { accessToken?: string; token?: string; expiresIn?: number } } : null;
-      const issued = body?.data?.accessToken ?? body?.data?.token;
-      if (!issued) {
-        window.localStorage.removeItem(SESSION);
-        apps.rbacState.token = null;
-        setExpires(0);
-        setTick((t) => t + 1);
+      const session = await nextSession(res, savedSession());
+      // WHY: signed out while waiting, the answer belongs to the ended session.
+      if (appsRef.current !== apps) return;
+      if (!session) {
+        endSession();
         window.location.hash = "role-based-access-control";
         setSelected("role-based-access-control");
         closeMenuRef.current();
         return;
       }
-      const until = jwtExpiryMs(issued, Date.now() + (body?.data?.expiresIn ?? 3600) * 1000);
-      window.localStorage.setItem(SESSION, JSON.stringify({ token: issued, until }));
-      apps.rbacState.token = issued;
-      setExpires(until);
+      window.localStorage.setItem(SESSION, JSON.stringify(session));
+      apps.rbacState.token = session.token;
+      setRenewal({ until: session.until });
       setTick((t) => t + 1);
     })();
     signInRef.current = task;
     try {
       await task;
     } finally {
-      signInRef.current = null;
+      if (signInRef.current === task) signInRef.current = null;
     }
-  }, [apps]);
+  }, [apps, endSession]);
   const handleSignIn = useCallback(() => { void signIn(); }, [signIn]);
-  const signOut = () => {
-    window.localStorage.removeItem(SESSION);
-    apps.rbacState.token = null;
-    setExpires(0);
-    setTick((t) => t + 1);
-  };
   useEffect(() => {
-    const saved = window.localStorage.getItem(SESSION);
-    if (!saved) return;
-    try {
-      const { token: issued, until } = JSON.parse(saved) as { token: string; until: number };
-      const effectiveUntil = jwtExpiryMs(issued, until);
-      if (effectiveUntil - RENEW_EARLY_MS > Date.now()) {
-        apps.rbacState.token = issued;
-        setExpires(effectiveUntil);
-        setTick((t) => t + 1);
-      } else {
-        void signIn();
-      }
-    } catch {
-      window.localStorage.removeItem(SESSION);
+    const session = savedSession();
+    if (!session) return;
+    if (session.until > Date.now()) {
+      apps.rbacState.token = session.token;
+      setRenewal({ until: session.until });
+      setTick((t) => t + 1);
     }
+    if (session.until - RENEW_EARLY_MS <= Date.now()) void signIn();
   }, [apps, signIn]);
   useEffect(() => {
-    if (!expires) return;
-    const delay = Math.max(expires - Date.now() - RENEW_EARLY_MS, 0);
-    const timer = setTimeout(() => void signIn(), delay);
+    if (!renewal) return;
+    const timer = setTimeout(() => void signIn(), renewDelayMs(renewal.until, Date.now()));
     const checkOnReturn = () => {
-      if (document.visibilityState === "visible" && expires - RENEW_EARLY_MS <= Date.now()) {
+      if (document.visibilityState === "visible" && renewal.until - RENEW_EARLY_MS <= Date.now()) {
         void signIn();
       }
     };
@@ -255,7 +244,7 @@ export default function DeveloperPortalPage() {
       document.removeEventListener("visibilitychange", checkOnReturn);
       window.removeEventListener("focus", checkOnReturn);
     };
-  }, [expires, signIn]);
+  }, [renewal, signIn]);
   const secretRefsPort = useMemo<SecretRefsPort>(() => {
     const secrets = new SecretsManagementHttpAdapter(backendUrl);
     return {
@@ -312,7 +301,7 @@ export default function DeveloperPortalPage() {
               {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
             </Group>
             {token
-              ? <AppButton compact intent="secondary" onClick={signOut}>Sign out</AppButton>
+              ? <AppButton compact intent="secondary" onClick={endSession}>Sign out</AppButton>
               : <AppButton compact onClick={() => void signIn()}>Sign in</AppButton>}
             <AppActionIcon compact variant="default" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
               {scheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
@@ -377,7 +366,7 @@ export default function DeveloperPortalPage() {
       </AppShell.Navbar>
       <AppShell.Main>
         <RefDataProvider token={token} baseUrl={backendUrl}>
-          <Box w="100%">
+          <Box key={epoch} w="100%">
             {selected === MASTER ? <MasterDataPage /> : def
               ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
               : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}

@@ -65,8 +65,6 @@ const (
 	SpanRepositoryTx     = "environment-management.repository.tx"
 	SpanDBTx             = "db.transaction environment_management"
 	SpanOutboxAppend     = "environment-management.outbox.append"
-	SpanOutboxRelayRun   = "environment-management.lifecycle.outbox_relay.run"
-	SpanOutboxPublish    = "publish environment-management.outbox"
 	EventOutboxAppended  = "outbox.appended"
 	AttrDBSystem         = "db.system"
 	AttrDBSystemValue    = "postgresql"
@@ -78,8 +76,6 @@ const (
 	TenantScopeTenant    = "tenant"
 	AttrEventType        = "event.type"
 	AttrEventID          = "event.id"
-	AttrRelayBatch       = "outbox.batch.size"
-	AttrRelayRelayed     = "outbox.relayed"
 	OutboxHeaderTraceKey = "traceparent"
 	OutboxHeaderStateKey = "tracestate"
 )

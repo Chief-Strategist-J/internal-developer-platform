@@ -19,13 +19,16 @@ import (
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/service-catalog/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
+	Broker                *messaging.Publisher
 	DB                    *sql.DB
 	Config                *config.AppConfig
 	AppLookup             AppLookupBridge
@@ -40,6 +43,8 @@ type ServiceCatalogModule struct {
 	svc     *service.ServiceCatalogService
 	handler *restv1.ServiceCatalogHandler
 	router  *restv1.ServiceCatalogRouter
+
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
@@ -52,6 +57,8 @@ func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
 		svc:     svc,
 		handler: handler,
 		router:  router,
+
+		lifecycles: relayLifecycles(deps.DB, deps.Broker),
 	}
 }
 
@@ -84,7 +91,7 @@ func (m *ServiceCatalogModule) SetAppLookupBridge(b AppLookupBridge) {
 func (m *ServiceCatalogModule) Name() string                         { return "service-catalog" }
 func (m *ServiceCatalogModule) Routes() []kernel.Route               { return nil }
 func (m *ServiceCatalogModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *ServiceCatalogModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *ServiceCatalogModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ServiceCatalogModule) Provides() []string                   { return nil }
 
 func (m *ServiceCatalogModule) RegisterRoutes(mux *http.ServeMux) {
@@ -112,4 +119,14 @@ func (p *catalogBridgeProvider) GetServiceOwner(ctx context.Context, tenantID st
 		Owner:  desc.Owner,
 		Status: string(desc.Status),
 	}, nil
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "service-catalog", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+	})}
 }

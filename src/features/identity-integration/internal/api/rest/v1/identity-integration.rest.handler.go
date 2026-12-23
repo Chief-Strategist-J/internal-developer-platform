@@ -209,15 +209,14 @@ func extractPathSegment(path string, prefix string) string {
 }
 
 type oidcCallbackRequest struct {
-	TenantID      string                     `json:"tenantId"`
-	IssuerURL     string                     `json:"issuerUrl"`
-	Code          string                     `json:"code"`
-	RedirectURI   string                     `json:"redirectUri"`
-	PKCEVerifier  string                     `json:"pkceVerifier"`
-	State         string                     `json:"state,omitempty"`
-	ExpectedNonce string                     `json:"expectedNonce"`
-	RawIDToken    string                     `json:"rawIdToken,omitempty"`
-	Claims        *contracts.OIDCTokenClaims `json:"claims,omitempty"`
+	TenantID      string `json:"tenantId"`
+	IssuerURL     string `json:"issuerUrl"`
+	Code          string `json:"code"`
+	RedirectURI   string `json:"redirectUri"`
+	PKCEVerifier  string `json:"pkceVerifier"`
+	State         string `json:"state,omitempty"`
+	ExpectedNonce string `json:"expectedNonce"`
+	RawIDToken    string `json:"rawIdToken,omitempty"`
 }
 
 type sessionRefRequest struct {
@@ -339,7 +338,7 @@ func (h *IdentityHandler) completeOIDCCallbackResponse(ctx context.Context, w ht
 	sess, usr, err := h.svc.CompleteOIDCCallbackWithToken(ctx, contracts.OIDCCallbackRequest{
 		TenantID: effectiveTenant(meta, req.TenantID), IssuerURL: req.IssuerURL, Code: req.Code,
 		RedirectURI: req.RedirectURI, PKCEVerifier: req.PKCEVerifier, State: req.State,
-		ExpectedNonce: req.ExpectedNonce, RawIDToken: req.RawIDToken, Claims: req.Claims,
+		ExpectedNonce: req.ExpectedNonce, RawIDToken: req.RawIDToken,
 	})
 	if err != nil {
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)

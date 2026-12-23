@@ -35,7 +35,7 @@ const (
 	pgFetchDefault = 50
 )
 
-var terminalStatuses = []string{contracts.StatusSucceeded, contracts.StatusPartial, contracts.StatusFailed, contracts.StatusBlocked, contracts.StatusCancelled}
+var resumable = []string{contracts.StatusRequested, contracts.StatusGenerating, contracts.StatusPlanning, contracts.StatusApproved, contracts.StatusApplying, contracts.StatusVerifying}
 var lockHolding = []string{contracts.StatusGenerating, contracts.StatusPlanning, contracts.StatusAwaitingApproval, contracts.StatusApproved, contracts.StatusApplying, contracts.StatusVerifying}
 
 type PostgresRepositoryAdapter struct {
@@ -426,10 +426,11 @@ func (a *PostgresRepositoryAdapter) AppendOutbox(ctx context.Context, ev contrac
 	return a.inTx(ctx, ev.TenantID, func(tx *sql.Tx) error { return insertOutbox(ctx, tx, ev) })
 }
 
-func (a *PostgresRepositoryAdapter) PlatformActiveRuns(ctx context.Context, limit int) ([]contracts.Run, error) {
+func (a *PostgresRepositoryAdapter) PlatformActiveRuns(ctx context.Context, expiredBefore, staleBefore time.Time, limit int) ([]contracts.Run, error) {
 	var out []contracts.Run
 	err := a.inPlatformTx(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, queries.PlatformActiveRunsSQL, pq.Array(terminalStatuses), limit)
+		rows, err := tx.QueryContext(ctx, queries.PlatformActiveRunsSQL, pq.Array(resumable), contracts.StatusRequested, contracts.StackFrozen,
+			contracts.StatusAwaitingApproval, expiredBefore, staleBefore, limit)
 		if err != nil {
 			return err
 		}

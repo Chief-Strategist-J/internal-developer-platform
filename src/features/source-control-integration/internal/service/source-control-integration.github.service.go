@@ -14,6 +14,7 @@ import (
 	"errors"
 	"fmt"
 	"internal-developer-platform/src/shared/snapshot"
+	"slices"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
@@ -160,8 +161,9 @@ func (s *SourceControlService) ListRemoteRepositories(ctx context.Context, ref c
 	return out, err
 }
 
-func (s *SourceControlService) SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, error) {
+func (s *SourceControlService) SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, contracts.SkippedRepositories, error) {
 	var synced []contracts.Repository
+	var omitted contracts.SkippedRepositories
 	err := s.observe(ctx, contracts.OpSyncRepositories, func(ctx context.Context) error {
 		remote, err := s.allRemoteRepositories(snapshot.WithHardRefresh(ctx), cmd)
 		if err != nil {
@@ -171,20 +173,70 @@ func (s *SourceControlService) SyncRepositories(ctx context.Context, cmd contrac
 		if s.cfg.PublicBaseURL == "" {
 			purposes = contracts.WithoutPurpose(purposes, contracts.PurposeWebhook)
 		}
-		for _, item := range remote {
-			repo, regErr := s.RegisterRepository(ctx, contracts.RegisterRepository{
-				TenantID: cmd.TenantID, Actor: cmd.Actor, ConnectionID: cmd.ConnectionID,
-				Owner: item.Owner, Name: item.Name, BranchPolicy: cmd.BranchPolicy, Purposes: purposes,
-			})
-			if regErr == nil {
-				synced = append(synced, repo)
-			} else if !errors.Is(regErr, contracts.ErrDuplicate) {
-				return regErr
-			}
-		}
-		return nil
+		synced, omitted, err = s.registerAll(ctx, cmd, purposes, remote)
+		return err
 	})
-	return synced, err
+	return synced, omitted, err
+}
+
+func (s *SourceControlService) unregistered(ctx context.Context, cmd contracts.SyncRepositoriesCommand, remote []contracts.RemoteRepository) ([]contracts.RemoteRepository, error) {
+	saved, err := s.ListRepositories(ctx, contracts.ListQuery{TenantID: cmd.TenantID, ParentID: cmd.ConnectionID, Limit: s.cfg.MaxRepositoriesPerConnection})
+	names := make(map[string]bool, len(saved))
+	for _, r := range saved {
+		names[r.Owner+"/"+r.Name] = true
+	}
+	return slices.DeleteFunc(slices.Clone(remote), func(r contracts.RemoteRepository) bool { return names[r.Owner+"/"+r.Name] }), err
+}
+
+func (s *SourceControlService) registerAll(ctx context.Context, cmd contracts.SyncRepositoriesCommand, purposes []string, remote []contracts.RemoteRepository) ([]contracts.Repository, contracts.SkippedRepositories, error) {
+	var synced []contracts.Repository
+	omitted := contracts.SkippedRepositories{}
+	pending, err := s.unregistered(ctx, cmd, remote)
+	if err != nil {
+		return nil, nil, err
+	}
+	var skipped error
+	known := len(remote) - len(pending)
+	for _, item := range pending {
+		repo, err := s.registerListed(ctx, listedRepository(cmd, purposes, item), item)
+		switch {
+		case err == nil:
+			synced = append(synced, repo)
+		case errors.Is(err, contracts.ErrDuplicate):
+			known++
+		case errors.Is(err, contracts.ErrInsufficientScope):
+			skipped = err
+			omitted[err.Error()] = append(omitted[err.Error()], item.Owner+"/"+item.Name)
+		default:
+			return synced, omitted, err
+		}
+	}
+	if len(synced) == 0 && known == 0 {
+		return nil, omitted, skipped
+	}
+	return synced, omitted, nil
+}
+
+func listedRepository(cmd contracts.SyncRepositoriesCommand, purposes []string, item contracts.RemoteRepository) contracts.RegisterRepository {
+	return contracts.RegisterRepository{
+		TenantID: cmd.TenantID, Actor: cmd.Actor, ConnectionID: cmd.ConnectionID,
+		Owner: item.Owner, Name: item.Name, BranchPolicy: cmd.BranchPolicy, Purposes: purposes,
+	}
+}
+
+func (s *SourceControlService) registerListed(ctx context.Context, cmd contracts.RegisterRepository, item contracts.RemoteRepository) (contracts.Repository, error) {
+	if err := cmd.Normalize(s.cfg); err != nil {
+		return contracts.Repository{}, err
+	}
+	conn, err := s.loadForRegister(ctx, cmd)
+	if err != nil {
+		return contracts.Repository{}, err
+	}
+	repo, err := s.repositoryFrom(conn, cmd, contracts.RepoInfo{DefaultBranch: item.DefaultBranch, Capabilities: item.Capabilities})
+	if err != nil {
+		return contracts.Repository{}, err
+	}
+	return repo, s.attachAndStore(ctx, conn, &repo, cmd.Actor)
 }
 
 func (s *SourceControlService) allRemoteRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.RemoteRepository, error) {

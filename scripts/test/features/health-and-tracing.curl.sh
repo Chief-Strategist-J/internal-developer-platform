@@ -9,7 +9,7 @@ E2E_SPAN_ID="0011223344556677"
 
 for ep in "/healthz" "/livez" "/readyz" "/health/live" "/health/ready"; do
   RESP_HDR="$(curl --noproxy "*" -s -i "http://127.0.0.1:${CLI_ADMIN_PORT}${ep}" -H "Traceparent: 00-${E2E_TRACE_ID}-${E2E_SPAN_ID}-01" || true)"
-  if ! echo "${RESP_HDR}" | grep -q "200 OK" || ! echo "${RESP_HDR}" | grep -qi "X-Trace-Id: ${E2E_TRACE_ID}"; then
+  if ! grep -q "200 OK" <<<"${RESP_HDR}" || ! grep -qi "X-Trace-Id: ${E2E_TRACE_ID}" <<<"${RESP_HDR}"; then
     echo "${RESP_HDR}"
     echo -e "\033[1;31m[FAIL]\033[0m ${ep} expected 200 OK + X-Trace-Id=${E2E_TRACE_ID}"
     exit 1
@@ -19,7 +19,7 @@ done
 
 PUB_HEALTH_RESP="$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/health" \
   -H "Traceparent: 00-${E2E_TRACE_ID}-${E2E_SPAN_ID}-01")"
-if echo "${PUB_HEALTH_RESP}" | grep -qE "200 OK|503 Service Unavailable" && echo "${PUB_HEALTH_RESP}" | grep -qi "X-Trace-Id: ${E2E_TRACE_ID}"; then
+if grep -qE "200 OK|503 Service Unavailable" <<<"${PUB_HEALTH_RESP}" && grep -qi "X-Trace-Id: ${E2E_TRACE_ID}" <<<"${PUB_HEALTH_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/health propagated X-Trace-Id=${E2E_TRACE_ID}"
 else
   echo "${PUB_HEALTH_RESP}"
@@ -31,7 +31,7 @@ SVC_LIST_RESP="$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/a
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin" \
   -H "Traceparent: 00-${E2E_TRACE_ID}-${E2E_SPAN_ID}-01")"
-if echo "${SVC_LIST_RESP}" | grep -q "200 OK" && echo "${SVC_LIST_RESP}" | grep -qi "X-Trace-Id: ${E2E_TRACE_ID}"; then
+if grep -q "200 OK" <<<"${SVC_LIST_RESP}" && grep -qi "X-Trace-Id: ${E2E_TRACE_ID}" <<<"${SVC_LIST_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/clusters returned 200 OK + X-Trace-Id=${E2E_TRACE_ID}"
 else
   echo "${SVC_LIST_RESP}"
@@ -62,7 +62,7 @@ fi
 
 for health_path in "/healthz" "/readyz"; do
   HC_CODE=$(curl --noproxy "*" -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:${CLI_PORT}${health_path}" || true)
-  if echo "${HC_CODE}" | grep -qE "^(200|503)$"; then
+  if grep -qE "^(200|503)$" <<<"${HC_CODE}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET ${health_path} on public port returned HTTP ${HC_CODE}"
   else
     echo -e "\033[1;31m[FAIL]\033[0m GET ${health_path} on public port returned unexpected HTTP ${HC_CODE}"

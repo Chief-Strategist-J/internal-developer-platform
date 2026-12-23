@@ -118,6 +118,10 @@ func (s *SourceControlService) inspectRepository(ctx context.Context, conn contr
 	if err != nil {
 		return contracts.Repository{}, err
 	}
+	return s.repositoryFrom(conn, cmd, info)
+}
+
+func (s *SourceControlService) repositoryFrom(conn contracts.Connection, cmd contracts.RegisterRepository, info contracts.RepoInfo) (contracts.Repository, error) {
 	granted := rules.SelectCapabilities(conn.Scopes, info.Capabilities)
 	if missing := rules.MissingCapabilities(cmd.Purposes, granted); len(missing) > 0 {
 		return contracts.Repository{}, fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, strings.Join(missing, ","))

@@ -64,7 +64,7 @@ type SourceControlPort interface {
 	ExchangeGitHubOAuth(ctx context.Context, cmd contracts.ExchangeOAuthCommand) (contracts.OAuthExchangeResult, error)
 	ListOrganizations(ctx context.Context, ref contracts.Ref) ([]contracts.Organization, error)
 	ListRemoteRepositories(ctx context.Context, ref contracts.Ref, org string, page contracts.ExplorerPage) ([]contracts.RemoteRepository, error)
-	SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, error)
+	SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, contracts.SkippedRepositories, error)
 	ListBranches(ctx context.Context, q contracts.BranchQuery) ([]contracts.BranchDetail, error)
 	ListDockerfiles(ctx context.Context, q contracts.DockerfileQuery) ([]contracts.DockerfileEntry, contracts.DiscoveryMeta, error)
 	InspectDockerfile(ctx context.Context, q contracts.DockerfileInspectQuery) (contracts.DockerfileDetail, error)

@@ -411,7 +411,7 @@ func (g *GitHubAdapter) ListRemoteRepositories(ctx context.Context, t contracts.
 func mapRemoteRepos(repos []github.Repository) []contracts.RemoteRepository {
 	out := make([]contracts.RemoteRepository, 0, len(repos))
 	for _, r := range repos {
-		out = append(out, contracts.RemoteRepository{Owner: r.Owner.Login, Name: r.Name, FullName: r.FullName, DefaultBranch: r.DefaultBranch, Private: r.Private, HTMLURL: r.HTMLURL})
+		out = append(out, contracts.RemoteRepository{Owner: r.Owner.Login, Name: r.Name, FullName: r.FullName, DefaultBranch: r.DefaultBranch, Private: r.Private, HTMLURL: r.HTMLURL, Capabilities: permissionCaps(r.Permissions.Pull, r.Permissions.Push, r.Permissions.Admin)})
 	}
 	return out
 }

@@ -66,7 +66,11 @@ const (
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
 	InsertOutboxSQL = `INSERT INTO outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at, trace_context) VALUES ($1, $2, $3, $4, $5, $6, $7) ON CONFLICT DO NOTHING`
 
-	PlatformActiveRunsSQL  = `SELECT id, requester_id, idempotency_key, request_hash, doc, version FROM runs WHERE status <> ALL($1) ORDER BY created_at, id LIMIT $2`
+	PlatformActiveRunsSQL = `SELECT id, requester_id, idempotency_key, request_hash, doc, version FROM runs r
+		WHERE (r.status = ANY($1) AND (r.status <> $2 OR NOT EXISTS (SELECT 1 FROM stacks s WHERE s.tenant_id = r.tenant_id AND s.id = r.stack_key
+			AND (s.status = $3 OR s.lock_run_id NOT IN ('', r.id)))))
+		OR (r.status = $4 AND (r.created_at < $5 OR (r.doc->>'plannedAt')::timestamptz < $6))
+		ORDER BY r.status = $2, r.created_at, r.id LIMIT $7`
 	PlatformCountActiveSQL = `SELECT COUNT(*) FROM runs WHERE cloud = $1 AND status = ANY($2)`
 	PlatformStuckLocksSQL  = `SELECT tenant_id, id, cloud, status, lock_run_id, locked_at, state_hash, lineage, resource_count, serial, last_drift_at, version
 		FROM stacks WHERE lock_run_id <> '' AND locked_at < $1`

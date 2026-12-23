@@ -6,6 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE RUNNER LIFECYCLE (V.3
      TTL, drift and stuck-lock sweeps. Started only by the composition root through Lifecycle.Start.
 2. Invariants:
    - No timers or goroutines in constructors; the loop starts in Start via instrument.Launch and stops on Stop (safe to call twice).
+   - Only the replica holding the advisory lock drives runs, so one run is never applied twice at once; the lock dies with its session.
    - A failing tick is logged and retried next tick; it never marks work done.
    - Zero inline comments below this header.
 */
@@ -18,6 +19,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -31,11 +33,15 @@ type RunnerLifecycle struct {
 	ready    atomic.Bool
 	cancel   context.CancelFunc
 	done     chan struct{}
+
+	exclusive db.Exclusive
 }
 
 func NewRunnerLifecycle(svc *service.InfrastructureAsCodeService, interval, sweep, step time.Duration, limit int) *RunnerLifecycle {
 	return &RunnerLifecycle{svc: svc, interval: interval, sweep: sweep, step: step, limit: limit, done: make(chan struct{})}
 }
+
+func (l *RunnerLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *RunnerLifecycle) Name() string {
 	return "infrastructure-as-code.runner"
@@ -74,11 +80,15 @@ func (l *RunnerLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-runTick.C:
-			l.guarded(ctx, "drive", func(c context.Context) error { return l.svc.DriveActive(c, l.limit) })
+			l.exclusive.Run(ctx, l.driveOnce)
 		case <-sweepTick.C:
 			l.sweepOnce(ctx)
 		}
 	}
+}
+
+func (l *RunnerLifecycle) driveOnce(ctx context.Context) {
+	l.guarded(ctx, "drive", func(c context.Context) error { return l.svc.DriveActive(c, l.limit) })
 }
 
 func (l *RunnerLifecycle) sweepOnce(ctx context.Context) {

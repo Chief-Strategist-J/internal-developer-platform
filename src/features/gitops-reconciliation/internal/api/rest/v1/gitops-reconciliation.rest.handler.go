@@ -331,7 +331,7 @@ func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *ht
 		h.writeWebhookErr(w, r.WithContext(ctx), sharedErrors.NewDownstreamUnavailableError("gitops webhook integration disabled by kill switch"), start, meta)
 		return
 	}
-	bodyBytes, sig, err := h.verifyWebhookRawRequest(w, r)
+	bodyBytes, err := h.verifyWebhookRawRequest(w, r)
 	if err != nil {
 		h.writeWebhookErr(w, r.WithContext(ctx), err, start, meta)
 		return
@@ -341,10 +341,7 @@ func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *ht
 		h.writeError(ctx, w, r, *herr)
 		return
 	}
-	in := contracts.WebhookIngressInput{
-		TenantID: resolveWebhookTenant(meta.TenantID, h.webhookCfg.DefaultWebhookTenant), DeliveryKey: webhookReplayKey(r, sig, bodyBytes),
-		Payload: payload, Body: bodyBytes, Retention: h.webhookCfg.InboxRetention,
-	}
+	in := h.webhookIngressInput(bodyBytes, payload)
 	result, err := h.service.IngestWebhook(ctx, in)
 	if err != nil {
 		h.writeWebhookErr(w, r.WithContext(ctx), err, start, meta)
@@ -353,19 +350,26 @@ func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *ht
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusAccepted, result)
 }
 
-func (h *GitOpsReconciliationHandler) verifyWebhookRawRequest(w http.ResponseWriter, r *http.Request) ([]byte, string, error) {
+// The HMAC covers only the body, so no header may pick the tenant or the dedupe key.
+func (h *GitOpsReconciliationHandler) webhookIngressInput(body []byte, payload contracts.GitOpsWebhookPayload) contracts.WebhookIngressInput {
+	return contracts.WebhookIngressInput{
+		TenantID: h.webhookCfg.DefaultWebhookTenant, DeliveryKey: webhookReplayKey(body),
+		Payload: payload, Body: body, Retention: h.webhookCfg.InboxRetention,
+	}
+}
+
+func (h *GitOpsReconciliationHandler) verifyWebhookRawRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	bodyBytes, err := readWebhookRawBody(w, r, h.apiCfg.Limits.MaxBodyBytes)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if err := validateWebhookTimestamp(r, time.Now().UTC(), h.webhookCfg.ReplayWindow); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	sig := webhookSignature(r)
-	if !rules.VerifyWebhookHMAC(bodyBytes, sig, h.webhookCfg.Secret) {
-		return nil, "", sharedErrors.NewUnauthorizedError("invalid webhook HMAC signature")
+	if !rules.VerifyWebhookHMAC(bodyBytes, webhookSignature(r), h.webhookCfg.Secret) {
+		return nil, sharedErrors.NewUnauthorizedError("invalid webhook HMAC signature")
 	}
-	return bodyBytes, sig, nil
+	return bodyBytes, nil
 }
 
 func readWebhookRawBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, error) {
@@ -382,13 +386,6 @@ func readWebhookRawBody(w http.ResponseWriter, r *http.Request, maxBytes int64) 
 		return nil, sharedErrors.NewValidationError("failed to read webhook payload")
 	}
 	return bodyBytes, nil
-}
-
-func resolveWebhookTenant(tenantID, fallback string) string {
-	if trimmed := strings.TrimSpace(tenantID); trimmed != "" {
-		return trimmed
-	}
-	return fallback
 }
 
 func (h *GitOpsReconciliationHandler) writeWebhookErr(w http.ResponseWriter, r *http.Request, err error, start time.Time, meta utils.IngressMetadata) {
@@ -428,15 +425,9 @@ func parseWebhookTime(raw string) (time.Time, error) {
 	return time.Parse(time.RFC3339, raw)
 }
 
-func webhookReplayKey(r *http.Request, sig string, body []byte) string {
-	if delivery := strings.TrimSpace(r.Header.Get("X-GitOps-Delivery")); delivery != "" {
-		return "deliv:" + delivery
-	}
-	if delivery := strings.TrimSpace(r.Header.Get("X-Hub-Delivery")); delivery != "" {
-		return "deliv:" + delivery
-	}
-	sum := sha256.Sum256(append([]byte(sig+":"), body...))
-	return "sig:" + hex.EncodeToString(sum[:])
+func webhookReplayKey(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "body:" + hex.EncodeToString(sum[:])
 }
 
 func decodeWebhookPayloadBytes(bodyBytes []byte, start time.Time, meta utils.IngressMetadata) (contracts.GitOpsWebhookPayload, *handlerError) {

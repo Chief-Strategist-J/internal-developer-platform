@@ -10,6 +10,7 @@ import { Badge } from "@mantine/core";
 import { DataSource } from "../shared/ui/live-data";
 import { StatusItem, StatusTimeline } from "../shared/ui/status-timeline";
 import { authHeaders, readUrl, rowsOf } from "../shared/utils.live";
+import { fetchAllPages } from "../shared/utils.pages";
 
 export type FeatureCheck = { label: string; count: number; error?: string };
 
@@ -70,8 +71,7 @@ export function useFeatureChecks(
         sources.map(async (s): Promise<FeatureCheck> => {
           try {
             const headers = authHeaders(token);
-            const res = await fetch(readUrl(s.path, headers), { headers });
-            const body = (await res.json().catch(() => null)) as { data?: unknown; detail?: string } | null;
+            const { response: res, body } = await fetchAllPages(readUrl(s.path, headers), { headers });
             return res.ok
               ? { label: s.label, count: rowsOf(body?.data ?? body).length }
               : { label: s.label, count: 0, error: `HTTP ${res.status}${body?.detail ? ` ${body.detail}` : ""}` };

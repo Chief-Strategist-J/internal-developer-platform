@@ -592,6 +592,24 @@ prepare_backend() {
   fi
 }
 
+# Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
+ensure_tenant_key() {
+  local api="http://127.0.0.1:${PORT}" tenant="${DEV_TENANT_ID:-tenant-fintech}" token status i
+  for ((i = 0; i < 60; i++)); do
+    curl -sf -m 2 -o /dev/null "${api}/healthz" && break
+    sleep 1
+  done
+  token="$(curl -sS -m 15 -H 'Content-Type: application/json' -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
+    -d "{\"subjectId\":\"dev-script\",\"tenantId\":\"${tenant}\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":60}" \
+    "${api}/api/v1/auth/token" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p')"
+  status="$(curl -sS -m 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: dev-tenant-key-$(date +%s%N)" -d "{\"keyUri\":\"${SECRETS_KEY_URI:-dev://${tenant}}\"}" "${api}/api/v1/secrets/tenant-key")"
+  case "${status}" in
+    200|201|409) ;;
+    *) echo "[WARN] Could not register the encryption key for ${tenant} (HTTP ${status}); saving secrets will fail." >&2 ;;
+  esac
+}
+
 prepare_portal() {
   [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
@@ -634,6 +652,7 @@ elif [[ "${MODE}" == "deps" ]]; then
   trap - EXIT INT TERM # leave the port forwards running for the caller
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
+  ensure_tenant_key &
   exec "${BINARY}"
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
@@ -644,6 +663,7 @@ else
   prepare_backend
   "${BINARY}" &
   CHILD_PIDS+=("$!")
+  ensure_tenant_key
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
   npm run dev
