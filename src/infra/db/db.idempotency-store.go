@@ -2,12 +2,13 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES IDEMPOTENCY STORE ADAPTER (v3.0 Infrastructure)
 
 1. Purpose:
-   - Implements fenced acquire, lease expiry takeover, replay lookup, completion persistence,
-     pending_confirmation escalation, and pre-effect release against platform.idempotency_record (AP-41).
-   - Uses centralized SQL from src/infra/db/queries and OB v4.0 instrument spans with code location and error origin.
+  - Implements fenced acquire, lease expiry takeover, replay lookup, completion persistence,
+    pending_confirmation escalation, and pre-effect release against platform.idempotency_record (AP-41).
+  - Uses centralized SQL from src/infra/db/queries and OB v4.0 instrument spans with code location and error origin.
+
 2. Invariants:
-   - Zero inline SQL strings; zero inline comments inside function bodies (C-01).
-   - Every function <= 30 lines and <= 5 parameters.
+  - Zero inline SQL strings; zero inline comments inside function bodies (C-01).
+  - Every function <= 30 lines and <= 5 parameters.
 */
 package db
 

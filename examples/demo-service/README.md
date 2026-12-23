@@ -1,41 +1,41 @@
 # Demo Service (`examples/demo-service`)
 
-Minimal target workload used to verify the Internal Developer Platform `deployment-orchestrator` golden path.
+Small service used to try the platform's build and deploy flow.
 
 ## Endpoints
 
 - `GET /health` — liveness probe
 - `GET /ready` — readiness probe
-- `GET /api/v1/info` — service metadata & environment
+- `GET /api/v1/info` — service name, environment and version
 
-## Local Run
+## Run it on your machine
 
 ```bash
 go run .
 ```
 
-## Container Build
+## Deploy it with the platform
+
+From the repository root, start the local backend and choose `backend`:
 
 ```bash
-docker build -t demo-orders-service:1.0.0 .
+bash scripts/run/dev.sh
 ```
 
-## Deploy via IDP Orchestrator
+Then, in another terminal:
 
 ```bash
-curl -sS -X POST http://localhost:8080/api/v1/deployments \
-  -H "Content-Type: application/json" \
-  -H "Idempotency-Key: demo-deploy-001" \
-  -d '{
-    "tenant_id": "default",
-    "service_name": "demo-orders-service",
-    "namespace": "staging",
-    "environment": "staging",
-    "image_repository": "ghcr.io/org/demo-orders-service",
-    "image_digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "port": 8080,
-    "replicas": 2,
-    "strategy": "rolling",
-    "wait": true
-  }'
+IDP_API_URL=http://127.0.0.1:8090 idp deploy examples/demo-service --tenant <tenant-id> --env staging
 ```
+
+`idp deploy` builds the image with Docker, loads it into the local cluster and asks the API to deploy it.
+The port comes from `EXPOSE` in the `Dockerfile`. Run `idp help deploy` for the other options.
+
+## Known limit: the deploy stops with `503`
+
+The build succeeds, but the deploy request is refused because the platform checks every image first and
+no image scanner is configured (`image_security.self_hosted_scanner_url` in `config/default.yaml`).
+The server log says `endpoint not configured: fail-closed`.
+
+Setting that address to the Trivy server in the dev cluster does not work: the platform expects a scanner
+that answers `GET /v1/scans`, which Trivy's server does not offer.

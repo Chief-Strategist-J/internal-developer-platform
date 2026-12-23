@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT DOMAIN RULES & STATE MACHINE 
 
  1. Role:
     - Hermetically tests SLOPolicyConfig validation (I-19a), fixed-point integer SLI/error budget math,
-      Case 01 low-volume skew suppression, P0-01 multi-window multi-burn-rate alerting, P1-02 freeze gate
-      with exemptions and VP/Director override authority/expiry, Tier 4 monthly scorecards, and 3 FSMs.
+    Case 01 low-volume skew suppression, P0-01 multi-window multi-burn-rate alerting, P1-02 freeze gate
+    with exemptions and VP/Director override authority/expiry, Tier 4 monthly scorecards, and 3 FSMs.
  2. Invariants:
     - Zero I/O, deterministic time.Time, zero inline comments below package, <= 30 lines, <= 5 params.
 */

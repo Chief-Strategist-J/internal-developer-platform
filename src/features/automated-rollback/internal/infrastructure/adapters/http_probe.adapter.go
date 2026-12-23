@@ -31,13 +31,15 @@ type ProbeSettings struct {
 type HTTPProbeAdapter struct {
 	settings ProbeSettings
 	client   *http.Client
+	executor *resilience.ResilienceExecutor
 	wait     func(context.Context, time.Duration) error
 }
 
 func NewHTTPProbeAdapter(settings ProbeSettings, wait func(context.Context, time.Duration) error) *HTTPProbeAdapter {
 	return &HTTPProbeAdapter{
 		settings: settings, wait: wait,
-		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: settings.Timeout, BlockRedirects: true}),
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: settings.Timeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("automated-rollback-probe"),
 	}
 }
 
@@ -62,15 +64,23 @@ func (a *HTTPProbeAdapter) RunProbes(ctx context.Context, _, _, _ string) (contr
 }
 
 func (a *HTTPProbeAdapter) probeOnce(ctx context.Context) bool {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.settings.URL, nil)
-	if err != nil {
+	if err := validateOutboundURL(a.settings.URL); err != nil {
 		return false
 	}
-	instrument.InjectHTTPHeaders(ctx, req.Header)
-	resp, doErr := a.client.Do(req)
-	if doErr != nil {
-		return false
-	}
-	defer func() { _ = resp.Body.Close() }()
-	return resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
+	var ok bool
+	_ = a.executor.Execute(ctx, true, func(execCtx context.Context) error {
+		req, err := http.NewRequestWithContext(execCtx, http.MethodGet, a.settings.URL, nil)
+		if err != nil {
+			return err
+		}
+		instrument.InjectHTTPHeaders(execCtx, req.Header)
+		resp, doErr := a.client.Do(req)
+		if doErr != nil {
+			return doErr
+		}
+		defer func() { _ = resp.Body.Close() }()
+		ok = resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
+		return nil
+	})
+	return ok
 }

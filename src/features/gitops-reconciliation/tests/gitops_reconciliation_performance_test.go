@@ -1,7 +1,6 @@
 package tests
 
 import (
-	"context"
 	"testing"
 
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
@@ -53,7 +52,6 @@ func BenchmarkEvaluateDriftSeverity(b *testing.B) {
 }
 
 func BenchmarkExecuteReconciliationPlan(b *testing.B) {
-	ctx := context.Background()
 	manifests := []rules.ResourceManifest{
 		{Kind: "Namespace", Name: "dev", Namespace: "", SyncWave: -1},
 		{Kind: "ConfigMap", Name: "cfg", Namespace: "dev", SyncWave: 0},
@@ -61,6 +59,6 @@ func BenchmarkExecuteReconciliationPlan(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		_ = workflows.ExecuteReconciliationPlan(ctx, manifests)
+		_ = workflows.ExecuteReconciliationPlan(manifests)
 	}
 }

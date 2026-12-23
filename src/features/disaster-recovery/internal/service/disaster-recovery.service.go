@@ -34,6 +34,7 @@ type DisasterRecoveryService struct {
 	secretPort  ports.SecretReplicationPort
 	probePort   ports.DependencyProbePort
 	workflow    *workflows.DRFailoverWorkflow
+	nowFunc     func() time.Time
 }
 
 type ServiceDeps struct {
@@ -49,7 +50,7 @@ type ServiceDeps struct {
 func NewDisasterRecoveryService(deps ServiceDeps) *DisasterRecoveryService {
 	nowFunc := deps.NowFunc
 	if nowFunc == nil {
-		nowFunc = func() time.Time { return time.Now().UTC() }
+		nowFunc = contracts.DefaultClock().Now
 	}
 	wf := workflows.NewDRFailoverWorkflow(deps.Store, deps.DB, deps.Cluster, deps.Traffic, nowFunc)
 	return &DisasterRecoveryService{
@@ -60,7 +61,15 @@ func NewDisasterRecoveryService(deps ServiceDeps) *DisasterRecoveryService {
 		secretPort:  deps.Secret,
 		probePort:   deps.Probe,
 		workflow:    wf,
+		nowFunc:     nowFunc,
 	}
+}
+
+func (s *DisasterRecoveryService) now() time.Time {
+	if s.nowFunc == nil {
+		return contracts.DefaultClock().Now()
+	}
+	return s.nowFunc()
 }
 
 func (s *DisasterRecoveryService) ProbeAllPlansOnce(ctx context.Context) error {
@@ -84,7 +93,7 @@ func (s *DisasterRecoveryService) CreatePlan(ctx context.Context, cmd contracts.
 			record = existing
 			return nil
 		}
-		newPlan := buildNewDRPlan(cmd)
+		newPlan := buildNewDRPlan(cmd, s.now())
 		if err := s.storePort.SavePlan(spanCtx, newPlan); err != nil {
 			return err
 		}
@@ -94,9 +103,8 @@ func (s *DisasterRecoveryService) CreatePlan(ctx context.Context, cmd contracts.
 	return record, err
 }
 
-func buildNewDRPlan(cmd contracts.CreateDRPlanCommand) contracts.DRPlanRecord {
+func buildNewDRPlan(cmd contracts.CreateDRPlanCommand, now time.Time) contracts.DRPlanRecord {
 	rawUUID := uuid.New().String()
-	now := time.Now().UTC()
 	return contracts.DRPlanRecord{
 		ID: rawUUID, PublicID: fmt.Sprintf("drp_%s", rawUUID[:26]), TenantID: cmd.TenantID,
 		Source: defaultStr(cmd.Source, "API"), ExternalID: defaultStr(cmd.ExternalID, fmt.Sprintf("EXT-%s", rawUUID[:8])),
@@ -159,7 +167,7 @@ func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID s
 		plan.Status = newStatus
 		_ = s.storePort.UpdatePlan(spanCtx, *plan)
 		result = &contracts.ReadinessCheckResult{
-			PlanID: plan.ID, OverallStatus: newStatus, ProbeTimestamp: time.Now().UTC(), DependencyProbes: probes,
+			PlanID: plan.ID, OverallStatus: newStatus, ProbeTimestamp: s.now(), DependencyProbes: probes,
 		}
 		return nil
 	})
@@ -167,20 +175,20 @@ func (s *DisasterRecoveryService) CheckReadiness(ctx context.Context, tenantID s
 }
 
 func (s *DisasterRecoveryService) runCoreReadinessProbes(ctx context.Context, plan *contracts.DRPlanRecord) ([]contracts.DependencyProbeResult, bool) {
-	clusterStart := time.Now()
+	clusterStart := s.now()
 	clusterOk, err := s.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID)
 	clusterReady := clusterOk && err == nil
-	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", time.Since(clusterStart).Milliseconds())
-	secStart := time.Now()
+	clusterRes := buildCoreProbe("GKE_DR_CLUSTER", clusterReady, "DR cluster operational and healthy", "DR cluster not ready", s.now().Sub(clusterStart).Milliseconds())
+	secStart := s.now()
 	secOk, sErr := s.secretPort.VerifySecretParity(ctx, plan.SecretSyncSource, plan.PrimaryRegion, plan.DRRegion)
 	secReady := secOk && sErr == nil
-	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", time.Since(secStart).Milliseconds())
-	dbStart := time.Now()
+	secRes := buildCoreProbe("SECRET_PARITY", secReady, "DR secrets synchronized with primary", "DR secrets missing or out of parity", s.now().Sub(secStart).Milliseconds())
+	dbStart := s.now()
 	lag, lErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
 	dbOk := lErr == nil && lag <= plan.TargetRPOSeconds
 	dbRes := buildCoreProbe("DATA_STORE_REPLICATION", dbOk,
 		fmt.Sprintf("Database replication lag: %d seconds (target RPO: %d s)", lag, plan.TargetRPOSeconds),
-		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), time.Since(dbStart).Milliseconds())
+		fmt.Sprintf("Replication lag (%d s) violates RPO (%d s)", lag, plan.TargetRPOSeconds), s.now().Sub(dbStart).Milliseconds())
 	return []contracts.DependencyProbeResult{clusterRes, secRes, dbRes}, clusterReady && secReady && dbOk
 }
 
@@ -247,7 +255,7 @@ func (s *DisasterRecoveryService) DeclareIncident(ctx context.Context, cmd contr
 		inc := contracts.DRIncidentRecord{
 			ID: rawUUID, PublicID: fmt.Sprintf("inc_%s", rawUUID[:26]), TenantID: cmd.TenantID, PlanID: plan.ID,
 			Scope: cmd.Scope, DeclaredBy: cmd.Declarer, EvidenceLinks: cmd.EvidenceLinks,
-			State: "PENDING_APPROVAL", CreatedAt: time.Now().UTC(),
+			State: "PENDING_APPROVAL", CreatedAt: s.now(),
 		}
 		if err := s.storePort.SaveIncident(spanCtx, inc); err != nil {
 			return err
@@ -293,7 +301,7 @@ func (s *DisasterRecoveryService) InitiateFailover(ctx context.Context, cmd cont
 		if err != nil {
 			return err
 		}
-		op := buildFailoverOp(cmd, planID, incID, lag)
+		op := buildFailoverOp(cmd, planID, incID, lag, s.now())
 		if err := s.storePort.SaveFailoverOp(spanCtx, op); err != nil {
 			return err
 		}
@@ -328,9 +336,8 @@ func (s *DisasterRecoveryService) validateFailoverPreconditions(ctx context.Cont
 	return lag, plan.ID, inc.ID, nil
 }
 
-func buildFailoverOp(cmd contracts.InitiateFailoverCommand, planID, incID string, lag int) contracts.DRFailoverOperationRecord {
+func buildFailoverOp(cmd contracts.InitiateFailoverCommand, planID, incID string, lag int, now time.Time) contracts.DRFailoverOperationRecord {
 	rawUUID := uuid.New().String()
-	now := time.Now().UTC()
 	return contracts.DRFailoverOperationRecord{
 		ID: rawUUID, PublicID: fmt.Sprintf("dfo_%s", rawUUID[:26]), TenantID: cmd.TenantID,
 		PlanID: planID, IncidentID: incID, Mode: cmd.Mode, Initiator: cmd.Initiator,
@@ -433,7 +440,7 @@ func (s *DisasterRecoveryService) ExecuteFailback(ctx context.Context, cmd contr
 		if err != nil {
 			return err
 		}
-		op := buildFailbackRecord(cmd, plan.ID)
+		op := buildFailbackRecord(cmd, plan.ID, s.now())
 		if err := s.storePort.SaveFailbackOp(spanCtx, op); err != nil {
 			return err
 		}
@@ -471,9 +478,8 @@ func (s *DisasterRecoveryService) validateAndExecuteFailbackSwitch(ctx context.C
 	return plan, nil
 }
 
-func buildFailbackRecord(cmd contracts.ExecuteFailbackCommand, planID string) contracts.DRFailbackOperationRecord {
+func buildFailbackRecord(cmd contracts.ExecuteFailbackCommand, planID string, now time.Time) contracts.DRFailbackOperationRecord {
 	rawUUID := uuid.New().String()
-	now := time.Now().UTC()
 	return contracts.DRFailbackOperationRecord{
 		ID: rawUUID, PublicID: fmt.Sprintf("dfb_%s", rawUUID[:26]), TenantID: cmd.TenantID, PlanID: planID,
 		Initiator: cmd.Initiator, Approver: cmd.Approver, State: contracts.StatusNormal,
@@ -497,14 +503,14 @@ func (s *DisasterRecoveryService) executeDrill(ctx context.Context, cmd contract
 	if err != nil {
 		return nil, err
 	}
-	start := time.Now()
+	start := s.now()
 	lag, lagErr := s.dbPort.GetReplicationLag(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.DRRegion, plan.PlanName)
 	if lagErr != nil {
 		return nil, lagErr
 	}
 	core, _ := s.runCoreReadinessProbes(ctx, plan)
 	extended, _ := s.runExtendedReadinessProbes(ctx, plan)
-	rec, evRec := buildDrillAndEvidence(cmd, plan, append(core, extended...), int(time.Since(start).Seconds()), lag)
+	rec, evRec := s.buildDrillAndEvidence(cmd, plan, append(core, extended...), int(s.now().Sub(start).Seconds()), lag)
 	if err := s.persistDrillOutcome(ctx, plan, rec, evRec); err != nil {
 		return nil, err
 	}
@@ -518,7 +524,7 @@ func (s *DisasterRecoveryService) persistDrillOutcome(ctx context.Context, plan 
 	if err := s.storePort.SaveEvidenceBundle(ctx, evRec); err != nil {
 		return err
 	}
-	now := time.Now().UTC()
+	now := s.now()
 	plan.LastDrillAt, plan.LastDrillResult = &now, drillResultLabel(rec.Passed)
 	return s.storePort.UpdatePlan(ctx, *plan)
 }
@@ -530,9 +536,9 @@ func drillResultLabel(passed bool) string {
 	return "FAILED"
 }
 
-func buildDrillAndEvidence(cmd contracts.RunDrillCommand, plan *contracts.DRPlanRecord, probes []contracts.DependencyProbeResult, rtoSecs, rpoSecs int) (contracts.DrillRunRecord, contracts.EvidenceBundleRecord) {
+func (s *DisasterRecoveryService) buildDrillAndEvidence(cmd contracts.RunDrillCommand, plan *contracts.DRPlanRecord, probes []contracts.DependencyProbeResult, rtoSecs, rpoSecs int) (contracts.DrillRunRecord, contracts.EvidenceBundleRecord) {
 	rawUUID := uuid.New().String()
-	now := time.Now().UTC()
+	now := s.now()
 	evID := fmt.Sprintf("evd_%s", rawUUID[:26])
 	logs := make([]string, 0, len(probes))
 	passed := rtoSecs <= plan.TargetRTOSeconds && rpoSecs <= plan.TargetRPOSeconds
@@ -565,7 +571,7 @@ func (s *DisasterRecoveryService) InitiateRestore(ctx context.Context, cmd contr
 		if err := s.clusterPort.ExecuteRestorePlan(spanCtx, cmd.TargetCluster, cmd.BackupID, cmd.Namespace); err != nil {
 			return errors.NewInternalError(fmt.Sprintf("backup restore execution failed: %v", err))
 		}
-		rec := buildRestoreRecord(cmd)
+		rec := buildRestoreRecord(cmd, s.now())
 		if err := s.storePort.SaveRestoreOp(spanCtx, rec); err != nil {
 			return err
 		}
@@ -575,9 +581,8 @@ func (s *DisasterRecoveryService) InitiateRestore(ctx context.Context, cmd contr
 	return restoreRec, err
 }
 
-func buildRestoreRecord(cmd contracts.InitiateRestoreCommand) contracts.DRRestoreOperationRecord {
+func buildRestoreRecord(cmd contracts.InitiateRestoreCommand, now time.Time) contracts.DRRestoreOperationRecord {
 	rawUUID := uuid.New().String()
-	now := time.Now().UTC()
 	return contracts.DRRestoreOperationRecord{
 		ID: rawUUID, PublicID: fmt.Sprintf("rst_%s", rawUUID[:26]), TenantID: cmd.TenantID,
 		PlanID: cmd.PlanID, BackupID: cmd.BackupID, TargetCluster: cmd.TargetCluster, Namespace: cmd.Namespace,
@@ -601,10 +606,10 @@ func (s *DisasterRecoveryService) ActivateBreakglass(ctx context.Context, cmd co
 			Requester:     cmd.Requester,
 			Approver:      cmd.Approver,
 			Role:          "DR_EMERGENCY_OPERATOR",
-			ExpiresAt:     time.Now().UTC().Add(time.Duration(cmd.DurationMins) * time.Minute),
+			ExpiresAt:     s.now().Add(time.Duration(cmd.DurationMins) * time.Minute),
 			Justification: cmd.Justification,
 			Active:        true,
-			CreatedAt:     time.Now().UTC(),
+			CreatedAt:     s.now(),
 		}
 
 		if err := s.storePort.SaveBreakglassGrant(spanCtx, rec); err != nil {
@@ -638,7 +643,7 @@ func (s *DisasterRecoveryService) GetPlanRPO(ctx context.Context, tenantID, plan
 			CurrentLagSecs:   lag,
 			TargetRPOSeconds: plan.TargetRPOSeconds,
 			WithinSLA:        lag <= plan.TargetRPOSeconds,
-			CheckedAt:        time.Now().UTC(),
+			CheckedAt:        s.now(),
 		}
 		return nil
 	})

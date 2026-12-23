@@ -107,7 +107,7 @@ func resolveCloudDR(cfg *config.AppConfig) adapters.CloudDRProvider {
 	return adapters.NewGoogleCloudDRAdapterWithConfig(adapters.GoogleCloudDRConfig{
 		ProjectID: cfg.GCP.ProjectID, SQLAdminBaseURL: cfg.GCP.CloudSQLAdminURL, DNSBaseURL: cfg.GCP.CloudDNSURL,
 		OAuthAccessToken: cfg.GCP.OAuthAccessToken, CloudDNSZone: cfg.GCP.CloudDNSZone, CloudDNSRecordName: cfg.GCP.CloudDNSRecordName,
-		StandbyLBIP: cfg.GCP.StandbyLBIP, PrimaryLBIP: cfg.GCP.PrimaryLBIP,
+		StandbyLBIP: cfg.GCP.StandbyLBIP, PrimaryLBIP: cfg.GCP.PrimaryLBIP, AllowedHosts: cfg.GCP.AllowedAPIBaseURLs,
 	})
 }
 

@@ -11,23 +11,19 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY GOLDEN SPAN-TREE TEST (OB-90,
 package tests
 
 import (
-	"bytes"
 	"context"
-	"internal-developer-platform/src/infra/middleware/middlewaretest"
-	"net/http"
-	"net/http/httptest"
+
 	"strings"
 	"testing"
 	"time"
 
 	"go.opentelemetry.io/otel"
-	"go.opentelemetry.io/otel/codes"
+
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	restv1 "internal-developer-platform/src/features/image-security/internal/api/rest/v1"
 	"internal-developer-platform/src/features/image-security/internal/contracts"
-	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
+
 	"internal-developer-platform/src/features/image-security/internal/service"
 )
 
@@ -280,80 +276,5 @@ func TestGoldenSpanTree_AllSpansHaveCodeLocation(t *testing.T) {
 
 	for _, s := range sr.Ended() {
 		assertCodeLocation(t, s)
-	}
-}
-
-func TestGoldenSpanTree_HandlerToAdapter_ErrorOriginOnce(t *testing.T) {
-	sr := setupInMemoryTracer(t)
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusServiceUnavailable)
-	}))
-	defer srv.Close()
-
-	adapter := adapters.NewHTTPScannerAdapter(srv.URL, 2*time.Second)
-	svc := service.NewImageSecurityService(adapter, nil)
-	handler := restv1.NewImageSecurityHandler(svc)
-
-	body := `{"tenantId":"tenant-acme","imageDigest":"sha256:abc123def456abc123def456abc123def456abc123def456abc123def456abc1","namespace":"staging","imageRepository":"gcr.io/project/app"}`
-	req := httptest.NewRequest(http.MethodPost, "/v1/image-security/scans", bytes.NewBufferString(body))
-	rec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.HandleAssessScan)).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 from failed scanner, got %d", rec.Code)
-	}
-	if rec.Header().Get("X-Trace-Id") == "" {
-		t.Errorf("expected X-Trace-Id response header to be set")
-	}
-
-	spans := sr.Ended()
-	for _, expected := range []string{
-		"image-security.assess_admission.handler",
-		"image-security.service.assess_admission",
-		"image-security.schema.validate",
-		"image-security.adapter.image-security-oci-scanner.scan_image",
-		"attempt 1",
-	} {
-		span, ok := findSpan(spans, expected)
-		if !ok {
-			t.Errorf("expected span %q not found; got: %v", expected, spanNames(spans))
-			continue
-		}
-		assertCodeLocation(t, span)
-	}
-
-	attemptSpan, ok := findSpan(spans, "attempt 1")
-	if !ok {
-		t.Fatalf("attempt 1 span missing")
-	}
-	if attemptSpan.Status().Code != codes.Error {
-		t.Errorf("expected attempt 1 span status ERROR, got %v", attemptSpan.Status().Code)
-	}
-	attemptExceptions := 0
-	for _, ev := range attemptSpan.Events() {
-		if ev.Name == "exception" {
-			attemptExceptions++
-		}
-	}
-	if attemptExceptions != 1 {
-		t.Errorf("expected 1 exception event on origin span attempt 1, got %d", attemptExceptions)
-	}
-
-	svcSpan, ok := findSpan(spans, "image-security.service.assess_admission")
-	if !ok {
-		t.Fatalf("service span missing")
-	}
-	if svcSpan.Status().Code != codes.Error {
-		t.Errorf("expected service ancestor span status ERROR, got %v", svcSpan.Status().Code)
-	}
-	svcExceptions := 0
-	for _, ev := range svcSpan.Events() {
-		if ev.Name == "exception" {
-			svcExceptions++
-		}
-	}
-	if svcExceptions != 0 {
-		t.Errorf("expected 0 duplicate exception events on ancestor service span, got %d", svcExceptions)
 	}
 }

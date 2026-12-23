@@ -40,3 +40,20 @@ func TestWriteIdempotencyError_PopulatesMetaAndEchoHeaders(t *testing.T) {
 		t.Fatalf("headers not echoed: %v", rec.Header())
 	}
 }
+
+func TestComputeRequestFingerprint_DiffersAcrossPaths(t *testing.T) {
+	m := &IdempotencyMiddleware{fpKey: []byte("test-fingerprint-key")}
+	r1 := httptest.NewRequest(http.MethodPatch, "/api/v1/environments/env-1", strings.NewReader(`{"replicas":2}`))
+	r2 := httptest.NewRequest(http.MethodPatch, "/api/v1/environments/env-2", strings.NewReader(`{"replicas":2}`))
+	fp1, err := m.computeRequestFingerprint(r1, "/api/v1/environments/{id}")
+	if err != nil {
+		t.Fatalf("fp1 error: %v", err)
+	}
+	fp2, err := m.computeRequestFingerprint(r2, "/api/v1/environments/{id}")
+	if err != nil {
+		t.Fatalf("fp2 error: %v", err)
+	}
+	if fp1 == fp2 {
+		t.Fatalf("expected distinct fingerprints for distinct resource paths, got %s", fp1)
+	}
+}

@@ -31,6 +31,15 @@ func IsActiveLocalClusterID(clusterID string) bool {
 	return clusterID == contracts.ClusterIDDefault || clusterID == contracts.ClusterIDLocal
 }
 
+// ValidatePodPhase accepts the Kubernetes pod phases; empty means no filter.
+func ValidatePodPhase(phase string) error {
+	switch strings.ToLower(phase) {
+	case "", "pending", "running", "succeeded", "failed", "unknown":
+		return nil
+	}
+	return sharedErrors.NewValidationError("phase must be Pending, Running, Succeeded, Failed or Unknown")
+}
+
 func ValidateDNSResourceName(field, name string) error {
 	if !validDNSLabel(name) {
 		return sharedErrors.NewValidationError(field + " must be a valid DNS label of at most 63 characters")

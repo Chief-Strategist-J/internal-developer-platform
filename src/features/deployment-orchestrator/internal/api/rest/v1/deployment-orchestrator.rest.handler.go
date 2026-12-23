@@ -39,10 +39,10 @@ func setSpanHeader(w http.ResponseWriter, ctx context.Context) {
 func writeDomainError(w http.ResponseWriter, r *http.Request, err error) {
 	setSpanHeader(w, r.Context())
 	if _, ok := errors.AsApplicationError(err); ok {
-		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	status := http.StatusBadRequest
+	status := http.StatusInternalServerError
 	switch {
 	case errors.IsNotFoundError(err):
 		status = http.StatusNotFound

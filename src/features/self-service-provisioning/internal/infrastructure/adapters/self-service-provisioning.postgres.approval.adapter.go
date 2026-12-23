@@ -44,22 +44,34 @@ func (a *PostgresProvisioningApprovalAdapter) RecordApproval(ctx context.Context
 		if strings.TrimSpace(approval.RequesterID) == "" || strings.TrimSpace(approval.ApproverID) == "" || strings.EqualFold(strings.TrimSpace(approval.RequesterID), strings.TrimSpace(approval.ApproverID)) {
 			return errors.NewForbiddenError("self-approval is forbidden: approver must differ from requester")
 		}
-		publicID := approval.PublicID
-		if publicID == "" {
-			sum := sha256.Sum256([]byte(approval.ID + ":" + approval.TenantID + ":" + approval.PlanHash))
-			publicID = "sspa_" + hex.EncodeToString(sum[:13])
-		}
-		budget := approval.BudgetUnits
-		if budget <= 0 {
-			budget = 1
-		}
-		status := approval.Status
-		if status == "" {
-			status = "APPROVED"
-		}
-		_, err := a.db.ExecContext(ctx, queries.InsertProvisioningApprovalSQL, approval.ID, publicID, approval.TenantID, approval.RequesterID, approval.ApproverID, approval.PlanHash, approval.TemplateSHA, approval.PolicySHA, budget, status, approval.ExpiresAt)
-		return err
+		return a.insertApproval(ctx, normalizeApproval(approval))
 	}, attribute.String("db.system", "postgresql"), attribute.String("approval.id", approval.ID))
+}
+
+func normalizeApproval(a contracts.ApprovalRecord) contracts.ApprovalRecord {
+	if a.PublicID == "" {
+		sum := sha256.Sum256([]byte(a.ID + ":" + a.TenantID + ":" + a.PlanHash))
+		a.PublicID = "sspa_" + hex.EncodeToString(sum[:13])
+	}
+	if a.BudgetUnits <= 0 {
+		a.BudgetUnits = 1
+	}
+	if a.Status == "" {
+		a.Status = "APPROVED"
+	}
+	return a
+}
+
+func (a *PostgresProvisioningApprovalAdapter) insertApproval(ctx context.Context, approval contracts.ApprovalRecord) error {
+	tx, err := beginSSPFeatureTx(ctx, a.db, approval.TenantID)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, queries.InsertProvisioningApprovalSQL, approval.ID, approval.PublicID, approval.TenantID, approval.RequesterID, approval.ApproverID, approval.PlanHash, approval.TemplateSHA, approval.PolicySHA, approval.BudgetUnits, approval.Status, approval.ExpiresAt); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 func (a *PostgresProvisioningApprovalAdapter) VerifyAndConsumeApproval(ctx context.Context, approvalID string, expectedPlan contracts.PinnedPlan, maxPeriodBudget int) error {
@@ -72,7 +84,7 @@ func (a *PostgresProvisioningApprovalAdapter) VerifyAndConsumeApproval(ctx conte
 }
 
 func (a *PostgresProvisioningApprovalAdapter) consumeApprovalTx(ctx context.Context, approvalID string, expectedPlan contracts.PinnedPlan, maxPeriodBudget int) error {
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := beginSSPFeatureTx(ctx, a.db, "")
 	if err != nil {
 		return fmt.Errorf("failed to begin approval transaction: %w", err)
 	}
@@ -88,7 +100,7 @@ func (a *PostgresProvisioningApprovalAdapter) consumeApprovalTx(ctx context.Cont
 	if err := rules.ValidateApprovalAndPin(rec, expectedPlan, periodUsed, maxPeriodBudget, time.Now()); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, queries.ConsumeProvisioningApprovalSQL, approvalID); err != nil {
+	if _, err := tx.ExecContext(ctx, queries.ConsumeProvisioningApprovalSQL, approvalID, rec.TenantID); err != nil {
 		return err
 	}
 	return tx.Commit()

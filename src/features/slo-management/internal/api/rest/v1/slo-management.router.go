@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT REST ROUTER (V.3 role 01, G-0
  1. Role:
     - Registers /api/v1/slo-management/* REST endpoints on http.ServeMux.
     - Binds RBACMiddleware (authz.ResourceInfrastructure) per HTTP method (ActionRead / ActionWrite / ActionUpdate)
-      and IdempotencyMiddleware (WrapRequired) on all mutating POST endpoints.
+    and IdempotencyMiddleware (WrapRequired) on all mutating POST endpoints.
  2. Invariants:
     - Zero inline comments below package; <= 30 non-blank lines and <= 5 params per function.
 */

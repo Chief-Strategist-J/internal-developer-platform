@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: FAIL-CLOSED INTEGRATION ADAPTERS (G-11, I-19
 
  1. Role:
     - Implements fail-closed PrometheusQueryPort and IncidentNotifierPort when external
-      endpoints or resilience limits are unconfigured in ModuleDeps.
+    endpoints or resilience limits are unconfigured in ModuleDeps.
  2. Invariants:
     - Never returns synthetic success or 0% error rate; returns kernel.PortErrorUnavailable.
     - Zero comments below package declaration; <= 30 non-blank lines and <= 5 params per function.

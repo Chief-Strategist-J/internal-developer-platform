@@ -5,14 +5,15 @@ const (
 INSERT INTO policy_as_code.policies (
     id, public_id, tenant_id, source, external_id, correlation_id,
     name, description, enforcement_point, severity, lifecycle_state,
-    rule_expression, exceptable, detection_pair, version, created_at, updated_at
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+    rule_expression, exceptable, detection_pair, version, created_at, updated_at,
+    applies_to_providers, applies_to_tiers, rule
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20)
 `
 
 	FLOW_SELECT_POLICY_BY_ID = `
 SELECT id, public_id, tenant_id, source, external_id, correlation_id,
        name, description, enforcement_point, severity, lifecycle_state,
-       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at, applies_to_providers, applies_to_tiers, rule
 FROM policy_as_code.policies
 WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 `
@@ -20,7 +21,7 @@ WHERE tenant_id = $1 AND id = $2 AND deleted_at IS NULL
 	FLOW_SELECT_POLICY_BY_PUBLIC_ID = `
 SELECT id, public_id, tenant_id, source, external_id, correlation_id,
        name, description, enforcement_point, severity, lifecycle_state,
-       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at, applies_to_providers, applies_to_tiers, rule
 FROM policy_as_code.policies
 WHERE tenant_id = $1 AND public_id = $2 AND deleted_at IS NULL
 `
@@ -28,7 +29,8 @@ WHERE tenant_id = $1 AND public_id = $2 AND deleted_at IS NULL
 	FLOW_UPDATE_POLICY = `
 UPDATE policy_as_code.policies
 SET name = $1, description = $2, rule_expression = $3, exceptable = $4,
-    detection_pair = $5, version = version + 1, updated_at = $6
+    detection_pair = $5, version = version + 1, updated_at = $6, severity = $10,
+    applies_to_providers = $11, applies_to_tiers = $12, rule = $13
 WHERE tenant_id = $7 AND id = $8 AND version = $9 AND deleted_at IS NULL
 `
 
@@ -47,7 +49,7 @@ WHERE tenant_id = $2 AND id = $3 AND version = $4 AND deleted_at IS NULL
 	FLOW_LIST_POLICIES_KEYSET = `
 SELECT id, public_id, tenant_id, source, external_id, correlation_id,
        name, description, enforcement_point, severity, lifecycle_state,
-       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at, applies_to_providers, applies_to_tiers, rule
 FROM policy_as_code.policies
 WHERE tenant_id = $1 AND id > COALESCE(NULLIF($2::text, '')::uuid, '00000000-0000-0000-0000-000000000000'::uuid) AND deleted_at IS NULL
 ORDER BY id ASC
@@ -57,7 +59,7 @@ LIMIT $3
 	FLOW_LIST_POLICIES = `
 SELECT id, public_id, tenant_id, source, external_id, correlation_id,
        name, description, enforcement_point, severity, lifecycle_state,
-       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at, applies_to_providers, applies_to_tiers, rule
 FROM policy_as_code.policies
 WHERE tenant_id = $1 AND deleted_at IS NULL
 ORDER BY id ASC
@@ -66,7 +68,7 @@ ORDER BY id ASC
 	FLOW_LIST_ACTIVE_CEL_POLICIES = `
 SELECT id, public_id, tenant_id, source, external_id, correlation_id,
        name, description, enforcement_point, severity, lifecycle_state,
-       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at, applies_to_providers, applies_to_tiers, rule
 FROM policy_as_code.policies
 WHERE tenant_id = $1 AND enforcement_point = 'CEL' AND lifecycle_state IN ('AUDIT', 'WARN', 'DENY') AND deleted_at IS NULL
 ORDER BY id ASC
@@ -146,5 +148,29 @@ WHERE tenant_id = $1 AND policy_id = $2 AND status = 'ACTIVE'
 UPDATE policy_as_code.policy_violations
 SET status = 'RESOLVED', version = version + 1, updated_at = $1
 WHERE tenant_id = $2 AND id = $3 AND version = $4
+`
+
+	FLOW_LIST_ACTIVE_TFP_POLICIES = `
+SELECT id, public_id, tenant_id, source, external_id, correlation_id,
+       name, description, enforcement_point, severity, lifecycle_state,
+       rule_expression, exceptable, detection_pair, version, created_at, updated_at, deleted_at, applies_to_providers, applies_to_tiers, rule
+FROM policy_as_code.policies
+WHERE tenant_id = $1
+  AND enforcement_point = 'TFP'
+  AND lifecycle_state IN ('DENY', 'WARN', 'AUDIT')
+  AND deleted_at IS NULL
+ORDER BY severity ASC, id ASC
+`
+
+	FLOW_INSERT_TFP_CHECK = `
+INSERT INTO policy_as_code.terraform_plan_checks (
+    tenant_id, id, plan_id, status, results_json, evaluated_at
+) VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+`
+
+	FLOW_INSERT_TFP_OUTBOX = `
+INSERT INTO policy_as_code.outbox (
+    id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at
+) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, '{}'::jsonb, $6)
 `
 )

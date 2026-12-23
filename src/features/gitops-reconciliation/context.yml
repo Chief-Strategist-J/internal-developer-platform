@@ -40,13 +40,15 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: argocd
     adapters: [http]
   - name: secret-mechanism
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: outbox
-    adapters: [postgres, memory]
+    adapters: [postgres]
+  - name: webhook-inbox
+    adapters: [postgres]
   - name: task-lease
     adapters: [bridge]
 
@@ -54,7 +56,11 @@ lifecycles:
   - name: outbox-relay
     roles: [worker]
     schedule: "*/1 * * * *"
-    lease: false
+    lease: true
+  - name: webhook-inbox
+    roles: [worker]
+    schedule: "*/1 * * * *"
+    lease: true
 
 ingress:
   rest: contracts/openapi/gitops-reconciliation/v1/openapi.yaml
@@ -184,3 +190,80 @@ entities:
     invariants:
       - text: "Outbox events append atomically with reconciliation transitions and never delete prior published records (GR-03)"
         enforced_by: gitops_outbox_events_pkey
+  - entity: webhook_inbox
+    owner_feature: gitops-reconciliation
+    criticality: critical
+    nature: ledger
+    schema: gitops_reconciliation
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: webhook_inbox
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gitops_webhook_inbox_pk, gitops_webhook_inbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gitops_webhook_inbox_pk, gitops_webhook_inbox_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: delivery_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [gitops_webhook_inbox_delivery_ck]
+        mutability: mutable
+        data_class: internal
+      - name: body
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: received_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: processed_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: attempts
+        type: integer
+        null: no
+        default: 0
+        normalize: none
+        constraints: [gitops_webhook_inbox_attempts_ck]
+        mutability: mutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [gitops_webhook_inbox_expiry_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Durable webhook inbox deduplicates deliveries per tenant inside BeginFeatureTx before async processing (I-50, I-52)"
+        enforced_by: gitops_webhook_inbox_pk

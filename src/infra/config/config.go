@@ -3,6 +3,8 @@ package config
 import (
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -28,6 +30,8 @@ type DatabaseConfig struct {
 	MaxOpenConns           int    `yaml:"max_open_conns"`
 	MaxIdleConns           int    `yaml:"max_idle_conns"`
 	ConnMaxLifetimeMinutes int    `yaml:"conn_max_lifetime_minutes"`
+	LockTimeout            string `yaml:"lock_timeout"`
+	StatementTimeout       string `yaml:"statement_timeout"`
 }
 
 type RedisConfig struct {
@@ -44,7 +48,6 @@ type AuthConfig struct {
 }
 
 const (
-	repoJWTSecret             = "platform-secure-jwt-signing-key-production"
 	defaultMaxTokenTTLSeconds = 28800
 )
 
@@ -322,6 +325,7 @@ type IdentityConfig struct {
 	BreakglassHolders     []string `yaml:"breakglass_holders"`
 	DelegationMaxHops     int      `yaml:"delegation_max_hops"`
 	IdentityProjectID     string   `yaml:"identity_project_id"`
+	AllowDeployWithoutID  bool     `yaml:"allow_deploy_without_identity"`
 	DirectoryBaseURL      string   `yaml:"directory_base_url"`
 	WIFBaseURL            string   `yaml:"wif_base_url"`
 	GitHostBaseURL        string   `yaml:"git_host_base_url"`
@@ -330,82 +334,95 @@ type IdentityConfig struct {
 }
 
 type ImageSecurityConfig struct {
-	ScannerMode             string   `yaml:"scanner_mode"`
-	SelfHostedScannerURL    string   `yaml:"self_hosted_scanner_url"`
-	GCPProjectID            string   `yaml:"gcp_project_id"`
-	GCPContainerAnalysisURL string   `yaml:"gcp_container_analysis_url"`
-	GCPBearerToken          string   `yaml:"gcp_bearer_token"`
-	ScannerBaseURL          string   `yaml:"scanner_base_url"`
-	VerifierBaseURL         string   `yaml:"verifier_base_url"`
-	ScannerTimeoutSeconds   int      `yaml:"scanner_timeout_seconds"`
-	TrustedBuilders         []string `yaml:"trusted_builders"`
-	BaseImageRepoAllowlist  []string `yaml:"base_image_repo_allowlist"`
-	ScanMaxAgeHours         int      `yaml:"scan_max_age_hours"`
-	ExceptionMaxTTLDays     int      `yaml:"exception_max_ttl_days"`
-	UnknownTriageSLAHours   int      `yaml:"unknown_triage_sla_hours"`
-	HighFixSLADays          int      `yaml:"high_fix_sla_days"`
-	USCVVulnCheckEnabled    bool     `yaml:"us_cv_vuln_check_enabled"`
-	BreakglassGroup         string   `yaml:"breakglass_group"`
+	ScannerMode             string                      `yaml:"scanner_mode"`
+	SelfHostedScannerURL    string                      `yaml:"self_hosted_scanner_url"`
+	TrivyBinary             string                      `yaml:"trivy_binary"`
+	Enforcement             string                      `yaml:"enforcement"`
+	GCPProjectID            string                      `yaml:"gcp_project_id"`
+	GCPContainerAnalysisURL string                      `yaml:"gcp_container_analysis_url"`
+	GCPBearerToken          string                      `yaml:"gcp_bearer_token"`
+	ScannerBaseURL          string                      `yaml:"scanner_base_url"`
+	VerifierBaseURL         string                      `yaml:"verifier_base_url"`
+	ScannerTimeoutSeconds   int                         `yaml:"scanner_timeout_seconds"`
+	TrustedBuilders         []string                    `yaml:"trusted_builders"`
+	BaseImageRepoAllowlist  []string                    `yaml:"base_image_repo_allowlist"`
+	ScanMaxAgeHours         int                         `yaml:"scan_max_age_hours"`
+	ExceptionMaxTTLDays     int                         `yaml:"exception_max_ttl_days"`
+	UnknownTriageSLAHours   int                         `yaml:"unknown_triage_sla_hours"`
+	HighFixSLADays          int                         `yaml:"high_fix_sla_days"`
+	USCVVulnCheckEnabled    bool                        `yaml:"us_cv_vuln_check_enabled"`
+	BreakglassGroup         string                      `yaml:"breakglass_group"`
+	Registry                ImageSecurityRegistryConfig `yaml:"registry"`
 }
 
 type EnvironmentManagementConfig struct {
-	JITMaxSeconds           int                             `yaml:"jit_max_seconds"`
-	PromoSoakSeconds        int                             `yaml:"promo_soak_seconds"`
-	EmergencyReviewSeconds  int                             `yaml:"emergency_review_seconds"`
-	ReaperIntervalSeconds   int                             `yaml:"reaper_interval_seconds"`
-	DriftIntervalSeconds    int                             `yaml:"drift_interval_seconds"`
-	FlowWarnSeconds         int                             `yaml:"flow_warn_seconds"`
-	PerimeterSoakSeconds    int                             `yaml:"perimeter_soak_seconds"`
-	RestMaxAttempts         int                             `yaml:"rest_max_attempts"`
-	TokenLifetimeSeconds    int                             `yaml:"token_lifetime_seconds"`
-	EnvReadyStaticSeconds   int                             `yaml:"env_ready_static_seconds"`
-	EnvReadyPreviewSeconds  int                             `yaml:"env_ready_preview_seconds"`
-	AdoptSLASeconds         int                             `yaml:"adopt_sla_seconds"`
-	EnvStuckSeconds         int                             `yaml:"env_stuck_seconds"`
-	TenantDefaultQuota      int                             `yaml:"tenant_default_quota"`
-	ClientTimeoutSeconds    int                             `yaml:"client_timeout_seconds"`
-	ResourceManagerBaseURL  string                          `yaml:"resource_manager_base_url"`
-	ServiceUsageBaseURL     string                          `yaml:"service_usage_base_url"`
-	CloudBillingBaseURL     string                          `yaml:"cloud_billing_base_url"`
-	IAMCredentialsBaseURL   string                          `yaml:"iam_credentials_base_url"`
-	STSBaseURL              string                          `yaml:"sts_base_url"`
-	OrgPolicyBaseURL        string                          `yaml:"org_policy_base_url"`
-	AccessContextBaseURL    string                          `yaml:"access_context_base_url"`
-	PAMBaseURL              string                          `yaml:"pam_base_url"`
-	GitHostBaseURL          string                          `yaml:"git_host_base_url"`
-	CIRunnerBaseURL         string                          `yaml:"ci_runner_base_url"`
-	ControlPlaneFailMode    string                          `yaml:"control_plane_fail_mode"`
-	GitProvider             string                          `yaml:"git_provider"`
-	GitHubOwner             string                          `yaml:"github_owner"`
-	GitHubRepo              string                          `yaml:"github_repo"`
-	GitHubBaseBranch        string                          `yaml:"github_base_branch"`
-	GitHubAppID             string                          `yaml:"github_app_id"`
-	GitHubAppInstallationID string                          `yaml:"github_app_installation_id"`
-	GitHubAppPrivateKeyPEM  string                          `yaml:"github_app_private_key_pem"`
-	GitLabProjectID         string                          `yaml:"gitlab_project_id"`
-	CloudBuildProjectID     string                          `yaml:"cloud_build_project_id"`
-	AssetInventoryBaseURL   string                          `yaml:"asset_inventory_base_url"`
-	IAMDenyBaseURL          string                          `yaml:"iam_deny_base_url"`
-	ComputeBaseURL          string                          `yaml:"compute_base_url"`
-	LoggingBaseURL          string                          `yaml:"logging_base_url"`
-	IAMBaseURL              string                          `yaml:"iam_base_url"`
-	MetadataServerBaseURL   string                          `yaml:"metadata_server_base_url"`
-	GCSBaseURL              string                          `yaml:"gcs_base_url"`
-	KMSBaseURL              string                          `yaml:"kms_base_url"`
-	GKEBaseURL              string                          `yaml:"gke_base_url"`
-	CloudDNSBaseURL         string                          `yaml:"cloud_dns_base_url"`
-	IAPBaseURL              string                          `yaml:"iap_base_url"`
-	WIFAudience             string                          `yaml:"wif_audience"`
-	RuntimeOIDCToken        string                          `yaml:"runtime_oidc_token"`
-	GitHostToken            string                          `yaml:"git_host_token"`
-	TFStateBucket           string                          `yaml:"tf_state_bucket"`
-	TFStateKMSKey           string                          `yaml:"tf_state_kms_key"`
-	CloudDNSZone            string                          `yaml:"cloud_dns_zone"`
-	CloudDNSProjectID       string                          `yaml:"cloud_dns_project_id"`
-	IAPBackendService       string                          `yaml:"iap_backend_service"`
-	ServiceAccounts         map[string]string               `yaml:"service_accounts"`
-	BootstrapProfiles       map[string][]BootstrapSAProfile `yaml:"bootstrap_profiles"`
-	BearerToken             string                          `yaml:"bearer_token"`
+	JITMaxSeconds            int                             `yaml:"jit_max_seconds"`
+	PromoSoakSeconds         int                             `yaml:"promo_soak_seconds"`
+	EmergencyReviewSeconds   int                             `yaml:"emergency_review_seconds"`
+	ReaperIntervalSeconds    int                             `yaml:"reaper_interval_seconds"`
+	DriftIntervalSeconds     int                             `yaml:"drift_interval_seconds"`
+	FlowWarnSeconds          int                             `yaml:"flow_warn_seconds"`
+	PerimeterSoakSeconds     int                             `yaml:"perimeter_soak_seconds"`
+	RestMaxAttempts          int                             `yaml:"rest_max_attempts"`
+	TokenLifetimeSeconds     int                             `yaml:"token_lifetime_seconds"`
+	EnvReadyStaticSeconds    int                             `yaml:"env_ready_static_seconds"`
+	EnvReadyPreviewSeconds   int                             `yaml:"env_ready_preview_seconds"`
+	AdoptSLASeconds          int                             `yaml:"adopt_sla_seconds"`
+	EnvStuckSeconds          int                             `yaml:"env_stuck_seconds"`
+	TenantDefaultQuota       int                             `yaml:"tenant_default_quota"`
+	ClientTimeoutSeconds     int                             `yaml:"client_timeout_seconds"`
+	ResourceManagerBaseURL   string                          `yaml:"resource_manager_base_url"`
+	ServiceUsageBaseURL      string                          `yaml:"service_usage_base_url"`
+	CloudBillingBaseURL      string                          `yaml:"cloud_billing_base_url"`
+	IAMCredentialsBaseURL    string                          `yaml:"iam_credentials_base_url"`
+	STSBaseURL               string                          `yaml:"sts_base_url"`
+	OrgPolicyBaseURL         string                          `yaml:"org_policy_base_url"`
+	AccessContextBaseURL     string                          `yaml:"access_context_base_url"`
+	PAMBaseURL               string                          `yaml:"pam_base_url"`
+	GitHostBaseURL           string                          `yaml:"git_host_base_url"`
+	CIRunnerBaseURL          string                          `yaml:"ci_runner_base_url"`
+	ControlPlaneFailMode     string                          `yaml:"control_plane_fail_mode"`
+	GitProvider              string                          `yaml:"git_provider"`
+	GitHubOwner              string                          `yaml:"github_owner"`
+	GitHubRepo               string                          `yaml:"github_repo"`
+	GitHubBaseBranch         string                          `yaml:"github_base_branch"`
+	GitHubAppID              string                          `yaml:"github_app_id"`
+	GitHubAppInstallationID  string                          `yaml:"github_app_installation_id"`
+	GitHubAppPrivateKeyPEM   string                          `yaml:"github_app_private_key_pem"`
+	GitLabProjectID          string                          `yaml:"gitlab_project_id"`
+	CloudBuildProjectID      string                          `yaml:"cloud_build_project_id"`
+	AssetInventoryBaseURL    string                          `yaml:"asset_inventory_base_url"`
+	IAMDenyBaseURL           string                          `yaml:"iam_deny_base_url"`
+	ComputeBaseURL           string                          `yaml:"compute_base_url"`
+	LoggingBaseURL           string                          `yaml:"logging_base_url"`
+	IAMBaseURL               string                          `yaml:"iam_base_url"`
+	MetadataServerBaseURL    string                          `yaml:"metadata_server_base_url"`
+	GCSBaseURL               string                          `yaml:"gcs_base_url"`
+	KMSBaseURL               string                          `yaml:"kms_base_url"`
+	GKEBaseURL               string                          `yaml:"gke_base_url"`
+	CloudDNSBaseURL          string                          `yaml:"cloud_dns_base_url"`
+	IAPBaseURL               string                          `yaml:"iap_base_url"`
+	WIFAudience              string                          `yaml:"wif_audience"`
+	RuntimeOIDCToken         string                          `yaml:"runtime_oidc_token"`
+	GitHostToken             string                          `yaml:"git_host_token"`
+	TFStateBucket            string                          `yaml:"tf_state_bucket"`
+	TFStateKMSKey            string                          `yaml:"tf_state_kms_key"`
+	CloudDNSZone             string                          `yaml:"cloud_dns_zone"`
+	CloudDNSProjectID        string                          `yaml:"cloud_dns_project_id"`
+	IAPBackendService        string                          `yaml:"iap_backend_service"`
+	ServiceAccounts          map[string]string               `yaml:"service_accounts"`
+	BootstrapProfiles        map[string][]BootstrapSAProfile `yaml:"bootstrap_profiles"`
+	BearerToken              string                          `yaml:"bearer_token"`
+	MaxAppVariables          int                             `yaml:"max_app_variables"`
+	MaxVariableValueBytes    int                             `yaml:"max_variable_value_bytes"`
+	ReservedVarKeyPrefix     string                          `yaml:"reserved_variable_key_prefix"`
+	MaxFeatureFlags          int                             `yaml:"max_feature_flags"`
+	MaxRotateKeys            int                             `yaml:"max_rotate_keys"`
+	SecretGenerateMinLen     int                             `yaml:"secret_generate_min_length"`
+	SecretGenerateMaxLen     int                             `yaml:"secret_generate_max_length"`
+	SecretGenerateDefLen     int                             `yaml:"secret_generate_default_length"`
+	AppSecretPathPrefix      string                          `yaml:"app_secret_path_prefix"`
+	AsyncOperationPathPrefix string                          `yaml:"async_operation_path_prefix"`
 }
 
 type BootstrapSAProfile struct {
@@ -416,14 +433,40 @@ type BootstrapSAProfile struct {
 }
 
 type FeatureFlags struct {
-	EnableStatefulRollback       bool `yaml:"enable_stateful_rollback"`
-	EnableStrictWaveGating       bool `yaml:"enable_strict_wave_gating"`
-	EnableCanaryRollouts         bool `yaml:"enable_canary_rollouts"`
-	EnableMeshRouting            bool `yaml:"enable_mesh_routing"`
-	EnableDRFencingBridge        bool `yaml:"enable_dr_fencing_bridge"`
-	EnablePrometheusAnalysisGate bool `yaml:"enable_prometheus_analysis_gate"`
-	MaxSyncRetryAttempts         int  `yaml:"max_sync_retry_attempts"`
-	SyncSoakWindowSeconds        int  `yaml:"sync_soak_window_seconds"`
+	EnableStatefulRollback       bool            `yaml:"enable_stateful_rollback"`
+	EnableStrictWaveGating       bool            `yaml:"enable_strict_wave_gating"`
+	EnableCanaryRollouts         bool            `yaml:"enable_canary_rollouts"`
+	EnableMeshRouting            bool            `yaml:"enable_mesh_routing"`
+	EnableDRFencingBridge        bool            `yaml:"enable_dr_fencing_bridge"`
+	EnablePrometheusAnalysisGate bool            `yaml:"enable_prometheus_analysis_gate"`
+	MaxSyncRetryAttempts         int             `yaml:"max_sync_retry_attempts"`
+	SyncSoakWindowSeconds        int             `yaml:"sync_soak_window_seconds"`
+	Integrations                 map[string]bool `yaml:"integrations"`
+}
+
+func (f FeatureFlags) DisabledIntegrationsMap() map[string]bool {
+	disabled := map[string]bool{
+		"enable_stateful_rollback":        !f.EnableStatefulRollback,
+		"enable_strict_wave_gating":       !f.EnableStrictWaveGating,
+		"enable_canary_rollouts":          !f.EnableCanaryRollouts,
+		"enable_mesh_routing":             !f.EnableMeshRouting,
+		"enable_dr_fencing_bridge":        !f.EnableDRFencingBridge,
+		"enable_prometheus_analysis_gate": !f.EnablePrometheusAnalysisGate,
+	}
+	for k, enabled := range f.Integrations {
+		disabled[strings.TrimSpace(k)] = !enabled
+	}
+	out := make(map[string]bool)
+	for k, isDisabled := range disabled {
+		if isDisabled && k != "" {
+			out[k] = true
+		}
+	}
+	return out
+}
+
+func (f FeatureFlags) IsIntegrationEnabled(keyOrID string) bool {
+	return !f.DisabledIntegrationsMap()[strings.TrimSpace(keyOrID)]
 }
 
 type RouteMap struct {
@@ -509,6 +552,13 @@ type APIDeprecationConfig struct {
 	ZeroUsagePeriodDays  int `yaml:"zero_usage_period_days"`
 }
 
+type APIDeadlinesConfig struct {
+	DefaultSeconds int `yaml:"default_seconds"`
+	ReadSeconds    int `yaml:"read_seconds"`
+	WriteSeconds   int `yaml:"write_seconds"`
+	WebhookSeconds int `yaml:"webhook_seconds"`
+}
+
 type APIConfig struct {
 	ProblemBaseURI string               `yaml:"problem_base_uri"`
 	Idempotency    APIIdempotencyConfig `yaml:"idempotency"`
@@ -523,6 +573,7 @@ type APIConfig struct {
 	TX             APITXConfig          `yaml:"tx"`
 	Plan           APIPlanConfig        `yaml:"plan"`
 	Deprecation    APIDeprecationConfig `yaml:"deprecation"`
+	Deadlines      APIDeadlinesConfig   `yaml:"deadlines"`
 }
 
 type TemporalConfig struct {
@@ -675,10 +726,48 @@ type IncidentManagementConfig struct {
 	PagerTargets  string `yaml:"pager_targets"`
 }
 
+type ServiceTemplatesConfig struct {
+	SCMURL                      string   `yaml:"scm_url"`
+	SCMToken                    string   `yaml:"scm_token"`
+	SCMBotAuthor                string   `yaml:"scm_bot_author"`
+	SCMBotEmail                 string   `yaml:"scm_bot_email"`
+	SCMSigningSecret            string   `yaml:"scm_signing_secret"`
+	CIURL                       string   `yaml:"ci_url"`
+	CIToken                     string   `yaml:"ci_token"`
+	WorkloadAPIURL              string   `yaml:"workload_api_url"`
+	WorkloadAPIToken            string   `yaml:"workload_api_token"`
+	AllowedHosts                []string `yaml:"allowed_hosts"`
+	RequestTimeoutSeconds       int      `yaml:"request_timeout_seconds"`
+	RoutineUpgradeSLADays       int      `yaml:"routine_upgrade_sla_days"`
+	SecurityUpgradeSLADays      int      `yaml:"security_upgrade_sla_days"`
+	MaxServiceNameLength        int      `yaml:"max_service_name_length"`
+	MaxParametersCount          int      `yaml:"max_parameters_count"`
+	MaxRenderedFiles            int      `yaml:"max_rendered_files"`
+	MaxRenderedTotalBytes       int      `yaml:"max_rendered_total_bytes"`
+	MaxConflictStreakForOffPath int      `yaml:"max_conflict_streak_for_off_path"`
+	DefaultGeneratorVersion     string   `yaml:"default_generator_version"`
+	RequiredPolicySHA           string   `yaml:"required_policy_sha"`
+	AllowedSigningKeyIDs        []string `yaml:"allowed_signing_key_ids"`
+	AllowedUnsafeFeatures       []string `yaml:"allowed_unsafe_features"`
+	AllowedRuntimes             []string `yaml:"allowed_runtimes"`
+	DefaultPageLimit            int      `yaml:"default_page_limit"`
+	MaxPageLimit                int      `yaml:"max_page_limit"`
+	DefaultTier                 string   `yaml:"default_tier"`
+	DefaultReplicas             int      `yaml:"default_replicas"`
+	DefaultCPURequest           string   `yaml:"default_cpu_request"`
+	DefaultCPULimit             string   `yaml:"default_cpu_limit"`
+	DefaultMemoryRequest        string   `yaml:"default_memory_request"`
+	DefaultMemoryLimit          string   `yaml:"default_memory_limit"`
+}
+
 type CentralizedObservabilityConfig struct {
 	Enabled                *bool  `yaml:"enable_centralized_observability"`
 	LokiURL                string `yaml:"loki_url"`
 	TempoURL               string `yaml:"tempo_url"`
+	PrometheusURL          string `yaml:"prometheus_url"`
+	DefaultStepSeconds     int    `yaml:"default_step_seconds"`
+	MaxStepSeconds         int    `yaml:"max_step_seconds"`
+	DefaultAppLogLimit     int    `yaml:"default_app_log_limit"`
 	RequestTimeoutSeconds  int    `yaml:"request_timeout_seconds"`
 	MaxResponseBytes       int    `yaml:"max_response_bytes"`
 	DefaultLookbackSeconds int    `yaml:"default_lookback_seconds"`
@@ -733,8 +822,13 @@ type AppConfig struct {
 	SecretsManagement        SecretsManagementConfig        `yaml:"secrets_management"`
 	IncidentManagement       IncidentManagementConfig       `yaml:"incident_management"`
 	CentralizedObservability CentralizedObservabilityConfig `yaml:"centralized_observability"`
+	ServiceTemplates         ServiceTemplatesConfig         `yaml:"service_templates"`
 	SourceControl            SourceControlIntegrationConfig `yaml:"source_control_integration"`
 	Build                    BuildConfig                    `yaml:"build"`
+	DeploymentOrchestrator   DeploymentOrchestratorConfig   `yaml:"deployment_orchestrator"`
+	ServiceCatalog           ServiceCatalogConfig           `yaml:"service_catalog"`
+	SelfService              SelfServiceConfig              `yaml:"self_service"`
+	AWS                      AWSConfig                      `yaml:"aws"`
 }
 
 type BuildConfig struct {
@@ -864,6 +958,8 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 	applyAPIDefaults(cfg)
 }
 
+func BuildRevision() string { return strings.TrimSpace(os.Getenv("APP_BUILD_REVISION")) }
+
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
 
 func TestDatabaseURL() string {
@@ -909,10 +1005,20 @@ func applySecurityEnvOverrides(cfg *AppConfig) {
 		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
 		{"INCIDENT_PAGER_TARGETS", &cfg.IncidentManagement.PagerTargets},
 		{"LOKI_URL", &cfg.CentralizedObservability.LokiURL},
+		{"SERVICE_TEMPLATES_SCM_URL", &cfg.ServiceTemplates.SCMURL},
+		{"SERVICE_TEMPLATES_SCM_TOKEN", &cfg.ServiceTemplates.SCMToken},
+		{"SERVICE_TEMPLATES_SCM_SIGNING_SECRET", &cfg.ServiceTemplates.SCMSigningSecret},
+		{"SERVICE_TEMPLATES_CI_URL", &cfg.ServiceTemplates.CIURL},
+		{"SERVICE_TEMPLATES_CI_TOKEN", &cfg.ServiceTemplates.CIToken},
+		{"SERVICE_TEMPLATES_WORKLOAD_API_URL", &cfg.ServiceTemplates.WorkloadAPIURL},
+		{"SERVICE_TEMPLATES_WORKLOAD_API_TOKEN", &cfg.ServiceTemplates.WorkloadAPIToken},
 		{"TEMPO_URL", &cfg.CentralizedObservability.TempoURL},
 		{"SOURCE_CONTROL_TENANT_ALLOWED_HOSTS", &cfg.SourceControl.TenantAllowedHosts},
 		{"SOURCE_CONTROL_LEGACY_TENANT_ID", &cfg.SourceControl.LegacyImportTenantID},
 		{"SOURCE_CONTROL_PUBLIC_BASE_URL", &cfg.SourceControl.PublicBaseURL},
+		{"IMAGE_SECURITY_SCANNER_URL", &cfg.ImageSecurity.SelfHostedScannerURL},
+		{"IMAGE_SECURITY_TRIVY_BINARY", &cfg.ImageSecurity.TrivyBinary},
+		{"IMAGE_SECURITY_ENFORCEMENT", &cfg.ImageSecurity.Enforcement},
 		{"SOURCE_CONTROL_LOCAL_WORKSPACE_ROOT", &cfg.SourceControl.LocalWorkspaceRoot},
 	})
 }
@@ -1022,6 +1128,16 @@ func applyBoolEnvOverrides(cfg *AppConfig) {
 	} {
 		if v := os.Getenv(b.env); v != "" {
 			*b.dst = strings.EqualFold(v, "true")
+		}
+	}
+	if raw := strings.TrimSpace(os.Getenv("IDP_DISABLED_INTEGRATIONS")); raw != "" {
+		if cfg.FeatureFlags.Integrations == nil {
+			cfg.FeatureFlags.Integrations = make(map[string]bool)
+		}
+		for _, item := range strings.Split(raw, ",") {
+			if trimmed := strings.TrimSpace(item); trimmed != "" {
+				cfg.FeatureFlags.Integrations[trimmed] = false
+			}
 		}
 	}
 }
@@ -1152,6 +1268,22 @@ func applyAPIPagingAndMiscDefaults(cfg *AppConfig, d APIConfig) {
 	if cfg.API.Plan.TTLSeconds <= 0 {
 		cfg.API.Plan.TTLSeconds = d.Plan.TTLSeconds
 	}
+	applyAPIDeadlineDefaults(cfg, d)
+}
+
+func applyAPIDeadlineDefaults(cfg *AppConfig, d APIConfig) {
+	if cfg.API.Deadlines.DefaultSeconds <= 0 {
+		cfg.API.Deadlines.DefaultSeconds = d.Deadlines.DefaultSeconds
+	}
+	if cfg.API.Deadlines.ReadSeconds <= 0 {
+		cfg.API.Deadlines.ReadSeconds = d.Deadlines.ReadSeconds
+	}
+	if cfg.API.Deadlines.WriteSeconds <= 0 {
+		cfg.API.Deadlines.WriteSeconds = d.Deadlines.WriteSeconds
+	}
+	if cfg.API.Deadlines.WebhookSeconds <= 0 {
+		cfg.API.Deadlines.WebhookSeconds = d.Deadlines.WebhookSeconds
+	}
 }
 
 func applyEnvMgmtOverrides(cfg *AppConfig) {
@@ -1254,7 +1386,8 @@ func validateConfig(cfg *AppConfig) error {
 	if err := validatePortConfig(cfg); err != nil {
 		return err
 	}
-	if err := validateEndpointAndSecretConfig(cfg); err != nil {
+	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
+	if err := validateEndpointAndSecretConfig(cfg, envLower); err != nil {
 		return err
 	}
 	if err := cfg.Kubernetes.Docker.Validate(); err != nil {
@@ -1262,10 +1395,6 @@ func validateConfig(cfg *AppConfig) error {
 	}
 	if cfg.Auth.MaxTokenTTLSeconds <= 0 {
 		cfg.Auth.MaxTokenTTLSeconds = defaultMaxTokenTTLSeconds
-	}
-	envLower := strings.ToLower(strings.TrimSpace(cfg.Environment))
-	if (envLower == "production" || envLower == "staging") && cfg.Auth.JWTSecret == repoJWTSecret {
-		return fmt.Errorf("auth.jwt_secret must be overridden via JWT_SECRET in %s", envLower)
 	}
 	return validateAPISigningConfig(cfg, envLower)
 }
@@ -1317,9 +1446,8 @@ func validatePortConfig(cfg *AppConfig) error {
 	return nil
 }
 
-func validateEndpointAndSecretConfig(cfg *AppConfig) error {
+func validateEndpointAndSecretConfig(cfg *AppConfig, envLower string) error {
 	for _, item := range []struct{ val, msg string }{
-		{cfg.Database.URL, "database url must not be empty"},
 		{cfg.Redis.Address, "redis address must not be empty"},
 		{cfg.Kubernetes.Endpoint, "kubernetes endpoint must not be empty"},
 		{cfg.ArgoCD.Endpoint, "argocd endpoint must not be empty"},
@@ -1328,10 +1456,113 @@ func validateEndpointAndSecretConfig(cfg *AppConfig) error {
 			return fmt.Errorf("%s", item.msg)
 		}
 	}
-	if len(cfg.Auth.JWTSecret) < 16 {
+	return validateDatabaseAndJWTSecrets(cfg, envLower, isDevEnvironment(envLower))
+}
+
+func validateDatabaseAndJWTSecrets(cfg *AppConfig, envLower string, isDev bool) error {
+	if err := validatePostgresDSN(strings.TrimSpace(cfg.Database.URL), envLower, isDev); err != nil {
+		return err
+	}
+	jwtSecret := strings.TrimSpace(cfg.Auth.JWTSecret)
+	if jwtSecret == "" {
+		if !isDev {
+			return fmt.Errorf("auth.jwt_secret must be set via JWT_SECRET in %s", envLower)
+		}
+		log.Printf("WARN auth.jwt_secret is unset; set JWT_SECRET in environment")
+		return nil
+	}
+	if len(jwtSecret) < 16 {
 		return fmt.Errorf("jwt secret length must be at least 16 characters for security")
 	}
+	if !isDev && strings.TrimSpace(cfg.ArgoCD.WebhookSecret) == "" {
+		return fmt.Errorf("argocd.webhook_secret must be set via GITOPS_WEBHOOK_SECRET in %s", envLower)
+	}
 	return nil
+}
+
+func validatePostgresDSN(dbURL, envLower string, isDev bool) error {
+	if dbURL == "" {
+		if !isDev {
+			return fmt.Errorf("database.url must be set via DATABASE_URL in %s", envLower)
+		}
+		log.Printf("WARN database.url is unset; set DATABASE_URL in environment")
+		return nil
+	}
+	if isDev {
+		return nil
+	}
+	hosts, sslmode := parsePostgresHostsAndSSLMode(dbURL)
+	if sslmode == "disable" {
+		return fmt.Errorf("database.url must not disable TLS (sslmode=disable) in %s", envLower)
+	}
+	if !allLoopbackHosts(hosts) && sslmode != "verify-full" && sslmode != "verify-ca" {
+		return fmt.Errorf("database.url for non-loopback host in %s must set sslmode=verify-full or sslmode=verify-ca (got %q)", envLower, sslmode)
+	}
+	return nil
+}
+
+func parsePostgresHostsAndSSLMode(dsn string) ([]string, string) {
+	if strings.Contains(dsn, "://") {
+		if u, err := url.Parse(dsn); err == nil {
+			q := u.Query()
+			sslmode := strings.ToLower(strings.TrimSpace(q.Get("sslmode")))
+			var hosts []string
+			for _, h := range strings.Split(u.Host, ",") {
+				if host := stripHostPort(h); host != "" {
+					hosts = append(hosts, host)
+				}
+			}
+			return hosts, sslmode
+		}
+	}
+	var hosts []string
+	sslmode := ""
+	for _, field := range strings.Fields(dsn) {
+		k, v, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		val := strings.Trim(v, "'\"")
+		switch strings.ToLower(k) {
+		case "sslmode":
+			sslmode = strings.ToLower(val)
+		case "host":
+			for _, h := range strings.Split(val, ",") {
+				if host := stripHostPort(h); host != "" {
+					hosts = append(hosts, host)
+				}
+			}
+		}
+	}
+	return hosts, sslmode
+}
+
+func stripHostPort(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(trimmed); err == nil {
+		return strings.Trim(host, "[]")
+	}
+	return strings.Trim(trimmed, "[]")
+}
+
+func allLoopbackHosts(hosts []string) bool {
+	if len(hosts) == 0 {
+		return false
+	}
+	for _, h := range hosts {
+		lower := strings.ToLower(strings.TrimSpace(h))
+		if lower == "localhost" {
+			continue
+		}
+		ip := net.ParseIP(lower)
+		if ip == nil || !ip.IsLoopback() {
+			return false
+		}
+	}
+	return true
 }
 
 func (c *AppConfig) PublicBindAddress() string {

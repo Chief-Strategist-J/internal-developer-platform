@@ -61,7 +61,7 @@ call 404 GET "${SC}/ci-runs/scmrun_missing${RUN}"
 call 404 GET "${SC}/local/jobs/scmjob_missing${RUN}"
 call 200 GET "${SC}/webhooks/dead-letter?limit=5"
 expect_page
-call 404 POST "${SC}/webhooks/dead-letter/scmw_missing${RUN}/replay"
+call 404 POST "${SC}/webhooks/dead-letter/00000000-0000-4000-8000-000000000000/replay"
 call 400 GET "${SC}/repositories?limit=0"
 expect_problem
 call 400 GET "${SC}/repositories?cursor=forged.cursor"

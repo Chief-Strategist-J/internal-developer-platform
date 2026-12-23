@@ -8,7 +8,7 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GIT
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/savings" "200"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/drift" "200"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/settings" "200"
-probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/modules/unknown/versions/unknown/price" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/modules/unknown/versions/1.0.0/price" "404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/runs/unknown" "404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" GET "/api/v1/iac/runs/unknown/events" "404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${GITOPS_ADMIN_TOKEN}" "${GITOPS_TENANT_ID}" POST "/api/v1/iac/requests:plan" "400" '{}'

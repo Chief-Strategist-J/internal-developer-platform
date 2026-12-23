@@ -281,15 +281,27 @@ func (h *RBACHandler) grantAsApprover(ctx context.Context, req rbacContracts.Acc
 func (h *RBACHandler) ListActiveGrants(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".list_active_grants", func(ctx context.Context) error {
 		start := time.Now()
-		tenantID := r.Header.Get(constants.HeaderXTenantID)
+		tenantID := resolveAuthorizedTenant(r, "")
+		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+			h.emitFailure(w, r, err, start)
+			h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+			return err
+		}
 		subjectID := r.URL.Query().Get("subjectId")
-		grants, err := h.rbacSvc.ListActiveGrants(ctx, tenantID, subjectID)
+		pageReq, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID, "subjectId="+subjectID))
+		if pErr != nil {
+			h.emitFailure(w, r, pErr, start)
+			h.completeRequest(ctx, r.URL.Path, statusOf(pErr), pErr)
+			return pErr
+		}
+		grants, err := h.rbacSvc.ListActiveGrantsWithCursor(ctx, tenantID, subjectID, pageReq.LastID, pageReq.Limit+1)
 		if err != nil {
 			h.emitFailure(w, r, err, start)
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
 			return err
 		}
-		h.emitSuccess(w, r, http.StatusOK, grants, start)
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, grants, func(g rbacContracts.AccessGrantRecord) string { return g.ID })
+		h.emitSuccess(w, pagedReq, http.StatusOK, paged, start)
 		h.completeRequest(ctx, r.URL.Path, http.StatusOK, nil)
 		return nil
 	})
@@ -298,7 +310,12 @@ func (h *RBACHandler) ListActiveGrants(w http.ResponseWriter, r *http.Request) {
 func (h *RBACHandler) RevokeJITAccess(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".revoke_jit_access", func(ctx context.Context) error {
 		start := time.Now()
-		tenantID := r.Header.Get(constants.HeaderXTenantID)
+		tenantID := resolveAuthorizedTenant(r, "")
+		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+			h.emitFailure(w, r, err, start)
+			h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+			return err
+		}
 		grantID := extractGrantIDFromRequest(r)
 		if err := h.rbacSvc.RevokeJITAccess(ctx, tenantID, grantID); err != nil {
 			h.emitFailure(w, r, err, start)
@@ -330,9 +347,7 @@ func (h *RBACHandler) BindUserRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) executeBindUserRole(w http.ResponseWriter, r *http.Request, ctx context.Context, req rbacContracts.BindUserRoleRequest, start time.Time) error {
-	if req.TenantID == "" {
-		req.TenantID = r.Header.Get(constants.HeaderXTenantID)
-	}
+	req.TenantID = resolveAuthorizedTenant(r, req.TenantID)
 	if err := rbacContracts.ValidateBindUserRoleInput(req); err != nil {
 		h.emitFailure(w, r, err, start)
 		h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
@@ -360,9 +375,12 @@ func (h *RBACHandler) UnbindUserRole(w http.ResponseWriter, r *http.Request) {
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
 			return err
 		}
-		if req.TenantID == "" {
-			req.TenantID = r.Header.Get(constants.HeaderXTenantID)
+		if err := middleware.VerifyPrincipalMatch(r, req.TenantID); err != nil {
+			h.emitFailure(w, r, err, start)
+			h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+			return err
 		}
+		req.TenantID = resolveAuthorizedTenant(r, req.TenantID)
 		if err := rbacContracts.ValidateUnbindUserRoleInput(req); err != nil {
 			h.emitFailure(w, r, err, start)
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
@@ -382,7 +400,12 @@ func (h *RBACHandler) UnbindUserRole(w http.ResponseWriter, r *http.Request) {
 func (h *RBACHandler) GetUserRoles(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".get_user_roles", func(ctx context.Context) error {
 		start := time.Now()
-		tenantID := r.Header.Get(constants.HeaderXTenantID)
+		tenantID := resolveAuthorizedTenant(r, "")
+		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
+			h.emitFailure(w, r, err, start)
+			h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+			return err
+		}
 		subjectID := extractSubjectIDFromRequest(r)
 		roles, err := h.rbacSvc.GetUserRoles(ctx, tenantID, subjectID)
 		if err != nil {
@@ -405,9 +428,12 @@ func (h *RBACHandler) ClaimExclusiveRoleBinding(w http.ResponseWriter, r *http.R
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
 			return err
 		}
-		if req.TenantID == "" {
-			req.TenantID = r.Header.Get(constants.HeaderXTenantID)
+		if err := middleware.VerifyPrincipalMatch(r, req.TenantID); err != nil {
+			h.emitFailure(w, r, err, start)
+			h.completeRequest(ctx, r.URL.Path, http.StatusForbidden, err)
+			return err
 		}
+		req.TenantID = resolveAuthorizedTenant(r, req.TenantID)
 		if err := rbacContracts.ValidateBindUserRoleInput(req); err != nil {
 			h.emitFailure(w, r, err, start)
 			h.completeRequest(ctx, r.URL.Path, http.StatusBadRequest, err)
@@ -422,6 +448,13 @@ func (h *RBACHandler) ClaimExclusiveRoleBinding(w http.ResponseWriter, r *http.R
 		h.completeRequest(ctx, r.URL.Path, http.StatusOK, nil)
 		return nil
 	})
+}
+
+func resolveAuthorizedTenant(r *http.Request, _ string) string {
+	if sub := middleware.GetSubjectFromContext(r.Context()); sub != nil {
+		return sub.TenantID
+	}
+	return ""
 }
 
 func (h *RBACHandler) decodeClosedJSON(r *http.Request, dst interface{}) error {
@@ -584,7 +617,7 @@ func (h *RBACHandler) PruneLeastPrivilege(w http.ResponseWriter, r *http.Request
 
 	var req leastPrivilegeAnalyzeRequest
 	if err := h.decodeClosedJSON(r, &req); err != nil {
-		h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+		h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "malformed request payload")
 		h.completeRequest(ctx, constants.EndpointRBACLeastPrivPrune, http.StatusBadRequest, err)
 		return
 	}
@@ -608,7 +641,7 @@ func (h *RBACHandler) EnforceEBPFHook(w http.ResponseWriter, r *http.Request) {
 
 	var req ebpfEnforceRequest
 	if err := h.decodeClosedJSON(r, &req); err != nil {
-		h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+		h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "malformed request payload")
 		h.completeRequest(ctx, constants.EndpointRBACEBPFEnforce, http.StatusBadRequest, err)
 		return
 	}
@@ -627,8 +660,8 @@ func (h *RBACHandler) EvaluateTaskLease(w http.ResponseWriter, r *http.Request) 
 		start := time.Now().UTC()
 		var req rbacContracts.TaskExecutionLeaseRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
-			valErr := sharedErrors.NewValidationError(err.Error())
-			h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+			valErr := sharedErrors.NewValidationError("malformed request payload")
+			h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "malformed request payload")
 			h.completeRequest(ctx, constants.EndpointRBACLeasesEvaluate, http.StatusBadRequest, valErr)
 			return valErr
 		}
@@ -657,8 +690,8 @@ func (h *RBACHandler) EvaluateAsyncJobDrift(w http.ResponseWriter, r *http.Reque
 		start := time.Now().UTC()
 		var req asyncJobDriftRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
-			valErr := sharedErrors.NewValidationError(err.Error())
-			h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+			valErr := sharedErrors.NewValidationError("malformed request payload")
+			h.emitFailureWithStatus(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "malformed request payload")
 			h.completeRequest(ctx, constants.EndpointRBACJobsEvaluateDrift, http.StatusBadRequest, valErr)
 			return valErr
 		}
@@ -706,7 +739,7 @@ func (h *RBACHandler) runTerminalSSEStream(w http.ResponseWriter, ctx context.Co
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sessionID := sub.ID + ":" + sub.JTI + ":" + time.Now().UTC().Format(time.RFC3339Nano)
-	h.rbacSvc.TrackStreamingSession(sessionID, &streamingSessionCloser{cancel: cancel}, expiresAt)
+	h.rbacSvc.TrackStreamingSession(sessionID, sub.ID, sub.JTI, &streamingSessionCloser{cancel: cancel}, expiresAt)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

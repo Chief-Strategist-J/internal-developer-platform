@@ -47,6 +47,7 @@ type GKEConfig struct {
 	RequestTimeout   time.Duration
 	PollInterval     time.Duration
 	OperationTimeout time.Duration
+	MaxResponseBytes int64
 }
 
 type GKEClusterClient struct {
@@ -68,6 +69,12 @@ func ResolveAllowedBaseURL(allowed []string, requested string) (string, bool) {
 
 func NewGKEClusterClient(cfg GKEConfig, resConfig resilience.ResilienceConfig) *GKEClusterClient {
 	cfg.BaseURL, _ = ResolveAllowedBaseURL(cfg.AllowedBaseURLs, cfg.BaseURL)
+	if cfg.MaxResponseBytes <= 0 {
+		cfg.MaxResponseBytes = gkeBodyLimit
+	}
+	if cfg.PollInterval <= 0 {
+		cfg.PollInterval = 5 * time.Second
+	}
 	return &GKEClusterClient{
 		cfg:      cfg,
 		http:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
@@ -255,7 +262,9 @@ func (c *GKEClusterClient) sameOriginURL(target string) (string, error) {
 	if bErr != nil || tErr != nil || parsed.Scheme != base.Scheme || parsed.Host != base.Host || parsed.User != nil {
 		return "", errors.NewPreconditionFailedError("gcp api base url is not in the allowed list")
 	}
-	return parsed.String(), nil
+	safe := *base
+	safe.Path, safe.RawPath, safe.RawQuery = parsed.Path, parsed.RawPath, parsed.RawQuery
+	return safe.String(), nil
 }
 
 func (c *GKEClusterClient) roundTrip(ctx context.Context, method, target string, raw []byte, out any) (int, error) {
@@ -274,7 +283,10 @@ func (c *GKEClusterClient) roundTrip(ctx context.Context, method, target string,
 		return 0, errors.NewDownstreamUnavailableError("gke unreachable")
 	}
 	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, gkeBodyLimit))
+	body, readErr := c.readBoundedBody(resp.Body)
+	if readErr != nil {
+		return resp.StatusCode, readErr
+	}
 	if sErr := statusError(resp.StatusCode); sErr != nil {
 		return resp.StatusCode, sErr
 	}
@@ -282,6 +294,18 @@ func (c *GKEClusterClient) roundTrip(ctx context.Context, method, target string,
 		return resp.StatusCode, errors.NewDownstreamUnavailableError("decode gke response")
 	}
 	return resp.StatusCode, nil
+}
+
+func (c *GKEClusterClient) readBoundedBody(body io.Reader) ([]byte, error) {
+	limit := c.cfg.MaxResponseBytes
+	if limit <= 0 {
+		limit = gkeBodyLimit
+	}
+	raw, readErr := io.ReadAll(io.LimitReader(body, limit+1))
+	if readErr != nil || int64(len(raw)) > limit {
+		return nil, errors.NewDownstreamUnavailableError("gke response exceeded size limit")
+	}
+	return raw, nil
 }
 
 func statusError(status int) error {

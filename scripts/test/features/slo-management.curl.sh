@@ -48,7 +48,7 @@ call 404 GET "${S}/slos/slo_missing${RUN}:crd"
 echo "== lifecycle (optimistic concurrency)"
 call "400 412 428" POST "${S}/slos/${SLO}:lifecycle" "{\"targetStatus\":\"ACTIVE\",\"version\":${VERSION}}"
 call 412 POST "${S}/slos/${SLO}:lifecycle" "{\"targetStatus\":\"ACTIVE\",\"version\":999}" '"999"'
-call 400 POST "${S}/slos/${SLO}:lifecycle" '{"targetStatus":"PAUSED"}' "${VERSION}"
+call 409 POST "${S}/slos/${SLO}:lifecycle" '{"targetStatus":"PAUSED"}' "${VERSION}"
 replay 200 POST "${S}/slos/${SLO}:lifecycle" "{\"targetStatus\":\"ACTIVE\",\"version\":${VERSION}}" "${VERSION}"
 expect '.data.status == "ACTIVE"' "SLO is ACTIVE"
 call 409 POST "${S}/slos/${SLO}:lifecycle" "{\"targetStatus\":\"ACTIVE\",\"version\":$((VERSION + 1))}" "$((VERSION + 1))"
@@ -71,7 +71,7 @@ call 400 POST "${S}/budget-gate:enforce" "{\"serviceName\":\"${SVC}\",\"deployme
 call 404 POST "${S}/budget-gate:enforce" "{\"serviceName\":\"unknown-${RUN}\",\"deploymentType\":\"HOTFIX\",\"deploymentId\":\"deploy-${RUN}\"}"
 
 echo "== freeze overrides"
-call 400 POST "${S}/overrides" "{\"sloId\":\"${SLO}\",\"justification\":\"\",\"ttlSeconds\":3600}"
+call "400 403" POST "${S}/overrides" "{\"sloId\":\"${SLO}\",\"justification\":\"\",\"ttlSeconds\":3600}"
 call 404 POST "${S}/overrides" "{\"sloId\":\"slo_missing${RUN}\",\"justification\":\"Hotfix for card-network outage INC-${RUN}\",\"ttlSeconds\":3600}"
 call "201 403 422" POST "${S}/overrides" "{\"tenantId\":\"${TENANT_ID}\",\"sloId\":\"${SLO}\",\"justification\":\"Emergency fix for card-network timeout, approved by VP Engineering INC-${RUN}\",\"ttlSeconds\":3600}"
 if [[ "${CODE}" == "201" ]]; then

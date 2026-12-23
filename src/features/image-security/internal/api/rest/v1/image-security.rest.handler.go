@@ -355,8 +355,12 @@ func (h *ImageSecurityHandler) HandleTriggerRescan(w http.ResponseWriter, r *htt
 			writeDomainError(w, reqCtx, err)
 			return nil
 		}
+		if sub := middleware.GetSubjectFromContext(reqCtx.Context()); sub != nil && sub.TenantID != "" {
+			tenantID = sub.TenantID
+		}
 		if tenantID == "" {
-			tenantID = "default"
+			writeDomainError(w, reqCtx, errors.NewValidationError("tenantId is required"))
+			return nil
 		}
 		count, err := h.svc.TriggerStaleRescan(ctx, tenantID, 0)
 		if err != nil {

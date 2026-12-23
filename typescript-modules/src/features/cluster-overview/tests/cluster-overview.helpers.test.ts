@@ -4,7 +4,7 @@ import {
   footprintQueryError, formatBytes, formatMillicores, healthOf, namespacesWithoutDefaultDeny, pageCount, paginate, parseQuantity, percent,
   quotaPercent, readyText, safeHttpUrl, shouldPoll, sortEvents, summarizeStorage, toneFor, truncateMessage, usageTone
 } from "../controller/cluster-overview.helpers";
-import type { EventWire, OverviewWire } from "../models/cluster-overview.model";
+import type { ClaimWire, EventWire, OverviewWire, VolumeWire } from "../models/cluster-overview.model";
 
 test("bytes and millicores are formatted for people", () => {
   assert.equal(formatBytes(0), "0 B");
@@ -90,8 +90,14 @@ test("workload readiness text handles cron jobs", () => {
 });
 
 test("storage totals parse quantities", () => {
-  const claim = { namespace: "a", name: "c", phase: "Pending", requested: "10", accessModes: [], usedByPods: [] };
-  const volume = { name: "v", capacity: "30", accessModes: [], reclaimPolicy: "Delete", phase: "Available", sourceType: "s" };
+  const claim: ClaimWire = {
+    namespace: "a", name: "c", phase: "Pending", requested: "10", capacity: "",
+    accessModes: [], storageClass: "", volumeName: "", volumeMode: "Filesystem", usedByPods: [], createdAt: ""
+  };
+  const volume: VolumeWire = {
+    name: "v", capacity: "30", accessModes: [], reclaimPolicy: "Delete", phase: "Available",
+    claimNamespace: "", claimName: "", storageClass: "", sourceType: "s", volumeMode: "Filesystem"
+  };
   assert.deepEqual(summarizeStorage([claim], [volume]), { requested: 10, allocated: 0, provided: 30, claims: 1, unbound: 1 });
 });
 

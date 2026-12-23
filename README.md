@@ -2,7 +2,7 @@
 
 A self-hosted platform that takes a service from **application code + `Dockerfile`** to a **scanned, policy-checked, observable Kubernetes workload** with one command, one API call or one click in the portal. Developers don't write Kubernetes YAML, Terraform, policy rules or rollback scripts.
 
-> **Status (checked against the code on 2026-12-21):** 24 of 25 feature modules are built and wired into the API in `src/app/compose*.go`. Only `service-templates` is not wired yet. Several modules have known gaps, including security gaps, listed under [Known gaps](#known-gaps). This is not production-ready yet.
+> **Status (checked against the code on 2026-12-23):** All **25 of 25** feature modules are built and wired into the API in [`src/app/compose.go`](src/app/compose.go) (`TemplatesModule` / `service-templates` and `AuditTrailModule` broker event subscriber included), backed by `149` feature `.up.sql` migrations plus shared platform schemas. Live curl parity across the `221` newer endpoints and remaining security/integration gaps tracked under [Known gaps](#known-gaps) and [`docs/processes/pending-work.md`](docs/processes/pending-work.md) are still being hardened before production readiness.
 
 ---
 
@@ -92,12 +92,11 @@ flowchart TD
 | Observability | `src/infra`, `deploy/` | OpenTelemetry, Prometheus, Grafana |
 | Developer portal | `typescript-modules/` | Next.js 15, React 19, Mantine |
 | CLI | `src/cmd/idp` | Go |
-| Native helpers | `rust-modules/` | Rust (small) |
 | Deployment | `deploy/` | Helm, Kustomize (`deploy/k8s`), Argo CD app-of-apps (`deploy/argocd`), Terraform (`deploy/terraform`) |
 | API contracts | `src/api/contracts` (also `contracts/`) | OpenAPI and AsyncAPI per feature |
 | CI | `.github/workflows` | One workflow per feature, a main platform workflow, CodeQL, release |
 
-Other binaries in `src/cmd`: `migrate`, `local-git-worker`, `replay-dead-letters`.
+Other binaries in `src/cmd`: `migrate`, `local-git-worker`, `orchestration-worker`, `replay-dead-letters`.
 
 ---
 
@@ -107,31 +106,31 @@ Each feature has docs in `docs/features/<feature>/` (`overview.md`, `adr.md`, `d
 
 | Feature | Wired | Notes |
 |---|---|---|
-| `deployment-orchestrator` | Yes | Deploy pipeline, build modes, run history |
+| `deployment-orchestrator` | Yes | Deploy pipeline, build modes, run history, apps/builds/compose & workload endpoints |
 | `source-control-integration` | Yes | GitHub connect, webhooks with dead-letter queue, Dockerfile/Compose discovery |
-| `service-catalog` | Yes | Thin: name, owner, lifecycle and status only; deploys don't check it yet |
+| `service-catalog` | Yes | Service entries plus custom app domains, DNS verification, and SSL lifecycle |
 | `role-based-access-control` | Yes | |
 | `identity-integration` | Yes | |
 | `platform-regime` | Yes | |
-| `image-security` | Yes | |
-| `policy-as-code` | Yes | CEL-based |
+| `image-security` | Yes | Vulnerability scans, waivers, VEX, quarantine, registries, and image inventory |
+| `policy-as-code` | Yes | CEL policies, violations/exceptions, and Terraform plan policy-check |
 | `disaster-recovery` | Yes | |
 | `health-checks` | Yes | No tests yet |
-| `secrets-management` | Yes | Static secrets with envelope encryption, Cloud KMS client |
-| `environment-management` | Partial | See known gaps |
-| `self-service-provisioning` | Yes | |
-| `kubernetes-workload-provisioning` | Yes | Per-tenant GKE connections |
+| `secrets-management` | Yes | Static secrets with envelope encryption, lease management, K8s KMS client when configured |
+| `environment-management` | Yes | Environments plus app env variables, config summary, and secret rotation |
+| `self-service-provisioning` | Yes | Cloud resources, async ops, AWS/GCP discovery, cluster infra & posture |
+| `kubernetes-workload-provisioning` | Yes | Kubernetes workloads, cluster management, per-tenant GKE, Docker hosts/settings |
 | `gitops-reconciliation` | Yes | |
 | `deployment-strategies` | Yes | Rolling, blue-green, canary |
-| `infrastructure-as-code` | Yes | Terraform plan/apply |
+| `infrastructure-as-code` | Yes | Legacy `/iac` stacks plus Terraform program cloud connections, templates, workspaces (templates & repos), plans, runs, drift, targets |
 | `automated-rollback` | Partial | See known gaps |
 | `autoscaling` | Yes | |
-| `cost-allocation` | Yes | |
-| `centralized-observability` | Yes | |
+| `cost-allocation` | Yes | Cost-allocation runs plus `/cloud-costs` overview, trends, forecasts, and budgets |
+| `centralized-observability` | Yes | Loki logs, Tempo traces, Prometheus app health/metrics/logs/alerts & Docker host metrics |
 | `slo-management` | Yes | |
-| `incident-management` | Yes | |
-| `platform-audit-trail` | Yes | Append-only ledger with hash chain and redaction |
-| `service-templates` | **No** | Code exists in `src/features/service-templates`, not wired into the API |
+| `incident-management` | Yes | Incident lifecycle, webhooks, and per-app incident queries |
+| `platform-audit-trail` | Yes | Append-only ledger with hash chain, redaction, and broker recorder wiring in `src/app/compose.go` |
+| `service-templates` | Yes | Golden-path template registry, scaffolding, and portal screens wired via `TemplatesModule` |
 
 "Wired" means the module is built in `src/app` and serves its routes. It does not mean every path has been verified against a real cloud.
 
@@ -144,18 +143,19 @@ These come from each feature's `failure-cases.md`. Read them before running this
 - **Tenant isolation (`environment-management`):** some id-only handlers lack a tenant check, and row-level security on 5 tables can be bypassed with an empty tenant value. See [`docs/features/environment-management/failure-cases.md`](docs/features/environment-management/failure-cases.md).
 - **Approvals:** `environment-management` and `automated-rollback` take the approver's identity from the request body instead of the authenticated caller.
 - **Rollback (`automated-rollback`):** the abort pipeline can't resume after a crash, the outbox has no relay, the revert pull request's branch and commit aren't created by the Git adapters, and quarantine isolation isn't implemented. Several `rollback:` settings (forensics, feature flags, peer check, saturation, reaper) are not set in the default config, so those features stay off. See [`docs/features/automated-rollback/failure-cases.md`](docs/features/automated-rollback/failure-cases.md).
-- **Service catalog:** stores only basic fields and isn't used as a deploy gate.
-- **Tests:** `health-checks` has no tests and `service-catalog` has very few.
-- **Docs:** `TODO.md` predates most of the code and is out of date.
+- **New endpoint live `curl` & runtime hardening:** Go DB integration tests cover the newer endpoints, while several live `curl` suites, CLI commands, and integration checks listed in [`docs/processes/pending-work.md`](docs/processes/pending-work.md) remain in progress.
+- **Service catalog:** Deploys do not yet block on catalog ownership checks.
+- **Tests:** `health-checks` still has no tests.
+- **Docs:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status.
 
 ---
 
 ## Development
 
 ```bash
-make build        # Go, TypeScript and Rust
+make build        # Go backend/CLI and TypeScript developer portal
 make test
-make run
+bash scripts/run/dev.sh
 ```
 
 Tests by scope:
@@ -171,7 +171,20 @@ Per-feature curl suites live in `scripts/test/features/` (for example `bash scri
 
 Configuration lives in `config/default.yaml` (struct definitions in `src/infra/config/config.go`) and is overridden by environment variables; see `.env.example`. Local Kubernetes setup is described in [`docs/setup/local-kubernetes-setup-and-decisions.md`](docs/setup/local-kubernetes-setup-and-decisions.md).
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`SECURITY.md`](SECURITY.md).
+## Documentation Index
+
+| Document | Purpose |
+|---|---|
+| [`ARCHITECTURE.md`](ARCHITECTURE.md) | System overview, binaries, bounded contexts, data & messaging topology |
+| [`CONTRIBUTING.md`](CONTRIBUTING.md) | Dev setup, verification gates, migrations, signed PR workflow |
+| [`GOVERNANCE.md`](GOVERNANCE.md) | Project roles, ADR decision process, branch protection rules |
+| [`MAINTAINERS.md`](MAINTAINERS.md) | Team ownership aligned with `CODEOWNERS` |
+| [`SECURITY.md`](SECURITY.md) | Coordinated vulnerability disclosure and supported branches |
+| [`THREAT_MODEL.md`](THREAT_MODEL.md) | Trust boundaries, multi-tenant RLS, KMS/secrets, and container security |
+| [`SUPPORT.md`](SUPPORT.md) | Debugging helpers, issue intake, and runbook links |
+| [`RELEASE.md`](RELEASE.md) | Tagging, cross-compiled `idp` binaries, checksums, and compatibility rules |
+| [`CHANGELOG.md`](CHANGELOG.md) | Unreleased and released platform changes |
+| [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) | Community standards and enforcement |
 
 ---
 

@@ -38,6 +38,7 @@ const (
 
 type IncidentPort interface {
 	Authenticate(credential string) (string, error)
+	AuthenticateWebhook(in contracts.WebhookAuthInput) (string, error)
 	Receive(ctx context.Context, tenantID string, body []byte) error
 	Acknowledge(ctx context.Context, cmd contracts.Command) (contracts.Incident, error)
 	Resolve(ctx context.Context, cmd contracts.Command) (contracts.Incident, error)
@@ -126,14 +127,19 @@ func traced(w http.ResponseWriter, r *http.Request, name string, fn func(*http.R
 	})
 }
 
+func firstWebhookHeader(r *http.Request, names ...string) string {
+	for _, n := range names {
+		if v := strings.TrimSpace(r.Header.Get(n)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
 func (h *IncidentHandler) receive(w http.ResponseWriter, r *http.Request) error {
 	credential, ok := strings.CutPrefix(r.Header.Get("Authorization"), bearerScheme)
 	if !ok {
 		return contracts.ErrUnauthenticated
-	}
-	tenant, err := h.svc.Authenticate(credential)
-	if err != nil {
-		return err
 	}
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, h.maxBody))
 	var tooLarge *http.MaxBytesError
@@ -142,6 +148,15 @@ func (h *IncidentHandler) receive(w http.ResponseWriter, r *http.Request) error 
 	}
 	if err != nil {
 		return contracts.ErrInvalid
+	}
+	tenant, err := h.svc.AuthenticateWebhook(contracts.WebhookAuthInput{
+		Credential: credential,
+		Signature:  firstWebhookHeader(r, "X-Hub-Signature-256", "X-Webhook-Signature", "X-Alertmanager-Signature-256"),
+		Timestamp:  firstWebhookHeader(r, "X-Webhook-Timestamp", "X-Hub-Timestamp", "X-Alertmanager-Timestamp"),
+		Body:       body,
+	})
+	if err != nil {
+		return err
 	}
 	if err := h.svc.Receive(r.Context(), tenant, body); err != nil {
 		return err

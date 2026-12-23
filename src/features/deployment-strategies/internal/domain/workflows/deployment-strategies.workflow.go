@@ -13,6 +13,8 @@ package workflows
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"time"
 
@@ -157,9 +159,11 @@ func (w *CanaryRolloutWorkflow) verifySamplesAndRecord(ctx context.Context, exec
 		minSamples = w.policy.MinSamples
 	}
 	verdict, measuredVal, evalErr := rules.EvaluateMetricThreshold(eval.samples, plan.FailureThreshold, minSamples)
-	w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
+	if err := w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
 		Query: eval.query, MeasuredValue: measuredVal, ThresholdValue: plan.FailureThreshold, Verdict: verdict,
-	}, eval.now)
+	}, eval.now); err != nil {
+		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("analysis record failed: %v", err))
+	}
 	if evalErr != nil {
 		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("metric analysis inconclusive: %v", evalErr))
 	}
@@ -169,19 +173,21 @@ func (w *CanaryRolloutWorkflow) verifySamplesAndRecord(ctx context.Context, exec
 	return nil
 }
 
-func (w *CanaryRolloutWorkflow) recordAnalysis(ctx context.Context, exec *contracts.RolloutExecution, run contracts.RolloutAnalysisRun, now time.Time) {
+func (w *CanaryRolloutWorkflow) recordAnalysis(ctx context.Context, exec *contracts.RolloutExecution, run contracts.RolloutAnalysisRun, now time.Time) error {
 	if run.Verdict == "" {
 		run.Verdict = contracts.AnalysisVerdictPass
 	}
 	ts := now.UTC()
-	run.ID = fmt.Sprintf("danly_%d", ts.UnixNano())
-	run.PublicID = fmt.Sprintf("danly_%026x", ts.UnixNano())
+	sum := sha256.Sum256([]byte(fmt.Sprintf("%s:%d:%d", exec.ID, exec.Version, ts.UnixNano())))
+	hexID := hex.EncodeToString(sum[:13])
+	run.ID = "danly_" + hexID
+	run.PublicID = "danly_" + hexID
 	run.TenantID = exec.TenantID
 	run.ExecutionID = exec.ID
 	run.MetricName = "error_rate"
 	run.CorrelationID = exec.CorrelationID
 	run.CreatedAt = ts
-	_ = w.repo.RecordAnalysisRun(ctx, run)
+	return w.repo.RecordAnalysisRun(ctx, run)
 }
 
 func (w *CanaryRolloutWorkflow) updateStatus(ctx context.Context, exec *contracts.RolloutExecution, status contracts.RolloutStatus, stepIdx int, weightPct int) error {
@@ -203,10 +209,12 @@ func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID strin
 	}
 	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
 	_ = w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0)
-	_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+	if saveErr := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 		TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborted,
 		StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: reason, ExpectedVersion: exec.Version,
-	})
+	}); saveErr != nil {
+		return errors.NewInternalError(fmt.Sprintf("rollout aborted (%s) and status save failed", reason), saveErr)
+	}
 	return errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason))
 }
 

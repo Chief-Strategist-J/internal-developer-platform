@@ -19,3 +19,15 @@ type CatalogServiceSummary struct {
 type CatalogBridgeProvider interface {
 	GetServiceOwner(ctx context.Context, tenantID string, serviceID string) (CatalogServiceSummary, error)
 }
+
+type AppLookupBridge interface {
+	ApplicationExists(ctx context.Context, tenantID, appID string) (bool, error)
+}
+
+type SecretRefVerifierBridge interface {
+	SecretExists(ctx context.Context, tenantID, secretRef string) (bool, error)
+}
+
+func NewModule(deps ModuleDeps) *ServiceCatalogModule {
+	return BuildModule(deps)
+}

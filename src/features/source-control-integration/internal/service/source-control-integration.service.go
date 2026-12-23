@@ -31,6 +31,7 @@ type Deps struct {
 	Guard     ports.NetworkGuard
 	Publisher ports.EventPublisher
 	Notifier  ports.ChangeNotifier
+	Trees     ports.TreeCache
 	Runtime   contracts.Runtime
 	Config    contracts.Config
 	Snapshots snapshot.Policy
@@ -47,12 +48,12 @@ type SourceControlService struct {
 	rt        contracts.Runtime
 	cfg       contracts.Config
 	snapshots snapshot.Policy
-	trees     *treeCache
+	trees     ports.TreeCache
 }
 
 func NewSourceControlService(d Deps) *SourceControlService {
 	return &SourceControlService{
-		snapshots: d.Snapshots, trees: newTreeCache(),
+		snapshots: d.Snapshots, trees: d.Trees,
 		repo: d.Repo, providers: d.Providers, gitExec: d.GitExec, secrets: d.Secrets, guard: d.Guard,
 		publisher: d.Publisher, notifier: d.Notifier, rt: d.Runtime, cfg: d.Config,
 	}

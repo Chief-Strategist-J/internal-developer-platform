@@ -213,11 +213,13 @@ type Client struct {
 func NewClient(cfg Config) *Client {
 	cfg = normalizeConfig(cfg)
 	rc := resilience.DefaultResilienceConfig()
-	rc.MaxConcurrentRequests = maxBulkheadInflight
-	rc.RetryMaxBudgetRatio = retryBudgetRatio
+	rc.Provider = "github"
+	rc.MaxConcurrentRequests = cfg.MaxConcurrentRequests
+	rc.RetryMaxBudgetRatio = cfg.RetryBudgetRatio
 	rc.MaxRetries = cfg.RetryMaxAttempts
 	rc.BackoffBase = cfg.RetryBaseBackoff
 	rc.BackoffMax = cfg.RetryMaxBackoff
+	rc.MaxRetryAfter = cfg.MaxRetryAfter
 	return &Client{
 		cfg:          cfg,
 		limiter:      newTenantRateLimiter(cfg.RequestsPerSecond),
@@ -240,6 +242,12 @@ func normalizeConfig(cfg Config) Config {
 	}
 	if cfg.CacheMaxBytes <= 0 {
 		cfg.CacheMaxBytes = defaultCacheMaxBytes
+	}
+	if cfg.MaxConcurrentRequests <= 0 {
+		cfg.MaxConcurrentRequests = maxBulkheadInflight
+	}
+	if cfg.RetryBudgetRatio <= 0 {
+		cfg.RetryBudgetRatio = retryBudgetRatio
 	}
 	cfg.LogDownload = normalizeLogConfig(cfg.LogDownload)
 	return normalizeRetryConfig(cfg)

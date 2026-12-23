@@ -34,6 +34,7 @@ func InitTracer(serviceName string, otlpEndpoint ...string) (*sdktrace.TracerPro
 	}
 	res := buildTracerResource(ctx, serviceName)
 	tp := sdktrace.NewTracerProvider(
+		sdktrace.WithSpanProcessor(CodeLocationProcessor{}),
 		sdktrace.WithBatcher(exporter, sdktrace.WithBatchTimeout(500*time.Millisecond)),
 		sdktrace.WithSampler(sdktrace.AlwaysSample()),
 		sdktrace.WithResource(res),
@@ -63,10 +64,17 @@ func buildOTLPExporter(ctx context.Context, otlpEndpoint ...string) (sdktrace.Sp
 }
 
 func buildTracerResource(ctx context.Context, serviceName string) *resource.Resource {
-	res, err := resource.New(ctx, resource.WithAttributes(
+	attrs := []attribute.KeyValue{
 		semconv.ServiceNameKey.String(serviceName),
 		semconv.DeploymentEnvironmentKey.String("dev"),
-	))
+	}
+	if serviceVersion != "" {
+		attrs = append(attrs, semconv.ServiceVersionKey.String(serviceVersion))
+	}
+	if buildRevision != "" {
+		attrs = append(attrs, attribute.String("app.build.revision", buildRevision))
+	}
+	res, err := resource.New(ctx, resource.WithAttributes(attrs...))
 	if err != nil {
 		return resource.Default()
 	}
@@ -96,6 +104,10 @@ func (t *Tracer) StartClientSpan(ctx context.Context, spanName string, attrs ...
 }
 
 func RecordError(span trace.Span, err error) {
+	recordError(context.Background(), span, err)
+}
+
+func recordError(ctx context.Context, span trace.Span, err error) {
 	if span == nil || err == nil {
 		return
 	}
@@ -103,18 +115,15 @@ func RecordError(span trace.Span, err error) {
 	if stdErrors.As(err, &appErr) && appErr.StatusCode == 404 {
 		span.SetStatus(codes.Unset, "")
 		span.SetAttributes(
+			attribute.String(attrErrorType, ErrorKind(err)),
 			attribute.Int("app.status_code", appErr.StatusCode),
 			attribute.String("app.error_code", appErr.CanonicalCode),
 			attribute.String("app.error_message", appErr.Message),
 		)
 		return
 	}
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
-	span.SetAttributes(
-		attribute.String("error.type", fmt.Sprintf("%T", err)),
-		attribute.String("error.message", err.Error()),
-	)
+	RecordOrigin(ctx, span, err)
+	span.SetAttributes(attribute.String("error.message", err.Error()))
 	if stdErrors.As(err, &appErr) {
 		span.SetAttributes(describeApplicationError(appErr)...)
 	}
@@ -146,10 +155,10 @@ func CurrentSpan(ctx context.Context) trace.Span {
 }
 
 func WithSpan(ctx context.Context, spanName string, fn func(ctx context.Context) error, attrs ...attribute.KeyValue) error {
-	ctx, span := GetTracer().StartSpan(ctx, spanName, attrs...)
+	ctx, span := GetTracer().StartSpan(WithErrorLedger(ctx), spanName, attrs...)
 	defer span.End()
 	if err := fn(ctx); err != nil {
-		RecordError(span, err)
+		recordError(ctx, span, err)
 		return err
 	}
 	span.SetStatus(codes.Ok, "")
@@ -157,11 +166,11 @@ func WithSpan(ctx context.Context, spanName string, fn func(ctx context.Context)
 }
 
 func RunTraced[T any](ctx context.Context, spanName string, fn func(ctx context.Context) (T, error), attrs ...attribute.KeyValue) (T, error) {
-	ctx, span := GetTracer().StartSpan(ctx, spanName, attrs...)
+	ctx, span := GetTracer().StartSpan(WithErrorLedger(ctx), spanName, attrs...)
 	defer span.End()
 	val, err := fn(ctx)
 	if err != nil {
-		RecordError(span, err)
+		recordError(ctx, span, err)
 		return val, err
 	}
 	span.SetStatus(codes.Ok, "")
@@ -169,10 +178,10 @@ func RunTraced[T any](ctx context.Context, spanName string, fn func(ctx context.
 }
 
 func WithClientSpan(ctx context.Context, spanName string, fn func(ctx context.Context) error, attrs ...attribute.KeyValue) error {
-	ctx, span := GetTracer().StartClientSpan(ctx, spanName, attrs...)
+	ctx, span := GetTracer().StartClientSpan(WithErrorLedger(ctx), spanName, attrs...)
 	defer span.End()
 	if err := fn(ctx); err != nil {
-		RecordError(span, err)
+		recordError(ctx, span, err)
 		return err
 	}
 	span.SetStatus(codes.Ok, "")
@@ -180,11 +189,11 @@ func WithClientSpan(ctx context.Context, spanName string, fn func(ctx context.Co
 }
 
 func RunTracedClient[T any](ctx context.Context, spanName string, fn func(ctx context.Context) (T, error), attrs ...attribute.KeyValue) (T, error) {
-	ctx, span := GetTracer().StartClientSpan(ctx, spanName, attrs...)
+	ctx, span := GetTracer().StartClientSpan(WithErrorLedger(ctx), spanName, attrs...)
 	defer span.End()
 	val, err := fn(ctx)
 	if err != nil {
-		RecordError(span, err)
+		recordError(ctx, span, err)
 		return val, err
 	}
 	span.SetStatus(codes.Ok, "")

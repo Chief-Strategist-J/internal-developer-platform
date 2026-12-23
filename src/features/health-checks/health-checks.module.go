@@ -28,7 +28,7 @@ type HealthChecksModule struct {
 
 func BuildModule(database adapters.Pinger, redisAddr string, redisTimeout time.Duration) *HealthChecksModule {
 	repo := adapters.NewHealthCheckerAdapter(database, adapters.NewRedisCachePinger(redisAddr, redisTimeout))
-	svc := service.NewHealthCheckService(repo)
+	svc := service.NewHealthCheckService(repo).WithClock(time.Now)
 	handler := restv1.NewHealthCheckHandler(svc)
 	router := restv1.NewHealthCheckRouter(handler)
 	return &HealthChecksModule{

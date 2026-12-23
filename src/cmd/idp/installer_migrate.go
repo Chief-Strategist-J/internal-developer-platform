@@ -24,6 +24,7 @@ import (
 	_ "github.com/lib/pq"
 
 	idpassets "internal-developer-platform"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/db"
 )
 
@@ -67,7 +68,8 @@ func runEmbeddedMigrations(conn *sql.DB) error {
 	}
 	runner := &db.Runner{DB: conn, FS: idpassets.Assets, Opts: db.RunnerOptions{
 		Env: db.EnvDevelopment, Operator: operator, LockRetries: migrationLockRetries, LockBackoff: migrationLockBackoff,
-		RolesSQL: string(rolesSQL), Logf: func(format string, a ...any) { fmt.Printf(format+"\n", a...) },
+		RolesSQL: string(rolesSQL), RolesConfig: map[string]string{"idp.gateway_password": config.DevGatewayPassword()},
+		Logf: func(format string, a ...any) { fmt.Printf(format+"\n", a...) },
 	}}
 	_, err = runner.Up(context.Background())
 	return err

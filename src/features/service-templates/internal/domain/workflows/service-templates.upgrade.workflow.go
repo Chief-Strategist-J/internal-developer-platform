@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: FLEET TEMPLATE UPGRADE WORKFLOW (§5, ADR-00
 
  1. Role:
     - Pure domain workflow preparing non-destructive 3-way merge upgrade PR plans across fleet lineage
-      and evaluating conflict/off-path state transitions without force-push.
+    and evaluating conflict/off-path state transitions without force-push.
  2. Invariants:
     - Target template version must be ACTIVE; policy-driven upgrades enforce E-12 ordering.
     - Lineage integrity is verified before scheduling 3-way merge.

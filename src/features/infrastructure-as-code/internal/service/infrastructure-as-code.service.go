@@ -18,7 +18,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"strings"
 	"time"
@@ -40,15 +39,18 @@ const (
 )
 
 type ServiceDeps struct {
-	Repo    ports.RepositoryPort
-	Engine  ports.EnginePort
-	Pricing ports.PricingPort
-	SCM     ports.SCMPort
-	State   ports.StatePort
-	Publish ports.PublisherPort
-	Policy  contracts.Policy
-	Now     func() time.Time
-	NewID   func(prefix string) string
+	Repo            ports.RepositoryPort
+	Engine          ports.EnginePort
+	Pricing         ports.PricingPort
+	SCM             ports.SCMPort
+	State           ports.StatePort
+	Publish         ports.PublisherPort
+	ProgRepo        ports.ProgramRepositoryPort
+	ConnVerifier    ports.CloudConnectionVerifierPort
+	PlanPolicyCheck ports.TFPlanPolicyCheckPort
+	Policy          contracts.Policy
+	Now             func() time.Time
+	NewID           func(prefix string) string
 }
 
 type InfrastructureAsCodeService struct {
@@ -57,6 +59,10 @@ type InfrastructureAsCodeService struct {
 
 func NewInfrastructureAsCodeService(deps ServiceDeps) *InfrastructureAsCodeService {
 	return &InfrastructureAsCodeService{deps: deps}
+}
+
+func (s *InfrastructureAsCodeService) SetPlanPolicyCheckPort(p ports.TFPlanPolicyCheckPort) {
+	s.deps.PlanPolicyCheck = p
 }
 
 func (s *InfrastructureAsCodeService) Policy() contracts.Policy {
@@ -91,7 +97,7 @@ func (s *InfrastructureAsCodeService) newEvent(tenant, aggregate, eventType stri
 	for k, v := range extra {
 		payload[k] = v
 	}
-	raw, _ := json.Marshal(payload)
+	raw := contracts.MarshalJSONBytes(payload)
 	return contracts.OutboxEvent{ID: s.deps.NewID(prefixEvent), TenantID: tenant, AggregateID: aggregate, EventType: eventType, Payload: raw, OccurredAt: s.deps.Now()}
 }
 
@@ -119,7 +125,7 @@ func (s *InfrastructureAsCodeService) move(ctx context.Context, run contracts.Ru
 }
 
 func hashRequest(parts ...any) string {
-	raw, _ := json.Marshal(parts)
+	raw := contracts.MarshalJSONBytes(parts)
 	sum := sha256.Sum256(raw)
 	return hex.EncodeToString(sum[:])
 }

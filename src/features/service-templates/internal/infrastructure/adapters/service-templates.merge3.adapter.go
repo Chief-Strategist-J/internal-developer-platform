@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: NATIVE GIT MERGE-FILE 3-WAY MERGE ADAPTER (A
 
  1. Role:
     - Implements ports.MergeEnginePort using native `git merge-file -p` inside an isolated
-      temporary directory per merge invocation, cleaned up unconditionally.
+    temporary directory per merge invocation, cleaned up unconditionally.
  2. Invariants:
     - Exit code 0: clean 3-way merge preserving service-owner customizations.
     - Exit codes 1..127: conflict markers emitted verbatim (`HasConflicts: true`), never force-overwritten.

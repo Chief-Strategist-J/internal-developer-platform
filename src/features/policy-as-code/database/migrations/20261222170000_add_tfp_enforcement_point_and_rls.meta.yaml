@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261222170000"
+feature: policy-as-code
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: policy_as_code.policies and policy_as_code.terraform_plan_checks
+    mode: access_exclusive_brief
+    note: extends policies_enforcement_point_ck to include TFP and enforces FORCE RLS across policy_as_code
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

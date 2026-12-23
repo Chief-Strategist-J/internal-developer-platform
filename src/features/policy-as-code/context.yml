@@ -4,14 +4,17 @@ owners: "@platform-core"
 status: active
 aliases: []
 
-provides: []
+provides:
+  - policy-as-code
 exposes:
   - GetActiveExceptionForWorkload
+  - TFPPolicyCheckBridgeProvider
 
 asks:
   - capability: authz
     reason: "Route authorization for policy CRUD, exceptions, and violation scans"
     fallback: fail-closed
+  - infrastructure-as-code
 
 events:
   produces: []
@@ -30,7 +33,12 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
+  - name: terraform_plan_lookup
+    adapters: [bridge]
+
+integrations:
+  - policy-as-code-infrastructure-as-code
 
 lifecycles: []
 
@@ -170,3 +178,48 @@ entities:
     invariants:
       - text: "Recorded policy violations remain immutable in origin identity and reference an active policy_id per tenant (PC-03)"
         enforced_by: policy_violations_pk
+  - entity: terraform_plan_checks
+    owner_feature: policy-as-code
+    criticality: high
+    nature: ledger
+    schema: policy_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: terraform_plan_checks
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [pac_tfp_checks_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [pac_tfp_checks_pk]
+        mutability: immutable
+        data_class: internal
+      - name: plan_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [pac_tfp_checks_plan_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [pac_tfp_checks_status_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Every Terraform plan check records an immutable evaluation status under FORCE RLS"
+        enforced_by: pac_tfp_checks_status_ck

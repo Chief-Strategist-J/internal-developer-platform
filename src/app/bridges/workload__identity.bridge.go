@@ -41,7 +41,10 @@ func (b *WorkloadIdentityBridge) SetDisabled(disabled bool) {
 }
 
 func (b *WorkloadIdentityBridge) VerifyWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (bool, string, error) {
-	type wifOutcome struct{ bound bool; detail string }
+	type wifOutcome struct {
+		bound  bool
+		detail string
+	}
 	spec := bridgeCallSpec{
 		spanName: "bridge.workload_identity.resolve", integrationID: workloadIdentityIntegrationID,
 		operation: "resolve_workload_identity", hopTimeout: b.hopTimeout, disabled: &b.disabled,

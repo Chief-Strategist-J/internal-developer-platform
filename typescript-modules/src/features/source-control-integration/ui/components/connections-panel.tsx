@@ -298,6 +298,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                       clearable
                       label="OAuth authorization code"
                       required
+                      description="One-time code from the GitHub callback."
                       placeholder="Returned from GitHub OAuth callback"
                       error={oauthShown ? oauthProblems.code : undefined}
                       value={oauthDraft.code}
@@ -319,6 +320,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                     <AppTextInput
                       clearable
                       label="GitHub API base URL"
+                      description="Change only for GitHub Enterprise."
                       placeholder="https://api.github.com"
                       error={oauthShown ? oauthProblems.baseUrl : undefined}
                       value={oauthDraft.baseUrl}
@@ -329,6 +331,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                     <AppTextInput
                       clearable
                       label="Redirect URI (optional)"
+                      description="Must match the OAuth app setting."
                       value={oauthDraft.redirectUri}
                       onChange={(e) => setOauthDraft({ ...oauthDraft, redirectUri: e.currentTarget.value })}
                     />

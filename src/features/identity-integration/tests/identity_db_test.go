@@ -2,12 +2,18 @@ package tests
 
 import (
 	"database/sql"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/lib/pq"
 )
+
+func uniqueIdentityTenant(prefix string) string {
+	return fmt.Sprintf("%s-%d", prefix, time.Now().UnixNano())
+}
 
 func openIdentityTestDB(t *testing.T) *sql.DB {
 	t.Helper()

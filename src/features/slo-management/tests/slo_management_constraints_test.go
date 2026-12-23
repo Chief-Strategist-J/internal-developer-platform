@@ -3,11 +3,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT DATA CONTRACT & CONSTRAINT TE
 
  1. Role:
     - Static SQL contract tests verify 20261210120000_create_slo_management_schema.{up,down}.sql
-      for ENABLE+FORCE RLS, USING+WITH CHECK policies bound to app.current_tenant_id, zero platform bypass,
-      tenant_ref ON DELETE RESTRICT FKs, composite PK/UK, FK indexes, zero ON DELETE CASCADE,
-      named CHECK constraints, immutable ledgers, and least-privilege svc_slo_management grants.
+    for ENABLE+FORCE RLS, USING+WITH CHECK policies bound to app.current_tenant_id, zero platform bypass,
+    tenant_ref ON DELETE RESTRICT FKs, composite PK/UK, FK indexes, zero ON DELETE CASCADE,
+    named CHECK constraints, immutable ledgers, and least-privilege svc_slo_management grants.
     - Live PostgreSQL tests run inside rolled-back transactions to prove RLS isolation, least-privilege 42501
-      rejections, slo_require_active_tenant_tg, named CHECK/FK/UK constraints, ledger immutability, and outbox.
+    rejections, slo_require_active_tenant_tg, named CHECK/FK/UK constraints, ledger immutability, and outbox.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.
     - Skips live PG tests only when DB/schema is absent locally; fails when SLO_MANAGEMENT_REQUIRE_DB=1.

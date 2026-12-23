@@ -12,8 +12,10 @@ package restv1
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
@@ -46,32 +48,74 @@ type ResolveViolationResponse struct {
 	Status      string `json:"status"`
 }
 
+type CreatePolicyInput struct {
+	PublicID         string                         `json:"publicId,omitempty"`
+	Source           contracts.PolicySource         `json:"source"`
+	ExternalID       string                         `json:"externalId"`
+	CorrelationID    string                         `json:"correlationId,omitempty"`
+	Name             string                         `json:"name"`
+	Description      string                         `json:"description"`
+	EnforcementPoint contracts.EnforcementPoint     `json:"enforcementPoint"`
+	Severity         contracts.PolicySeverity       `json:"severity"`
+	LifecycleState   contracts.PolicyLifecycleState `json:"lifecycleState,omitempty"`
+	RuleExpression   string                         `json:"ruleExpression"`
+	Exceptable       bool                           `json:"exceptable"`
+	DetectionPair    string                         `json:"detectionPair"`
+
+	AppliesToProviders []string        `json:"appliesToProviders,omitempty"`
+	AppliesToTiers     []string        `json:"appliesToTiers,omitempty"`
+	Rule               json.RawMessage `json:"rule,omitempty"`
+}
+
 func (h *PolicyAsCodeHandler) CreatePolicy(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.create_policy", func(ctx context.Context) error {
-		meta := middleware.ExtractIngressMetadata(r)
-		var p contracts.PolicyRecord
-		if status, code, err := middleware.DecodeStrictJSON(r, &p); err != nil {
+		var dto CreatePolicyInput
+		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		if (p.TenantID == "") && (meta.TenantID != "") {
-			p.TenantID = meta.TenantID
-		}
-		if err := middleware.VerifyPrincipalMatch(r, p.TenantID); err != nil {
+		if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
 			h.handleError(w, r, err)
 			return err
 		}
-		if (p.CorrelationID == "") && (meta.CorrelationID != "") {
-			p.CorrelationID = meta.CorrelationID
-		}
+		p := policyRecordFromCreateInput(r, dto)
 		created, err := h.service.CreatePolicy(ctx, p)
 		if err != nil {
 			h.handleError(w, r, err)
 			return err
 		}
+		w.Header().Set(constants.HeaderLocation, constants.EndpointPoliciesPrefix+created.ID)
 		writeSuccessResponse(w, r, http.StatusCreated, created)
 		return nil
 	})
+}
+
+func policyRecordFromCreateInput(r *http.Request, dto CreatePolicyInput) contracts.PolicyRecord {
+	meta := middleware.ExtractIngressMetadata(r)
+	tenantID, _ := middleware.PrincipalTenant(r)
+	corrID := dto.CorrelationID
+	if corrID == "" {
+		corrID = meta.CorrelationID
+	}
+	return contracts.PolicyRecord{
+		PublicID:         dto.PublicID,
+		TenantID:         tenantID,
+		Source:           dto.Source,
+		ExternalID:       dto.ExternalID,
+		CorrelationID:    corrID,
+		Name:             dto.Name,
+		Description:      dto.Description,
+		EnforcementPoint: dto.EnforcementPoint,
+		Severity:         dto.Severity,
+		LifecycleState:   dto.LifecycleState,
+		RuleExpression:   dto.RuleExpression,
+		Exceptable:       dto.Exceptable,
+		DetectionPair:    dto.DetectionPair,
+
+		AppliesToProviders: dto.AppliesToProviders,
+		AppliesToTiers:     dto.AppliesToTiers,
+		Rule:               dto.Rule,
+	}
 }
 
 func (h *PolicyAsCodeHandler) GetPolicy(w http.ResponseWriter, r *http.Request) {
@@ -130,6 +174,58 @@ func (h *PolicyAsCodeHandler) loadPolicies(ctx context.Context, tenantID string,
 	return h.service.ListPolicies(ctx, tenantID)
 }
 
+func decodePolicyPatch(w http.ResponseWriter, r *http.Request) (service.PolicyPatch, error) {
+	var patch service.PolicyPatch
+	status, code, err := middleware.DecodeStrictJSON(r, &patch)
+	if err != nil {
+		middleware.WriteProblem(w, r, status, code, err.Error())
+	}
+	return patch, err
+}
+
+func (h *PolicyAsCodeHandler) UpdatePolicy(w http.ResponseWriter, r *http.Request) {
+	_ = observability.WithSpan(r.Context(), "policy.handler.update_policy", func(ctx context.Context) error {
+		tenantID, err := h.resolveQueryTenant(w, r, middleware.ExtractIngressMetadata(r))
+		if err != nil {
+			return err
+		}
+		policyID, err := extractPolicyID(r.URL.Path)
+		if err != nil {
+			h.writeErrorResponse(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, err.Error())
+			return err
+		}
+		version, err := ifMatchVersion(r)
+		if err != nil {
+			h.handleError(w, r, err)
+			return err
+		}
+		patch, err := decodePolicyPatch(w, r)
+		if err != nil {
+			return err
+		}
+		updated, err := h.service.UpdatePolicy(ctx, tenantID, policyID, version, patch)
+		if err != nil {
+			h.handleError(w, r, err)
+			return err
+		}
+		w.Header().Set(constants.HeaderETag, strconv.Quote(strconv.FormatInt(int64(updated.Version), 10)))
+		writeSuccessResponse(w, r, http.StatusOK, updated)
+		return nil
+	})
+}
+
+func ifMatchVersion(r *http.Request) (int64, error) {
+	raw := strings.Trim(r.Header.Get(constants.HeaderIfMatch), `" `)
+	if raw == "" {
+		return 0, appErrors.NewPreconditionRequiredError("If-Match header is required")
+	}
+	version, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || version <= 0 {
+		return 0, appErrors.NewValidationError("If-Match must be a positive version number")
+	}
+	return version, nil
+}
+
 func (h *PolicyAsCodeHandler) TransitionLifecycle(w http.ResponseWriter, r *http.Request) {
 	_ = observability.WithSpan(r.Context(), "policy.handler.transition_lifecycle", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
@@ -175,6 +271,7 @@ func (h *PolicyAsCodeHandler) RequestException(w http.ResponseWriter, r *http.Re
 			h.handleError(w, r, err)
 			return err
 		}
+		w.Header().Set(constants.HeaderLocation, constants.EndpointPoliciesPrefix+policyID+"/exceptions/"+saved.ID)
 		writeSuccessResponse(w, r, http.StatusCreated, saved)
 		return nil
 	})

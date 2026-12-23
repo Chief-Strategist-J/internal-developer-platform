@@ -2,6 +2,8 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: gitops-reconciliation API'
   version: 1.0.0
+security:
+  - BearerAuth: []
 paths:
   /api/v1/reconciliations:
     get:
@@ -385,6 +387,11 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Configure destination-cluster secret mechanism (D-SEC)
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     ApiResponse:
       type: object

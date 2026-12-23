@@ -2,6 +2,8 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: platform-regime API'
   version: 1.0.0
+security:
+  - BearerAuth: []
 paths:
   /api/v1/regimes:
     post:
@@ -78,6 +80,11 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Get active platform regime policy for tenant
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     CreateRegimePolicyRequest:
       type: object

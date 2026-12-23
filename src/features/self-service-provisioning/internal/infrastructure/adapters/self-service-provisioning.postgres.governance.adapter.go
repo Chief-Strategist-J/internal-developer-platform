@@ -36,8 +36,15 @@ func (a *PostgresProvisioningGovernanceAdapter) RecordOperationID(ctx context.Co
 		if a.db == nil {
 			return errors.NewInternalError("governance db is nil")
 		}
-		_, err := a.db.ExecContext(ctx, queries.UpdateIntentOperationIDSQL, intentID, operationID)
-		return err
+		tx, err := beginSSPFeatureTx(ctx, a.db, "")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.UpdateIntentOperationIDSQL, intentID, operationID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("intent.id", intentID))
 }
 
@@ -46,8 +53,15 @@ func (a *PostgresProvisioningGovernanceAdapter) RecordRetentionDecision(ctx cont
 		if a.db == nil {
 			return errors.NewInternalError("governance db is nil")
 		}
-		_, err := a.db.ExecContext(ctx, queries.InsertRetentionDecisionSQL, d.ID, d.TenantID, d.ResourceID, d.ResourceClass, d.Decision, d.DecidedBy)
-		return err
+		tx, err := beginSSPFeatureTx(ctx, a.db, d.TenantID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.InsertRetentionDecisionSQL, d.ID, d.TenantID, d.ResourceID, d.ResourceClass, d.Decision, d.DecidedBy); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("resource.id", d.ResourceID))
 }
 
@@ -56,11 +70,16 @@ func (a *PostgresProvisioningGovernanceAdapter) HasRetentionDecision(ctx context
 		if a.db == nil {
 			return false, errors.NewInternalError("governance db is nil")
 		}
-		var count int
-		if err := a.db.QueryRowContext(ctx, queries.CountRetentionDecisionSQL, tenantID, resourceID).Scan(&count); err != nil {
+		tx, err := beginSSPFeatureTx(ctx, a.db, tenantID)
+		if err != nil {
 			return false, err
 		}
-		return count > 0, nil
+		defer func() { _ = tx.Rollback() }()
+		var count int
+		if err := tx.QueryRowContext(ctx, queries.CountRetentionDecisionSQL, tenantID, resourceID).Scan(&count); err != nil {
+			return false, err
+		}
+		return count > 0, tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("resource.id", resourceID))
 }
 
@@ -69,10 +88,17 @@ func (a *PostgresProvisioningGovernanceAdapter) EnterDNSCooldown(ctx context.Con
 		if a.db == nil {
 			return errors.NewInternalError("governance db is nil")
 		}
+		tx, err := beginSSPFeatureTx(ctx, a.db, tenantID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
 		norm := rules.NormalizeResourceName(dnsName)
 		until := time.Now().Add(cooldown)
-		_, err := a.db.ExecContext(ctx, queries.UpsertDNSCooldownSQL, norm, tenantID, until)
-		return err
+		if _, err := tx.ExecContext(ctx, queries.UpsertDNSCooldownSQL, norm, tenantID, until); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("dns.name", dnsName))
 }
 
@@ -81,12 +107,17 @@ func (a *PostgresProvisioningGovernanceAdapter) IsDNSInCooldown(ctx context.Cont
 		if a.db == nil {
 			return false, errors.NewInternalError("governance db is nil")
 		}
-		norm := rules.NormalizeResourceName(dnsName)
-		var count int
-		if err := a.db.QueryRowContext(ctx, queries.CountActiveDNSCooldownSQL, norm).Scan(&count); err != nil {
+		tx, err := beginSSPFeatureTx(ctx, a.db, "")
+		if err != nil {
 			return false, err
 		}
-		return count > 0, nil
+		defer func() { _ = tx.Rollback() }()
+		norm := rules.NormalizeResourceName(dnsName)
+		var count int
+		if err := tx.QueryRowContext(ctx, queries.CountActiveDNSCooldownSQL, norm).Scan(&count); err != nil {
+			return false, err
+		}
+		return count > 0, tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("dns.name", dnsName))
 }
 
@@ -95,14 +126,19 @@ func (a *PostgresProvisioningGovernanceAdapter) AcquireSagaLock(ctx context.Cont
 		if a.db == nil {
 			return errors.NewInternalError("governance db is nil")
 		}
-		res, err := a.db.ExecContext(ctx, queries.AcquireSagaLockSQL, serviceKey, tenantID, operation)
+		tx, err := beginSSPFeatureTx(ctx, a.db, tenantID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		res, err := tx.ExecContext(ctx, queries.AcquireSagaLockSQL, serviceKey, tenantID, operation)
 		if err != nil {
 			return err
 		}
 		if rows, _ := res.RowsAffected(); rows == 0 {
 			return errors.NewConflictError(fmt.Sprintf("EC-13: service %s already has an active saga lock", serviceKey))
 		}
-		return nil
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("service.key", serviceKey))
 }
 
@@ -111,8 +147,15 @@ func (a *PostgresProvisioningGovernanceAdapter) ReleaseSagaLock(ctx context.Cont
 		if a.db == nil {
 			return errors.NewInternalError("governance db is nil")
 		}
-		_, err := a.db.ExecContext(ctx, queries.ReleaseSagaLockSQL, serviceKey, finalState)
-		return err
+		tx, err := beginSSPFeatureTx(ctx, a.db, "")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.ReleaseSagaLockSQL, serviceKey, finalState); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("service.key", serviceKey))
 }
 
@@ -121,20 +164,28 @@ func (a *PostgresProvisioningGovernanceAdapter) RunSweeper(ctx context.Context) 
 		if a.db == nil {
 			return nil, errors.NewInternalError("governance db is nil")
 		}
-		untracked, err := collectSingleColumnStrings(ctx, a.db, queries.SweepUntrackedIntentsSQL)
+		tx, err := beginSSPFeatureTx(ctx, a.db, "")
 		if err != nil {
 			return nil, err
 		}
-		dups, err := collectSingleColumnStrings(ctx, a.db, queries.SweepDuplicateReadyTargetsSQL)
+		defer func() { _ = tx.Rollback() }()
+		untracked, err := collectSingleColumnStrings(ctx, tx, queries.SweepUntrackedIntentsSQL)
 		if err != nil {
+			return nil, err
+		}
+		dups, err := collectSingleColumnStrings(ctx, tx, queries.SweepDuplicateReadyTargetsSQL)
+		if err != nil {
+			return nil, err
+		}
+		if err := tx.Commit(); err != nil {
 			return nil, err
 		}
 		return &contracts.SweeperReport{UntrackedIntents: untracked, DuplicateTargets: dups}, nil
 	}, attribute.String("db.system", "postgresql"))
 }
 
-func collectSingleColumnStrings(ctx context.Context, db *sql.DB, query string) ([]string, error) {
-	rows, err := db.QueryContext(ctx, query)
+func collectSingleColumnStrings(ctx context.Context, tx *sql.Tx, query string) ([]string, error) {
+	rows, err := tx.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
 	}

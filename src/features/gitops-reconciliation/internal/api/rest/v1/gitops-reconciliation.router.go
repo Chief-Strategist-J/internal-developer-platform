@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strings"
 
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -13,6 +14,7 @@ type GitOpsReconciliationRouter struct {
 	handler     *GitOpsReconciliationHandler
 	rbacMiddle  *middleware.RBACMiddleware
 	idempMiddle *middleware.IdempotencyMiddleware
+	apiCfg      config.APIConfig
 }
 
 func NewGitOpsReconciliationRouter(h *GitOpsReconciliationHandler, m *middleware.RBACMiddleware) *GitOpsReconciliationRouter {
@@ -20,11 +22,28 @@ func NewGitOpsReconciliationRouter(h *GitOpsReconciliationHandler, m *middleware
 }
 
 func NewGitOpsReconciliationRouterWithIdempotency(h *GitOpsReconciliationHandler, m *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *GitOpsReconciliationRouter {
+	return NewGitOpsReconciliationRouterWithConfig(h, m, idemp, middleware.CurrentAPIConfig())
+}
+
+func NewGitOpsReconciliationRouterWithConfig(
+	h *GitOpsReconciliationHandler,
+	m *middleware.RBACMiddleware,
+	idemp *middleware.IdempotencyMiddleware,
+	apiCfg config.APIConfig,
+) *GitOpsReconciliationRouter {
 	return &GitOpsReconciliationRouter{
 		handler:     h,
 		rbacMiddle:  m,
 		idempMiddle: idemp,
+		apiCfg:      apiCfg,
 	}
+}
+
+func (r *GitOpsReconciliationRouter) effectiveAPIConfig() config.APIConfig {
+	if r.apiCfg.Limits.MaxBodyBytes <= 0 {
+		return middleware.CurrentAPIConfig()
+	}
+	return r.apiCfg
 }
 
 func (r *GitOpsReconciliationRouter) wrapIdem(routeTpl string, next http.HandlerFunc) http.HandlerFunc {
@@ -39,14 +58,14 @@ func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
 	secretConfigHandler := r.secretConfigHTTPHandler()
 	secretValidateHandler := requireHTTPMethod(http.MethodPost, r.handler.ValidateSecretManifest)
 	fleetHandler := r.wrapIdem(constants.EndpointGitOpsFleetRollout, requireHTTPMethod(http.MethodPost, r.handler.ExecuteFleetRollout))
-	webhookHandler := requireHTTPMethod(http.MethodPost, r.handler.HandleWebhook)
+	webhookHandler := middleware.WebhookChain(r.effectiveAPIConfig(), nil, requireHTTPMethod(http.MethodPost, r.handler.HandleWebhook))
 
 	r.bindRoute(mux, constants.EndpointGitOpsSecretsConfig, authz.ActionWrite, secretConfigHandler)
 	r.bindRoute(mux, constants.EndpointGitOpsSecretsValidate, authz.ActionRead, secretValidateHandler)
 	r.bindRoute(mux, constants.EndpointGitOpsFleetRollout, authz.ActionWrite, fleetHandler)
 	mux.HandleFunc(constants.EndpointReconciliations, r.reconcileHTTPHandler())
 	r.bindRoute(mux, constants.EndpointReconciliationsPrefix, authz.ActionRead, singleHandler)
-	mux.HandleFunc(constants.EndpointGitOpsWebhook, webhookHandler)
+	mux.Handle(constants.EndpointGitOpsWebhook, webhookHandler)
 }
 
 func (r *GitOpsReconciliationRouter) guarded(action authz.Action, h http.HandlerFunc) http.HandlerFunc {

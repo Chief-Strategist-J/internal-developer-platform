@@ -18,8 +18,14 @@ import (
 
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	catalogQueries "internal-developer-platform/src/features/service-catalog/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
+)
+
+const (
+	catalogDBSchema = "service_catalog"
+	catalogDBRole   = "svc_service_catalog"
 )
 
 type PostgresServiceCatalogAdapter struct {
@@ -32,9 +38,14 @@ func NewPostgresServiceCatalogAdapter(db *sql.DB) *PostgresServiceCatalogAdapter
 
 func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tenantID string, id string) (*catalogContracts.ServiceDescriptor, error) {
 	return observability.RunTraced(ctx, "postgres.catalog.get_by_id", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: catalogDBSchema, Role: catalogDBRole, TenantID: tenantID})
+		if err != nil {
+			return nil, fmt.Errorf("database transaction error: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
 		var svc catalogContracts.ServiceDescriptor
 		var createdAt, updatedAt time.Time
-		err := a.db.QueryRowContext(ctx, catalogQueries.FlowSelectServiceDescriptorByID, tenantID, id).Scan(
+		err = tx.QueryRowContext(ctx, catalogQueries.FlowSelectServiceDescriptorByID, tenantID, id).Scan(
 			&svc.ID, &svc.TenantID, &svc.Name, &svc.Owner, &svc.Lifecycle, &svc.Status, &svc.Version, &createdAt, &updatedAt,
 		)
 		if err != nil {
@@ -43,32 +54,50 @@ func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tena
 			}
 			return nil, fmt.Errorf("database query error: %w", err)
 		}
-		svc.CreatedAt = createdAt.UTC().Format(time.RFC3339)
-		svc.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
-		return &svc, nil
+		svc.CreatedAt, svc.UpdatedAt = createdAt.UTC().Format(time.RFC3339), updatedAt.UTC().Format(time.RFC3339)
+		return &svc, tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", tenantID), attribute.String("service_id", id))
 }
 
 func (a *PostgresServiceCatalogAdapter) ListServices(ctx context.Context, tenantID string) ([]catalogContracts.ServiceDescriptor, error) {
+	return a.ListServicesPage(ctx, tenantID, "", 100)
+}
+
+func (a *PostgresServiceCatalogAdapter) ListServicesPage(ctx context.Context, tenantID, cursor string, limit int) ([]catalogContracts.ServiceDescriptor, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	return observability.RunTraced(ctx, "postgres.catalog.list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
-		rows, err := a.db.QueryContext(ctx, catalogQueries.FlowSelectServiceDescriptorsByTenant, tenantID)
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: catalogDBSchema, Role: catalogDBRole, TenantID: tenantID})
+		if err != nil {
+			return nil, fmt.Errorf("database transaction error: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		rows, err := tx.QueryContext(ctx, catalogQueries.FlowListServiceDescriptorsPage, tenantID, cursor, limit)
 		if err != nil {
 			return nil, fmt.Errorf("database query error: %w", err)
 		}
 		defer func() { _ = rows.Close() }()
-		out := []catalogContracts.ServiceDescriptor{}
-		for rows.Next() {
-			var svc catalogContracts.ServiceDescriptor
-			var createdAt, updatedAt time.Time
-			if err := rows.Scan(&svc.ID, &svc.TenantID, &svc.Name, &svc.Owner, &svc.Lifecycle, &svc.Status, &svc.Version, &createdAt, &updatedAt); err != nil {
-				return nil, fmt.Errorf("database scan error: %w", err)
-			}
-			svc.CreatedAt = createdAt.UTC().Format(time.RFC3339)
-			svc.UpdatedAt = updatedAt.UTC().Format(time.RFC3339)
-			out = append(out, svc)
+		out, scanErr := scanServiceCatalogRows(rows)
+		if scanErr != nil {
+			return nil, scanErr
 		}
-		return out, rows.Err()
+		return out, tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", tenantID))
+}
+
+func scanServiceCatalogRows(rows *sql.Rows) ([]catalogContracts.ServiceDescriptor, error) {
+	out := []catalogContracts.ServiceDescriptor{}
+	for rows.Next() {
+		var svc catalogContracts.ServiceDescriptor
+		var createdAt, updatedAt time.Time
+		if err := rows.Scan(&svc.ID, &svc.TenantID, &svc.Name, &svc.Owner, &svc.Lifecycle, &svc.Status, &svc.Version, &createdAt, &updatedAt); err != nil {
+			return nil, fmt.Errorf("database scan error: %w", err)
+		}
+		svc.CreatedAt, svc.UpdatedAt = createdAt.UTC().Format(time.RFC3339), updatedAt.UTC().Format(time.RFC3339)
+		out = append(out, svc)
+	}
+	return out, rows.Err()
 }
 
 func (a *PostgresServiceCatalogAdapter) RegisterService(ctx context.Context, service *catalogContracts.ServiceDescriptor) error {
@@ -78,10 +107,18 @@ func (a *PostgresServiceCatalogAdapter) RegisterService(ctx context.Context, ser
 		if service.Version == 0 {
 			service.Version = 1
 		}
-		_, err := a.db.ExecContext(ctx, catalogQueries.FlowInsertServiceDescriptor,
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: catalogDBSchema, Role: catalogDBRole, TenantID: service.TenantID})
+		if err != nil {
+			return fmt.Errorf("failed to begin service catalog tx: %w", err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		_, err = tx.ExecContext(ctx, catalogQueries.FlowInsertServiceDescriptor,
 			service.ID, service.TenantID, service.Name, service.Owner, service.Lifecycle, service.Status, service.Version, now, now,
 		)
-		return mapServiceCatalogSQLError(err)
+		if err != nil {
+			return mapServiceCatalogSQLError(err)
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", service.TenantID), attribute.String("service_id", service.ID))
 }
 

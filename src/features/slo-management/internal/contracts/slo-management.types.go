@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT PURE DOMAIN TYPES & POLICY CO
 
  1. Role:
     - Declares pure domain aggregates, fixed-point integer value objects (ppm & milli-burn),
-      commands, SLOPolicyConfig with fail-closed Validate(), and the closed DomainError union.
+    commands, SLOPolicyConfig with fail-closed Validate(), and the closed DomainError union.
  2. Invariants:
     - Zero serialization tags, zero I/O imports, zero time.Now(), zero rand, zero interface{}/any.
     - All functions <= 30 non-blank lines, <= 5 parameters, zero comments below package.
@@ -178,19 +178,19 @@ type BurnWindowRule struct {
 }
 
 type SLOPolicyConfig struct {
-	EvalIntervalSeconds      int
-	MinTrafficFloor          int64
-	MinAbsoluteErrorCount    int64
-	FreezeThresholdPpm       *int64
+	EvalIntervalSeconds       int
+	MinTrafficFloor           int64
+	MinAbsoluteErrorCount     int64
+	FreezeThresholdPpm        *int64
 	AutoRecoveryHysteresisPpm *int64
-	OverrideMaxTTLSeconds    int
-	Critical                 BurnWindowRule
-	Severe                   BurnWindowRule
-	Slow                     BurnWindowRule
-	DefaultPageLimit         int
-	MaxPageLimit             int
-	DefaultFreezeMode        FreezeMode
-	AllowedApproverRoles     []string
+	OverrideMaxTTLSeconds     int
+	Critical                  BurnWindowRule
+	Severe                    BurnWindowRule
+	Slow                      BurnWindowRule
+	DefaultPageLimit          int
+	MaxPageLimit              int
+	DefaultFreezeMode         FreezeMode
+	AllowedApproverRoles      []string
 }
 
 func (c SLOPolicyConfig) Validate() error {
@@ -375,12 +375,12 @@ type MonthlyScorecard struct {
 }
 
 type CreateOverrideCommand struct {
-	TenantID       string
-	SLOID          string
-	ApprovedBy     string
-	CallerRoles    []string
-	Justification  string
-	TTLSeconds     int
+	TenantID      string
+	SLOID         string
+	ApprovedBy    string
+	CallerRoles   []string
+	Justification string
+	TTLSeconds    int
 }
 
 type IssuedOverrideResult struct {

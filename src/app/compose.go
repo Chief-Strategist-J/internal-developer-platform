@@ -48,6 +48,7 @@ import (
 	secretsmanagement "internal-developer-platform/src/features/secrets-management"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
+	servicetemplates "internal-developer-platform/src/features/service-templates"
 	slomanagement "internal-developer-platform/src/features/slo-management"
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
 	"internal-developer-platform/src/infra/clients/kms"
@@ -63,6 +64,7 @@ import (
 type PlatformServices struct {
 	Registry                   *Registry
 	Bindings                   CapabilityBindings
+	RetentionLifecycle         kernel.Lifecycle
 	WorkerManager              *infraorch.WorkerManager
 	RBACModule                 *rbac.RBACModule
 	GitOpsModule               *gitopsreconciliation.GitOpsModule
@@ -88,6 +90,7 @@ type PlatformServices struct {
 	SLOManagementModule        *slomanagement.SLOManagementModule
 	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
 	SourceControlModule        *sourcecontrolintegration.SourceControlModule
+	TemplatesModule            *servicetemplates.ServiceTemplatesModule
 }
 
 type sharedMiddleware struct {
@@ -107,6 +110,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	if db == nil {
 		return nil, fmt.Errorf("database connection is required for production persistence")
 	}
+	resilience.SetGlobalKillSwitches(cfg.FeatureFlags.DisabledIntegrationsMap())
 	idempMW := middleware.NewIdempotencyMiddlewareWithStores(db, cfg.API)
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
 	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
@@ -128,10 +132,16 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
 		DB: db, SCMTargets: iacSCMTargets(cfg, out), Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 	})
+	wirePostBuildBridges(cfg, out)
+	finalizeRegistry(db, out)
+	return out, nil
+}
+
+func finalizeRegistry(db *sql.DB, out *PlatformServices) {
 	out.Registry = buildModuleRegistry(out)
+	out.RetentionLifecycle = NewRetentionLifecycle(db, defaultRetentionInterval)
 	out.WorkerManager = extractWorkerManager(out.OrchestratorModule)
 	out.Registry.BindOrchestration(out.WorkerManager)
-	return out, nil
 }
 
 func buildPlatformAddonModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
@@ -161,11 +171,33 @@ func secretsConfig(c config.SecretsManagementConfig, shutdownDeadlineSeconds int
 	}
 }
 
+func isLocalKubeFallbackAllowed(environment string) bool {
+	e := strings.ToLower(strings.TrimSpace(environment))
+	return e == "" || e == "dev" || e == "development" || e == "local"
+}
+
+func detectUserKubeconfig() string {
+	home, err := os.UserHomeDir()
+	if err != nil || home == "" {
+		return ""
+	}
+	candidate := filepath.Join(home, ".kube", "config")
+	if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+		return candidate
+	}
+	return ""
+}
+
 func resolveLocalKubeClientset(cfg *config.AppConfig, resCfg resilience.ResilienceConfig) k8s.Interface {
 	if cfg == nil {
 		return nil
 	}
 	client, err := k8sclient.NewKubernetesClientFromConfig(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint, resCfg)
+	if (err != nil || client == nil) && cfg.Kubernetes.KubeconfigPath == "" && isLocalKubeFallbackAllowed(cfg.Environment) {
+		if kubePath := detectUserKubeconfig(); kubePath != "" {
+			client, err = k8sclient.NewKubernetesClientFromConfig(kubePath, "", resCfg)
+		}
+	}
 	if err != nil || client == nil {
 		return nil
 	}
@@ -204,18 +236,61 @@ func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 }
 
 func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
 	out.RegimeModule = platformregime.BuildModule(platformregime.ModuleDeps{DB: db, Baseline: &regimeBaseline, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
-	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{
+		DB: db, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
+		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
 	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
 		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
-		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()), RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()),
+		Broker:            mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
-	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{
+		DB: db, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
+		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+	})
+	out.TemplatesModule = buildServiceTemplatesModule(db, cfg, mw)
 	out.HealthModule = healthchecks.BuildModule(db, cfg.Redis.Address, time.Duration(cfg.Redis.TimeoutSeconds)*time.Second)
 	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+}
+
+func buildServiceTemplatesModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware) *servicetemplates.ServiceTemplatesModule {
+	c := cfg.ServiceTemplates
+	timeout := time.Duration(c.RequestTimeoutSeconds) * time.Second
+	mod, err := servicetemplates.BuildModule(servicetemplates.ModuleDeps{
+		DB: db, Broker: mw.broker, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		SCMConfig: servicetemplates.SCMConfig{
+			BaseURL: c.SCMURL, BearerToken: c.SCMToken, BotAuthor: c.SCMBotAuthor, BotEmail: c.SCMBotEmail,
+			SigningSecret: []byte(c.SCMSigningSecret), RequestTimeout: timeout, AllowedHosts: c.AllowedHosts,
+		},
+		CIConfig:          servicetemplates.CIConfig{BaseURL: c.CIURL, BearerToken: c.CIToken, RequestTimeout: timeout, AllowedHosts: c.AllowedHosts},
+		WorkloadAPIConfig: servicetemplates.WorkloadAPIConfig{BaseURL: c.WorkloadAPIURL, BearerToken: c.WorkloadAPIToken, RequestTimeout: timeout, AllowedHosts: c.AllowedHosts},
+		PolicyConfig:      serviceTemplatesPolicy(c),
+	})
+	if err != nil {
+		panic(fmt.Sprintf("service-templates wiring: %v", err))
+	}
+	return mod
+}
+
+func serviceTemplatesPolicy(c config.ServiceTemplatesConfig) servicetemplates.PolicyConfig {
+	return servicetemplates.PolicyConfig{
+		RoutineUpgradeSLADays: c.RoutineUpgradeSLADays, SecurityUpgradeSLADays: c.SecurityUpgradeSLADays,
+		MaxServiceNameLength: c.MaxServiceNameLength, MaxParametersCount: c.MaxParametersCount,
+		MaxRenderedFiles: c.MaxRenderedFiles, MaxRenderedTotalBytes: c.MaxRenderedTotalBytes,
+		MaxConflictStreakForOffPath: c.MaxConflictStreakForOffPath, DefaultGeneratorVersion: c.DefaultGeneratorVersion,
+		RequiredPolicySHA: c.RequiredPolicySHA, AllowedSigningKeyIDs: c.AllowedSigningKeyIDs,
+		AllowedUnsafeFeatures: c.AllowedUnsafeFeatures, AllowedRuntimes: c.AllowedRuntimes,
+		DefaultPageLimit: c.DefaultPageLimit, MaxPageLimit: c.MaxPageLimit,
+		DefaultTier: c.DefaultTier, DefaultReplicas: c.DefaultReplicas,
+		DefaultCPURequest: c.DefaultCPURequest, DefaultCPULimit: c.DefaultCPULimit,
+		DefaultMemoryRequest: c.DefaultMemoryRequest, DefaultMemoryLimit: c.DefaultMemoryLimit,
+	}
 }
 
 func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -234,7 +309,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		Broker:         mw.broker,
 	})
 	out.SelfServiceModule = selfserviceprovisioning.BuildModule(selfserviceprovisioning.ModuleDeps{
-		DB: db, K8sClient: resolveLocalKubeClientset(cfg, mw.resCfg), RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, Config: cfg, K8sClient: resolveLocalKubeClientset(cfg, mw.resCfg), RedisAddr: cfg.Redis.Address, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		GCPAllowedAPIBaseURLs: cfg.GCP.AllowedAPIBaseURLs,
 		GCPCredentials:        bridges.NewSelfServiceSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		Broker:                mw.broker,
@@ -255,17 +330,20 @@ func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw shared
 		DeployHistory: bridges.NewRollbackDeployHistoryBridge(deployRunProvider(out)),
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
-		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
 		OperatorTenantID: cfg.CostAllocation.OperatorTenantID,
 	})
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	out.EnvironmentMgmtModule = environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{
 		DB: db, Config: cfg, BillingBridge: bridges.NewEnvCostBridge(out.CostAllocationModule.BridgeProvider()),
 		AttestationBridge: bridges.NewEnvImageSecurityBridge(out.ImageSecModule.BridgeProvider()),
+		AppEnvSecrets:     bridges.NewEnvAppSecretsBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware:    mw.rbacMW, IdempotencyMiddleware: mw.idempMW, Broker: mw.broker,
 	})
 }
 
 func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	eco := &bridges.OrchestratorEcosystemBridge{
 		Regime: out.RegimeModule.BridgeProvider(), DR: out.DRModule.BridgeProvider(), Health: out.HealthModule.BridgeProvider(),
 		Catalog: out.CatalogModule.BridgeProvider(), Environment: out.EnvironmentMgmtModule.BridgeProvider(),
@@ -276,15 +354,50 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 	}
 	imageSec := bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider())
 	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
-		DB: db, Config: cfg, ResilienceCfg: mw.resCfg,
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, AllowImageTags: strings.TrimSpace(cfg.Environment) != "" && isLocalKubeFallbackAllowed(cfg.Environment),
 		SecurityGate: imageSec, ImageGate: bridges.NewOrchestratorImageGate(imageSec),
 		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
 		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
 		Ecosystem:    eco, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
-		StrategyPlans: bridges.NewOrchestratorStrategyPlanBridge(strategyPlanProvider(out)),
-		ImageBuilder:  resolveImageBuilder(cfg, mw.resCfg, out),
-		CIBuild:       &bridges.OrchestratorCIBuilder{Source: sourceBuildProvider(out), Cfg: cfg.Build},
+		StrategyPlans:  bridges.NewOrchestratorStrategyPlanBridge(strategyPlanProvider(out)),
+		ImageBuilder:   resolveImageBuilder(cfg, mw.resCfg, out),
+		CIBuild:        &bridges.OrchestratorCIBuilder{Source: sourceBuildProvider(out), Cfg: cfg.Build},
+		DockerRuntime:  bridges.NewOrchestratorDockerBridge(out.WorkloadModule.DockerBridgeProvider(), hop),
+		AppSource:      bridges.NewOrchestratorAppSourceBridge(sourceBuildProvider(out), cfg.Build.MaxArchiveBytes, hop),
+		RegistryLookup: bridges.NewOrchestratorRegistryLookupBridge(out.ImageSecModule.RegistryLookup(), hop),
+		AppAudit:       bridges.OrchestratorAppAuditBridge{},
 	})
+}
+
+func appCatalogProvider(out *PlatformServices) func() deploymentorchestrator.AppCatalogBridgeProvider {
+	return func() deploymentorchestrator.AppCatalogBridgeProvider {
+		if out.OrchestratorModule == nil {
+			return nil
+		}
+		return out.OrchestratorModule.AppCatalogProvider()
+	}
+}
+
+func registryUsageProvider(out *PlatformServices) func() deploymentorchestrator.RegistryUsageProvider {
+	return func() deploymentorchestrator.RegistryUsageProvider {
+		if out.OrchestratorModule == nil {
+			return nil
+		}
+		return out.OrchestratorModule.RegistryUsageProvider()
+	}
+}
+
+func wirePostBuildBridges(cfg *config.AppConfig, out *PlatformServices) {
+	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
+	appLookup := bridges.NewOrchestratorAppLookupBridge(appCatalogProvider(out), hop)
+	out.CatalogModule.SetAppLookupBridge(appLookup)
+	out.EnvironmentMgmtModule.SetEnvAppLookupBridge(appLookup)
+	out.ObservabilityModule.SetAppLookupBridge(appLookup)
+	out.IncidentModule.SetAppLookupBridge(appLookup)
+	out.ObservabilityModule.SetDockerMetricsBridge(bridges.NewObservabilityDockerMetricsBridge(out.WorkloadModule.DockerBridgeProvider(), hop))
+	out.ImageSecModule.SetRegistryUsageBridge(bridges.NewImageSecurityUsageBridge(registryUsageProvider(out), hop))
+	out.PolicyModule.SetTerraformPlanBridge(bridges.NewPolicyTerraformPlanBridge(out.InfrastructureAsCodeModule.PlanBridge(), hop))
+	out.InfrastructureAsCodeModule.SetPlanPolicyCheckBridge(bridges.NewIaCPolicyCheckBridge(out.PolicyModule.TFPCheckBridge(), hop))
 }
 
 func deployRunProvider(out *PlatformServices) bridges.DeployRunProviderFunc {
@@ -326,7 +439,7 @@ func clusterCatalogProvider(out *PlatformServices) func() selfserviceprovisionin
 
 func buildModuleRegistry(s *PlatformServices) *Registry {
 	return NewRegistry(
-		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule, s.TemplatesModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule, s.SourceControlModule,
@@ -369,6 +482,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.OrchestratorModule.RegisterRoutes(mux)
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.SourceControlModule.RegisterRoutes(mux)
+	s.TemplatesModule.RegisterRoutes(mux)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }
 
@@ -383,6 +497,9 @@ func StartAllLifecycles(ctx context.Context, s *PlatformServices) error {
 		return nil
 	}
 	var errs []error
+	if s.RetentionLifecycle != nil {
+		errs = append(errs, s.RetentionLifecycle.Start(ctx))
+	}
 	for _, lc := range s.Registry.Lifecycles() {
 		if lc != nil {
 			errs = append(errs, lc.Start(ctx))

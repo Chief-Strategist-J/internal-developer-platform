@@ -13,18 +13,25 @@ package costallocation
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/cost-allocation/internal/api/rest/v1"
+	"internal-developer-platform/src/features/cost-allocation/internal/domain/rules"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/cost-allocation/internal/service"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	Config                *config.AppConfig
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	CatalogBridge         CatalogLabelBridge
@@ -33,9 +40,40 @@ type ModuleDeps struct {
 
 type CostAllocationModule struct {
 	svc           *service.CostAllocationService
+	cloudSvc      *service.CloudCostService
 	router        *restv1.CostAllocationRouter
 	routes        []kernel.Route
 	catalogBridge CatalogLabelBridge
+}
+
+func newCloudID(prefix string) string {
+	raw := make([]byte, 12)
+	_, _ = rand.Read(raw)
+	return prefix + hex.EncodeToString(raw)
+}
+
+func cloudCostConfigFromApp(appCfg *config.AppConfig) (service.CloudCostConfigValues, ports.CloudBillingExportPort) {
+	var c config.CostAllocationConfig
+	var billingURL string
+	if appCfg != nil {
+		c = appCfg.CostAllocation
+		billingURL = appCfg.AWS.CostExplorerEndpoint
+	}
+	cfgVals := service.CloudCostConfigValues{
+		MaxTrendPoints: c.MaxTrendPoints, DefaultGranularity: c.DefaultGranularity,
+		ForecastDefaultDay: c.ForecastDefaultDays, ForecastMaxDays: c.ForecastMaxDays,
+		ForecastConfidence: c.ForecastConfidencePct, ForecastBandPct: c.ForecastBandPercent,
+		DefaultCurrency: c.DefaultCurrency,
+		BudgetLimits: rules.BudgetRuleLimits{
+			MaxThresholds: c.MaxThresholdsPerBudget, MaxChannels: c.MaxChannelsPerBudget,
+			MinPercent: c.ThresholdMinPercent, MaxPercent: c.ThresholdMaxPercent,
+		},
+	}
+	billing := adapters.NewBillingHTTPAdapter(adapters.BillingHTTPConfig{
+		AWSCostExplorerURL: billingURL, Timeout: time.Duration(c.BillingTimeoutSeconds) * time.Second,
+		MaxResponseBytes: c.BillingMaxResponseBytes,
+	})
+	return cfgVals, billing
 }
 
 func BuildModule(deps ModuleDeps) *CostAllocationModule {
@@ -43,7 +81,10 @@ func BuildModule(deps ModuleDeps) *CostAllocationModule {
 	svc := service.NewCostAllocationService(repo)
 	handler := restv1.NewCostAllocationHandler(svc)
 	router := restv1.NewCostAllocationRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware, deps.OperatorTenantID)
-	return &CostAllocationModule{svc: svc, router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge}
+	cfgVals, billing := cloudCostConfigFromApp(deps.Config)
+	cloudSvc := service.NewCloudCostService(adapters.NewPostgresCloudCostAdapter(deps.DB), billing, cfgVals, time.Now, newCloudID)
+	router.SetCloudHandler(restv1.NewCloudCostHandler(cloudSvc, cfgVals.ForecastDefaultDay, cfgVals.ForecastMaxDays))
+	return &CostAllocationModule{svc: svc, cloudSvc: cloudSvc, router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge}
 }
 
 func (m *CostAllocationModule) BridgeProvider() CostBridgeProvider {

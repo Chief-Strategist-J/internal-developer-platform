@@ -188,6 +188,7 @@ type Policy struct {
 	AccountTemplate  string
 	AWSAudience      string
 	Engine           string
+	TerraformVersion string
 	Backends         map[string]Backend
 }
 

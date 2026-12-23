@@ -25,6 +25,8 @@ const (
 const (
 	EndpointApplicationSync = "/api/v1/applications/%s/sync"
 	EndpointApplicationGet  = "/api/v1/applications/%s"
+	EndpointApplicationList = "/api/v1/applications?fields=items.metadata.name,items.spec.source,items.spec.sources"
+	queryRefresh            = "?refresh=normal"
 )
 
 type ApplicationStatusResponse struct {
@@ -60,6 +62,23 @@ type ApplicationStatusResponse struct {
 	} `json:"status"`
 }
 
+type ApplicationSource struct {
+	RepoURL        string `json:"repoURL"`
+	TargetRevision string `json:"targetRevision"`
+}
+
+type ApplicationList struct {
+	Items []struct {
+		Metadata struct {
+			Name string `json:"name"`
+		} `json:"metadata"`
+		Spec struct {
+			Source  *ApplicationSource  `json:"source"`
+			Sources []ApplicationSource `json:"sources"`
+		} `json:"spec"`
+	} `json:"items"`
+}
+
 type SyncRequestPayload struct {
 	Revision string `json:"revision,omitempty"`
 	Prune    bool   `json:"prune"`
@@ -77,4 +96,5 @@ type ArgoCDClientConfig struct {
 	InsecureSkipVerify bool
 	Timeout            time.Duration
 	ConnectTimeout     time.Duration
+	MaxResponseBytes   int64
 }

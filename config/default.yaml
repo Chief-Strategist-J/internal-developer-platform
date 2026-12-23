@@ -8,7 +8,7 @@ server:
   shutdown_deadline_seconds: 30
 
 database:
-  url: "postgres://postgres:postgres@127.0.0.1:5432/idp_db?sslmode=disable"
+  url: ""
   max_open_conns: 25
   max_idle_conns: 5
   conn_max_lifetime_minutes: 5
@@ -18,7 +18,7 @@ redis:
   timeout_seconds: 2
 
 auth:
-  jwt_secret: "platform-secure-jwt-signing-key-production"
+  jwt_secret: ""
   issuer: "internal-developer-platform"
   max_token_ttl_seconds: 28800
 
@@ -147,6 +147,21 @@ rollback:
 
 cost_allocation:
   operator_tenant_id: "system-admin"
+  max_trend_points: 400 # source: OpenAPI CloudCostTrend.points maxItems
+  default_granularity: "DAILY" # source: OpenAPI getCloudCostTrend default
+  forecast_default_horizon_days: 30 # source: OpenAPI getCloudCostForecast default
+  forecast_max_horizon_days: 365 # source: OpenAPI getCloudCostForecast maximum
+  max_thresholds_per_budget: 10 # source: OpenAPI CreateBudgetRequest.thresholds maxItems
+  max_channels_per_budget: 10 # source: OpenAPI CreateBudgetRequest.notificationChannels maxItems
+  threshold_min_percent: 1 # source: OpenAPI BudgetThreshold.percent minimum
+  threshold_max_percent: 200 # source: OpenAPI BudgetThreshold.percent maximum
+  export_freshness_max_hours: 24 # decision: daily GCP BigQuery / AWS CUR export SLA
+  billing_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+  default_currency: "USD" # source: ISO 4217 platform base currency
+  forecast_daily_growth_rate: 0.0 # decision: baseline linear run-rate fallback
+  forecast_confidence_percent: 80 # decision: baseline forecast prediction interval confidence
+  forecast_band_percent: 15 # decision: lower/upper confidence interval band percentage
+  billing_max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
 
 gcp:
   project_id: ""
@@ -187,6 +202,7 @@ identity_integration:
   recon_interval_seconds: 300
   recon_min_ratio: 0.85
   delegation_max_hops: 1
+  allow_deploy_without_identity: true # owner decision 2026-12-23: nothing blocks a deploy; false needs a login session, CI repository or agent delegation
   directory_base_url: ""
   wif_base_url: "https://iamcredentials.googleapis.com"
   git_host_base_url: ""
@@ -249,6 +265,16 @@ environment_management:
   cloud_dns_project_id: ""
   iap_backend_service: ""
   service_accounts: {}
+  max_app_variables: 500 # source: OpenAPI EnvVariableList.variables / PutEnvVariablesRequest.variables maxItems
+  max_variable_value_bytes: 8192 # source: OpenAPI EnvVariable.value maxLength
+  reserved_variable_key_prefix: "PLATFORM_" # source: OpenAPI putEnvironmentVariables description
+  max_feature_flags: 100 # source: OpenAPI EnvironmentConfig.featureFlags maxProperties
+  max_rotate_keys: 100 # source: OpenAPI RotateSecretsRequest.keys maxItems
+  secret_generate_min_length: 16 # source: OpenAPI RotateSecretsRequest.generate.length minimum
+  secret_generate_max_length: 256 # source: OpenAPI RotateSecretsRequest.generate.length maximum
+  secret_generate_default_length: 32 # decision: 256-bit cryptographically random secret
+  app_secret_path_prefix: "env-vars/" # decision: secrets-management path namespace per app environment
+  async_operation_path_prefix: "/api/v1/operations/" # decision: OpenAPI operation status polling route prefix
   bootstrap_profiles:
     dual:
       - account_id: "sa-env-reader"
@@ -368,7 +394,8 @@ api:
 # Infrastructure as Code (cfg.iac.*): defaults are the provisional defaults of docs/features/infrastructure-as-code/overview.md (Q-C01..Q-C14, D-IAC-*, D-COST-*).
 iac:
   engine: opentofu
-  kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false }
+  terraform_version: "1.9.0" # decision: default pinned OpenTofu/Terraform program runtime version
+  kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false, regions: false }
   runner: { url: "", token: "", timeout_seconds: 600 }
   stack_root_path: ""
   stack_file_name: ""
@@ -843,20 +870,24 @@ source_control_integration:
       endpoints: {}
 
 centralized_observability:
-  enable_centralized_observability: false # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
-  loki_url: "" # env LOKI_URL, required when enabled
-  tempo_url: "" # env TEMPO_URL, required when enabled
+  enable_centralized_observability: true # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
+  loki_url: "http://127.0.0.1:3100" # local default, env LOKI_URL overrides
+  tempo_url: "http://127.0.0.1:3200" # local default, env TEMPO_URL overrides
+  prometheus_url: "" # env PROMETHEUS_URL, optional unless prometheus metrics/alerts queried
+  default_step_seconds: 60 # source: OpenAPI getAppMetrics stepSeconds default
+  max_step_seconds: 86400 # source: OpenAPI getAppMetrics stepSeconds maximum
+  default_app_log_limit: 200 # source: OpenAPI getAppLogs fetch window cap
   request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request (15s); the caller deadline still wins when shorter
   max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147, 4 MiB)
-  # needs-owner-input: no owner-sourced value exists for the keys below. Left unset (0) on purpose; the feature refuses to start enabled until they are declared with a source in integrations.yml.
-  default_lookback_seconds: 0
-  max_lookback_seconds: 0
-  max_search_length: 0
-  max_service_length: 0
-  max_spans: 0
-  max_attributes_per_span: 0
-  max_attribute_value_bytes: 0
-  max_bottlenecks: 0
+  # source: owner approval 2026-12-23.
+  default_lookback_seconds: 3600
+  max_lookback_seconds: 604800
+  max_search_length: 256
+  max_service_length: 253
+  max_spans: 5000
+  max_attributes_per_span: 64
+  max_attribute_value_bytes: 4096
+  max_bottlenecks: 10
 
 # Saved copies of slow external reads (cluster workloads, repository lists).
 snapshot:
@@ -905,3 +936,103 @@ build:
   isolated_workspace_size_limit: "" # UNSOURCED: emptyDir sizeLimit for the shared workspace
   isolated_network_policy: "" # UNSOURCED: NetworkPolicy name that must exist in isolated_namespace at boot (manifest: idp-builds-egress-allow-list)
   keep_images: false # host executor: false removes the built image from the host after import (success and failure)
+
+image_security:
+  scanner_mode: "self-hosted"
+  enforcement: "report" # owner decision 2026-12-23: scan and warn, never stop a deployment; "block" refuses failing images
+  trivy_binary: "" # env IMAGE_SECURITY_TRIVY_BINARY, scripts/run/dev.sh sets it
+  self_hosted_scanner_url: "" # Trivy server, env IMAGE_SECURITY_SCANNER_URL
+  scanner_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+  scan_max_age_hours: 24 # decision: daily image rescan SLA
+  exception_max_ttl_days: 30 # decision: integration-policy.yml policy.waiver.max_duration
+  registry:
+    registry_test_timeout_seconds: 10 # decision: OCI /v2/ handshake timeout
+    registry_max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
+    max_registries_per_tenant: 50 # decision: tenant container registry ceiling
+    allowed_registry_hosts: [] # empty allows public HTTPS non-private registries via SSRF guard; server-admin allowlist optional
+    allow_insecure_loopback: false
+    secret_path_prefix: "image-security/registries/"
+
+deployment_orchestrator:
+  enabled: true
+  docker_execute_timeout_seconds: 30 # decision: aligns with kubernetes.docker.request_timeout_seconds
+  compose_validate_max_bytes: 262144 # source: OpenAPI ComposeFileInline.content maxLength
+  compose_config_max_bytes: 524288 # source: OpenAPI ComposeConfig.content maxLength
+  stream_heartbeat_seconds: 15 # decision: SSE keepalive interval
+  stream_max_duration_seconds: 300 # decision: bounded log follow window
+  operation_ttl_seconds: 86400 # decision: aligns with api.idempotency.retention_seconds
+  max_build_args: 64 # source: OpenAPI TriggerBuildRequest.buildArgs maxProperties
+  max_build_tags: 16 # source: OpenAPI TriggerBuildRequest.tags maxItems
+  max_app_environments: 32 # decision: environments per application cap
+  default_environment_name: "default" # decision: initial environment fallback
+  default_log_tail: 100 # source: OpenAPI getComposeProjectLogs tail default
+  max_log_tail: 5000 # source: OpenAPI getComposeProjectLogs tail maximum
+  async_operation_path_prefix: "/api/v1/operations/"
+
+service_catalog:
+  enabled: true
+  dns_verify_timeout_seconds: 10 # decision: standard DNS TXT/CNAME lookup deadline
+  dns_record_prefix: "_idp-challenge" # decision: TXT verification record prefix
+  acme_issuer_url: "" # ACME / cert-manager directory endpoint when external issuer enabled
+  acme_issuer_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+  cert_renewal_window_days: 30 # decision: standard ACME 30-day renewal window
+  max_domains_per_app: 50 # decision: domains per application cap
+  async_operation_path_prefix: "/api/v1/operations/"
+
+self_service:
+  enabled: true
+  discovery_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+  operation_timeout_seconds: 60 # decision: integration-policy.yml step.deadline
+  max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
+  allowed_cloud_regions: ["us-central1", "us-east1", "us-east-1", "us-west-2", "eu-west-1"]
+  async_operation_path_prefix: "/api/v1/cloud-operations/"
+
+aws:
+  sts_endpoint: "https://sts.amazonaws.com"
+  allowed_regions: ["us-east-1", "us-west-2", "eu-west-1"]
+  session_max_seconds: 3600 # decision: iac.aws_session_max_seconds
+  request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+  allowed_api_base_urls:
+    - "https://sts.amazonaws.com"
+    - "https://ec2.us-east-1.amazonaws.com"
+    - "https://ecs.us-east-1.amazonaws.com"
+    - "https://eks.us-east-1.amazonaws.com"
+    - "https://rds.us-east-1.amazonaws.com"
+    - "https://s3.us-east-1.amazonaws.com"
+    - "https://api.ecr.us-east-1.amazonaws.com"
+    - "https://elasticloadbalancing.us-east-1.amazonaws.com"
+    - "https://ce.us-east-1.amazonaws.com"
+    - "https://budgets.amazonaws.com"
+  cost_explorer_endpoint: "https://ce.us-east-1.amazonaws.com"
+  budgets_endpoint: "https://budgets.amazonaws.com"
+
+service_templates:
+  # needs-owner-input: no sourced value exists for the empty keys. Until all are set, every service-templates route answers 503.
+  # URLs, tokens and the signing secret come from env SERVICE_TEMPLATES_*.
+  scm_url: ""
+  scm_bot_author: ""
+  scm_bot_email: ""
+  ci_url: ""
+  workload_api_url: ""
+  allowed_hosts: []
+  request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request (15s)
+  routine_upgrade_sla_days: 0
+  security_upgrade_sla_days: 0
+  max_service_name_length: 0
+  max_parameters_count: 0
+  max_rendered_files: 0
+  max_rendered_total_bytes: 0
+  max_conflict_streak_for_off_path: 0
+  default_generator_version: ""
+  required_policy_sha: ""
+  allowed_signing_key_ids: []
+  allowed_unsafe_features: []
+  allowed_runtimes: []
+  default_page_limit: 0
+  max_page_limit: 200 # source: OpenAPI listServiceTemplates limit maximum
+  default_tier: ""
+  default_replicas: 0
+  default_cpu_request: ""
+  default_cpu_limit: ""
+  default_memory_request: ""
+  default_memory_limit: ""

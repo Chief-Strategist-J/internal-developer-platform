@@ -1,4 +1,5 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 import {
   AccessGrantRecordModel,
   AccessGrantRequestModel,
@@ -99,7 +100,8 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${adminToken}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-revoke"
+          "X-Trace-Id": traceId ?? "00-fe-rbac-revoke",
+          "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify({ subjectId })
       });
@@ -119,7 +121,8 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-jit"
+          "X-Trace-Id": traceId ?? "00-fe-rbac-jit",
+          "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
       });
@@ -139,7 +142,8 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "POST",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-jit-revoke"
+          "X-Trace-Id": traceId ?? "00-fe-rbac-jit-revoke",
+          "Idempotency-Key": newIdempotencyKey()
         }
       });
       if (!response.ok) {
@@ -178,7 +182,8 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-bind"
+          "X-Trace-Id": traceId ?? "00-fe-rbac-bind",
+          "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
       });
@@ -198,7 +203,8 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-claim"
+          "X-Trace-Id": traceId ?? "00-fe-rbac-claim",
+          "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
       });

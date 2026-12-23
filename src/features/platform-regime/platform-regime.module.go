@@ -77,7 +77,7 @@ type PlatformRegimeModule struct {
 func BuildModule(deps ModuleDeps) *PlatformRegimeModule {
 	baseline := buildBaselinePolicyRecord(deps)
 	repo := adapters.NewPostgresPlatformRegimeRepositoryAdapter(deps.DB)
-	svc := service.NewPlatformRegimeService(repo, baseline)
+	svc := service.NewPlatformRegimeService(repo, baseline).WithClock(time.Now)
 	handler := restv1.NewPlatformRegimeHandler(svc)
 	router := restv1.NewPlatformRegimeRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &PlatformRegimeModule{

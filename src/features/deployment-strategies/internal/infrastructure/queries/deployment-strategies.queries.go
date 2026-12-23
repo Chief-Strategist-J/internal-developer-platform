@@ -25,8 +25,15 @@ WHERE tenant_id = $1 AND id = $2;`
 SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
 FROM deployment_strategies.rollout_plans
 WHERE tenant_id = $1
-ORDER BY created_at DESC
+ORDER BY id ASC
 LIMIT 100;`
+
+	QueryListPlansPageByTenant = `
+SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
+FROM deployment_strategies.rollout_plans
+WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+ORDER BY id ASC
+LIMIT $3;`
 
 	QueryInsertExecution = `
 INSERT INTO deployment_strategies.rollout_executions (
@@ -42,8 +49,15 @@ WHERE tenant_id = $1 AND id = $2;`
 SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
 FROM deployment_strategies.rollout_executions
 WHERE tenant_id = $1
-ORDER BY created_at DESC
+ORDER BY id ASC
 LIMIT 100;`
+
+	QueryListExecutionsPageByTenant = `
+SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
+FROM deployment_strategies.rollout_executions
+WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+ORDER BY id ASC
+LIMIT $3;`
 
 	QueryGetActiveExecutionForWorkload = `
 SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id

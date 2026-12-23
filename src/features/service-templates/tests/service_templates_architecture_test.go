@@ -3,11 +3,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES ARCHITECTURE COMPLIANCE TE
 
  1. Role:
     - Enforces v3.0 / v4.0 static architecture invariants across src/features/service-templates/:
-      * G-02: zero cross-feature imports.
-      * G-07: zero os.Getenv / os.LookupEnv.
-      * G-11 / V.2: zero goroutines, tickers, or time.Now in domain/, service/, contracts/.
-      * Domain purity: zero net/http, database/sql, otel/instrument in domain/ and contracts/*.types.go.
-      * C-01 / LEN-30 / PARAM-5: zero inline comments after package, <= 30 lines, <= 5 params.
+    * G-02: zero cross-feature imports.
+    * G-07: zero os.Getenv / os.LookupEnv.
+    * G-11 / V.2: zero goroutines, tickers, or time.Now in domain/, service/, contracts/.
+    * Domain purity: zero net/http, database/sql, otel/instrument in domain/ and contracts/*.types.go.
+    * C-01 / LEN-30 / PARAM-5: zero inline comments after package, <= 30 lines, <= 5 params.
  2. Invariants:
     - Walks the feature directory via go/parser and go/ast; zero comments below package declaration.
 */

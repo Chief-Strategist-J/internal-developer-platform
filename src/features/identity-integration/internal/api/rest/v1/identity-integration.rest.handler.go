@@ -15,6 +15,7 @@ package restv1
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"strconv"
 	"strings"
@@ -27,6 +28,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -48,9 +50,6 @@ func extractIngressMeta(r *http.Request) utils.IngressMetadata {
 	tenantID := meta.TenantID
 	if tenantID == "" {
 		tenantID = strings.TrimSpace(r.URL.Query().Get("tenantId"))
-	}
-	if tenantID == "" {
-		tenantID = "default"
 	}
 	meta.TenantID = tenantID
 	return meta
@@ -129,7 +128,7 @@ func resolveEnvelopeErrorDetails(statusOverride int, err error) (int, string, st
 }
 
 func mapIdentityErrStatus(err error) (int, string, string) {
-	if appErr, ok := err.(*errors.ApplicationError); ok {
+	if appErr, ok := errors.AsApplicationError(err); ok {
 		return appErr.StatusCode, appErr.CanonicalCode, appErr.Message
 	}
 	switch {
@@ -142,7 +141,7 @@ func mapIdentityErrStatus(err error) (int, string, string) {
 	case errors.IsForbiddenError(err):
 		return http.StatusForbidden, "FORBIDDEN", err.Error()
 	default:
-		return http.StatusBadRequest, "VALIDATION_FAILED", err.Error()
+		return http.StatusInternalServerError, "INTERNAL_ERROR", "internal server error"
 	}
 }
 
@@ -379,6 +378,10 @@ func (h *IdentityHandler) HandleSessionsLogout(w http.ResponseWriter, r *http.Re
 		if reason == "" {
 			reason = "user_logout"
 		}
+		sess, err := h.svc.GetSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID)
+		if err != nil || !maySignOut(r, sess) {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("session not found"))
+		}
 		if err := h.svc.RevokeSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, reason); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
@@ -387,15 +390,45 @@ func (h *IdentityHandler) HandleSessionsLogout(w http.ResponseWriter, r *http.Re
 	})
 }
 
+func decodeSignalRequest(r *http.Request, defaultSource string) (contracts.SignalEvent, error) {
+	ct := strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type")))
+	if strings.HasPrefix(ct, "application/x-www-form-urlencoded") {
+		return decodeFormSignal(r, defaultSource)
+	}
+	if strings.HasPrefix(ct, "application/secevent+jwt") || strings.HasPrefix(ct, "application/jwt") {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
+		if err != nil {
+			return contracts.SignalEvent{}, errors.NewValidationError("failed to read JWT signal payload")
+		}
+		return contracts.SignalEvent{RawToken: strings.TrimSpace(string(raw)), Source: defaultSource}, nil
+	}
+	var sig contracts.SignalEvent
+	if err := decodeClosedJSON(r, &sig); err != nil {
+		return contracts.SignalEvent{}, err
+	}
+	if sig.Source == "" {
+		sig.Source = defaultSource
+	}
+	return sig, nil
+}
+
+func decodeFormSignal(r *http.Request, defaultSource string) (contracts.SignalEvent, error) {
+	if err := r.ParseForm(); err != nil {
+		return contracts.SignalEvent{}, errors.NewValidationError("malformed form signal payload")
+	}
+	return contracts.SignalEvent{
+		LogoutToken: r.FormValue("logout_token"),
+		Token:       r.FormValue("token"),
+		Source:      defaultSource,
+	}, nil
+}
+
 func (h *IdentityHandler) HandleOIDCBackchannelLogout(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.oidc.backchannel_logout.handler", func(ctx context.Context) error {
-		var sig contracts.SignalEvent
-		if err := decodeClosedJSON(r, &sig); err != nil {
+		sig, err := decodeSignalRequest(r, "oidc-backchannel-logout")
+		if err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-		}
-		if sig.Source == "" {
-			sig.Source = "oidc-backchannel-logout"
 		}
 		if err := h.svc.IngestSecuritySignal(ctx, meta.TenantID, sig); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
@@ -408,12 +441,9 @@ func (h *IdentityHandler) HandleOIDCBackchannelLogout(w http.ResponseWriter, r *
 func (h *IdentityHandler) HandleSSFEvents(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.ssf.events.handler", func(ctx context.Context) error {
-		var sig contracts.SignalEvent
-		if err := decodeClosedJSON(r, &sig); err != nil {
+		sig, err := decodeSignalRequest(r, "ssf-receiver")
+		if err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
-		}
-		if sig.Source == "" {
-			sig.Source = "ssf-receiver"
 		}
 		if err := h.svc.IngestSecuritySignal(ctx, meta.TenantID, sig); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
@@ -423,16 +453,37 @@ func (h *IdentityHandler) HandleSSFEvents(w http.ResponseWriter, r *http.Request
 	})
 }
 
+type pagedIdentityListSpec[T any] struct {
+	filterHash string
+	load       func(cursor string, limit int) ([]T, error)
+	idFn       func(T) string
+}
+
+func writePagedIdentityList[T any](w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, spec pagedIdentityListSpec[T]) error {
+	pageReq, pErr := middleware.ParsePageRequest(r, spec.filterHash)
+	if pErr != nil {
+		return writeEnvelopeError(w, r, meta, http.StatusBadRequest, pErr)
+	}
+	items, err := spec.load(pageReq.LastID, pageReq.Limit+1)
+	if err != nil {
+		return writeEnvelopeError(w, r, meta, 0, err)
+	}
+	paged, pagedReq := middleware.FinalizeCursorPage(r, pageReq, items, spec.idFn)
+	writeEnvelopeSuccess(w, pagedReq, http.StatusOK, paged, 0)
+	return nil
+}
+
 func (h *IdentityHandler) HandleSCIMUsers(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.scim.users.handler", func(ctx context.Context) error {
 		if r.Method == http.MethodGet {
-			users, err := h.svc.ListActiveUsers(ctx, meta.TenantID)
-			if err != nil {
-				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			}
-			writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, users, 0)
-			return nil
+			return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.IdentityUser]{
+				filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+				load: func(c string, l int) ([]contracts.IdentityUser, error) {
+					return h.svc.ListActiveUsersPage(ctx, meta.TenantID, c, l)
+				},
+				idFn: func(u contracts.IdentityUser) string { return u.ID },
+			})
 		}
 		var u contracts.IdentityUser
 		if err := decodeClosedJSON(r, &u); err != nil {
@@ -504,12 +555,13 @@ func (h *IdentityHandler) HandleSCIMGroups(w http.ResponseWriter, r *http.Reques
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.scim.groups.handler", func(ctx context.Context) error {
 		if r.Method == http.MethodGet {
-			maps, err := h.svc.ListGroupMappings(ctx, meta.TenantID)
-			if err != nil {
-				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			}
-			writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, maps, 0)
-			return nil
+			return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.GroupRoleMapping]{
+				filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+				load: func(c string, l int) ([]contracts.GroupRoleMapping, error) {
+					return h.svc.ListGroupMappingsPage(ctx, meta.TenantID, c, l)
+				},
+				idFn: func(m contracts.GroupRoleMapping) string { return m.ID },
+			})
 		}
 		var req scimGroupRequest
 		if err := decodeClosedJSON(r, &req); err != nil {
@@ -537,6 +589,23 @@ func (h *IdentityHandler) HandleSCIMGroupByID(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// maySignOut lets anyone end their own session; ending someone else's needs auth write.
+func maySignOut(r *http.Request, sess *contracts.IdentitySession) bool {
+	sub := middleware.GetSubjectFromContext(r.Context())
+	if sub == nil || sess == nil {
+		return false
+	}
+	if sess.UserID == sub.ID || sess.Subject == sub.ID || middleware.IsPlatformPrincipal(r) {
+		return true
+	}
+	for _, p := range sub.Permissions {
+		if p.Resource == authz.ResourceAuth && p.Action == authz.ActionWrite {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *IdentityHandler) HandleReconcileTrigger(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.reconcile.trigger.handler", func(ctx context.Context) error {
@@ -557,18 +626,20 @@ func (h *IdentityHandler) HandleGroupMappings(w http.ResponseWriter, r *http.Req
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.group_mappings.handler", func(ctx context.Context) error {
 		if r.Method == http.MethodGet {
-			items, err := h.svc.ListGroupMappings(ctx, meta.TenantID)
-			if err != nil {
-				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			}
-			writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, items, 0)
-			return nil
+			return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.GroupRoleMapping]{
+				filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+				load: func(c string, l int) ([]contracts.GroupRoleMapping, error) {
+					return h.svc.ListGroupMappingsPage(ctx, meta.TenantID, c, l)
+				},
+				idFn: func(m contracts.GroupRoleMapping) string { return m.ID },
+			})
 		}
 		var mp contracts.GroupRoleMapping
 		if err := decodeClosedJSON(r, &mp); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		mp.TenantID = effectiveTenant(meta, mp.TenantID)
+		mp.CreatedBy = effectiveActor(meta, "")
 		created, err := h.svc.CreateGroupMapping(ctx, mp)
 		if err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
@@ -625,12 +696,13 @@ func (h *IdentityHandler) HandleGroupMappingsApprove(w http.ResponseWriter, r *h
 func (h *IdentityHandler) HandleProviders(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.providers.list.handler", func(ctx context.Context) error {
-		items, err := h.svc.ListIssuers(ctx, meta.TenantID)
-		if err != nil {
-			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-		}
-		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, items, 0)
-		return nil
+		return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.IdentityIssuer]{
+			filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+			load: func(c string, l int) ([]contracts.IdentityIssuer, error) {
+				return h.svc.ListIssuersPage(ctx, meta.TenantID, c, l)
+			},
+			idFn: func(iss contracts.IdentityIssuer) string { return iss.ID },
+		})
 	})
 }
 
@@ -638,12 +710,13 @@ func (h *IdentityHandler) HandleIssuers(w http.ResponseWriter, r *http.Request) 
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.issuers.handler", func(ctx context.Context) error {
 		if r.Method == http.MethodGet {
-			items, err := h.svc.ListIssuers(ctx, meta.TenantID)
-			if err != nil {
-				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-			}
-			writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, items, 0)
-			return nil
+			return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.IdentityIssuer]{
+				filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+				load: func(c string, l int) ([]contracts.IdentityIssuer, error) {
+					return h.svc.ListIssuersPage(ctx, meta.TenantID, c, l)
+				},
+				idFn: func(iss contracts.IdentityIssuer) string { return iss.ID },
+			})
 		}
 		var iss contracts.IdentityIssuer
 		if err := decodeClosedJSON(r, &iss); err != nil {
@@ -763,12 +836,13 @@ func (h *IdentityHandler) HandleSessions(w http.ResponseWriter, r *http.Request)
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.sessions.list.handler", func(ctx context.Context) error {
 		userID := strings.TrimSpace(r.URL.Query().Get("userId"))
-		items, err := h.svc.ListUserSessions(ctx, meta.TenantID, userID)
-		if err != nil {
-			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-		}
-		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, items, 0)
-		return nil
+		return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.IdentitySession]{
+			filterHash: middleware.BuildFilterHash("tenantId="+meta.TenantID, "userId="+userID),
+			load: func(c string, l int) ([]contracts.IdentitySession, error) {
+				return h.svc.ListUserSessionsPage(ctx, meta.TenantID, userID, c, l)
+			},
+			idFn: func(s contracts.IdentitySession) string { return s.ID },
+		})
 	})
 }
 
@@ -961,11 +1035,12 @@ func (h *IdentityHandler) HandleWorkloadIdentities(w http.ResponseWriter, r *htt
 func (h *IdentityHandler) HandleAuditLogs(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.audit_logs.handler", func(ctx context.Context) error {
-		events, err := h.svc.ListAuditEvents(ctx, meta.TenantID)
-		if err != nil {
-			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
-		}
-		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, events, 0)
-		return nil
+		return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.IdentityAuditEvent]{
+			filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+			load: func(c string, l int) ([]contracts.IdentityAuditEvent, error) {
+				return h.svc.ListAuditEventsPage(ctx, meta.TenantID, c, l)
+			},
+			idFn: func(e contracts.IdentityAuditEvent) string { return e.ID },
+		})
 	})
 }

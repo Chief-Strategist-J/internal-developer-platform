@@ -23,7 +23,7 @@ import (
 )
 
 const (
-	envImageSecIntegrationID = "environment-management-image-security"
+	envImageSecIntegrationID  = "environment-management-image-security"
 	defaultEnvImageSecTimeout = 3 * time.Second
 )
 

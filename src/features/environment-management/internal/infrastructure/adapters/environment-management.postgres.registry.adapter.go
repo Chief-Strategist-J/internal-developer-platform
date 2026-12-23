@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
+	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -51,6 +52,21 @@ func repositoryTxAttrs() []attribute.KeyValue {
 
 func (p *PostgresRegistryAdapter) withTenantTx(ctx context.Context, entityTenant string, fn func(tx *sql.Tx) error) error {
 	return p.scoped(ctx, entityTenant, func(tx *sql.Tx, _ string) error { return fn(tx) })
+}
+
+func (p *PostgresRegistryAdapter) withCatalogTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, Platform: true})
+	if err != nil {
+		return sharedErrors.NewInternalError("database catalog tx failed", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(); err != nil {
+		return sharedErrors.NewInternalError("database catalog commit failed", err)
+	}
+	return nil
 }
 
 func (p *PostgresRegistryAdapter) scoped(ctx context.Context, entityTenant string, fn func(tx *sql.Tx, tenant string) error) error {
@@ -102,13 +118,15 @@ func (p *PostgresRegistryAdapter) UpsertEnvClass(ctx context.Context, c contract
 		if err != nil {
 			return err
 		}
-		_, err = p.db.ExecContext(ctx, queries.QueryUpsertEnvClass,
-			c.ID, c.Name, c.FolderID, regJSON, c.PerimeterID, vpcJSON,
-			appJSON, c.FreezeCalendarRef, freezeJSON, c.TTLMaxSeconds, c.DataPolicy,
-			c.GuardrailBundleVersion, c.MaxQuotaPerTenant, c.TFStateBucket, kmsJSON,
-			c.Version, c.EffectiveFrom, c.CreatedAt, c.UpdatedAt,
-		)
-		return mapPGError(err)
+		return p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+			_, execErr := tx.ExecContext(ctx, queries.QueryUpsertEnvClass,
+				c.ID, c.Name, c.FolderID, regJSON, c.PerimeterID, vpcJSON,
+				appJSON, c.FreezeCalendarRef, freezeJSON, c.TTLMaxSeconds, c.DataPolicy,
+				c.GuardrailBundleVersion, c.MaxQuotaPerTenant, c.TFStateBucket, kmsJSON,
+				c.Version, c.EffectiveFrom, c.CreatedAt, c.UpdatedAt,
+			)
+			return mapPGError(execErr)
+		})
 	})
 }
 
@@ -134,24 +152,33 @@ func marshalClassJSON(c contracts.EnvironmentClass) ([]byte, []byte, []byte, []b
 }
 
 func (p *PostgresRegistryAdapter) GetEnvClass(ctx context.Context, idOrName string) (contracts.EnvironmentClass, error) {
-	return scanEnvClass(p.db.QueryRowContext(ctx, queries.QueryGetEnvClass, idOrName))
+	var res contracts.EnvironmentClass
+	err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		c, err := scanEnvClass(tx.QueryRowContext(ctx, queries.QueryGetEnvClass, idOrName))
+		res = c
+		return err
+	})
+	return res, err
 }
 
 func (p *PostgresRegistryAdapter) ListEnvClasses(ctx context.Context) ([]contracts.EnvironmentClass, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListEnvClasses)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []contracts.EnvironmentClass
-	for rows.Next() {
-		c, err := scanEnvClass(rows)
+	err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, queries.QueryListEnvClasses)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
+		defer rows.Close()
+		for rows.Next() {
+			c, err := scanEnvClass(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, c)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 func (p *PostgresRegistryAdapter) UpsertEnvType(ctx context.Context, t contracts.EnvironmentType) error {
@@ -167,32 +194,43 @@ func (p *PostgresRegistryAdapter) UpsertEnvType(ctx context.Context, t contracts
 	if err != nil {
 		return err
 	}
-	_, err = p.db.ExecContext(ctx, queries.QueryUpsertEnvType,
-		t.ID, t.Name, t.ClassRef, promJSON, gatesJSON, apisJSON, t.AllowEmergency,
-		t.Version, t.EffectiveFrom, t.CreatedAt, t.UpdatedAt,
-	)
-	return mapPGError(err)
+	return p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		_, execErr := tx.ExecContext(ctx, queries.QueryUpsertEnvType,
+			t.ID, t.Name, t.ClassRef, promJSON, gatesJSON, apisJSON, t.AllowEmergency,
+			t.Version, t.EffectiveFrom, t.CreatedAt, t.UpdatedAt,
+		)
+		return mapPGError(execErr)
+	})
 }
 
 func (p *PostgresRegistryAdapter) GetEnvType(ctx context.Context, idOrName string) (contracts.EnvironmentType, error) {
-	return scanEnvType(p.db.QueryRowContext(ctx, queries.QueryGetEnvType, idOrName))
+	var res contracts.EnvironmentType
+	err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		t, err := scanEnvType(tx.QueryRowContext(ctx, queries.QueryGetEnvType, idOrName))
+		res = t
+		return err
+	})
+	return res, err
 }
 
 func (p *PostgresRegistryAdapter) ListEnvTypes(ctx context.Context) ([]contracts.EnvironmentType, error) {
-	rows, err := p.db.QueryContext(ctx, queries.QueryListEnvTypes)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
 	var out []contracts.EnvironmentType
-	for rows.Next() {
-		t, err := scanEnvType(rows)
+	err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, queries.QueryListEnvTypes)
 		if err != nil {
-			return nil, err
+			return err
 		}
-		out = append(out, t)
-	}
-	return out, rows.Err()
+		defer rows.Close()
+		for rows.Next() {
+			t, err := scanEnvType(rows)
+			if err != nil {
+				return err
+			}
+			out = append(out, t)
+		}
+		return rows.Err()
+	})
+	return out, err
 }
 
 func (p *PostgresRegistryAdapter) SaveEnvironment(ctx context.Context, env contracts.Environment) error {
@@ -202,16 +240,66 @@ func (p *PostgresRegistryAdapter) SaveEnvironment(ctx context.Context, env contr
 			return err
 		}
 		return p.withTenantTx(ctx, env.TenantRef, func(tx *sql.Tx) error {
-			_, execErr := tx.ExecContext(ctx, queries.QuerySaveEnvironment,
-				env.EnvUID, env.TenantRef, env.AppRef, env.TypeRef, env.ClassRef, string(env.Mode),
-				encoded.regions, encoded.projects, encoded.numbers, encoded.cidrs, encoded.kmsKeys,
-				encoded.identities, encoded.dataClasses, env.BillingAccount, string(env.State), env.PostureStatus,
-				env.RetentionDecision, env.TerraformStack, env.ReapAt, encoded.findings,
-				env.Version, env.CreatedAt, env.UpdatedAt,
-			)
-			return mapPGError(execErr)
+			return execSaveEnvironmentTx(ctx, tx, env, encoded)
 		})
 	})
+}
+
+func (p *PostgresRegistryAdapter) CreateEnvironmentWithQuota(ctx context.Context, env contracts.Environment, maxQuota int) error {
+	return instrument.ClientSpan(ctx, "db.insert_quota environment_management.environments", func(ctx context.Context) error {
+		encoded, err := encodeEnvFields(env)
+		if err != nil {
+			return err
+		}
+		return p.withTenantTx(ctx, env.TenantRef, func(tx *sql.Tx) error {
+			if _, lErr := tx.ExecContext(ctx, queries.QueryLockTenantClassQuota, env.TenantRef, env.ClassRef); lErr != nil {
+				return mapPGError(lErr)
+			}
+			var activeCount int
+			if cErr := tx.QueryRowContext(ctx, queries.QueryCountActiveEnvsByTenantClass, env.TenantRef, env.ClassRef).Scan(&activeCount); cErr != nil {
+				return mapPGError(cErr)
+			}
+			if qErr := rules.ValidateTenantQuota(activeCount, maxQuota, maxQuota); qErr != nil {
+				return sharedErrors.NewConflictError(qErr.Error())
+			}
+			return execSaveEnvironmentTx(ctx, tx, env, encoded)
+		})
+	})
+}
+
+func (p *PostgresRegistryAdapter) UpdateEnvironmentVersioned(ctx context.Context, env contracts.Environment, expectedVersion int) error {
+	return instrument.ClientSpan(ctx, "db.update_fenced environment_management.environments", func(ctx context.Context) error {
+		encoded, err := encodeEnvFields(env)
+		if err != nil {
+			return err
+		}
+		return p.withTenantTx(ctx, env.TenantRef, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.QueryUpdateEnvironmentFenced,
+				env.EnvUID, encoded.regions, encoded.projects, encoded.numbers, encoded.cidrs, encoded.kmsKeys,
+				encoded.identities, encoded.dataClasses, env.BillingAccount, string(env.State), env.PostureStatus,
+				env.RetentionDecision, env.TerraformStack, env.ReapAt, encoded.findings,
+				env.Version, env.UpdatedAt, expectedVersion,
+			)
+			if execErr != nil {
+				return mapPGError(execErr)
+			}
+			if rows, _ := res.RowsAffected(); rows == 0 {
+				return sharedErrors.NewConflictError("environment version conflict: modified concurrently")
+			}
+			return nil
+		})
+	})
+}
+
+func execSaveEnvironmentTx(ctx context.Context, tx *sql.Tx, env contracts.Environment, encoded envEncodedJSON) error {
+	_, execErr := tx.ExecContext(ctx, queries.QuerySaveEnvironment,
+		env.EnvUID, env.TenantRef, env.AppRef, env.TypeRef, env.ClassRef, string(env.Mode),
+		encoded.regions, encoded.projects, encoded.numbers, encoded.cidrs, encoded.kmsKeys,
+		encoded.identities, encoded.dataClasses, env.BillingAccount, string(env.State), env.PostureStatus,
+		env.RetentionDecision, env.TerraformStack, env.ReapAt, encoded.findings,
+		env.Version, env.CreatedAt, env.UpdatedAt,
+	)
+	return mapPGError(execErr)
 }
 
 type envEncodedJSON struct {
@@ -273,13 +361,17 @@ func (p *PostgresRegistryAdapter) CountActiveEnvironmentsByTenantClass(ctx conte
 
 func (p *PostgresRegistryAdapter) IsProjectIDRetired(ctx context.Context, projectID string) (bool, error) {
 	var exists bool
-	err := p.db.QueryRowContext(ctx, queries.QueryIsProjectIDRetired, projectID).Scan(&exists)
+	err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, queries.QueryIsProjectIDRetired, projectID).Scan(&exists)
+	})
 	return exists, err
 }
 
 func (p *PostgresRegistryAdapter) RetireProjectID(ctx context.Context, projectID string, retiredAt time.Time) error {
-	_, err := p.db.ExecContext(ctx, queries.QueryRetireProjectID, projectID, retiredAt)
-	return err
+	return p.withCatalogTx(ctx, func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.QueryRetireProjectID, projectID, retiredAt)
+		return err
+	})
 }
 
 func (p *PostgresRegistryAdapter) SavePreview(ctx context.Context, pr contracts.EphemeralPreview) error {
@@ -390,21 +482,34 @@ func (p *PostgresRegistryAdapter) ListActiveFlows(ctx context.Context) ([]contra
 }
 
 func (p *PostgresRegistryAdapter) AllocateRegionCIDR(ctx context.Context, tenantRef, classRef, region, envUID string) (string, error) {
-	return instrument.ClientSpanResult(ctx, "db.upsert environment_management.cidr_allocations", func(dbCtx context.Context) (string, error) {
-		var allocated string
-		err := p.withTenantTx(dbCtx, tenantRef, func(tx *sql.Tx) error {
-			used, uErr := usedRegionCIDRs(dbCtx, tx, classRef, region)
-			if uErr != nil {
-				return instrument.FromExternal(uErr)
-			}
+	var allocated string
+	used, uErr := p.listUsedRegionCIDRs(ctx, classRef, region)
+	if uErr != nil {
+		return "", instrument.FromExternal(uErr)
+	}
+	err := instrument.ClientSpan(ctx, "db.upsert environment_management.cidr_allocations", func(dbCtx context.Context) error {
+		return p.withTenantTx(dbCtx, tenantRef, func(tx *sql.Tx) error {
 			allocated = NextFreeRegionCIDR(used, classRef, region)
 			_, insErr := tx.ExecContext(dbCtx, queries.QueryInsertAllocatedCIDR,
 				UUIDGenerator{}.NewID(), tenantRef, classRef, region, envUID, allocated, time.Now().UTC(),
 			)
 			return mapPGError(insErr)
 		})
-		return allocated, err
 	})
+	return allocated, err
+}
+
+func (p *PostgresRegistryAdapter) listUsedRegionCIDRs(ctx context.Context, classRef, region string) (map[string]bool, error) {
+	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, Platform: true})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	used, err := usedRegionCIDRs(ctx, tx, classRef, region)
+	if err != nil {
+		return nil, err
+	}
+	return used, tx.Commit()
 }
 
 func usedRegionCIDRs(ctx context.Context, tx *sql.Tx, classRef, region string) (map[string]bool, error) {
@@ -598,17 +703,87 @@ func (p *PostgresRegistryAdapter) GetOperationByKey(ctx context.Context, idempot
 	})
 }
 
-func (p *PostgresRegistryAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
+func execAppendOutboxTx(ctx context.Context, tx *sql.Tx, tenant string, ev contracts.OutboxEvent) error {
 	hdrJSON, err := json.Marshal(ev.Headers)
 	if err != nil {
 		return err
 	}
+	_, execErr := tx.ExecContext(ctx, queries.QueryAppendOutbox,
+		ev.ID, tenant, ev.AggregateType, ev.AggregateID, ev.AggregateVersion,
+		ev.EventType, ev.SchemaVersion, ev.Payload, hdrJSON, ev.OccurredAt, ev.PublishedAt,
+	)
+	return mapPGError(execErr)
+}
+
+func (p *PostgresRegistryAdapter) SaveEnvironmentWithOutbox(ctx context.Context, env contracts.Environment, ev contracts.OutboxEvent) error {
+	return instrument.ClientSpan(ctx, "db.upsert_outbox environment_management.environments", func(ctx context.Context) error {
+		encoded, err := encodeEnvFields(env)
+		if err != nil {
+			return err
+		}
+		return p.scoped(ctx, env.TenantRef, func(tx *sql.Tx, tenant string) error {
+			if err := execSaveEnvironmentTx(ctx, tx, env, encoded); err != nil {
+				return err
+			}
+			return execAppendOutboxTx(ctx, tx, tenant, ev)
+		})
+	})
+}
+
+func (p *PostgresRegistryAdapter) SaveFlowWithOutbox(ctx context.Context, f contracts.CrossEnvFlow, ev contracts.OutboxEvent) error {
+	args, err := flowArgs(f)
+	if err != nil {
+		return err
+	}
+	return p.scoped(ctx, f.TenantRef, func(tx *sql.Tx, tenant string) error {
+		if _, execErr := tx.ExecContext(ctx, queries.QuerySaveFlow, args...); execErr != nil {
+			return mapPGError(execErr)
+		}
+		return execAppendOutboxTx(ctx, tx, tenant, ev)
+	})
+}
+
+func (p *PostgresRegistryAdapter) SavePromotionWithOutbox(ctx context.Context, pr contracts.Promotion, ev contracts.OutboxEvent) error {
+	gatesJSON, bgJSON, err := marshalPromotionFields(pr)
+	if err != nil {
+		return err
+	}
+	return p.scoped(ctx, pr.TenantRef, func(tx *sql.Tx, tenant string) error {
+		if _, execErr := tx.ExecContext(ctx, queries.QuerySavePromotion,
+			pr.ID, pr.TargetEnv, pr.SourceEnv, pr.TenantRef, pr.AppRef, pr.Digest, pr.PlanHash,
+			pr.Requester, pr.Approver, pr.Emergency, pr.IncidentLink, bgJSON,
+			string(pr.State), gatesJSON, pr.RolloutStatus, pr.PRURL, pr.CreatedAt, pr.UpdatedAt,
+		); execErr != nil {
+			return mapPGError(execErr)
+		}
+		return execAppendOutboxTx(ctx, tx, tenant, ev)
+	})
+}
+
+func (p *PostgresRegistryAdapter) SaveOperationWithOutbox(ctx context.Context, op contracts.OperationLedgerEntry, ev contracts.OutboxEvent) error {
+	return p.scoped(ctx, op.TenantRef, func(tx *sql.Tx, tenant string) error {
+		if _, execErr := tx.ExecContext(ctx, queries.QuerySaveOperation,
+			op.ID, op.EnvUID, op.TenantRef, op.IdempotencyKey, op.OperationType,
+			op.ExternalOpName, op.Step, op.PlanHash, op.Status, op.ErrorMessage, op.RequestID, op.CreatedAt, op.UpdatedAt,
+		); execErr != nil {
+			return mapPGError(execErr)
+		}
+		return execAppendOutboxTx(ctx, tx, tenant, ev)
+	})
+}
+
+func marshalPromotionFields(pr contracts.Promotion) ([]byte, []byte, error) {
+	gatesJSON, err := json.Marshal(pr.GatesStatus)
+	if err != nil {
+		return nil, nil, err
+	}
+	bgJSON, err := json.Marshal(pr.BreakGlassApprovers)
+	return gatesJSON, bgJSON, err
+}
+
+func (p *PostgresRegistryAdapter) AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
 	return p.scoped(ctx, ev.Headers["tenant_id"], func(tx *sql.Tx, tenant string) error {
-		_, execErr := tx.ExecContext(ctx, queries.QueryAppendOutbox,
-			ev.ID, tenant, ev.AggregateType, ev.AggregateID, ev.AggregateVersion,
-			ev.EventType, ev.SchemaVersion, ev.Payload, hdrJSON, ev.OccurredAt, ev.PublishedAt,
-		)
-		return mapPGError(execErr)
+		return execAppendOutboxTx(ctx, tx, tenant, ev)
 	})
 }
 

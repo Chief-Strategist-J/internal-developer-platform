@@ -288,14 +288,12 @@ func FailureClassToHTTPStatus(class FailureClass) int {
 		return 404
 	case ClassConflict:
 		return 409
-	case ClassTransient:
+	case ClassTransient, ClassThrottled, ClassCredential:
 		return 503
-	case ClassThrottled:
-		return 429
-	case ClassUnknown, ClassDeadline:
+	case ClassUnknown:
+		return 202
+	case ClassDeadline:
 		return 504
-	case ClassCredential:
-		return 502
 	case ClassRejected:
 		return 422
 	default:

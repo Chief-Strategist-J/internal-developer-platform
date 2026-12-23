@@ -147,7 +147,18 @@ func (s *CostAllocationService) PublishStatement(ctx context.Context, runID stri
 		})
 }
 
+type pagedCostRepo interface {
+	ListPublishedLinesPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.StatementLine, error)
+}
+
 func (s *CostAllocationService) ListPublishedLines(ctx context.Context, tenantID string) ([]contracts.StatementLine, error) {
+	return s.repo.ListPublishedLines(ctx, tenantID)
+}
+
+func (s *CostAllocationService) ListPublishedLinesPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.StatementLine, error) {
+	if p, ok := s.repo.(pagedCostRepo); ok {
+		return p.ListPublishedLinesPage(ctx, tenantID, cursor, limit)
+	}
 	return s.repo.ListPublishedLines(ctx, tenantID)
 }
 

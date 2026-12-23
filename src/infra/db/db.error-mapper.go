@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES SQLSTATE & CONSTRAINT MAPPER (AP-37
 
  1. Role:
     - Maps PostgreSQL driver errors (by constraint name first, then SQLSTATE class) into typed PortError
-      values and catalog ApplicationError instances without leaking SQL or database internals.
+    values and catalog ApplicationError instances without leaking SQL or database internals.
  2. Invariants:
     - Zero inline comments inside function bodies (C-01).
 */
@@ -15,6 +15,7 @@ import (
 
 	"github.com/lib/pq"
 
+	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -36,15 +37,18 @@ func MapPostgresError(err error, naturalConstraints map[string]string, ruleByCon
 func mapConstraintViolation(pqErr *pq.Error, nat, rules map[string]string, err error) error {
 	switch pqErr.Code {
 	case "23505":
-		if _, isNat := nat[pqErr.Constraint]; isNat || strings.Contains(pqErr.Constraint, "natural") {
-			return &kernel.PortError{Kind: kernel.PortErrorConflict, Message: "resource with natural key already exists", Cause: err}
+		if msg, isNat := nat[pqErr.Constraint]; isNat || strings.Contains(pqErr.Constraint, "natural") {
+			if msg == "" {
+				msg = "resource with natural key already exists"
+			}
+			return &kernel.PortError{Kind: kernel.PortErrorConflict, Reason: constants.ErrCodeDuplicateResource, Message: msg, Cause: err}
 		}
 		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "identifier uniqueness violation", Cause: err}
 	case "23503":
 		if ruleID, ok := rules[pqErr.Constraint]; ok {
 			return sharedErrors.NewRuleViolationError(ruleID, "referenced resource does not exist")
 		}
-		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "foreign key reference invalid", Cause: err}
+		return &kernel.PortError{Kind: kernel.PortErrorInternal, Message: "foreign key constraint violation", Cause: err}
 	case "23514", "23P01":
 		ruleID := pqErr.Constraint
 		if mapped, ok := rules[pqErr.Constraint]; ok {

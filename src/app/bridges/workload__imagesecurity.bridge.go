@@ -22,7 +22,7 @@ import (
 )
 
 const (
-	workloadImageSecIntegrationID = "workload-image-security-bridge"
+	workloadImageSecIntegrationID  = "workload-image-security-bridge"
 	defaultWorkloadImageSecTimeout = 5 * time.Second
 )
 

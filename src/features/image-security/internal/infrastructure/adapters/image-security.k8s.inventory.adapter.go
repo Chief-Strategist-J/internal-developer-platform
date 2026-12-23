@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: KUBERNETES RUNTIME INVENTORY ADAPTER (V.3 ro
 
  1. Role:
     - Enumerates running Pods across all container slots via k8s.io/client-go and maps
-      each image reference into RuntimeDigestInventoryEntry records.
+    each image reference into RuntimeDigestInventoryEntry records.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -11,6 +11,7 @@ package adapters
 
 import (
 	"context"
+	"internal-developer-platform/src/shared/kernel"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -84,9 +85,9 @@ func (a *K8sRuntimeInventoryAdapter) preflightInventory(ctx context.Context, sta
 }
 
 func (a *K8sRuntimeInventoryAdapter) collectPodEntries(pod corev1.Pod) []contracts.RuntimeDigestInventoryEntry {
-	tenantID := pod.Labels["idp.tenant"]
+	tenantID := strings.TrimSpace(pod.Labels[kernel.WorkloadTenantLabelKey])
 	if tenantID == "" {
-		tenantID = "default"
+		return nil
 	}
 	var out []contracts.RuntimeDigestInventoryEntry
 	addEntry := func(slot contracts.PodContainerSlot, image string) {

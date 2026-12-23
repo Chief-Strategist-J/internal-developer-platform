@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT STRATEGIES MODULE (V.3 role 15, X
 
  1. Purpose:
     - Module composition root assembling real production adapters (Kubernetes dynamic/core + Prometheus HTTP),
-      fail-closed production safeguards, or conformance-verified dev/sandbox fakes.
+      or fail-closed safeguards when a dependency is unconfigured.
     - Conforms to shared kernel.Module interface.
  2. Invariants:
     - Zero goroutines, tickers, or connections started in BuildModule (G-11).

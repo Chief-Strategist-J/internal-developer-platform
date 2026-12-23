@@ -4,6 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OUTBOX RELAY LIFECYCLE (I-85, X-05)
  1. Role:
     - Publishes a feature's unpublished outbox rows to the broker and marks them published.
     - The feature owns every statement; this file only runs them.
+    - A Select may return a seventh column, the trace headers JSON, to continue the writer's trace (OB-51).
  2. Invariants:
     - A row that cannot be published stays queued and does not block the rows behind it.
     - One replica at a time (exclusive lock), at-least-once: a row is marked only after the broker accepts it.
@@ -81,16 +82,42 @@ func (r *OutboxRelay) loop(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			r.exclusive.Run(ctx, r.runOnce)
+			r.tick(ctx)
 		}
 	}
 }
 
-func (r *OutboxRelay) runOnce(ctx context.Context) {
-	if err := r.Relay(ctx); err != nil {
+func (r *OutboxRelay) tick(ctx context.Context) {
+	_ = instrument.Span(ctx, r.outbox.Source+".lifecycle.outbox_relay.run", func(ctx context.Context) (failed error) {
+		r.exclusive.Run(ctx, func(ctx context.Context) { failed = r.runOnce(ctx) })
+		return failed
+	})
+}
+
+func (r *OutboxRelay) runOnce(ctx context.Context) error {
+	err := r.Relay(ctx)
+	if err != nil {
 		instrument.Log(ctx, observability.LogLevelWarn, "outbox relay failed",
 			observability.String("relay", r.Name()), observability.String("error", err.Error()))
 	}
+	return err
+}
+
+func publishTraced(ctx context.Context, ev Event, publish func(context.Context, Event) error) error {
+	return instrument.ProducerSpan(instrument.ExtractMap(ctx, ev.carrier), "publish "+ev.Type, func(ctx context.Context) error {
+		carrier := map[string]string{}
+		instrument.InjectMap(ctx, carrier)
+		ev.Traceparent = carrier["traceparent"]
+		return publish(ctx, ev)
+	})
+}
+
+func decodeCarrier(headers []byte) map[string]string {
+	var carrier map[string]string
+	if json.Unmarshal(headers, &carrier) != nil {
+		return nil
+	}
+	return carrier
 }
 
 func (r *OutboxRelay) Relay(ctx context.Context) error {
@@ -100,7 +127,8 @@ func (r *OutboxRelay) Relay(ctx context.Context) error {
 	}
 	var failed []error
 	for _, ev := range events {
-		if err := r.broker.Publish(ctx, ev); err != nil {
+		instrument.AddLink(ctx, ev.carrier)
+		if err := publishTraced(ctx, ev, r.broker.Publish); err != nil {
 			failed = append(failed, err)
 			continue
 		}
@@ -142,13 +170,19 @@ func (r *OutboxRelay) scan(ctx context.Context, tx *sql.Tx) ([]Event, error) {
 		return nil, err
 	}
 	defer func() { _ = rows.Close() }()
+	columns, err := rows.Columns()
+	if err != nil {
+		return nil, err
+	}
 	var out []Event
 	for rows.Next() {
 		ev := Event{Source: r.outbox.Source}
-		var data []byte
-		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.Type, &ev.Subject, &data, &ev.Time); err != nil {
+		var data, headers []byte
+		dest := []any{&ev.ID, &ev.TenantID, &ev.Type, &ev.Subject, &data, &ev.Time, &headers}
+		if err := rows.Scan(dest[:min(len(columns), len(dest))]...); err != nil {
 			return nil, err
 		}
+		ev.carrier = decodeCarrier(headers)
 		ev.Data = json.RawMessage(data)
 		out = append(out, ev)
 	}

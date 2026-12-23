@@ -88,6 +88,25 @@ func validateID(id string) error {
 	return nil
 }
 
+func validateFieldLengths(ev AuditEvent) error {
+	for _, item := range []struct {
+		name string
+		val  string
+		max  int
+	}{
+		{"id", ev.ID, 128}, {"tenant_id", ev.TenantID, 128}, {"type", ev.Type, 128}, {"source", ev.Source, 128},
+		{"correlationid", ev.CorrelationID, 128}, {"causationid", ev.CausationID, 128},
+		{"subject", ev.Subject, 255}, {"actor.subject_id", ev.Data.Actor.SubjectID, 255},
+		{"action.verb", ev.Data.Action.Verb, 64}, {"target.type", ev.Data.Target.Type, 128}, {"target.resource_id", ev.Data.Target.ResourceID, 255},
+		{"outcome.status", ev.Data.Outcome.Status, 32},
+	} {
+		if len(item.val) > item.max {
+			return invalid("%s exceeds max length %d", item.name, item.max)
+		}
+	}
+	return nil
+}
+
 func validateShape(ev AuditEvent) error {
 	if ev.SpecVersion != SpecVersion {
 		return invalid("specversion must be %s", SpecVersion)
@@ -104,7 +123,7 @@ func validateShape(ev AuditEvent) error {
 	if ev.Time.IsZero() {
 		return invalid("time is required")
 	}
-	return nil
+	return validateFieldLengths(ev)
 }
 
 func NormalizeAndValidate(ev AuditEvent, maxPayloadBytes int) (AuditEvent, error) {

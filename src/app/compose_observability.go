@@ -21,12 +21,13 @@ import (
 func observabilityConfig(c config.CentralizedObservabilityConfig) centralizedobservability.Config {
 	seconds := func(n int) time.Duration { return time.Duration(n) * time.Second }
 	return centralizedobservability.Config{
-		Enabled: c.Enabled != nil && *c.Enabled, LokiURL: c.LokiURL, TempoURL: c.TempoURL,
+		Enabled: c.Enabled != nil && *c.Enabled, LokiURL: c.LokiURL, TempoURL: c.TempoURL, PrometheusURL: c.PrometheusURL,
 		RequestTimeout: seconds(c.RequestTimeoutSeconds), MaxResponseBytes: int64(c.MaxResponseBytes),
 		DefaultLookback: seconds(c.DefaultLookbackSeconds), MaxLookback: seconds(c.MaxLookbackSeconds),
 		MaxSearchLength: c.MaxSearchLength, MaxServiceLength: c.MaxServiceLength,
 		MaxSpans: c.MaxSpans, MaxAttributesPerSpan: c.MaxAttributesPerSpan,
 		MaxAttributeValueBytes: c.MaxAttributeValueBytes, MaxBottlenecks: c.MaxBottlenecks,
+		DefaultStepSeconds: c.DefaultStepSeconds, MaxStepSeconds: c.MaxStepSeconds, DefaultAppLogLimit: c.DefaultAppLogLimit,
 	}
 }
 

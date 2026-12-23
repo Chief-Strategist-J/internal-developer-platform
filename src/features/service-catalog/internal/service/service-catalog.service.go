@@ -8,7 +8,6 @@ package service
 
 import (
 	"context"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -16,16 +15,32 @@ import (
 	catalogPorts "internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 type ServiceCatalogService struct {
-	repo catalogPorts.ServiceCatalogRepositoryPort
+	repo           catalogPorts.ServiceCatalogRepositoryPort
+	clock          kernel.Clock
+	domRepo        catalogPorts.AppDomainRepositoryPort
+	dnsVerifier    catalogPorts.DNSVerifierPort
+	tlsIssuer      catalogPorts.TLSCertIssuerPort
+	appLookup      catalogPorts.AppLookupPort
+	secretVerifier catalogPorts.SecretRefVerifierPort
+	domParams      catalogContracts.DomainParams
 }
 
 func NewServiceCatalogService(repo catalogPorts.ServiceCatalogRepositoryPort) *ServiceCatalogService {
 	return &ServiceCatalogService{
-		repo: repo,
+		repo:  repo,
+		clock: catalogContracts.DefaultClock(),
 	}
+}
+
+func (s *ServiceCatalogService) WithClock(clock kernel.Clock) *ServiceCatalogService {
+	if clock != nil {
+		s.clock = clock
+	}
+	return s
 }
 
 func (s *ServiceCatalogService) RegisterService(ctx context.Context, input catalogContracts.RegisterServiceInput) (*catalogContracts.ServiceDescriptor, error) {
@@ -33,7 +48,7 @@ func (s *ServiceCatalogService) RegisterService(ctx context.Context, input catal
 		if err := catalogContracts.ValidateRegisterServiceInput(input); err != nil {
 			return nil, err
 		}
-		now := time.Now().UTC().Format(time.RFC3339)
+		now := s.clock.Now().UTC().Format(catalogContracts.TimeLayout)
 		lifecycle := input.Lifecycle
 		if lifecycle == "" {
 			lifecycle = "production"
@@ -56,10 +71,26 @@ func (s *ServiceCatalogService) RegisterService(ctx context.Context, input catal
 	}, attribute.String("tenant_id", input.TenantID), attribute.String("service_id", input.ID))
 }
 
+type pagedCatalogRepo interface {
+	ListServicesPage(ctx context.Context, tenantID, cursor string, limit int) ([]catalogContracts.ServiceDescriptor, error)
+}
+
 func (s *ServiceCatalogService) ListServices(ctx context.Context, tenantID string) ([]catalogContracts.ServiceDescriptor, error) {
 	return observability.RunTraced(ctx, "service_catalog.service.list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
 		if tenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
+		}
+		return s.repo.ListServices(ctx, tenantID)
+	}, attribute.String("tenant_id", tenantID))
+}
+
+func (s *ServiceCatalogService) ListServicesPage(ctx context.Context, tenantID, cursor string, limit int) ([]catalogContracts.ServiceDescriptor, error) {
+	return observability.RunTraced(ctx, "service_catalog.service.list_page", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
+		if tenantID == "" {
+			return nil, errors.NewValidationError("tenantId is required")
+		}
+		if p, ok := s.repo.(pagedCatalogRepo); ok {
+			return p.ListServicesPage(ctx, tenantID, cursor, limit)
 		}
 		return s.repo.ListServices(ctx, tenantID)
 	}, attribute.String("tenant_id", tenantID))

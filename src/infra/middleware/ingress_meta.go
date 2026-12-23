@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP INGRESS METADATA EXTRACTOR
 
  1. Role (Layer 1, G-05):
     - Extracts W3C traceparent, traceId, request/correlation/causation IDs, principal headers,
-      ETag If-Match, and Idempotency-Key into pure utils.IngressMetadata.
+    ETag If-Match, and Idempotency-Key into pure utils.IngressMetadata.
     - Starts a deterministic traceId fallback when traceparent is absent or malformed (AP-20, AP-30).
  2. Invariants:
     - Zero comments below this header.
@@ -11,6 +11,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: HTTP INGRESS METADATA EXTRACTOR
 package middleware
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"net/http"
@@ -21,8 +22,26 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"internal-developer-platform/src/shared/constants"
+	"internal-developer-platform/src/shared/types"
 	"internal-developer-platform/src/shared/utils"
 )
+
+type ingressStartTimeKey struct{}
+
+func withIngressStartTime(ctx context.Context) context.Context {
+	if _, ok := ingressStartTimeFromContext(ctx); ok {
+		return ctx
+	}
+	return context.WithValue(ctx, ingressStartTimeKey{}, time.Now())
+}
+
+func ingressStartTimeFromContext(ctx context.Context) (time.Time, bool) {
+	if ctx == nil {
+		return time.Time{}, false
+	}
+	ts, ok := ctx.Value(ingressStartTimeKey{}).(time.Time)
+	return ts, ok && !ts.IsZero()
+}
 
 func fallbackHex(numBytes int) string {
 	b := make([]byte, numBytes)
@@ -31,7 +50,7 @@ func fallbackHex(numBytes int) string {
 }
 
 func fallbackRequestID() string {
-	return "req_" + fallbackHex(8)
+	return uuid.NewString()
 }
 
 func isValidTraceHex(s string) bool {
@@ -69,16 +88,27 @@ func extractHeaderValue(r *http.Request, names ...string) string {
 	return ""
 }
 
+func extractPageAndStart(r *http.Request) (*types.PageMeta, time.Time) {
+	if r == nil {
+		return nil, time.Now()
+	}
+	startTime := time.Now()
+	if st, ok := ingressStartTimeFromContext(r.Context()); ok {
+		startTime = st
+	}
+	return pageMetaFromContext(r.Context()), startTime
+}
+
 func ExtractIngressMetadata(r *http.Request) utils.IngressMetadata {
-	idemp := extractHeaderValue(r, "Idempotency-Key", constants.HeaderXIdempotencyKey)
 	reqID := extractHeaderValue(r, constants.HeaderXRequestID)
 	if reqID == "" {
 		reqID = fallbackRequestID()
 	}
 	corrID := extractHeaderValue(r, constants.HeaderXCorrelationID)
 	if corrID == "" {
-		corrID = uuid.NewString()
+		corrID = reqID
 	}
+	pageMeta, startTime := extractPageAndStart(r)
 	return utils.IngressMetadata{
 		TraceID:        extractTraceID(r),
 		Traceparent:    extractHeaderValue(r, constants.HeaderTraceparent),
@@ -89,10 +119,10 @@ func ExtractIngressMetadata(r *http.Request) utils.IngressMetadata {
 		ClientID:       extractHeaderValue(r, constants.HeaderXClientID),
 		UserID:         extractHeaderValue(r, constants.HeaderXUserID),
 		AuditActorID:   extractHeaderValue(r, constants.HeaderXAuditActorID),
-		IdempotencyKey: idemp,
+		IdempotencyKey: extractHeaderValue(r, "Idempotency-Key", constants.HeaderXIdempotencyKey),
 		APIVersion:     extractHeaderValue(r, constants.HeaderXAPIVersion),
 		IfMatch:        extractHeaderValue(r, constants.HeaderIfMatch),
-		Page:           pageMetaFromContext(r.Context()),
-		StartTime:      time.Now(),
+		Page:           pageMeta,
+		StartTime:      startTime,
 	}
 }

@@ -11,11 +11,15 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PRINCIPAL TENANT SCOPE MIDDLEWARE (AP-02)
 package middleware
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -29,9 +33,20 @@ func PrincipalTenant(r *http.Request) (string, bool) {
 	return strings.TrimSpace(sub.TenantID), true
 }
 
+func tracedTenant(r *http.Request) (tenant string, ok bool) {
+	instrument.Step(r.Context(), "middleware.tenant", func(ctx context.Context) string {
+		if tenant, ok = PrincipalTenant(r); !ok {
+			return "denied"
+		}
+		instrument.SetAttrs(ctx, attribute.String("tenant.id", tenant))
+		return ""
+	})
+	return tenant, ok
+}
+
 func RequireTenantScope(next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tenant, ok := PrincipalTenant(r)
+		tenant, ok := tracedTenant(r)
 		if !ok {
 			WriteApplicationProblem(w, r, sharedErrors.NewUnauthorizedError("authenticated tenant principal is required"))
 			return
@@ -70,7 +85,7 @@ func RequireIfMatch(w http.ResponseWriter, r *http.Request, currentVersion int64
 
 func BindPrincipalDBScope(isPlatform func(*http.Request) bool, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tenant, ok := PrincipalTenant(r)
+		tenant, ok := tracedTenant(r)
 		if !ok {
 			WriteApplicationProblem(w, r, sharedErrors.NewUnauthorizedError("authenticated tenant principal is required"))
 			return

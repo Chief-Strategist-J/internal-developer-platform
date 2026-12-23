@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY DOMAIN RULES (V.3 role 04, ID-01..I
 
  1. Role:
     - Pure, zero-IO validators and calculators for OIDC claims, PKCE S256,
-      group-to-role computation, partial-roster reconciliation guard, CI trust, and MFA step-up.
+    group-to-role computation, partial-roster reconciliation guard, CI trust, and MFA step-up.
  2. Invariants:
     - Zero OTel/HTTP/DB imports; zero inline comments below header.
 */
@@ -98,7 +98,10 @@ func ValidateLogoutSignalClaims(sig contracts.SignalEvent, issuer contracts.Iden
 	if strings.TrimSpace(sig.Subject) == "" && strings.TrimSpace(sig.SessionID) == "" {
 		return errors.NewValidationError("ID-14 violation: signal missing sub and sid")
 	}
-	if !sig.IssuedAt.IsZero() && now.Sub(sig.IssuedAt) > maxAge {
+	if sig.IssuedAt.IsZero() {
+		return errors.NewValidationError("ID-14 violation: security signal missing iat")
+	}
+	if now.Sub(sig.IssuedAt) > maxAge {
 		return errors.NewValidationError("ID-14 violation: stale security signal rejected")
 	}
 	return nil

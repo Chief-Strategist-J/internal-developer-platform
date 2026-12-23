@@ -36,6 +36,10 @@ func (h *ClusterInfoHandler) ListClusterPods(w http.ResponseWriter, r *http.Requ
 		ClusterID: r.PathValue("clusterId"), Namespace: q.Get(contracts.QueryNamespace),
 		Node: q.Get(contracts.QueryNode), Phase: q.Get(contracts.QueryPhase),
 	}
+	if err := rules.ValidatePodPhase(filter.Phase); err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return
+	}
 	page, err := h.svc.ListClusterPods(r.Context(), tenant, filter, isPlatformScope(r))
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)

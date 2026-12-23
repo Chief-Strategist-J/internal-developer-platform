@@ -16,9 +16,9 @@ projections: []
 
 ports:
   - name: repository
-    adapters: [memory]
+    adapters: [postgres]
   - name: billing-export
-    adapters: [fake]
+    adapters: [gcp]
 
 lifecycles: []
 
@@ -40,8 +40,6 @@ inheritance_chain:
 deviations:
   - rule: F-05 / Appendix A (Go file naming <feature>_{role}.go)
     reason: "Repository-wide convention uses dotted <feature>.<role>.go names across all active Go features"
-  - rule: V.3 role 17 (migrations) and role 01/02 (router, handler)
-    reason: "Persistence and ingress are deliberately not in this slice: the repository port has only the memory adapter until the Postgres adapter and its migrations land; no route is mounted"
 
 waivers: []
 
@@ -197,3 +195,122 @@ entities:
     invariants:
       - text: "Each tenant has at most one active durable billing account ID protected by RLS and composite PK (CA-03)"
         enforced_by: ca_billing_tenant_isolation
+  - entity: outbox
+    owner_feature: cost-allocation
+    criticality: critical
+    nature: ledger
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: outbox
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cost_allocation_outbox_pk, cost_allocation_outbox_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cost_allocation_outbox_pk, cost_allocation_outbox_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cost_allocation_outbox_agg_ck]
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cost_allocation_outbox_evt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: payload_json
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [cost_allocation_outbox_payload_ck]
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Outbox events append atomically with allocation run and billing account writes and are immutable after publication (DM-43)"
+        enforced_by: trg_cost_allocation_outbox_immutable
+  - entity: cloud_cost_records
+    owner_feature: cost-allocation
+    criticality: high
+    nature: ledger
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: cloud_cost_records
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_cost_records_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_cost_records_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud cost records are strictly tenant-isolated via RLS and composite PK (CA-20)"
+        enforced_by: tenant_isolation
+  - entity: cloud_budgets
+    owner_feature: cost-allocation
+    criticality: high
+    nature: entity
+    schema: cost_allocation
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: cloud_budgets
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_budgets_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [cloud_budgets_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Cloud budgets use ETag/If-Match optimistic concurrency and strict tenant RLS isolation (CA-21)"
+        enforced_by: tenant_isolation

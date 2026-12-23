@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT LIFECYCLE WORKFLOWS (
 
  1. Role:
     - Pure step definitions for multi-step provisioning/adoption, ordered retirement,
-      ephemeral preview teardown, and add-region sagas with explicit compensations.
+    ephemeral preview teardown, and add-region sagas with explicit compensations.
  2. Invariants:
     - Pure definitions only (no goroutines, no timers, no I/O); zero inline comments below header.
 */

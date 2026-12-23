@@ -22,10 +22,10 @@ import (
 )
 
 var (
-	ErrUnreadyCanaryReplicas   = errors.New("invariant P0-03 violation: canary pods are not 100% ready")
-	ErrMissingSidecarProxy     = errors.New("invariant P0-03 violation: envoy sidecar proxy not injected or unhealthy")
+	ErrUnreadyCanaryReplicas  = errors.New("invariant P0-03 violation: canary pods are not 100% ready")
+	ErrMissingSidecarProxy    = errors.New("invariant P0-03 violation: envoy sidecar proxy not injected or unhealthy")
 	ErrBreakingMigrationBlock = errors.New("case 04 violation: non-expandable database migration blocks canary rollout")
-	ErrInsufficientSamples     = errors.New("insufficient telemetry samples for conclusive analysis")
+	ErrInsufficientSamples    = errors.New("insufficient telemetry samples for conclusive analysis")
 )
 
 func ValidateCanaryReadiness(report contracts.PodHealthReport) error {

@@ -71,7 +71,7 @@ func smtLogin(u *url.URL, username, password string) error {
 
 func TestTS01_EphemeralRoleLifecycleOnRealPostgres(t *testing.T) {
 	dsn, group, u := smtTargetAdmin(t)
-	p, ctx := adapters.NewPostgresProvisioner(10), context.Background()
+	p, ctx := adapters.NewPostgresProvisionerWithEnv(10, "test"), context.Background()
 	id := smtUnique(t, "x")
 	username, password := contracts.UsernamePrefix+strings.TrimPrefix(id, "x-"), "smt-ephemeral-pass"
 	account := ports.DatabaseAccount{

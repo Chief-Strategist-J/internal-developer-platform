@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261223090100"
+feature: policy-as-code
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: policy_as_code.policies
+    mode: ACCESS_EXCLUSIVE
+    note: add columns with constant or null defaults
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Plan evaluation still reads rule_expression; these columns are stored and returned."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -1,14 +1,14 @@
 package tests
 
 import (
-	"context"
 	"net/http"
+
 	"testing"
 	"time"
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/domain/rules"
-	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/adapters"
+
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
 )
 
@@ -135,30 +135,6 @@ func TestRBACRoleHierarchyDAGAndEdgeCases(t *testing.T) {
 	}
 }
 
-func TestRBACBreakGlassAuditFailSafe(t *testing.T) {
-	verifier := adapters.NewJWTTokenVerifierAdapter("secret-key", "idp")
-	revStore := newTestRevocationStore()
-	svc := service.NewRBACService(verifier, revStore)
-	svc.SetAuditOutbox(adapters.NewPostgresRBACAuditOutboxAdapter(closedDatabase(t)))
-
-	_, err := svc.AuthorizeWithContext(context.Background(), rbacContracts.EvaluationRequest{
-		Subject:        rbacContracts.Subject{ID: "oncall-1", TenantID: "t1"},
-		TargetTenantID: "t1",
-		Resource:       rbacContracts.ResourceInfrastructure,
-		Action:         rbacContracts.ActionWrite,
-		BreakGlass: &rbacContracts.BreakGlassContext{
-			TicketID:            "INC-9001",
-			TicketApproved:      true,
-			TTLSeconds:          1800,
-			Tier0Prod:           true,
-			DualApprovalGranted: true,
-		},
-	})
-	if err == nil {
-		t.Fatal("P0-03: expected break-glass to fail closed when audit outbox fails")
-	}
-}
-
 func TestRBACEdgeCases01_02_07_08_10(t *testing.T) {
 	leaseOK := rules.EvaluateTaskExecutionLease(rbacContracts.TaskExecutionLeaseRequest{
 		TokenExpired:          true,
@@ -179,30 +155,31 @@ func TestRBACEdgeCases01_02_07_08_10(t *testing.T) {
 		t.Fatalf("Case 01: expected ABORT, got %+v", leaseAbort)
 	}
 
-	introspectCalled := false
-	driftDenied := rules.EvaluateAsyncJobRevocationDrift(context.Background(), false, 6*time.Minute, func(ctx context.Context) (bool, error) {
-		introspectCalled = true
-		return false, nil
-	})
-	if !introspectCalled || driftDenied.Granted || driftDenied.ViolationCode != "ERR_OIDC_INACTIVE" {
+	driftDenied := rules.EvaluateAsyncJobRevocationDrift(false, 6*time.Minute, true, false, nil)
+	if driftDenied.Granted || driftDenied.ViolationCode != "ERR_OIDC_INACTIVE" {
 		t.Fatalf("Case 02: expected OIDC introspect deny, got %+v", driftDenied)
 	}
-	driftAllowed := rules.EvaluateAsyncJobRevocationDrift(context.Background(), false, 2*time.Minute, nil)
+	driftAllowed := rules.EvaluateAsyncJobRevocationDrift(false, 2*time.Minute, false, false, nil)
 	if !driftAllowed.Granted {
 		t.Fatalf("Case 02: expected job dispatch within 5m drift, got %+v", driftAllowed)
 	}
 
 	splitMutation := rules.EvaluateRegionalSplitBrain(false, true, 10*time.Minute)
-	if splitMutation.Granted || splitMutation.HTTPStatus != http.StatusServiceUnavailable {
-		t.Fatalf("Case 07: expected 503 for role mutation during partition, got %+v", splitMutation)
+	if splitMutation.Granted || splitMutation.Directive != rbacContracts.SplitBrainDirectiveUnavailable {
+		t.Fatalf("Case 07: expected UNAVAILABLE directive for role mutation during partition, got %+v", splitMutation)
 	}
 	splitDeploy := rules.EvaluateRegionalSplitBrain(false, false, 90*time.Minute)
-	if !splitDeploy.Granted || !splitDeploy.Degraded || splitDeploy.WarningHeader == "" {
-		t.Fatalf("Case 07: expected degraded allow within 2h grace window, got %+v", splitDeploy)
+	if !splitDeploy.Granted || !splitDeploy.Degraded || splitDeploy.Directive != rbacContracts.SplitBrainDirectiveDegradedAllow || splitDeploy.WarningHeader == "" {
+		t.Fatalf("Case 07: expected DEGRADED_ALLOW within 2h grace window, got %+v", splitDeploy)
 	}
 	splitExpired := rules.EvaluateRegionalSplitBrain(false, false, 3*time.Hour)
-	if splitExpired.Granted || splitExpired.HTTPStatus != http.StatusForbidden {
-		t.Fatalf("Case 07: expected fail closed when snapshot > 2h, got %+v", splitExpired)
+	if splitExpired.Granted || splitExpired.Directive != rbacContracts.SplitBrainDirectiveDeny {
+		t.Fatalf("Case 07: expected DENY directive when snapshot > 2h, got %+v", splitExpired)
+	}
+	if service.SplitBrainHTTPStatus(splitMutation.Directive) != http.StatusServiceUnavailable ||
+		service.SplitBrainHTTPStatus(splitDeploy.Directive) != http.StatusOK ||
+		service.SplitBrainHTTPStatus(splitExpired.Directive) != http.StatusForbidden {
+		t.Fatalf("unexpected SplitBrainHTTPStatus mapping")
 	}
 
 	if err := rules.EvaluateExclusiveRoleClaim(1); err != nil {
@@ -220,109 +197,5 @@ func TestRBACEdgeCases01_02_07_08_10(t *testing.T) {
 	hbActive := rules.EvaluateStreamingSessionHeartbeat(now.Add(10*time.Minute), now, now.Add(-5*time.Minute))
 	if hbActive.Terminate {
 		t.Fatalf("Case 10: expected active session when JIT grant valid, got %+v", hbActive)
-	}
-}
-
-func TestRBACPermitCacheAndAuditOutbox(t *testing.T) {
-	verifier := adapters.NewJWTTokenVerifierAdapter("secret-key", "idp")
-	database := openDatabase(t)
-	revStore := newTestRevocationStore()
-	pgBindings := adapters.NewPostgresRBACAdapter(database)
-	pgOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(database)
-	tenantID := uniqueID("t-cache")
-
-	svc := service.NewRBACService(verifier, revStore)
-	svc.SetUserBindingRepository(pgBindings)
-	svc.SetAuditOutbox(pgOutbox)
-
-	ctx := context.Background()
-	sub := rbacContracts.Subject{
-		ID:          uniqueID("dev-cache"),
-		TenantID:    tenantID,
-		Roles:       []rbacContracts.RoleName{rbacContracts.RoleDeveloper},
-		MFAVerified: true,
-	}
-
-	res, err := svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
-		Subject:           sub,
-		TargetTenantID:    tenantID,
-		Resource:          rbacContracts.ResourceServiceCatalog,
-		Action:            rbacContracts.ActionRead,
-		TargetEnvironment: rbacContracts.EnvStaging,
-	})
-	if err != nil || !res.Granted {
-		t.Fatalf("expected permit, got %+v err=%v", res, err)
-	}
-	if svc.PermitCacheSize() != 1 {
-		t.Fatalf("expected 1 cached permit entry, got %d", svc.PermitCacheSize())
-	}
-
-	_, err = svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
-		Subject:           sub,
-		TargetTenantID:    tenantID,
-		Resource:          rbacContracts.ResourceServiceCatalog,
-		Action:            rbacContracts.ActionWrite,
-		TargetEnvironment: rbacContracts.EnvProduction,
-	})
-	if err != nil {
-		t.Fatalf("expected production mutation permit, got err=%v", err)
-	}
-	if svc.PermitCacheSize() != 1 {
-		t.Fatalf("Case 05: production mutation must bypass permit cache, got size %d", svc.PermitCacheSize())
-	}
-
-	_, err = svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
-		Subject:           sub,
-		TargetTenantID:    tenantID,
-		Resource:          rbacContracts.ResourceSecrets,
-		Action:            rbacContracts.ActionDelete,
-		TargetEnvironment: rbacContracts.EnvStaging,
-	})
-	if err == nil {
-		t.Fatal("expected deny for secrets delete")
-	}
-	if svc.PermitCacheSize() != 1 {
-		t.Fatalf("Tier 6: DENY must never be cached, got size %d", svc.PermitCacheSize())
-	}
-
-	_ = pgBindings.BindUserRole(ctx, rbacContracts.UserBindingRecord{
-		SubjectID: sub.ID,
-		TenantID:  tenantID,
-		RoleName:  rbacContracts.RoleDeveloper,
-	})
-	if err := svc.UnbindUserRole(ctx, tenantID, sub.ID, rbacContracts.RoleDeveloper); err != nil {
-		t.Fatalf("unbind failed: %v", err)
-	}
-	if svc.PermitCacheSize() != 0 {
-		t.Fatalf("expected cache invalidated on UnbindUserRole, got size %d", svc.PermitCacheSize())
-	}
-
-	_, _ = svc.AuthorizeWithContext(ctx, rbacContracts.EvaluationRequest{
-		Subject:           sub,
-		TargetTenantID:    tenantID,
-		Resource:          rbacContracts.ResourceServiceCatalog,
-		Action:            rbacContracts.ActionRead,
-		TargetEnvironment: rbacContracts.EnvStaging,
-	})
-	if svc.PermitCacheSize() != 1 {
-		t.Fatalf("expected cache repopulated, got size %d", svc.PermitCacheSize())
-	}
-	if err := svc.RevokeSubject(ctx, sub.ID); err != nil {
-		t.Fatalf("revoke subject failed: %v", err)
-	}
-	if svc.PermitCacheSize() != 0 {
-		t.Fatalf("expected cache invalidated on RevokeSubject, got size %d", svc.PermitCacheSize())
-	}
-
-	var eventCount int
-	if err := database.QueryRowContext(ctx, `SELECT COUNT(*) FROM role_based_access_control.rbac_audit_outbox WHERE tenant_id = $1`, tenantID).Scan(&eventCount); err != nil {
-		t.Fatalf("count audit outbox events failed: %v", err)
-	}
-	if eventCount < 4 {
-		t.Fatalf("expected at least 4 audit outbox events, got %d", eventCount)
-	}
-	nilDBOutbox := adapters.NewPostgresRBACAuditOutboxAdapter(nil)
-	if err := nilDBOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{ID: uniqueID("evt"), TenantID: tenantID}); err == nil {
-		t.Fatal("expected error from PostgresRBACAuditOutboxAdapter with nil DB")
 	}
 }

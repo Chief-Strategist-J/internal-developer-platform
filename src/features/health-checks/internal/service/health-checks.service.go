@@ -17,10 +17,23 @@ import (
 
 type HealthCheckService struct {
 	repo healthPorts.HealthCheckerRepositoryPort
+	now  func() time.Time
 }
 
 func NewHealthCheckService(r healthPorts.HealthCheckerRepositoryPort) *HealthCheckService {
 	return &HealthCheckService{repo: r}
+}
+
+func (s *HealthCheckService) WithClock(now func() time.Time) *HealthCheckService {
+	s.now = now
+	return s
+}
+
+func (s *HealthCheckService) currentTime() time.Time {
+	if s.now != nil {
+		return s.now().UTC()
+	}
+	return time.Time{}
 }
 
 func (s *HealthCheckService) EvaluateSystemHealth(ctx context.Context) healthContracts.SystemHealthReport {
@@ -37,7 +50,7 @@ func (s *HealthCheckService) EvaluateSystemHealth(ctx context.Context) healthCon
 
 		return healthContracts.SystemHealthReport{
 			Status:    overall,
-			Timestamp: time.Now().UTC().Format(time.RFC3339),
+			Timestamp: s.currentTime().Format(time.RFC3339),
 			Components: []healthContracts.ComponentHealth{
 				dbHealth,
 				cacheHealth,

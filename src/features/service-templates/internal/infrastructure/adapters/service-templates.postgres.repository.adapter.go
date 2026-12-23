@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRES TEMPLATE REPOSITORY ADAPTER (D-01, 
  1. Role:
     - Implements TemplateRepositoryPort against PostgreSQL schema service_templates.
     - Sets tenant/platform RLS context inside transactions, appends outbox events atomically,
-      and maps SQLSTATE 23505 / sql.ErrNoRows into typed kernel.PortError values.
+    and maps SQLSTATE 23505 / sql.ErrNoRows into typed kernel.PortError values.
  2. Invariants:
     - Every query comes from internal/infrastructure/queries; every DB call opens a ClientSpan.
     - Zero comments below the package declaration; <= 30 lines and <= 5 params per function.
@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -57,13 +58,13 @@ func (a *PostgresTemplateRepositoryAdapter) withTenantTx(ctx context.Context, te
 	if strings.TrimSpace(tenantID) == "" {
 		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "tenant_id is required for RLS context"}
 	}
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
+		Schema:   "service_templates",
+		Role:     "svc_service_templates",
+		TenantID: tenantID,
+	})
 	if err != nil {
 		return mapPGError("begin transaction", err)
-	}
-	if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenant, tenantID); err != nil {
-		_ = tx.Rollback()
-		return mapPGError("set tenant rls context", err)
 	}
 	if err := fn(tx); err != nil {
 		_ = tx.Rollback()

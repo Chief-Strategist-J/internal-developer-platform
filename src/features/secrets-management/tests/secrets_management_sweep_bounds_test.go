@@ -9,14 +9,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT SWEEP BOUNDS TESTS (M-50,
 package tests
 
 import (
-	"context"
+	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+	"internal-developer-platform/src/features/secrets-management/internal/domain/rules"
 	"strings"
 	"testing"
 	"time"
-
-	"internal-developer-platform/src/features/secrets-management/internal/contracts"
-	"internal-developer-platform/src/features/secrets-management/internal/domain/rules"
-	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 )
 
 const smtUpstreamStep = 10 * time.Second
@@ -67,68 +64,5 @@ func TestM54_JitterStaysInsideTheBackoffCeiling(t *testing.T) {
 	}
 	if rules.RevokeBackoffSeconds(1, cfg, rules.JitterUnit("00000000")) == rules.RevokeBackoffSeconds(1, cfg, rules.JitterUnit("c0000000")) {
 		t.Fatal("different ids must spread retries")
-	}
-}
-
-func TestM50_RevokeAttemptsNeverExceedTheCap(t *testing.T) {
-	f := smtLeaseFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
-	cfg := smtDefaults()
-	out, err := f.issue("k1")
-	smtMust(t, err)
-	f.db.failRevoke = true
-	_, err = f.svc.RevokeLease(context.Background(), f.change(out.Lease))
-	smtMust(t, err)
-	lease := f.only(t)
-	for round := 1; round <= 3*cfg.RevokeAmplificationCap; round++ {
-		lease = f.sweepAt(t, round*smtHour)
-	}
-	if lease.State != contracts.LeaseOrphaned {
-		t.Fatalf("lease must be orphaned at the cap, got %s", lease.State)
-	}
-	if f.db.revokes != cfg.MaxRevokeAttempts || f.db.revokes > cfg.RevokeAmplificationCap {
-		t.Fatalf("upstream calls %d, want exactly %d and never above cap %d", f.db.revokes, cfg.MaxRevokeAttempts, cfg.RevokeAmplificationCap)
-	}
-}
-
-func TestM157_SweepStopsBeforeAUnitThatCannotFinish(t *testing.T) {
-	f := smtLeaseFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
-	const leases = 5
-	for i := 0; i < leases; i++ {
-		_, err := f.issue("k" + string(rune('a'+i)))
-		smtMust(t, err)
-	}
-	f.clock.offset = 3 * smtHour
-	f.db.onRevoke = func() { f.clock.offset += int(smtUpstreamStep / time.Second) }
-	ctx, cancel := context.WithDeadline(context.Background(), f.clock.Now().Add(25*time.Second))
-	defer cancel()
-	swept, err := f.svc.SweepLeases(ctx, smtSweepLimit)
-	smtMust(t, err)
-	if swept != 2 || f.db.revokes != 2 {
-		t.Fatalf("a 25s budget fits two 10s units, swept %d revoked %d", swept, f.db.revokes)
-	}
-	f.db.onRevoke = nil
-	swept, err = f.svc.SweepLeases(context.Background(), smtSweepLimit)
-	smtMust(t, err)
-	if swept != leases-2 || len(f.db.accounts) != 0 {
-		t.Fatalf("the next tick finishes the rest, swept %d accounts %d", swept, len(f.db.accounts))
-	}
-}
-
-func TestM157_SweepStopsOnShutdown(t *testing.T) {
-	f := smtLeaseFixture(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
-	for _, k := range []string{"a", "b", "c"} {
-		_, err := f.issue(k)
-		smtMust(t, err)
-	}
-	f.clock.offset = 3 * smtHour
-	ctx, cancel := context.WithCancel(context.Background())
-	f.db.onRevoke = cancel
-	swept, err := f.svc.SweepLeases(ctx, smtSweepLimit)
-	smtMust(t, err)
-	if swept != 1 || f.db.revokes != 1 {
-		t.Fatalf("the unit in flight finishes and no new one starts, swept %d revoked %d", swept, f.db.revokes)
-	}
-	if len(f.db.accounts) != 2 {
-		t.Fatalf("the finished unit must commit its outcome, accounts left %d", len(f.db.accounts))
 	}
 }

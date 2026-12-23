@@ -13,17 +13,16 @@ package instrument
 import (
 	"context"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 )
 
 func HelperSpan(ctx context.Context, name string, fn func(context.Context) error) error {
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(codeAttrs(2)...))
 	defer span.End()
 	if err := fn(ctx); err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")

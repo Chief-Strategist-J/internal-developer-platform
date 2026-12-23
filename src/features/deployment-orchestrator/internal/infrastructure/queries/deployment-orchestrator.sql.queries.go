@@ -80,6 +80,12 @@ const (
 		ORDER BY created_at DESC
 		LIMIT 50`
 
+	SelectReadyPlatformBuild = `
+		SELECT EXISTS (
+		    SELECT 1 FROM deployment_orchestrator.deployment_runs
+		    WHERE tenant_id = $1 AND service_name = $2 AND image_repository = $3 AND image_digest = $4
+		      AND status = 'READY' AND build_mode IN ('server', 'ci'))`
+
 	SelectPreviousReadyRun = `
 		SELECT prev.id, prev.tenant_id, prev.service_name, prev.namespace, prev.environment,
 		       prev.image_repository, prev.image_digest, prev.port, prev.replicas, prev.strategy,
@@ -114,7 +120,7 @@ const (
 		ORDER BY created_at DESC, id DESC
 		LIMIT 1`
 
-	EnableReaperScan = `SELECT set_config('app.reaper_scan', 'on', true)`
+	EnableReaperScan = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.reaper_scan', 'on', true)`
 
 	ListRunsAwaitingOutcome = `
 		SELECT r.id, r.tenant_id, r.service_name, r.namespace, r.environment,

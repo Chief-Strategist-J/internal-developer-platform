@@ -1,12 +1,10 @@
 package rules
 
 import (
-	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -75,6 +73,9 @@ func CheckTokenGrant(caller rbacContracts.Subject, requested rbacContracts.Subje
 	}
 	if requested.TenantID != caller.TenantID {
 		return errors.NewForbiddenError("cannot issue a token for another tenant")
+	}
+	if requested.ID != "" && caller.ID != "" && requested.ID != caller.ID {
+		return errors.NewForbiddenError("cannot issue a token for another subject")
 	}
 	if !isSubset(requested.Roles, caller.Roles) || !isSubset(requested.Permissions, caller.Permissions) || !isSubset(requested.GroupMemberships, caller.GroupMemberships) {
 		return errors.NewForbiddenError("cannot issue a token with more access than your own")
@@ -471,15 +472,15 @@ func EvaluateTaskExecutionLease(req rbacContracts.TaskExecutionLeaseRequest) rba
 	return rbacContracts.TaskExecutionLeaseResult{Granted: false, Directive: "ABORT", Reason: "task lease missing or expired and refresh failed; graceful compensation required", ViolationCode: "ERR_TASK_LEASE_EXPIRED"}
 }
 
-func EvaluateAsyncJobRevocationDrift(ctx context.Context, subjectRevoked bool, queueLatency time.Duration, oidcIntrospect func(ctx context.Context) (bool, error)) rbacContracts.AsyncJobRevocationResult {
+func EvaluateAsyncJobRevocationDrift(subjectRevoked bool, queueLatency time.Duration, oidcChecked bool, oidcActive bool, oidcErr error) rbacContracts.AsyncJobRevocationResult {
 	if subjectRevoked {
 		return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: "subject present in revocation register; poison job terminated", ViolationCode: "ERR_SUBJECT_REVOKED"}
 	}
 	if queueLatency > MaxPermissibleQueueDrift {
-		if oidcIntrospect == nil {
+		if !oidcChecked {
 			return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: "queue drift exceeded 5m and OIDC introspect callback is unavailable", ViolationCode: "ERR_OIDC_INTROSPECT_UNAVAILABLE"}
 		}
-		if active, err := oidcIntrospect(ctx); err != nil || !active {
+		if oidcErr != nil || !oidcActive {
 			return rbacContracts.AsyncJobRevocationResult{Granted: false, Directive: "DISCARD", Reason: "OIDC introspection reported inactive or unreachable subject after queue drift", ViolationCode: "ERR_OIDC_INACTIVE"}
 		}
 	}
@@ -488,15 +489,15 @@ func EvaluateAsyncJobRevocationDrift(ctx context.Context, subjectRevoked bool, q
 
 func EvaluateRegionalSplitBrain(globalAuthorityReachable bool, isRoleMutation bool, snapshotAge time.Duration) rbacContracts.RegionalSplitBrainResult {
 	if globalAuthorityReachable {
-		return rbacContracts.RegionalSplitBrainResult{Granted: true, HTTPStatus: http.StatusOK, Reason: "global policy authority reachable"}
+		return rbacContracts.RegionalSplitBrainResult{Granted: true, Directive: rbacContracts.SplitBrainDirectiveAllow, Reason: "global policy authority reachable"}
 	}
 	if isRoleMutation {
-		return rbacContracts.RegionalSplitBrainResult{Granted: false, HTTPStatus: http.StatusServiceUnavailable, Reason: "cannot mutate roles during regional network partition", ViolationCode: "ERR_SPLIT_BRAIN_MUTATION_BLOCKED"}
+		return rbacContracts.RegionalSplitBrainResult{Granted: false, Directive: rbacContracts.SplitBrainDirectiveUnavailable, Reason: "cannot mutate roles during regional network partition", ViolationCode: "ERR_SPLIT_BRAIN_MUTATION_BLOCKED"}
 	}
 	if snapshotAge >= 0 && snapshotAge <= SplitBrainStaleGraceWindow {
-		return rbacContracts.RegionalSplitBrainResult{Granted: true, Degraded: true, HTTPStatus: http.StatusOK, WarningHeader: "299 - Degraded Regional Policy Snapshot", Reason: "evaluated against local read-replica snapshot within 2h grace window"}
+		return rbacContracts.RegionalSplitBrainResult{Granted: true, Degraded: true, Directive: rbacContracts.SplitBrainDirectiveDegradedAllow, WarningHeader: "299 - Degraded Regional Policy Snapshot", Reason: "evaluated against local read-replica snapshot within 2h grace window"}
 	}
-	return rbacContracts.RegionalSplitBrainResult{Granted: false, HTTPStatus: http.StatusForbidden, Reason: "regional policy snapshot expired beyond 2h stale grace window", ViolationCode: "ERR_SNAPSHOT_EXPIRED"}
+	return rbacContracts.RegionalSplitBrainResult{Granted: false, Directive: rbacContracts.SplitBrainDirectiveDeny, Reason: "regional policy snapshot expired beyond 2h stale grace window", ViolationCode: "ERR_SNAPSHOT_EXPIRED"}
 }
 
 func EvaluateExclusiveRoleClaim(rowsAffected int64) error {

@@ -63,13 +63,20 @@ type ClusterInfoService struct {
 
 func NewClusterInfoService(reader ports.ClusterReadPort, writer ports.ClusterWritePort, audit ports.ClusterAuditPort, params contracts.ClusterInfoParams) *ClusterInfoService {
 	svc := &ClusterInfoService{
-		reader: reader, writer: writer, audit: audit, params: params, now: time.Now,
+		reader: reader, writer: writer, audit: audit, params: params,
 		cache: map[string]clusterCacheEntry{},
 	}
 	if ops, ok := reader.(ports.ClusterOpsPort); ok {
 		svc.ops = ops
 	}
 	return svc
+}
+
+func (s *ClusterInfoService) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Time{}
 }
 
 func (s *ClusterInfoService) WithOpsPort(ops ports.ClusterOpsPort) *ClusterInfoService {
@@ -103,7 +110,7 @@ func (s *ClusterInfoService) cacheGet(key string) (any, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	e, ok := s.cache[key]
-	if !ok || !s.now().Before(e.expires) {
+	if !ok || !s.currentTime().Before(e.expires) {
 		return nil, false
 	}
 	s.tick++
@@ -126,14 +133,14 @@ func (s *ClusterInfoService) cachePut(key string, value any) {
 		s.makeRoom()
 	}
 	s.tick++
-	s.cache[key] = clusterCacheEntry{value: value, expires: s.now().Add(ttl), used: s.tick}
+	s.cache[key] = clusterCacheEntry{value: value, expires: s.currentTime().Add(ttl), used: s.tick}
 }
 
 func (s *ClusterInfoService) makeRoom() {
 	if len(s.cache) < s.params.CacheMaxEntries {
 		return
 	}
-	now, oldestKey, oldest := s.now(), "", ^uint64(0)
+	now, oldestKey, oldest := s.currentTime(), "", ^uint64(0)
 	for key, e := range s.cache {
 		if !now.Before(e.expires) {
 			delete(s.cache, key)

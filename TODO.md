@@ -3,7 +3,7 @@
 Topics: Kubernetes, GitOps, Terraform, ArgoCD, SRE, platform engineering.
 Primary company fit: **Google** (SRE culture, Borg/Kubernetes heritage, GCP), **Anthropic** (GPU/accelerator fleets, safe deploys, reliability, security), **Stripe** (deploy safety, developer productivity, infra reliability), Neo4j (Aura managed-service operations, multi-cloud operators).
 
-Current state: scaffold + 25 feature `context.yml`; only `src/features/service-catalog/index.go` has code. `deploy/{k8s,argocd,terraform,helm,topology}` exist — verify each is real, renders, and plans.
+Current state (updated 2026-12-22): 24 of 25 backend feature modules are implemented and wired in `src/app/compose*.go` (`151` PostgreSQL migrations across `26` schemas; `service-templates` remains unwired). See `README.md` and `docs/processes/pending-work.md` for live implementation/test status; `deploy/{k8s,argocd,terraform,helm,topology}` hold deployment manifests.
 
 Every WP has an **AC**. Not done until demonstrated.
 
@@ -96,7 +96,7 @@ Every WP has an **AC**. Not done until demonstrated.
 
 ### WP-11 Platform plumbing
 - [ ] Fill `database/migrations`, `messaging/schemas`; verify Helm lint/template, kubeconform, ArgoCD app diffs, Terraform plan
-- [ ] Decide `rust-modules` purpose (e.g. fast manifest linter) or delete
+- [x] Delete unused `rust-modules` directory and manifests
 
 ## 3. Deep-dive concepts to master
 - [ ] Kubernetes control plane: kube-apiserver (authn -> authz -> admission mutating -> validation -> validating -> etcd), watch/informer/work-queue pattern, controller reconcile loop, level-triggered vs edge-triggered

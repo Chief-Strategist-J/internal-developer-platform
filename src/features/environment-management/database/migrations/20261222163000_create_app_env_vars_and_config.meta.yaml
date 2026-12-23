@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261222163000"
+feature: environment-management
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: environment_management.app_env_states and environment_management.app_env_variables
+    mode: access_exclusive_brief
+    note: creates per-app environment config and variable tables with forced RLS and secret plaintext ban
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

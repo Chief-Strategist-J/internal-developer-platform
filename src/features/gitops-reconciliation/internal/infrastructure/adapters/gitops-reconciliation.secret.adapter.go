@@ -9,6 +9,7 @@ import (
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/domain/rules"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
@@ -47,15 +48,30 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 	if a.db == nil {
 		return nil, errors.NewDownstreamUnavailableError(constants.ErrSecretStoreNotConfigured)
 	}
-	if _, err := a.db.ExecContext(ctx, queries.FLOW_UPSERT_SECRET_MECHANISM_CONFIG,
-		cfg.TenantID, string(cfg.Mechanism), cfg.VaultEndpoint, cfg.ClusterScope,
-		cfg.SecretStoreRef, cfg.CSIDriverName, cfg.EncryptionKeyRef, cfg.Enabled,
-	); err != nil {
+	if err := a.execConfigureSecretMechanism(ctx, cfg); err != nil {
 		observability.RecordError(span, err)
-		return nil, errors.NewInternalError(constants.ErrSecretPersistFailed)
+		return nil, err
 	}
 	saved := cfg
 	return &saved, nil
+}
+
+func (a *ConfigurableSecretAdapter) execConfigureSecretMechanism(ctx context.Context, cfg contracts.SecretBackendConfig) error {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: gitopsDBSchema, Role: gitopsDBRole, TenantID: cfg.TenantID})
+	if err != nil {
+		return errors.NewInternalError(constants.ErrSecretPersistFailed)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, queries.FLOW_UPSERT_SECRET_MECHANISM_CONFIG,
+		cfg.TenantID, string(cfg.Mechanism), cfg.VaultEndpoint, cfg.ClusterScope,
+		cfg.SecretStoreRef, cfg.CSIDriverName, cfg.EncryptionKeyRef, cfg.Enabled,
+	); err != nil {
+		return errors.NewInternalError(constants.ErrSecretPersistFailed)
+	}
+	if err := tx.Commit(); err != nil {
+		return errors.NewInternalError(constants.ErrSecretPersistFailed)
+	}
+	return nil
 }
 
 func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
@@ -72,9 +88,14 @@ func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(ctx context.Context
 }
 
 func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: gitopsDBSchema, Role: gitopsDBRole, TenantID: tenantID})
+	if err != nil {
+		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
+	}
+	defer func() { _ = tx.Rollback() }()
 	var cfg contracts.SecretBackendConfig
 	var mech string
-	err := a.db.QueryRowContext(ctx, queries.FLOW_SELECT_SECRET_MECHANISM_CONFIG, tenantID).Scan(
+	err = tx.QueryRowContext(ctx, queries.FLOW_SELECT_SECRET_MECHANISM_CONFIG, tenantID).Scan(
 		&cfg.TenantID, &mech, &cfg.VaultEndpoint, &cfg.ClusterScope,
 		&cfg.SecretStoreRef, &cfg.CSIDriverName, &cfg.EncryptionKeyRef, &cfg.Enabled,
 	)
@@ -82,6 +103,9 @@ func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, 
 		return nil, errors.NewNotFoundError(constants.ErrSecretConfigNotFound)
 	}
 	if err != nil {
+		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
 	}
 	cfg.Mechanism = contracts.SecretMechanismType(mech)

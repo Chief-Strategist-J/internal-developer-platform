@@ -15,13 +15,15 @@ import (
 
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 type ServiceTemplatesRouter struct {
-	handler     *ServiceTemplatesHandler
-	rbacMiddle  *middleware.RBACMiddleware
-	idempMiddle *middleware.IdempotencyMiddleware
+	handler       *ServiceTemplatesHandler
+	rbacMiddle    *middleware.RBACMiddleware
+	idempMiddle   *middleware.IdempotencyMiddleware
+	notConfigured string
 }
 
 func NewServiceTemplatesRouter(
@@ -32,12 +34,16 @@ func NewServiceTemplatesRouter(
 	return &ServiceTemplatesRouter{handler: h, rbacMiddle: rbacMW, idempMiddle: idempMW}
 }
 
+func (r *ServiceTemplatesRouter) NotConfigured(reason string) {
+	r.notConfigured = reason
+}
+
 func (r *ServiceTemplatesRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerRoute(mux, contracts.RouteServiceTemplatesLineage, authz.ActionRead, r.buildLineageHandler())
-	r.registerRoute(mux, contracts.RouteServiceTemplatesInstPrefix, authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesInstPrefix, r.buildInstantiationHandler()))
-	r.registerRoute(mux, contracts.RouteServiceTemplatesUpgradesPrefix, authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesUpgradesPrefix, r.buildUpgradeHandler()))
-	r.registerRoute(mux, contracts.RouteServiceTemplates, authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplates, r.buildCollectionHandler()))
-	r.registerRoute(mux, contracts.RouteServiceTemplatesPrefix, authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesPrefix, r.buildTemplateSubresourceHandler()))
+	mux.HandleFunc(contracts.RouteServiceTemplatesInstPrefix, r.buildInstantiationHandler())
+	mux.HandleFunc(contracts.RouteServiceTemplatesUpgradesPrefix, r.buildUpgradeHandler())
+	mux.HandleFunc(contracts.RouteServiceTemplates, r.buildCollectionHandler())
+	mux.HandleFunc(contracts.RouteServiceTemplatesPrefix, r.buildTemplateSubresourceHandler())
 }
 
 func (r *ServiceTemplatesRouter) wrapIdem(routeTpl string, next http.HandlerFunc) http.HandlerFunc {
@@ -48,20 +54,31 @@ func (r *ServiceTemplatesRouter) wrapIdem(routeTpl string, next http.HandlerFunc
 }
 
 func (r *ServiceTemplatesRouter) registerRoute(mux *http.ServeMux, pattern string, action authz.Action, h http.HandlerFunc) {
-	if r.rbacMiddle != nil {
-		mux.HandleFunc(pattern, r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h))
-		return
+	mux.HandleFunc(pattern, r.withRBAC(action, h))
+}
+
+func (r *ServiceTemplatesRouter) withRBAC(action authz.Action, h http.HandlerFunc) http.HandlerFunc {
+	if r.notConfigured != "" {
+		reason := r.notConfigured
+		h = func(w http.ResponseWriter, req *http.Request) {
+			middleware.WriteProblem(w, req, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, reason)
+		}
 	}
-	mux.HandleFunc(pattern, h)
+	if r.rbacMiddle != nil {
+		return r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h)
+	}
+	return h
 }
 
 func (r *ServiceTemplatesRouter) buildCollectionHandler() http.HandlerFunc {
+	readH := r.withRBAC(authz.ActionRead, r.handler.ListTemplates)
+	writeH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplates, r.handler.PublishTemplate))
 	return func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
-			r.handler.ListTemplates(w, req)
+			readH(w, req)
 		case http.MethodPost:
-			r.handler.PublishTemplate(w, req)
+			writeH(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
@@ -69,17 +86,21 @@ func (r *ServiceTemplatesRouter) buildCollectionHandler() http.HandlerFunc {
 }
 
 func (r *ServiceTemplatesRouter) buildTemplateSubresourceHandler() http.HandlerFunc {
+	getH := r.withRBAC(authz.ActionRead, r.handler.GetTemplate)
+	lcH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesPrefix+":lifecycle", r.handler.TransitionLifecycle))
+	instH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesPrefix+":instantiate", r.handler.InstantiateTemplate))
+	upgH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesPrefix+":upgrade-fleet", r.handler.TriggerFleetUpgrade))
 	return func(w http.ResponseWriter, req *http.Request) {
 		tail := strings.TrimPrefix(req.URL.Path, contracts.RouteServiceTemplatesPrefix)
 		switch {
 		case req.Method == http.MethodGet && !strings.Contains(tail, ":"):
-			r.handler.GetTemplate(w, req)
+			getH(w, req)
 		case req.Method == http.MethodPost && strings.HasSuffix(tail, ":lifecycle"):
-			r.handler.TransitionLifecycle(w, req)
+			lcH(w, req)
 		case req.Method == http.MethodPost && strings.HasSuffix(tail, ":instantiate"):
-			r.handler.InstantiateTemplate(w, req)
+			instH(w, req)
 		case req.Method == http.MethodPost && strings.HasSuffix(tail, ":upgrade-fleet"):
-			r.handler.TriggerFleetUpgrade(w, req)
+			upgH(w, req)
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
@@ -87,14 +108,16 @@ func (r *ServiceTemplatesRouter) buildTemplateSubresourceHandler() http.HandlerF
 }
 
 func (r *ServiceTemplatesRouter) buildInstantiationHandler() http.HandlerFunc {
+	getH := r.withRBAC(authz.ActionRead, r.handler.GetScaffoldRequest)
+	obsH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesInstPrefix+":workload-status", r.handler.ObserveWorkloadStatus))
 	return func(w http.ResponseWriter, req *http.Request) {
 		tail := strings.TrimPrefix(req.URL.Path, contracts.RouteServiceTemplatesInstPrefix)
 		if req.Method == http.MethodGet && !strings.Contains(tail, ":") {
-			r.handler.GetScaffoldRequest(w, req)
+			getH(w, req)
 			return
 		}
 		if req.Method == http.MethodPost && strings.HasSuffix(tail, ":workload-status") {
-			r.handler.ObserveWorkloadStatus(w, req)
+			obsH(w, req)
 			return
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
@@ -112,14 +135,16 @@ func (r *ServiceTemplatesRouter) buildLineageHandler() http.HandlerFunc {
 }
 
 func (r *ServiceTemplatesRouter) buildUpgradeHandler() http.HandlerFunc {
+	getH := r.withRBAC(authz.ActionRead, r.handler.GetUpgradePR)
+	resH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteServiceTemplatesUpgradesPrefix+":resolve", r.handler.ResolveUpgradePR))
 	return func(w http.ResponseWriter, req *http.Request) {
 		tail := strings.TrimPrefix(req.URL.Path, contracts.RouteServiceTemplatesUpgradesPrefix)
 		if req.Method == http.MethodGet && !strings.Contains(tail, ":") {
-			r.handler.GetUpgradePR(w, req)
+			getH(w, req)
 			return
 		}
 		if req.Method == http.MethodPost && strings.HasSuffix(tail, ":resolve") {
-			r.handler.ResolveUpgradePR(w, req)
+			resH(w, req)
 			return
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)

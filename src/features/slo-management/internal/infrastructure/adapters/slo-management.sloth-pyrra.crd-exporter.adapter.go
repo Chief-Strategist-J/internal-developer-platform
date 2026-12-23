@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLOTH & PYRRA CRD EXPORTER ADAPTER (PHASE 0,
 
  1. Role:
     - Renders declarative Sloth (sloth.slok.dev/v1 PrometheusServiceLevel) and Pyrra
-      (pyrra.dev/v1alpha1 ServiceLevelObjective) YAML manifests using sigs.k8s.io/yaml.
+    (pyrra.dev/v1alpha1 ServiceLevelObjective) YAML manifests using sigs.k8s.io/yaml.
  2. Invariants:
     - Zero cluster credential reads; zero hand-rolled YAML string concatenation.
     - Zero comments below package declaration; <= 30 non-blank lines and <= 5 params per function.

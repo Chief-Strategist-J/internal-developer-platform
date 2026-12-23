@@ -8,6 +8,8 @@ info:
     post-promotion rollback, and service freeze/breaker management.
 servers:
   - url: /api/v1
+security:
+  - BearerAuth: []
 paths:
   /automated-rollback/preflight:evaluate:
     post:
@@ -407,6 +409,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     Envelope:
       type: object

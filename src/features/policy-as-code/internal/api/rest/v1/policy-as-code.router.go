@@ -17,6 +17,7 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -53,8 +54,44 @@ func (r *PolicyAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerRoute(mux, constants.EndpointPoliciesEvaluate, authz.ActionRead, admissionHandler)
 	r.registerRoute(mux, constants.EndpointPoliciesAuditScan, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesAuditScan, r.buildAuditScanHandler()))
 	r.registerRoute(mux, constants.EndpointPoliciesReconcileExceptions, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesReconcileExceptions, r.buildReconcileExceptionsHandler()))
+	r.registerRoute(mux, constants.EndpointTerraformPlanPolicyCheck, authz.ActionWrite, r.wrapIdem(constants.EndpointTerraformPlanPolicyCheck, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPost {
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
+			return
+		}
+		r.handler.CheckTerraformPlan(w, req)
+	}))
 	r.registerSplitRoute(mux, constants.EndpointPolicies, r.handler.ListPolicies, r.handler.CreatePolicy)
-	r.registerSplitRoute(mux, constants.EndpointPoliciesPrefix, r.buildSubresourceGetHandler(), r.buildSubresourcePostHandler())
+	r.registerSubresourceRoute(mux)
+}
+
+func (r *PolicyAsCodeRouter) registerSubresourceRoute(mux *http.ServeMux) {
+	read := r.guard(authz.ActionRead, r.buildSubresourceGetHandler())
+	create := r.guard(authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesPrefix, r.buildSubresourcePostHandler()))
+	update := r.guard(authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesPrefix, r.handler.UpdatePolicy))
+	mux.HandleFunc(constants.EndpointPoliciesPrefix, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			read(w, req)
+		case http.MethodPost:
+			create(w, req)
+		case http.MethodPatch:
+			update(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost, http.MethodPatch)
+		}
+	})
+}
+
+func (r *PolicyAsCodeRouter) KernelRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodPost, Pattern: constants.EndpointPoliciesEvaluate, Handler: http.HandlerFunc(r.handler.EvaluateAdmission)},
+		{Method: http.MethodPost, Pattern: constants.EndpointPoliciesAuditScan, Handler: http.HandlerFunc(r.handler.ExecuteAuditScan)},
+		{Method: http.MethodPost, Pattern: constants.EndpointPoliciesReconcileExceptions, Handler: http.HandlerFunc(r.handler.ReconcileExceptions)},
+		{Method: http.MethodPost, Pattern: constants.EndpointTerraformPlanPolicyCheck, Handler: http.HandlerFunc(r.handler.CheckTerraformPlan)},
+		{Method: http.MethodGet, Pattern: constants.EndpointPolicies, Handler: http.HandlerFunc(r.handler.ListPolicies)},
+		{Method: http.MethodPost, Pattern: constants.EndpointPolicies, Handler: http.HandlerFunc(r.handler.CreatePolicy)},
+	}
 }
 
 func (r *PolicyAsCodeRouter) guard(action authz.Action, h http.HandlerFunc) http.HandlerFunc {

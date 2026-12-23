@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"strings"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -45,8 +47,16 @@ type DeploymentOrchestratorService struct {
 	finalizeTimeout time.Duration
 	recoveryWindow  time.Duration
 	recoveryBatch   int
+	activityPolicy  *contracts.WorkflowActivityPolicy
 	build           buildDeps
 	plans           ports.StrategyPlanPort
+	appRepo         ports.AppCatalogRepositoryPort
+	dockerRuntime   ports.DockerRuntimePort
+	appSource       ports.AppSourceControlPort
+	regLookup       ports.RegistryLookupPort
+	appAudit        ports.AppAuditPort
+	appCfg          config.DeploymentOrchestratorConfig
+	allowImageTags  bool
 }
 
 func NewDeploymentOrchestratorService(
@@ -70,16 +80,53 @@ func (s *DeploymentOrchestratorService) WithProcessEngine(engine ProcessExecutor
 	return s
 }
 
+func (s *DeploymentOrchestratorService) WithActivityPolicy(policy contracts.WorkflowActivityPolicy) *DeploymentOrchestratorService {
+	p := policy
+	s.activityPolicy = &p
+	return s
+}
+
 func (s *DeploymentOrchestratorService) WithInventory(inventory ports.WorkloadInventoryPort) *DeploymentOrchestratorService {
 	s.inventory = inventory
 	return s
 }
 
 func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
-	if s.inventory == nil {
-		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("kubernetes inventory is disabled")
+	if s.inventory == nil && s.dockerRuntime == nil {
+		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("workload inventory is disabled")
 	}
-	return s.inventory.ListWorkloads(ctx, tenantID)
+	var out contracts.WorkloadInventory
+	if s.inventory != nil {
+		k8sInv, err := s.inventory.ListWorkloads(ctx, tenantID)
+		if err != nil && s.dockerRuntime == nil {
+			return contracts.WorkloadInventory{}, err
+		}
+		out = k8sInv
+	}
+	if s.dockerRuntime != nil {
+		out.Workloads = appendDockerWorkloads(ctx, s.dockerRuntime, tenantID, out.Workloads)
+	}
+	if out.ScannedAt.IsZero() {
+		out.ScannedAt = time.Now().UTC()
+	}
+	return out, nil
+}
+
+func appendDockerWorkloads(ctx context.Context, dr ports.DockerRuntimePort, tenantID string, base []contracts.Workload) []contracts.Workload {
+	items, err := dr.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return base
+	}
+	for _, c := range items {
+		ready := int32(0)
+		if strings.EqualFold(c.State, "running") {
+			ready = 1
+		}
+		base = append(base, contracts.Workload{
+			Namespace: "docker/" + c.HostID, Name: c.Name, Image: c.Image, Desired: 1, Ready: ready, Managed: c.AppID != "" || c.ComposeProjID != "",
+		})
+	}
+	return base
 }
 
 func (s *DeploymentOrchestratorService) invalidateInventory(ctx context.Context, tenantID string) {
@@ -126,22 +173,34 @@ func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 }
 
 func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contracts.DeploymentRun, status contracts.RunStatus, reason string, err error) (contracts.DeploymentRun, error) {
-	_ = machines.Transition(run, status)
+	if transErr := machines.Transition(run, status); transErr != nil {
+		return *run, fmt.Errorf("%w (transition failed: %v)", err, transErr)
+	}
 	run.FailureReason = reason
 	run.UpdatedAt = time.Now().UTC()
-	_ = s.persistTerminalRun(ctx, *run)
+	if saveErr := s.persistTerminalRun(ctx, *run); saveErr != nil {
+		return *run, fmt.Errorf("%w (persist failed: %v)", err, saveErr)
+	}
 	return *run, err
 }
 
+func (s *DeploymentOrchestratorService) WithImageTags(allowed bool) *DeploymentOrchestratorService {
+	s.allowImageTags = allowed
+	return s
+}
+
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	return s.startDeployment(ctx, rawReq, s.allowImageTags)
+}
+
+func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, rawReq contracts.DeployRequest, tagAllowed bool) (contracts.DeploymentRun, error) {
 	defer s.invalidateInventory(ctx, rawReq.TenantID)
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
 		rawReq, linkErr := s.resolveStrategy(ctx, rawReq)
 		if linkErr != nil {
 			return contracts.DeploymentRun{}, linkErr
 		}
-		mode := strings.ToLower(strings.TrimSpace(rawReq.BuildMode))
-		req, err := rules.NormalizeAndValidateWith(rawReq, s.buildPolicy(ctx, strings.TrimSpace(rawReq.TenantID), mode))
+		req, err := s.validateRequest(ctx, rawReq, tagAllowed)
 		if err != nil {
 			return contracts.DeploymentRun{}, err
 		}
@@ -157,6 +216,25 @@ func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, raw
 		)
 		return s.saveAndDispatch(ctx, run, req)
 	})
+}
+
+func (s *DeploymentOrchestratorService) validateRequest(ctx context.Context, raw contracts.DeployRequest, tagAllowed bool) (contracts.DeployRequest, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw.BuildMode))
+	policy := s.buildPolicy(ctx, strings.TrimSpace(raw.TenantID), mode)
+	allowed, err := s.tagPermitted(ctx, raw, tagAllowed)
+	if err != nil {
+		return contracts.DeployRequest{}, err
+	}
+	policy.TagAllowed = allowed
+	return rules.NormalizeAndValidateWith(raw, policy)
+}
+
+func (s *DeploymentOrchestratorService) tagPermitted(ctx context.Context, req contracts.DeployRequest, allowed bool) (bool, error) {
+	tenant, repository := strings.TrimSpace(req.TenantID), strings.TrimSpace(req.ImageRepository)
+	if allowed || tenant == "" || !contracts.HasImageTag(repository) {
+		return allowed, nil
+	}
+	return s.repo.HasReadyPlatformBuild(ctx, tenant, strings.TrimSpace(req.ServiceName), repository, strings.ToLower(strings.TrimSpace(req.ImageDigest)))
 }
 
 func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
@@ -177,13 +255,14 @@ func (s *DeploymentOrchestratorService) executeViaProcessEngine(ctx context.Cont
 		Run: run, Request: req, HasIdentityGate: s.hasIdentityGate,
 		HasPostDeploy: s.hasPostDeploy, ProcessID: rules.ProcessIDDeployWorkload,
 		Actor: "workload:idp-deployment-orchestrator", Subject: req.DelegatingSubject,
+		Policy: s.activityPolicy,
 	}
 	payload, err := json.Marshal(wfIn)
 	if err != nil {
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, err.Error(), err)
 	}
 	startReq := orchestration.StartProcessRequest{
-		ProcessID: rules.ProcessIDDeployWorkload, BusinessKey: run.ServiceName + ":" + run.Environment + ":" + run.ID,
+		ProcessID: rules.ProcessIDDeployWorkload, BusinessKey: run.ID,
 		TenantID: run.TenantID, Principal: kernel.Principal{Subject: wfIn.Subject, TenantID: run.TenantID},
 		Priority: orchestration.PriorityCritical, Input: payload,
 	}
@@ -260,7 +339,9 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 		postStages, _ := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
 		run.Stages = append(run.Stages, postStages...)
 	}
-	_ = machines.Transition(&run, contracts.RunStatusReady)
+	if transErr := machines.Transition(&run, contracts.RunStatusReady); transErr != nil {
+		return run, transErr
+	}
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
 	return run, s.persistTerminalRun(ctx, run)

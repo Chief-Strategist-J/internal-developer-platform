@@ -12,8 +12,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
-	"time"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -25,16 +25,28 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 type PolicyAsCodeService struct {
-	repo ports.PolicyRepositoryPort
+	repo    ports.PolicyRepositoryPort
+	clock   kernel.Clock
+	tfpPlan ports.TerraformPlanPort
+	tfpRepo ports.TFPCheckRepositoryPort
 }
 
 func NewPolicyAsCodeService(repo ports.PolicyRepositoryPort) *PolicyAsCodeService {
 	return &PolicyAsCodeService{
-		repo: repo,
+		repo:  repo,
+		clock: contracts.DefaultClock(),
 	}
+}
+
+func (s *PolicyAsCodeService) WithClock(clock kernel.Clock) *PolicyAsCodeService {
+	if clock != nil {
+		s.clock = clock
+	}
+	return s
 }
 
 func (s *PolicyAsCodeService) GetActiveExceptionForWorkload(ctx context.Context, tenantID, namespace, workloadName string) (*contracts.PolicyExceptionRecord, error) {
@@ -54,7 +66,7 @@ func (s *PolicyAsCodeService) CreatePolicy(ctx context.Context, p contracts.Poli
 		if err := rules.ValidateCELRuleExpression(p.RuleExpression); err != nil {
 			return nil, err
 		}
-		prepared := prepareNewPolicy(p)
+		prepared := prepareNewPolicy(p, s.clock.Now().UTC())
 		if err := prepared.Validate(); err != nil {
 			return nil, err
 		}
@@ -65,7 +77,7 @@ func (s *PolicyAsCodeService) CreatePolicy(ctx context.Context, p contracts.Poli
 	}, attribute.String("policy.external_id", p.ExternalID), attribute.String("tenant.id", p.TenantID))
 }
 
-func prepareNewPolicy(p contracts.PolicyRecord) contracts.PolicyRecord {
+func prepareNewPolicy(p contracts.PolicyRecord, now contracts.Instant) contracts.PolicyRecord {
 	if p.ID == "" {
 		p.ID = uuid.New().String()
 	}
@@ -81,7 +93,6 @@ func prepareNewPolicy(p contracts.PolicyRecord) contracts.PolicyRecord {
 	if p.LifecycleState == "" {
 		p.LifecycleState = contracts.LifecycleDraft
 	}
-	now := time.Now().UTC()
 	p.CreatedAt = now
 	p.UpdatedAt = now
 	p.Version = 1
@@ -92,6 +103,55 @@ func (s *PolicyAsCodeService) GetPolicy(ctx context.Context, tenantID string, id
 	return observability.RunTraced(ctx, "policy.service.get_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
 		if tenantID == "" || id == "" {
 			return nil, errors.NewValidationError("tenantId and id are required")
+		}
+		return s.repo.GetPolicyByID(ctx, tenantID, id)
+	}, attribute.String("tenant.id", tenantID), attribute.String("policy.id", id))
+}
+
+// PolicyPatch holds the fields PATCH may change; nil leaves a field as it is.
+type PolicyPatch struct {
+	Name        *string                   `json:"name"`
+	Description *string                   `json:"description"`
+	Severity    *contracts.PolicySeverity `json:"severity"`
+
+	AppliesToProviders *[]string        `json:"appliesToProviders"`
+	AppliesToTiers     *[]string        `json:"appliesToTiers"`
+	Rule               *json.RawMessage `json:"rule"`
+}
+
+func (patch PolicyPatch) apply(current *contracts.PolicyRecord) {
+	if patch.Name != nil {
+		current.Name = *patch.Name
+	}
+	if patch.Description != nil {
+		current.Description = *patch.Description
+	}
+	if patch.Severity != nil {
+		current.Severity = *patch.Severity
+	}
+	if patch.AppliesToProviders != nil {
+		current.AppliesToProviders = *patch.AppliesToProviders
+	}
+	if patch.AppliesToTiers != nil {
+		current.AppliesToTiers = *patch.AppliesToTiers
+	}
+	if patch.Rule != nil {
+		current.Rule = *patch.Rule
+	}
+}
+
+func (s *PolicyAsCodeService) UpdatePolicy(ctx context.Context, tenantID, id string, expectedVersion int64, patch PolicyPatch) (*contracts.PolicyRecord, error) {
+	return observability.RunTraced(ctx, "policy.service.update_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
+		current, err := s.GetPolicy(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if int64(current.Version) != expectedVersion {
+			return nil, errors.NewPreconditionFailedError("policy changed since it was read")
+		}
+		patch.apply(current)
+		if err := s.repo.UpdatePolicy(ctx, *current, expectedVersion); err != nil {
+			return nil, err
 		}
 		return s.repo.GetPolicyByID(ctx, tenantID, id)
 	}, attribute.String("tenant.id", tenantID), attribute.String("policy.id", id))
@@ -152,7 +212,7 @@ func (s *PolicyAsCodeService) executeLifecycleTransition(
 	}
 	current.LifecycleState = nextState
 	current.Version++
-	current.UpdatedAt = time.Now().UTC()
+	current.UpdatedAt = s.clock.Now().UTC()
 	return current, nil
 }
 
@@ -167,7 +227,7 @@ func (s *PolicyAsCodeService) executeExceptionRequest(ctx context.Context, exc c
 	if err != nil {
 		return nil, err
 	}
-	now := time.Now().UTC()
+	now := s.clock.Now().UTC()
 	if err := rules.ValidateExceptionEligibility(*policy, exc, now); err != nil {
 		return nil, err
 	}
@@ -181,7 +241,7 @@ func (s *PolicyAsCodeService) executeExceptionRequest(ctx context.Context, exc c
 	return &prepared, nil
 }
 
-func prepareNewException(exc contracts.PolicyExceptionRecord, now time.Time) contracts.PolicyExceptionRecord {
+func prepareNewException(exc contracts.PolicyExceptionRecord, now contracts.Instant) contracts.PolicyExceptionRecord {
 	if exc.ID == "" {
 		exc.ID = uuid.New().String()
 	}
@@ -214,7 +274,7 @@ func (s *PolicyAsCodeService) EvaluateAdmission(ctx context.Context, input workf
 
 func (s *PolicyAsCodeService) populateAdmissionContext(ctx context.Context, input workflows.AdmissionEvaluationInput) workflows.AdmissionEvaluationInput {
 	if s.repo != nil {
-		_, _ = s.repo.ReconcileExpiredExceptions(ctx, input.TenantID, time.Now().UTC())
+		_, _ = s.repo.ReconcileExpiredExceptions(ctx, input.TenantID, s.clock.Now().UTC())
 		if len(input.Policies) == 0 {
 			if policies, err := s.repo.ListActiveCELPolicies(ctx, input.TenantID); err == nil {
 				input.Policies = policies
@@ -227,7 +287,7 @@ func (s *PolicyAsCodeService) populateAdmissionContext(ctx context.Context, inpu
 		}
 	}
 	if input.Timestamp.IsZero() {
-		input.Timestamp = time.Now().UTC()
+		input.Timestamp = s.clock.Now().UTC()
 	}
 	return input
 }
@@ -279,10 +339,10 @@ func (s *PolicyAsCodeService) ExecuteAuditScan(ctx context.Context, input workfl
 		if input.TenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
-		start := time.Now()
+		start := s.clock.Now()
 		enriched := s.populateAuditScanContext(ctx, input)
 		report := workflows.ExecuteAuditScan(enriched)
-		report.DurationMs = time.Since(start).Milliseconds()
+		report.DurationMs = s.clock.Now().Sub(start).Milliseconds()
 		s.persistAuditFindings(ctx, enriched, report)
 		return &report, nil
 	}, attribute.String("tenant.id", input.TenantID), attribute.Int("workloads.count", len(input.Workloads)))
@@ -290,7 +350,7 @@ func (s *PolicyAsCodeService) ExecuteAuditScan(ctx context.Context, input workfl
 
 func (s *PolicyAsCodeService) populateAuditScanContext(ctx context.Context, input workflows.AuditScanInput) workflows.AuditScanInput {
 	if s.repo != nil {
-		_, _ = s.repo.ReconcileExpiredExceptions(ctx, input.TenantID, time.Now().UTC())
+		_, _ = s.repo.ReconcileExpiredExceptions(ctx, input.TenantID, s.clock.Now().UTC())
 		if len(input.Policies) == 0 {
 			if policies, err := s.repo.ListActiveCELPolicies(ctx, input.TenantID); err == nil {
 				input.Policies = policies
@@ -301,7 +361,7 @@ func (s *PolicyAsCodeService) populateAuditScanContext(ctx context.Context, inpu
 		}
 	}
 	if input.Timestamp.IsZero() {
-		input.Timestamp = time.Now().UTC()
+		input.Timestamp = s.clock.Now().UTC()
 	}
 	return input
 }
@@ -344,7 +404,7 @@ type violationSpec struct {
 	enforcement   contracts.EnforcementPoint
 	message       string
 	detectionPair string
-	timestamp     time.Time
+	timestamp     contracts.Instant
 }
 
 func (s *PolicyAsCodeService) persistViolationIfRegistered(ctx context.Context, spec violationSpec) {
@@ -387,6 +447,6 @@ func (s *PolicyAsCodeService) ReconcileExpiredExceptions(ctx context.Context, te
 		if tenantID == "" {
 			return 0, errors.NewValidationError("tenantId is required")
 		}
-		return s.repo.ReconcileExpiredExceptions(ctx, tenantID, time.Now().UTC())
+		return s.repo.ReconcileExpiredExceptions(ctx, tenantID, s.clock.Now().UTC())
 	}, attribute.String("tenant.id", tenantID))
 }

@@ -11,12 +11,29 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT RULES (V.3 role 07, P0-0
 package rules
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"slices"
 	"sort"
 	"strings"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 )
+
+func VerifyWebhookHMAC(body []byte, sigHeader string, secret []byte) bool {
+	if len(secret) == 0 || strings.TrimSpace(sigHeader) == "" {
+		return false
+	}
+	sig := strings.TrimPrefix(strings.TrimSpace(sigHeader), "sha256=")
+	sigBytes, err := hex.DecodeString(sig)
+	if err != nil {
+		return false
+	}
+	mac := hmac.New(sha256.New, secret)
+	mac.Write(body)
+	return hmac.Equal(sigBytes, mac.Sum(nil))
+}
 
 type Group struct {
 	Fingerprint string

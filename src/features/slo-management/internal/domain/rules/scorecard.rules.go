@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: MONTHLY RELIABILITY SCORECARD RULES (TIER 4)
 
  1. Role:
     - Classifies each service SLO as GREEN (AchievedSLIPpm >= TargetPpm) or RED (AchievedSLIPpm < TargetPpm,
-      mandating reliability sprint allocation) and validates YYYY-MM period format.
+    mandating reliability sprint allocation) and validates YYYY-MM period format.
  2. Invariants:
     - Pure domain rules: zero I/O, <= 30 non-blank lines, <= 5 params, zero inline comments.
 */

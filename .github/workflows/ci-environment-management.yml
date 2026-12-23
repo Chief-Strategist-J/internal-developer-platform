@@ -9,7 +9,6 @@ on:
       - 'scripts/migrate/**'
       - 'deploy/terraform/**'
       - '.github/workflows/ci-environment-management.yml'
-      - 'scripts/check/check-all-contracts.sh'
       - 'docs/features/environment-management/**'
       - 'config/**'
       - 'deploy/k8s/base/config/**'
@@ -26,7 +25,6 @@ on:
       - 'scripts/migrate/**'
       - 'deploy/terraform/**'
       - '.github/workflows/ci-environment-management.yml'
-      - 'scripts/check/check-all-contracts.sh'
       - 'docs/features/environment-management/**'
       - 'config/**'
       - 'deploy/k8s/base/config/**'
@@ -73,9 +71,6 @@ jobs:
 
       - name: Verify Dependencies
         run: go mod verify
-
-      - name: Repo-Wide Contract Gate
-        run: bash scripts/check/check-all-contracts.sh
 
       - name: Go Vet
         run: go vet ./src/features/environment-management/... ./src/

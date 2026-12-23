@@ -10,6 +10,12 @@ ports:
     adapter: loki
   - name: TraceStore
     adapter: tempo
+  - name: MetricsAlertStore
+    adapter: prometheus
+  - name: AppLookup
+    adapter: bridge
+  - name: DockerHostMetrics
+    adapter: bridge
 
 persistence: none   # telemetry is stored by Loki, Tempo and Prometheus
 events: []
@@ -18,6 +24,9 @@ lifecycles: []
 integrations:
   - centralized-observability-loki
   - centralized-observability-tempo
+  - centralized-observability-prometheus
+  - centralized-observability-deployment-orchestrator
+  - centralized-observability-workload-provisioning
 
 telemetry_plane:
   deploy: deploy/k8s/base/observability/centralized-observability
@@ -85,3 +94,23 @@ entities:
     invariants:
       - text: "Trace retrieval filters spans strictly to the verified caller tenant and computes bounded critical-path bottlenecks"
         enforced_by: OwnSpans
+  - entity: app_telemetry
+    owner_feature: centralized-observability
+    nature: value
+    schema: none
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: app_telemetry
+    fields:
+      - name: app_id
+        type: string
+        null: no
+        default: none
+        normalize: trim
+        constraints: [ValidateObsAppID]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "App health, metrics, logs, and alerts strictly enforce tenant_id and app_id label scoping"
+        enforced_by: GetAppMetrics

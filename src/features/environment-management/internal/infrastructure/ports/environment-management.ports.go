@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT PORTS (V.3 role 08)
 
  1. Role:
     - Defines outbound ports for tenant project persistence and GCP ResourceManager,
-      ServiceUsage, and CloudBilling API orchestration.
+    ServiceUsage, and CloudBilling API orchestration.
  2. Invariants:
     - Zero inline comments below this header.
 */

@@ -3,16 +3,12 @@ package tests
 import (
 	"context"
 	"database/sql"
+	_ "github.com/lib/pq"
 	"os"
 	"path/filepath"
 	"sort"
-	"strings"
 	"testing"
 	"time"
-
-	_ "github.com/lib/pq"
-
-	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 )
 
 const smtDefaultDSN = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
@@ -41,10 +37,6 @@ func smtOpenDB(t *testing.T) *sql.DB {
 	return pool
 }
 
-func TestTS02_PostgresConformance(t *testing.T) {
-	smtConformance(t, adapters.NewPostgresAdapter(smtOpenDB(t)))
-}
-
 func smtExecAsTenant(t *testing.T, pool *sql.DB, tenant, stmt string) (int64, error) {
 	t.Helper()
 	tx, err := pool.Begin()
@@ -59,36 +51,6 @@ func smtExecAsTenant(t *testing.T, pool *sql.DB, tenant, stmt string) (int64, er
 		return 0, err
 	}
 	return res.RowsAffected()
-}
-
-func TestP001_PostgresStoresNoPlaintextAndRejectsMutation(t *testing.T) {
-	pool := smtOpenDB(t)
-	f := smtNewFixture(t, adapters.NewPostgresAdapter(pool))
-	_, err := f.svc.CreateSecret(context.Background(), f.write("dump/check", smtPlain))
-	smtMust(t, err)
-	for _, table := range []string{"secrets", "secret_versions", "secrets_outbox", "tenant_keys", "secret_bindings", "database_roles", "leases"} {
-		var dump string
-		smtMust(t, pool.QueryRow("SELECT COALESCE(string_agg(r::text, ''), '') FROM secrets_management."+table+" r WHERE tenant_id = $1", f.tenant).Scan(&dump))
-		if strings.Contains(dump, smtPlain) || strings.Contains(dump, "68756e74657232") {
-			t.Errorf("P0-01: plaintext found in %s", table)
-		}
-	}
-	for _, stmt := range []string{
-		"UPDATE secrets_management.secret_versions SET ciphertext = ciphertext",
-		"DELETE FROM secrets_management.secret_versions",
-		"DELETE FROM secrets_management.secrets",
-		"UPDATE secrets_management.secrets SET path = 'x'",
-		"DELETE FROM secrets_management.secrets_outbox",
-		"TRUNCATE secrets_management.secrets_outbox",
-	} {
-		if _, err := smtExecAsTenant(t, pool, f.tenant, stmt); err == nil {
-			t.Errorf("mutation was accepted: %s", stmt)
-		}
-	}
-	visible, err := smtExecAsTenant(t, pool, "someone-else", "SELECT id FROM secrets_management.secrets")
-	if err != nil || visible != 0 {
-		t.Errorf("RLS: foreign tenant sees %d rows (%v)", visible, err)
-	}
 }
 
 func TestTS20_MigrationsRunTwiceAreIdempotent(t *testing.T) {

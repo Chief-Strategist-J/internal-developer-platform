@@ -57,19 +57,52 @@ const (
 
 var (
 	generatedUser = regexp.MustCompile(`^` + contracts.UsernamePrefix + `[0-9a-f]{32}$`)
-	dsnOptions    = map[string]bool{grantRolesOption: true, "sslmode": true, "connect_timeout": true}
+	dsnOptions    = map[string]bool{grantRolesOption: true, "sslmode": true, "sslrootcert": true, "connect_timeout": true}
 	weakSSLModes  = map[string]bool{"disable": true, "allow": true, "prefer": true}
+	strictSSLMode = map[string]bool{"verify-full": true, "verify-ca": true}
 )
 
 type PostgresProvisioner struct {
 	timeout time.Duration
+	env     string
 }
 
 func NewPostgresProvisioner(timeoutSeconds int) *PostgresProvisioner {
 	return &PostgresProvisioner{timeout: contracts.Seconds(timeoutSeconds)}
 }
 
-func parseDSN(dsn contracts.SecretValue) (*url.URL, error) {
+func NewPostgresProvisionerWithEnv(timeoutSeconds int, env string) *PostgresProvisioner {
+	return &PostgresProvisioner{timeout: contracts.Seconds(timeoutSeconds), env: strings.TrimSpace(env)}
+}
+
+func isDevOrLocalEnv(env string) bool {
+	switch strings.ToLower(strings.TrimSpace(env)) {
+	case "development", "dev", "local", "test":
+		return true
+	default:
+		return false
+	}
+}
+
+func validateTargetTLS(u *url.URL, env string) error {
+	sslmode := strings.ToLower(strings.TrimSpace(u.Query().Get("sslmode")))
+	rootCert := strings.TrimSpace(u.Query().Get("sslrootcert"))
+	if rootCert != "" && !strictSSLMode[sslmode] {
+		return contracts.ErrTargetRejected
+	}
+	if !isDevOrLocalEnv(env) {
+		if !strictSSLMode[sslmode] || rootCert == "" {
+			return contracts.ErrTargetRejected
+		}
+		return nil
+	}
+	if ip := net.ParseIP(u.Hostname()); weakSSLModes[sslmode] && (ip == nil || !ip.IsLoopback()) {
+		return contracts.ErrTargetRejected
+	}
+	return nil
+}
+
+func parseDSN(dsn contracts.SecretValue, env string) (*url.URL, error) {
 	u, err := url.Parse(string(dsn.Reveal()))
 	if err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") || u.User == nil || u.Fragment != "" {
 		return nil, contracts.ErrTargetRejected
@@ -82,14 +115,14 @@ func parseDSN(dsn contracts.SecretValue) (*url.URL, error) {
 			return nil, contracts.ErrTargetRejected
 		}
 	}
-	if ip := net.ParseIP(u.Hostname()); weakSSLModes[u.Query().Get("sslmode")] && (ip == nil || !ip.IsLoopback()) {
-		return nil, contracts.ErrTargetRejected
+	if err := validateTargetTLS(u, env); err != nil {
+		return nil, err
 	}
 	return u, nil
 }
 
 func (p *PostgresProvisioner) Target(dsn contracts.SecretValue) (contracts.DatabaseTarget, error) {
-	u, err := parseDSN(dsn)
+	u, err := parseDSN(dsn, p.env)
 	if err != nil {
 		return contracts.DatabaseTarget{}, err
 	}
@@ -191,8 +224,8 @@ func (g guardedDialer) DialContext(ctx context.Context, network, address string)
 	return conn, err
 }
 
-func openGuarded(dsn contracts.SecretValue) (*sql.DB, error) {
-	u, err := parseDSN(dsn)
+func openGuarded(dsn contracts.SecretValue, env string) (*sql.DB, error) {
+	u, err := parseDSN(dsn, env)
 	if err != nil {
 		return nil, err
 	}
@@ -217,7 +250,7 @@ func (p *PostgresProvisioner) with(ctx context.Context, name string, dsn contrac
 		}
 		ctx, cancel := context.WithTimeout(ctx, p.timeout)
 		defer cancel()
-		pool, err := openGuarded(dsn)
+		pool, err := openGuarded(dsn, p.env)
 		if err != nil {
 			return originate(err)
 		}
@@ -240,8 +273,8 @@ func inTx(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
 
 const grantRolesOption = "grant_roles"
 
-func allowedGrants(dsn contracts.SecretValue, grants []string) error {
-	u, err := parseDSN(dsn)
+func allowedGrants(dsn contracts.SecretValue, env string, grants []string) error {
+	u, err := parseDSN(dsn, env)
 	if err != nil {
 		return err
 	}
@@ -309,7 +342,7 @@ func (p *PostgresProvisioner) Create(ctx context.Context, dsn contracts.SecretVa
 	if !generatedUser.MatchString(account.Username) {
 		return contracts.ErrInvalid
 	}
-	if err := allowedGrants(dsn, account.GrantRoles); err != nil {
+	if err := allowedGrants(dsn, p.env, account.GrantRoles); err != nil {
 		return err
 	}
 	statement, err := createStatement(account)

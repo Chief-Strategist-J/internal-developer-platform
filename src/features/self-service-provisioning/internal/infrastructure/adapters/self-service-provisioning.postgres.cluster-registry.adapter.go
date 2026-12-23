@@ -6,6 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: POSTGRESQL CLUSTER REGISTRY ADAPTER (V.3 rol
  2. Invariants:
     - A cluster id belongs to one project; re-registering under another project is rejected.
     - The outbox row is written in the same transaction as the registry row; SQL lives in queries constants.
+    - clusterDetailPayload mirrors catalog READY status for reachable and leaves serverVersion/platform empty until probe results are stored.
     - Zero inline comments below this header.
 */
 package adapters
@@ -140,7 +141,6 @@ func buildClusterRegisteredPayload(ctx context.Context, meta contracts.EventMeta
 	return payload
 }
 
-// shortcut: reachable mirrors catalog READY status (no live probe) and serverVersion/platform are unknown at registration; the contract requires them, so upgrade when the registry stores probe results.
 func clusterDetailPayload(rec contracts.ClusterRecord) map[string]any {
 	return map[string]any{
 		"id": rec.Spec.ClusterID, "name": rec.Spec.ClusterID, "displayName": rec.Spec.ClusterID, "description": "", "environment": "",

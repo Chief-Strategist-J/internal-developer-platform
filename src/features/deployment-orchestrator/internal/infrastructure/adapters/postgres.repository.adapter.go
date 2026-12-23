@@ -75,14 +75,15 @@ func (r *PostgresOrchestratorRepository) withTenantTx(ctx context.Context, tenan
 	if r.db == nil {
 		return sharedErrors.NewInternalError("postgres database connection is nil")
 	}
-	tx, err := r.db.BeginTx(ctx, nil)
+	tx, err := db.BeginFeatureTx(ctx, r.db, db.FeatureTxScope{
+		Schema:   "deployment_orchestrator",
+		Role:     "svc_deployment_orchestrator",
+		TenantID: tenantID,
+	})
 	if err != nil {
 		return mapOrchestratorDBError(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.SetTenantContext, tenantID); err != nil {
-		return mapOrchestratorDBError(err)
-	}
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -253,6 +254,20 @@ func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID 
 	})
 }
 
+func (r *PostgresOrchestratorRepository) HasReadyPlatformBuild(ctx context.Context, tenantID, serviceName, repository, digest string) (bool, error) {
+	return instrument.ClientSpanResult(ctx, "db.select deployment_runs platform build", func(ctx context.Context) (bool, error) {
+		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", tenantID)
+		var found bool
+		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			if scanErr := tx.QueryRowContext(ctx, queries.SelectReadyPlatformBuild, tenantID, serviceName, repository, digest).Scan(&found); scanErr != nil {
+				return mapOrchestratorDBError(scanErr)
+			}
+			return nil
+		})
+		return found, err
+	})
+}
+
 func (r *PostgresOrchestratorRepository) ListRunsAwaitingOutcome(ctx context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error) {
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs awaiting outcome", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
 		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", "")
@@ -308,19 +323,23 @@ func queryAndCollectRuns(ctx context.Context, tx *sql.Tx, tenantID string, out *
 	return mapOrchestratorDBError(rows.Err())
 }
 
+func (r *PostgresOrchestratorRepository) execStepResultTx(ctx context.Context, tx *sql.Tx, rec contracts.StepResultRecord) error {
+	now := time.Now().UTC()
+	outJSON := string(rec.OutputJSON)
+	if outJSON == "" {
+		outJSON = "{}"
+	}
+	_, err := tx.ExecContext(ctx, queries.InsertStepResult,
+		rec.ID, rec.TenantID, rec.StepKey, rec.StepContract, rec.OutcomeClass,
+		rec.Succeeded, outJSON, rec.FencingToken, now, now.Add(r.stepResultRetention), rec.Reason)
+	return mapOrchestratorDBError(err)
+}
+
 func (r *PostgresOrchestratorRepository) SaveStepResult(ctx context.Context, rec contracts.StepResultRecord) error {
 	return instrument.ClientSpan(ctx, "db.insert step_results", func(ctx context.Context) error {
 		setOrchestratorDBAttrs(ctx, "INSERT", "deployment_orchestrator.step_results", rec.TenantID)
-		now := time.Now().UTC()
-		outJSON := string(rec.OutputJSON)
-		if outJSON == "" {
-			outJSON = "{}"
-		}
 		return r.withTenantTx(ctx, rec.TenantID, func(tx *sql.Tx) error {
-			_, err := tx.ExecContext(ctx, queries.InsertStepResult,
-				rec.ID, rec.TenantID, rec.StepKey, rec.StepContract, rec.OutcomeClass,
-				rec.Succeeded, outJSON, rec.FencingToken, now, now.Add(r.stepResultRetention), rec.Reason)
-			return mapOrchestratorDBError(err)
+			return r.execStepResultTx(ctx, tx, rec)
 		})
 	})
 }
@@ -368,21 +387,54 @@ func (r *PostgresOrchestratorRepository) SaveOutcomeAndOutbox(ctx context.Contex
 			return sharedErrors.NewInternalError(err.Error())
 		}
 		return r.withTenantTx(ctx, outcome.TenantID, func(tx *sql.Tx) error {
-			res, execErr := tx.ExecContext(ctx, queries.InsertProcessOutcome,
-				outcome.ID, outcome.TenantID, outcome.ProcessID, outcome.InstanceID, outcome.RunID,
-				outcome.Outcome, outcome.Reason, outcome.EndpointURL, string(stagesBytes), outcome.RecordedAt.UTC())
-			if execErr != nil {
-				return mapOrchestratorDBError(execErr)
-			}
-			if affected, _ := res.RowsAffected(); affected == 0 {
-				return nil
-			}
-			_, outboxErr := tx.ExecContext(ctx, queries.InsertOutboxEvent,
-				event.ID, event.TenantID, event.AggregateID, event.EventType,
-				event.SchemaVersion, event.Visibility, string(event.PayloadJSON), event.OccurredAt.UTC())
-			return mapOrchestratorDBError(outboxErr)
+			return execOutcomeAndOutboxTx(ctx, tx, outcome, event, string(stagesBytes))
 		})
 	})
+}
+
+func (r *PostgresOrchestratorRepository) SaveRunOutcomeAndOutbox(
+	ctx context.Context, run contracts.DeploymentRun, outcome contracts.ProcessOutcomeRecord,
+	event contracts.OutboxEventRecord, stepRec *contracts.StepResultRecord,
+) error {
+	return instrument.ClientSpan(ctx, "db.tx run_outcome_and_outbox", func(ctx context.Context) error {
+		setOrchestratorDBAttrs(ctx, "UPDATE", "deployment_orchestrator.deployment_runs", run.TenantID)
+		runStages, err := json.Marshal(run.Stages)
+		if err != nil {
+			return sharedErrors.NewInternalError(err.Error())
+		}
+		outStages, err := json.Marshal(outcome.Stages)
+		if err != nil {
+			return sharedErrors.NewInternalError(err.Error())
+		}
+		return r.withTenantTx(ctx, run.TenantID, func(tx *sql.Tx) error {
+			if err := execOutcomeAndOutboxTx(ctx, tx, outcome, event, string(outStages)); err != nil {
+				return err
+			}
+			if err := persistRunAndTransition(ctx, tx, run, string(runStages)); err != nil {
+				return err
+			}
+			if stepRec != nil && stepRec.StepKey != "" {
+				return r.execStepResultTx(ctx, tx, *stepRec)
+			}
+			return nil
+		})
+	})
+}
+
+func execOutcomeAndOutboxTx(ctx context.Context, tx *sql.Tx, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord, stagesJSON string) error {
+	res, execErr := tx.ExecContext(ctx, queries.InsertProcessOutcome,
+		outcome.ID, outcome.TenantID, outcome.ProcessID, outcome.InstanceID, outcome.RunID,
+		outcome.Outcome, outcome.Reason, outcome.EndpointURL, stagesJSON, outcome.RecordedAt.UTC())
+	if execErr != nil {
+		return mapOrchestratorDBError(execErr)
+	}
+	if affected, _ := res.RowsAffected(); affected == 0 {
+		return nil
+	}
+	_, outboxErr := tx.ExecContext(ctx, queries.InsertOutboxEvent,
+		event.ID, event.TenantID, event.AggregateID, event.EventType,
+		event.SchemaVersion, event.Visibility, string(event.PayloadJSON), event.OccurredAt.UTC())
+	return mapOrchestratorDBError(outboxErr)
 }
 
 func (r *PostgresOrchestratorRepository) ListOutboxEvents(ctx context.Context, tenantID string) ([]contracts.OutboxEventRecord, error) {

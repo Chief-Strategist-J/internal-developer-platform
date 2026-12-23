@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SCM & GITOPS COMMITTER ADAPTER (D-SCM, T-3, 
  1. Role:
     - Implements ports.SCMPort isolating D-SCM (GitHub/GitLab/other).
     - Uses src/infra/clients/gitops.GitManifestCommitter for cryptographic commit/tree signing
-      and resilience.NewHTTPClient for allowlisted Git host API calls.
+    and resilience.NewHTTPClient for allowlisted Git host API calls.
  2. Invariants:
     - Zero &http.Client{} instantiations (I-146); fails closed when base URL or bot identity is unset.
     - Zero comments below the package declaration; <= 30 lines and <= 5 params per function.
@@ -17,6 +17,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -38,25 +39,25 @@ type SCMConfig struct {
 	BearerToken    string
 	SigningSecret  []byte
 	RequestTimeout time.Duration
+	AllowedHosts   []string
+	Resilience     resilience.ResilienceConfig
 }
 
 type HTTPSCMRepositoryAdapter struct {
 	cfg       SCMConfig
 	client    *http.Client
 	committer *gitops.GitManifestCommitter
+	executor  *resilience.ResilienceExecutor
 }
 
 var _ ports.SCMPort = (*HTTPSCMRepositoryAdapter)(nil)
 
 func NewHTTPSCMRepositoryAdapter(cfg SCMConfig) *HTTPSCMRepositoryAdapter {
-	timeout := cfg.RequestTimeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
 	return &HTTPSCMRepositoryAdapter{
 		cfg:       cfg,
-		client:    resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		client:    resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
 		committer: gitops.NewGitManifestCommitter(cfg.SigningSecret),
+		executor:  newAdapterExecutor("service-templates-scm", cfg.Resilience),
 	}
 }
 
@@ -64,6 +65,9 @@ func (a *HTTPSCMRepositoryAdapter) CreateProtectedRepo(ctx context.Context, in p
 	return instrument.ClientSpanResult(ctx, "scm.service_templates.create_repo", func(c context.Context) (ports.CreateRepoResult, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
 			return ports.CreateRepoResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true}
+		}
+		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
+			return ports.CreateRepoResult{}, err
 		}
 		commitRes, err := a.committer.Commit(c, buildGitopsCommitReq(a.cfg, in))
 		if err != nil {
@@ -76,7 +80,7 @@ func (a *HTTPSCMRepositoryAdapter) CreateProtectedRepo(ctx context.Context, in p
 		if mErr != nil {
 			return ports.CreateRepoResult{}, instrument.FromExternal(mErr)
 		}
-		if err := a.postSCMJSON(c, "/api/v1/repos", raw); err != nil {
+		if err := a.executor.Execute(c, false, func(execCtx context.Context) error { return a.postSCMJSON(execCtx, "/api/v1/repos", raw) }); err != nil {
 			return ports.CreateRepoResult{}, err
 		}
 		repoURL := strings.TrimRight(a.cfg.BaseURL, "/") + "/" + in.TenantID + "/" + in.ServiceName + ".git"
@@ -89,12 +93,21 @@ func (a *HTTPSCMRepositoryAdapter) FetchRepoFiles(ctx context.Context, in ports.
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
 			return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true}
 		}
-		url := fmt.Sprintf("%s/trees?repo=%s&branch=%s", strings.TrimRight(a.cfg.BaseURL, "/"), in.RepoURL, in.Branch)
-		req, err := http.NewRequestWithContext(c, http.MethodGet, url, nil)
-		if err != nil {
-			return nil, instrument.FromExternal(err)
+		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
+			return nil, err
 		}
-		return a.doFetchFiles(req)
+		target := fmt.Sprintf("%s/trees?repo=%s&branch=%s", strings.TrimRight(a.cfg.BaseURL, "/"), url.QueryEscape(in.RepoURL), url.QueryEscape(in.Branch))
+		var files []contracts.RenderedFile
+		err := a.executor.Execute(c, true, func(execCtx context.Context) error {
+			req, rErr := http.NewRequestWithContext(execCtx, http.MethodGet, target, nil)
+			if rErr != nil {
+				return instrument.FromExternal(rErr)
+			}
+			res, fErr := a.doFetchFiles(req)
+			files = res
+			return fErr
+		})
+		return files, err
 	}, attribute.String("tenant.id", in.TenantID), attribute.String("git.branch", in.Branch))
 }
 
@@ -102,6 +115,9 @@ func (a *HTTPSCMRepositoryAdapter) OpenUpgradePR(ctx context.Context, in ports.O
 	return instrument.ClientSpanResult(ctx, "scm.service_templates.open_upgrade_pr", func(c context.Context) (ports.OpenUpgradePRResult, error) {
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
 			return ports.OpenUpgradePRResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-SCM base URL is not configured", Retryable: true}
+		}
+		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
+			return ports.OpenUpgradePRResult{}, err
 		}
 		commitRes, err := a.committer.Commit(c, buildUpgradeCommitReq(a.cfg, in))
 		if err != nil {
@@ -114,7 +130,7 @@ func (a *HTTPSCMRepositoryAdapter) OpenUpgradePR(ctx context.Context, in ports.O
 		if mErr != nil {
 			return ports.OpenUpgradePRResult{}, instrument.FromExternal(mErr)
 		}
-		if err := a.postSCMJSON(c, "/api/v1/pulls", raw); err != nil {
+		if err := a.executor.Execute(c, false, func(execCtx context.Context) error { return a.postSCMJSON(execCtx, "/api/v1/pulls", raw) }); err != nil {
 			return ports.OpenUpgradePRResult{}, err
 		}
 		prURL := strings.TrimRight(in.RepoURL, ".git") + "/pull/" + in.BranchName

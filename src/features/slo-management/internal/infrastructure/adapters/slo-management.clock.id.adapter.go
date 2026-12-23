@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SYSTEM CLOCK, UUID & OPAQUE TOKEN GENERATOR 
 
  1. Role:
     - Isolates time.Now(), uuid.New(), and crypto/rand opaque token generation behind
-      ports.ClockPort and ports.IDGeneratorPort.
+    ports.ClockPort and ports.IDGeneratorPort.
  2. Invariants:
     - Zero comments below package declaration; <= 30 non-blank lines and <= 5 params per function.
 */

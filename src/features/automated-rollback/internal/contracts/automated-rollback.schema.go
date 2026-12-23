@@ -12,12 +12,32 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOMATED ROLLBACK INGRESS SCHEMA VALIDATION
 package contracts
 
 import (
+	"context"
 	"fmt"
 	"regexp"
 	"strings"
+	"time"
 
 	sharederrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+func DefaultClock() kernel.Clock { return systemClock{} }
+
+func WaitContext(ctx context.Context, d time.Duration) error {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-timer.C:
+		return nil
+	}
+}
 
 var (
 	publicIDRegex    = regexp.MustCompile(`^rbevt_[0-9a-f]{24,32}$`)

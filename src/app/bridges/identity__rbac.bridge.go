@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY <-> RBAC REVOCATION BRIDGE (X-03, I
 
  1. Role:
     - Bridges identity-integration suspension, logout, and SSF/CAEP signals to
-      rbac.RBACRevocationProvider to kill active sessions, SSE/WebSocket streams, and JIT PAM grants.
+    rbac.RBACRevocationProvider to kill active sessions, SSE/WebSocket streams, and JIT PAM grants.
  2. Invariants:
     - Fail-closed when provider is nil or kill-switched; zero inline comments below header.
 */
@@ -20,7 +20,7 @@ import (
 )
 
 const (
-	identityRBACIntegrationID = "identity-rbac-revocation-bridge"
+	identityRBACIntegrationID  = "identity-rbac-revocation-bridge"
 	defaultIdentityRBACTimeout = 3 * time.Second
 )
 
@@ -53,4 +53,3 @@ func (b *IdentityRBACRevocationBridge) RevokeSessionAndPAMGrants(ctx context.Con
 	})
 	return err
 }
-

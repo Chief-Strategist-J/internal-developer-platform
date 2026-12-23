@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: TEMPLATE UPGRADE PR STATE MACHINE
 
  1. Role:
     - Enforces UpgradePRStatus transitions across §5 and ADR-005:
-      PENDING -> PR_OPEN | NEEDS_MANUAL_RESOLUTION -> CHECKS_PASSED | CHECKS_BLOCKED -> MERGED | OFF_PATH.
+    PENDING -> PR_OPEN | NEEDS_MANUAL_RESOLUTION -> CHECKS_PASSED | CHECKS_BLOCKED -> MERGED | OFF_PATH.
     - Guarantees conflicts never auto-resolve or force-push; checks must pass before merge.
  2. Invariants:
     - MERGED and OFF_PATH are terminal states for a given upgrade PR.
@@ -35,15 +35,15 @@ type upgradeTransitionKey struct {
 }
 
 var upgradeTransitionTable = map[upgradeTransitionKey]contracts.UpgradePRStatus{
-	{contracts.UpgradeStatusPending, EventOpenCleanPR}:                   contracts.UpgradeStatusPROpen,
-	{contracts.UpgradeStatusPending, EventOpenConflictPR}:                contracts.UpgradeStatusNeedsManualResolution,
-	{contracts.UpgradeStatusNeedsManualResolution, EventResolveConflicts}: contracts.UpgradeStatusPROpen,
+	{contracts.UpgradeStatusPending, EventOpenCleanPR}:                      contracts.UpgradeStatusPROpen,
+	{contracts.UpgradeStatusPending, EventOpenConflictPR}:                   contracts.UpgradeStatusNeedsManualResolution,
+	{contracts.UpgradeStatusNeedsManualResolution, EventResolveConflicts}:   contracts.UpgradeStatusPROpen,
 	{contracts.UpgradeStatusNeedsManualResolution, EventFlagServiceOffPath}: contracts.UpgradeStatusOffPath,
-	{contracts.UpgradeStatusPROpen, EventPassChecks}:                     contracts.UpgradeStatusChecksPassed,
-	{contracts.UpgradeStatusPROpen, EventBlockChecks}:                    contracts.UpgradeStatusChecksBlocked,
-	{contracts.UpgradeStatusChecksBlocked, EventPassChecks}:              contracts.UpgradeStatusChecksPassed,
-	{contracts.UpgradeStatusChecksBlocked, EventFlagServiceOffPath}:      contracts.UpgradeStatusOffPath,
-	{contracts.UpgradeStatusChecksPassed, EventMergeUpgradePR}:           contracts.UpgradeStatusMerged,
+	{contracts.UpgradeStatusPROpen, EventPassChecks}:                        contracts.UpgradeStatusChecksPassed,
+	{contracts.UpgradeStatusPROpen, EventBlockChecks}:                       contracts.UpgradeStatusChecksBlocked,
+	{contracts.UpgradeStatusChecksBlocked, EventPassChecks}:                 contracts.UpgradeStatusChecksPassed,
+	{contracts.UpgradeStatusChecksBlocked, EventFlagServiceOffPath}:         contracts.UpgradeStatusOffPath,
+	{contracts.UpgradeStatusChecksPassed, EventMergeUpgradePR}:              contracts.UpgradeStatusMerged,
 }
 
 func TransitionUpgradeState(

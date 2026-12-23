@@ -2,14 +2,16 @@ openapi: 3.1.0
 info:
   title: Incident Management API
   version: 1.0.0
-  description: Alertmanager ingestion and on-call escalation. Operator routes require the incidents permission.
+  description: Alertmanager ingestion and on-call escalation. Operator routes require
+    the incidents permission.
 paths:
   /webhooks/alertmanager/v1:
     post:
       operationId: receiveAlertmanagerWebhook
       summary: Receive Alertmanager alerts
-      description: Stores the delivery and answers 202; correlation and paging happen asynchronously. Authenticated by a per-tenant
-        bearer credential. Unknown fields are ignored.
+      description: Stores the delivery and answers 202; correlation and paging happen
+        asynchronously. Authenticated by a per-tenant bearer credential. Unknown fields
+        are ignored.
       security:
       - webhookBearer: []
       requestBody:
@@ -259,7 +261,8 @@ paths:
     post:
       operationId: resolveIncident
       summary: Resolve an incident
-      description: Commander confirmation of recovery. Sev1 and sev2 record post-mortem due dates.
+      description: Commander confirmation of recovery. Sev1 and sev2 record post-mortem
+        due dates.
       security:
       - bearerAuth: []
       parameters:
@@ -371,188 +374,217 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/apps/{appId}/incidents:
     get:
-      summary: "List application incidents"
-      description: "Application-scoped view of incidents owned by the existing /api/v1/incidents endpoints (acknowledge and resolve stay there). Tenant scope: the tenant comes from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH); storage isolation is Postgres row-level security, so a resource of another tenant answers 404 NOT_FOUND exactly like a missing one and lists contain only the caller tenant rows."
-      operationId: "listApplicationIncidents"
+      summary: List application incidents
+      description: 'Application-scoped view of incidents owned by the existing /api/v1/incidents
+        endpoints (acknowledge and resolve stay there). Tenant scope: the tenant comes
+        from the verified token only (a conflicting X-Tenant-Id is 403 TENANT_MISMATCH);
+        storage isolation is Postgres row-level security, so a resource of another
+        tenant answers 404 NOT_FOUND exactly like a missing one and lists contain
+        only the caller tenant rows.'
+      operationId: listApplicationIncidents
       tags:
-        - "incident-management"
+      - incident-management
       security:
-        - bearerAuth: []
+      - bearerAuth: []
       parameters:
-        - $ref: "#/components/parameters/AppIdPath"
-        - name: "status"
-          in: "query"
-          required: false
-          description: "Filter by status."
-          schema:
-            type: "string"
-            maxLength: 255
-            enum:
-              - "OPEN"
-              - "ACKNOWLEDGED"
-              - "RESOLVED"
-        - $ref: "#/components/parameters/Limit"
-        - $ref: "#/components/parameters/Cursor"
-        - $ref: "#/components/parameters/Traceparent"
-        - $ref: "#/components/parameters/RequestId"
-        - $ref: "#/components/parameters/CorrelationId"
+      - $ref: '#/components/parameters/AppIdPath'
+      - name: status
+        in: query
+        required: false
+        description: Filter by status.
+        schema:
+          type: string
+          maxLength: 255
+          enum:
+          - OPEN
+          - ACKNOWLEDGED
+          - RESOLVED
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
       responses:
-        "200":
-          description: "List application incidents: OK."
+        '200':
+          description: 'List application incidents: OK.'
           content:
             application/json:
               schema:
-                $ref: "#/components/schemas/AppIncidentListResponse"
+                $ref: '#/components/schemas/AppIncidentListResponse'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
-        "400":
-          description: "Validation failed or invalid query, header or cursor."
+              $ref: '#/components/headers/Traceparent'
+        '400':
+          description: Validation failed or invalid query, header or cursor.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
           x-problem-codes:
-            - "VALIDATION_FAILED"
-            - "CURSOR_INVALID"
-        "401":
-          description: "Not signed in."
+          - VALIDATION_FAILED
+          - CURSOR_INVALID
+        '401':
+          description: Not signed in.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
           x-problem-codes:
-            - "UNAUTHENTICATED"
-        "403":
-          description: "Permission denied or tenant mismatch."
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
           x-problem-codes:
-            - "FORBIDDEN"
-            - "TENANT_MISMATCH"
-        "404":
-          description: "Resource not found."
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '404':
+          description: Resource not found.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
           x-problem-codes:
-            - "NOT_FOUND"
-        "429":
-          description: "Rate limited."
+          - NOT_FOUND
+        '429':
+          description: Rate limited.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
             Retry-After:
-              $ref: "#/components/headers/RetryAfter"
+              $ref: '#/components/headers/RetryAfter'
           x-problem-codes:
-            - "RATE_LIMITED"
-        "500":
-          description: "Unexpected failure."
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
           x-problem-codes:
-            - "INTERNAL_ERROR"
-        "503":
-          description: "A platform dependency is unavailable."
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
           content:
             application/problem+json:
               schema:
-                $ref: "#/components/schemas/ProblemDetails"
+                $ref: '#/components/schemas/ProblemDetails'
           headers:
             X-Trace-Id:
-              $ref: "#/components/headers/XTraceId"
+              $ref: '#/components/headers/XTraceId'
             X-Request-Id:
-              $ref: "#/components/headers/XRequestId"
+              $ref: '#/components/headers/XRequestId'
             X-Correlation-Id:
-              $ref: "#/components/headers/XCorrelationId"
+              $ref: '#/components/headers/XCorrelationId'
             Cache-Control:
-              $ref: "#/components/headers/CacheControl"
+              $ref: '#/components/headers/CacheControl'
             traceparent:
-              $ref: "#/components/headers/Traceparent"
+              $ref: '#/components/headers/Traceparent'
             Retry-After:
-              $ref: "#/components/headers/RetryAfter"
+              $ref: '#/components/headers/RetryAfter'
           x-problem-codes:
-            - "DEPENDENCY_UNAVAILABLE"
+          - DEPENDENCY_UNAVAILABLE
+        '504':
+          description: Request deadline exceeded before any effect started.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - DEADLINE_EXCEEDED
 components:
   securitySchemes:
     bearerAuth:
@@ -575,6 +607,7 @@ components:
       - traceId
       - requestId
       - correlationId
+      - instance
       properties:
         type:
           type: string
@@ -621,6 +654,11 @@ components:
                 type: string
               rule:
                 type: string
+            additionalProperties: false
+            required:
+            - pointer
+            - detail
+            - rule
     ResponseMeta:
       type: object
       additionalProperties: false
@@ -757,184 +795,252 @@ components:
                 type: string
                 maxLength: 128
     AppIncident:
-      type: "object"
-      description: "Application-scoped projection of an incident. The incident itself is owned by the existing /api/v1/incidents endpoints."
+      type: object
+      description: Application-scoped projection of an incident. The incident itself
+        is owned by the existing /api/v1/incidents endpoints.
       additionalProperties: false
       required:
-        - "tenantId"
-        - "id"
-        - "appId"
-        - "title"
-        - "severity"
-        - "status"
-        - "openedAt"
+      - tenantId
+      - id
+      - appId
+      - title
+      - severity
+      - status
+      - openedAt
       properties:
         tenantId:
-          $ref: "#/components/schemas/TenantId"
+          $ref: '#/components/schemas/TenantId'
         id:
-          type: "string"
+          type: string
           maxLength: 128
         appId:
-          type: "string"
-          pattern: "^app_[0-9a-f]{26}$"
+          type: string
+          pattern: ^app_[0-9a-f]{26}$
         environment:
-          type: "string"
-          pattern: "^[a-z][a-z0-9-]{1,30}$"
+          type: string
+          pattern: ^[a-z][a-z0-9-]{1,30}$
         title:
-          type: "string"
+          type: string
           maxLength: 255
           x-untrusted-content: true
         severity:
-          type: "string"
+          type: string
           enum:
-            - "SEV1"
-            - "SEV2"
-            - "SEV3"
-            - "SEV4"
+          - SEV1
+          - SEV2
+          - SEV3
+          - SEV4
         status:
-          type: "string"
+          type: string
           enum:
-            - "OPEN"
-            - "ACKNOWLEDGED"
-            - "RESOLVED"
+          - OPEN
+          - ACKNOWLEDGED
+          - RESOLVED
         openedAt:
-          type: "string"
-          format: "date-time"
+          type: string
+          format: date-time
         acknowledgedAt:
-          type: "string"
-          format: "date-time"
+          type: string
+          format: date-time
         resolvedAt:
-          type: "string"
-          format: "date-time"
+          type: string
+          format: date-time
         alertIds:
-          type: "array"
+          type: array
           maxItems: 100
           items:
-            type: "string"
+            type: string
             maxLength: 128
         href:
-          type: "string"
+          type: string
           maxLength: 512
-      x-tenancy: "Tenant-owned. Isolation is enforced in storage by Postgres row-level security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on the tenant session context; tenantId comes from the verified token only and is immutable."
+      x-tenancy: Tenant-owned. Isolation is enforced in storage by Postgres row-level
+        security (FORCE ROW LEVEL SECURITY, primary key (tenant_id, id)) keyed on
+        the tenant session context; tenantId comes from the verified token only and
+        is immutable.
     TenantId:
-      type: "string"
+      type: string
       minLength: 1
       maxLength: 128
       readOnly: true
-      description: "Owning tenant. Set by the platform from the verified token, never accepted from a request body, immutable. Storage isolation is Postgres row-level security keyed on the tenant session context; a resource of another tenant is indistinguishable from a missing one (404 NOT_FOUND)."
+      description: Owning tenant. Set by the platform from the verified token, never
+        accepted from a request body, immutable. Storage isolation is Postgres row-level
+        security keyed on the tenant session context; a resource of another tenant
+        is indistinguishable from a missing one (404 NOT_FOUND).
     AppIncidentPage:
-      type: "object"
+      type: object
       additionalProperties: false
-      description: "List page of AppIncident; position is in meta.page."
+      description: List page of AppIncident; position is in meta.page.
       required:
-        - "items"
-        - "truncated"
-        - "partial"
+      - items
+      - truncated
+      - partial
       properties:
         items:
-          type: "array"
+          type: array
           items:
-            $ref: "#/components/schemas/AppIncident"
+            $ref: '#/components/schemas/AppIncident'
         truncated:
-          type: "boolean"
+          type: boolean
         partial:
-          type: "boolean"
+          type: boolean
     AppIncidentListResponse:
-      type: "object"
+      type: object
       additionalProperties: false
-      description: "Success envelope carrying AppIncident page."
+      description: Success envelope carrying AppIncident page.
       required:
-        - "success"
-        - "statusCode"
-        - "data"
-        - "meta"
+      - success
+      - statusCode
+      - data
+      - meta
       properties:
         success:
-          type: "boolean"
+          type: boolean
           const: true
         statusCode:
-          type: "integer"
+          type: integer
           minimum: 200
           maximum: 299
         data:
-          $ref: "#/components/schemas/AppIncidentPage"
+          $ref: '#/components/schemas/AppIncidentPage'
         meta:
-          $ref: "#/components/schemas/ResponseMeta"
+          $ref: '#/components/schemas/ResponseMeta'
   headers:
     XTraceId:
-      description: "W3C trace id of the request; equals meta.traceId on success and traceId in problem bodies."
+      description: W3C trace id of the request; equals meta.traceId on success and
+        traceId in problem bodies.
       schema:
-        type: "string"
+        type: string
     XRequestId:
-      description: "Request id echoed or generated by the platform; equals meta.requestId / problem requestId."
+      description: Request id echoed or generated by the platform; equals meta.requestId
+        / problem requestId.
       schema:
-        type: "string"
-        pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
     XCorrelationId:
-      description: "Correlation id echoed or generated by the platform; equals meta.correlationId."
+      description: Correlation id echoed or generated by the platform; equals meta.correlationId.
       schema:
-        type: "string"
-        pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
     CacheControl:
-      description: "Always no-store."
+      description: Always no-store.
       schema:
-        type: "string"
+        type: string
         enum:
-          - "no-store"
+        - no-store
     Traceparent:
-      description: "W3C traceparent of the server span."
+      description: W3C traceparent of the server span.
       schema:
-        type: "string"
+        type: string
     RetryAfter:
-      description: "Seconds to wait before retrying; set on 429 and 503."
+      description: Seconds to wait before retrying (set on 409 IDEMPOTENCY_IN_PROGRESS,
+        429, and 503).
       schema:
-        type: "integer"
+        type: integer
         minimum: 0
   parameters:
     Cursor:
-      name: "cursor"
-      in: "query"
+      name: cursor
+      in: query
       required: false
-      description: "Opaque cursor from meta.page.nextCursor of the previous page. Must be sent with unchanged filters."
+      description: Opaque cursor from meta.page.nextCursor of the previous page. Must
+        be sent with unchanged filters.
       schema:
-        type: "string"
+        type: string
     CorrelationId:
-      name: "X-Correlation-Id"
-      in: "header"
+      name: X-Correlation-Id
+      in: header
       required: false
-      description: "Caller correlation id, same format as X-Request-Id; generated when absent."
+      description: Caller correlation id, same format as X-Request-Id; generated when
+        absent.
       schema:
-        type: "string"
-        pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
     RequestId:
-      name: "X-Request-Id"
-      in: "header"
+      name: X-Request-Id
+      in: header
       required: false
-      description: "Caller request id, 1-128 chars of A-Z a-z 0-9 . _ : - ; generated when absent."
+      description: 'Caller request id, 1-128 chars of A-Z a-z 0-9 . _ : - ; generated
+        when absent.'
       schema:
-        type: "string"
-        pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,128}$
     Traceparent:
-      name: "traceparent"
-      in: "header"
+      name: traceparent
+      in: header
       required: false
-      description: "W3C trace context propagated into the request span."
+      description: W3C trace context propagated into the request span.
       schema:
-        type: "string"
+        type: string
     Limit:
-      name: "limit"
-      in: "query"
+      name: limit
+      in: query
       required: false
-      description: "Page size, 1 to 200; defaults to the platform page default."
+      description: Page size, 1 to 200; defaults to the platform page default.
       schema:
-        type: "integer"
+        type: integer
         minimum: 1
         maximum: 200
     AppIdPath:
-      name: "appId"
-      in: "path"
+      name: appId
+      in: path
       required: true
-      description: "Application id."
+      description: Application id.
       schema:
-        type: "string"
-        pattern: "^app_[0-9a-f]{26}$"
+        type: string
+        pattern: ^app_[0-9a-f]{26}$
+    XTenantId:
+      name: X-Tenant-Id
+      in: header
+      required: false
+      description: Diagnostic tenant identifier. Never trusted as a source; if sent,
+        must equal the verified credential tenant (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: default
+    XUserId:
+      name: X-User-Id
+      in: header
+      required: false
+      description: Diagnostic user identifier. Never trusted; if sent, must equal
+        the verified credential subject (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: usr_01j00000000000000000000001
+    XClientId:
+      name: X-Client-Id
+      in: header
+      required: false
+      description: Diagnostic client identifier. Never trusted; if sent, must equal
+        the verified credential client (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: idp-portal
+    XAuditActorId:
+      name: X-Audit-Actor-Id
+      in: header
+      required: false
+      description: Diagnostic audit actor identifier. Never trusted; if sent, must
+        equal the verified credential actor (403 TENANT_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+      example: usr_01j00000000000000000000001
+    XApiVersion:
+      name: X-Api-Version
+      in: header
+      required: false
+      description: Optional API version assertion. If sent, must match the route major
+        version v1 (400 API_VERSION_MISMATCH).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 16
+      example: v1

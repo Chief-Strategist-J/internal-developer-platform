@@ -160,12 +160,12 @@ func buildLedgerConfigMap(namespace, manifest string, record ResourceLedgerRecor
 			Name:      record.ResourceID,
 			Namespace: namespace,
 			Labels: map[string]string{
-				LabelManagedBy:          cloudResourceManagedBy,
-				labelCloudResourceID:    record.ResourceID,
-				LabelWorkloadID:         record.WorkloadID,
-				labelCloudResourceType:  string(record.ResourceType),
+				LabelManagedBy:           cloudResourceManagedBy,
+				labelCloudResourceID:     record.ResourceID,
+				LabelWorkloadID:          record.WorkloadID,
+				labelCloudResourceType:   string(record.ResourceType),
 				labelCloudResourceStatus: string(record.Status),
-				labelDeletionProtection: strconv.FormatBool(record.DeletionProtection),
+				labelDeletionProtection:  strconv.FormatBool(record.DeletionProtection),
 			},
 		},
 		Data: map[string]string{

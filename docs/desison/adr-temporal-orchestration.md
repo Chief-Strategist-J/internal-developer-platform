@@ -5,8 +5,8 @@ Status: ACCEPTED
 Owner: @platform-core
 Deciders: @platform-core, @platform-security
 Governs:
-- `v1.0-contract-harmonization-contract.md` (`H-06`, `H-20`, `H-22`, `H-40`, `H-50`, `H-62`, `H-74`, `H-77`, `H-81`, `H-100`, `H-110`)
-- `v1.0-orchestration-contract.md` (`O-00`, `O-04`, `O-97`, `O-98`, `O-99`, `OQ-01`..`OQ-33`)
+- `contracts-by-task/contract-harmonization/` (`H-06`, `H-20`, `H-22`, `H-40`, `H-50`, `H-62`, `H-74`, `H-77`, `H-81`, `H-100`, `H-110`)
+- `contracts-by-task/orchestration/` (`O-00`, `O-04`, `O-97`, `O-98`, `O-99`, `OQ-01`..`OQ-33`)
 
 ---
 

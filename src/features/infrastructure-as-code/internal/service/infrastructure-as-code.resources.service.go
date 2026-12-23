@@ -25,6 +25,11 @@ func (s *InfrastructureAsCodeService) ListResources(ctx context.Context, who con
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
+	if f.Env != "" {
+		if _, ok := s.deps.Policy.EnvClasses[f.Env]; !ok {
+			return nil, sharederrors.NewValidationError("unknown environment filter")
+		}
+	}
 	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f)
 	return items, translate(err)
 }

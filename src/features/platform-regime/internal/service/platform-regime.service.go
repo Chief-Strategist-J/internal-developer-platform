@@ -29,6 +29,7 @@ const regimeDeadlineMargin = 50 * time.Millisecond
 type PlatformRegimeService struct {
 	repo            ports.PlatformRegimeRepositoryPort
 	defaultBaseline contracts.PlatformRegimePolicyRecord
+	now             func() time.Time
 }
 
 func NewPlatformRegimeService(repo ports.PlatformRegimeRepositoryPort, baseline contracts.PlatformRegimePolicyRecord) *PlatformRegimeService {
@@ -36,6 +37,18 @@ func NewPlatformRegimeService(repo ports.PlatformRegimeRepositoryPort, baseline 
 		repo:            repo,
 		defaultBaseline: baseline,
 	}
+}
+
+func (s *PlatformRegimeService) WithClock(now func() time.Time) *PlatformRegimeService {
+	s.now = now
+	return s
+}
+
+func (s *PlatformRegimeService) currentTime() time.Time {
+	if s.now != nil {
+		return s.now().UTC()
+	}
+	return time.Time{}
 }
 
 func (s *PlatformRegimeService) RegisterRegimePolicy(ctx context.Context, cmd contracts.CreateRegimePolicyCommand) (*contracts.PlatformRegimePolicyRecord, error) {
@@ -46,7 +59,7 @@ func (s *PlatformRegimeService) RegisterRegimePolicy(ctx context.Context, cmd co
 		if err := contracts.ValidateCreateRegimePolicyCommand(cmd); err != nil {
 			return nil, err
 		}
-		record := buildRegimePolicyRecord(cmd)
+		record := buildRegimePolicyRecord(cmd, s.currentTime())
 		if err := s.repo.Save(ctx, record); err != nil {
 			return nil, err
 		}
@@ -108,9 +121,8 @@ func (s *PlatformRegimeService) ensureServiceReady(ctx context.Context) error {
 	return resilience.ValidateDeadlineBudget(ctx, regimeDeadlineMargin, 0)
 }
 
-func buildRegimePolicyRecord(cmd contracts.CreateRegimePolicyCommand) contracts.PlatformRegimePolicyRecord {
+func buildRegimePolicyRecord(cmd contracts.CreateRegimePolicyCommand, now time.Time) contracts.PlatformRegimePolicyRecord {
 	rawID := uuid.New().String()
-	now := time.Now().UTC()
 	return contracts.PlatformRegimePolicyRecord{
 		ID:                   rawID,
 		PublicID:             contracts.ComputeRegimePolicyPublicID(rawID),

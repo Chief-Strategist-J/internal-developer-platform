@@ -13,13 +13,15 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 type SelfServiceProvisioningRouter struct {
-	handler     *SelfServiceProvisioningHandler
-	rbacMiddle  *middleware.RBACMiddleware
-	idempMiddle *middleware.IdempotencyMiddleware
+	handler      *SelfServiceProvisioningHandler
+	cloudHandler *SSPCloudHandler
+	rbacMiddle   *middleware.RBACMiddleware
+	idempMiddle  *middleware.IdempotencyMiddleware
 }
 
 func NewSelfServiceProvisioningRouter(handler *SelfServiceProvisioningHandler, rbacM *middleware.RBACMiddleware, idempM *middleware.IdempotencyMiddleware) *SelfServiceProvisioningRouter {
@@ -28,6 +30,10 @@ func NewSelfServiceProvisioningRouter(handler *SelfServiceProvisioningHandler, r
 		rbacMiddle:  rbacM,
 		idempMiddle: idempM,
 	}
+}
+
+func (r *SelfServiceProvisioningRouter) SetCloudHandler(ch *SSPCloudHandler) {
+	r.cloudHandler = ch
 }
 
 func methodOnlyHandler(method string, next http.HandlerFunc) http.HandlerFunc {
@@ -55,6 +61,30 @@ func (r *SelfServiceProvisioningRouter) wrapIdemp(pattern string, next http.Hand
 }
 
 func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
+	r.registerClusterRootRoutes(mux)
+	getPosture := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.ValidatePosture))
+	evalPosture := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointClustersPosture, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.ValidatePosture)))
+	mux.HandleFunc(constants.EndpointClustersPosture, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			getPosture(w, req)
+		case http.MethodPost:
+			evalPosture(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	r.registerCloudResourcesRoot(mux)
+	mux.HandleFunc(constants.EndpointCloudResourcesReconcile, r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResourcesReconcile, methodOnlyHandler(http.MethodPost, r.handler.ReconcileLedger))))
+	if r.cloudHandler != nil {
+		r.registerCloudResourceRoutes(mux)
+		r.registerAWSRoutes(mux)
+		r.registerGCPRoutes(mux)
+		r.registerClusterInfraRoutes(mux)
+	}
+}
+
+func (r *SelfServiceProvisioningRouter) registerClusterRootRoutes(mux *http.ServeMux) {
 	readCluster := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.GetCluster))
 	writeCluster := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointClusters, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.ProvisionCluster)))
 	mux.HandleFunc(constants.EndpointClusters, func(w http.ResponseWriter, req *http.Request) {
@@ -79,7 +109,107 @@ func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
 		}
 	})
-	mux.HandleFunc(constants.EndpointClustersPosture, r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, methodOnlyHandler(http.MethodGet, r.handler.ValidatePosture))))
-	mux.HandleFunc(constants.EndpointCloudResources, r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResources, methodOnlyHandler(http.MethodPost, r.handler.ProvisionResource))))
-	mux.HandleFunc(constants.EndpointCloudResourcesReconcile, r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResourcesReconcile, methodOnlyHandler(http.MethodPost, r.handler.ReconcileLedger))))
+}
+
+func (r *SelfServiceProvisioningRouter) registerCloudResourcesRoot(mux *http.ServeMux) {
+	createRes := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResources, r.handler.ProvisionResource))
+	if r.cloudHandler == nil {
+		mux.HandleFunc(constants.EndpointCloudResources, methodOnlyHandler(http.MethodPost, createRes))
+		return
+	}
+	listRes := r.guard(authz.ActionRead, r.cloudHandler.HandleListCloudResources)
+	mux.HandleFunc(constants.EndpointCloudResources, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			listRes(w, req)
+		case http.MethodPost:
+			createRes(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+}
+
+func (r *SelfServiceProvisioningRouter) sspGet(pattern string, mux *http.ServeMux, h http.HandlerFunc) {
+	mux.HandleFunc(pattern, r.guard(authz.ActionRead, methodOnlyHandler(http.MethodGet, h)))
+}
+
+func (r *SelfServiceProvisioningRouter) sspPost(pattern string, mux *http.ServeMux, h http.HandlerFunc) {
+	mux.HandleFunc(pattern, r.guard(authz.ActionWrite, r.wrapIdemp(pattern, methodOnlyHandler(http.MethodPost, h))))
+}
+
+func (r *SelfServiceProvisioningRouter) registerCloudResourceRoutes(mux *http.ServeMux) {
+	getOne := r.guard(authz.ActionRead, r.cloudHandler.HandleGetCloudResource)
+	delOne := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResourceByID, r.cloudHandler.HandleDeleteCloudResource))
+	mux.HandleFunc(constants.EndpointCloudResourceByID, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			getOne(w, req)
+		case http.MethodDelete:
+			delOne(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodDelete)
+		}
+	})
+	r.sspGet(constants.EndpointCloudResourceRelationships, mux, r.cloudHandler.HandleListRelationships)
+	r.sspGet(constants.EndpointCloudResourceHistory, mux, r.cloudHandler.HandleListHistory)
+	r.sspGet(constants.EndpointCloudResourceTags, mux, r.cloudHandler.HandleGetTags)
+	r.sspGet(constants.EndpointCloudResourceMetrics, mux, r.cloudHandler.HandleGetMetrics)
+	r.sspGet(constants.EndpointCloudResourceTerraform, mux, r.cloudHandler.HandleGetTerraform)
+	r.sspPost(constants.EndpointCloudResourceRefresh, mux, r.cloudHandler.HandleRefreshResource)
+	r.sspGet(constants.EndpointCloudOperationByID, mux, r.cloudHandler.HandleGetOperation)
+}
+
+func (r *SelfServiceProvisioningRouter) registerAWSRoutes(mux *http.ServeMux) {
+	r.sspGet(constants.EndpointCloudAWSAccounts, mux, r.cloudHandler.HandleListAwsAccounts)
+	r.sspGet(constants.EndpointCloudAWSRegions, mux, r.cloudHandler.HandleListAwsRegions)
+	r.sspGet(constants.EndpointCloudAWSEC2Instances, mux, r.cloudHandler.HandleListAwsEc2)
+	r.sspGet(constants.EndpointCloudAWSEC2InstanceByID, mux, r.cloudHandler.HandleGetAwsEc2)
+	r.sspPost(constants.EndpointCloudAWSEC2InstanceStart, mux, r.cloudHandler.HandleAwsEc2Power("INSTANCE_START"))
+	r.sspPost(constants.EndpointCloudAWSEC2InstanceStop, mux, r.cloudHandler.HandleAwsEc2Power("INSTANCE_STOP"))
+	r.sspGet(constants.EndpointCloudAWSECSClusters, mux, r.cloudHandler.HandleListAwsEcsClusters)
+	r.sspGet(constants.EndpointCloudAWSECSClusterServices, mux, r.cloudHandler.HandleListAwsEcsServices)
+	r.sspGet(constants.EndpointCloudAWSEKSClusters, mux, r.cloudHandler.HandleListAwsEksClusters)
+	r.sspGet(constants.EndpointCloudAWSRDSInstances, mux, r.cloudHandler.HandleListAwsRds)
+	r.sspGet(constants.EndpointCloudAWSS3Buckets, mux, r.cloudHandler.HandleListAwsS3)
+	r.sspGet(constants.EndpointCloudAWSECRRepositories, mux, r.cloudHandler.HandleListAwsEcr)
+	r.sspGet(constants.EndpointCloudAWSVPCs, mux, r.cloudHandler.HandleListAwsVpcs)
+	r.sspGet(constants.EndpointCloudAWSLoadBalancers, mux, r.cloudHandler.HandleListAwsLoadBalancers)
+}
+
+func (r *SelfServiceProvisioningRouter) registerGCPRoutes(mux *http.ServeMux) {
+	r.sspGet(constants.EndpointCloudGCPProjects, mux, r.cloudHandler.HandleListGcpProjects)
+	r.sspGet(constants.EndpointCloudGCPRegions, mux, r.cloudHandler.HandleListGcpRegions)
+	r.sspGet(constants.EndpointCloudGCPComputeInstances, mux, r.cloudHandler.HandleListGcpCompute)
+	r.sspGet(constants.EndpointCloudGCPComputeInstanceByID, mux, r.cloudHandler.HandleGetGcpCompute)
+	r.sspPost(constants.EndpointCloudGCPComputeInstanceStart, mux, r.cloudHandler.HandleGcpComputePower("INSTANCE_START"))
+	r.sspPost(constants.EndpointCloudGCPComputeInstanceStop, mux, r.cloudHandler.HandleGcpComputePower("INSTANCE_STOP"))
+	r.sspGet(constants.EndpointCloudGCPGKEClusters, mux, r.cloudHandler.HandleListGcpGke)
+	r.sspGet(constants.EndpointCloudGCPCloudRunServices, mux, r.cloudHandler.HandleListGcpCloudRun)
+	r.sspGet(constants.EndpointCloudGCPCloudSQLInstances, mux, r.cloudHandler.HandleListGcpCloudSql)
+	r.sspGet(constants.EndpointCloudGCPStorageBuckets, mux, r.cloudHandler.HandleListGcpStorage)
+	r.sspGet(constants.EndpointCloudGCPArtifactRepos, mux, r.cloudHandler.HandleListGcpArtifactRepos)
+	r.sspGet(constants.EndpointCloudGCPNetworks, mux, r.cloudHandler.HandleListGcpNetworks)
+	r.sspGet(constants.EndpointCloudGCPLoadBalancers, mux, r.cloudHandler.HandleListGcpLoadBalancers)
+}
+
+func (r *SelfServiceProvisioningRouter) registerClusterInfraRoutes(mux *http.ServeMux) {
+	r.sspPost(constants.EndpointClusterRegisterFromInfra, mux, r.cloudHandler.HandleRegisterClusterFromInfra)
+	r.sspGet(constants.EndpointClusterInfrastructure, mux, r.cloudHandler.HandleGetClusterInfra)
+	r.sspPost(constants.EndpointClusterReconnect, mux, r.cloudHandler.HandleReconnectCluster)
+	r.sspGet(constants.EndpointClusterConnectionStatus, mux, r.cloudHandler.HandleGetClusterConnStatus)
+}
+
+func (r *SelfServiceProvisioningRouter) KernelRoutes() []kernel.Route {
+	routes := []kernel.Route{
+		{Method: http.MethodPost, Pattern: constants.EndpointCloudResources, Handler: http.HandlerFunc(r.handler.ProvisionResource)},
+	}
+	if r.cloudHandler == nil {
+		return routes
+	}
+	return append(routes,
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudResources, Handler: http.HandlerFunc(r.cloudHandler.HandleListCloudResources)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudResourceByID, Handler: http.HandlerFunc(r.cloudHandler.HandleGetCloudResource)},
+		kernel.Route{Method: http.MethodDelete, Pattern: constants.EndpointCloudResourceByID, Handler: http.HandlerFunc(r.cloudHandler.HandleDeleteCloudResource)},
+	)
 }

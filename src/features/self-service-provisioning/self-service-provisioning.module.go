@@ -11,7 +11,9 @@ package selfserviceprovisioning
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
+	"encoding/hex"
 	"net/http"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
 	"internal-developer-platform/src/infra/clients/cloudresource"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
@@ -35,6 +38,7 @@ import (
 type ModuleDeps struct {
 	DB                    *sql.DB
 	K8sClient             kubernetes.Interface
+	Config                *config.AppConfig
 	RedisAddr             string
 	ResilienceCfg         resilience.ResilienceConfig
 	GCPCredentials        GCPCredentialStore
@@ -46,20 +50,48 @@ type ModuleDeps struct {
 
 type SelfServiceProvisioningModule struct {
 	svc        *service.SelfServiceProvisioningService
+	cloudSvc   *service.CloudDiscoveryService
 	router     *restv1.SelfServiceProvisioningRouter
 	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
+}
+
+func newSSPCloudID(prefix string) string {
+	buf := make([]byte, 12)
+	_, _ = rand.Read(buf)
+	return prefix + hex.EncodeToString(buf)
 }
 
 func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	svc := service.NewSelfServiceProvisioningService(buildClusterPort(deps), buildCloudResourcePort(deps))
 	wireProvisioningPorts(svc, deps.DB, deps.GCPCredentials, deps.GCPAllowedAPIBaseURLs)
 	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	cloudSvc := wireCloudDiscoveryService(deps, router)
 	return &SelfServiceProvisioningModule{
 		svc:        svc,
+		cloudSvc:   cloudSvc,
 		router:     router,
+		routes:     router.KernelRoutes(),
 		lifecycles: buildProvisioningLifecycles(svc, deps),
 	}
+}
+
+func wireCloudDiscoveryService(deps ModuleDeps, router *restv1.SelfServiceProvisioningRouter) *service.CloudDiscoveryService {
+	var cfg config.AppConfig
+	if deps.Config != nil {
+		cfg = *deps.Config
+	}
+	awsBase := cfg.AWS.STSEndpoint
+	if len(cfg.AWS.AllowedAPIBaseURLs) > 0 {
+		awsBase = cfg.AWS.AllowedAPIBaseURLs[0]
+	}
+	provHTTP := adapters.NewCloudProviderHTTPAdapter(awsBase, cfg.GCP.CloudSQLAdminURL, time.Duration(cfg.SelfService.DiscoveryTimeoutSeconds)*time.Second, cfg.SelfService.MaxResponseBytes)
+	cloudSvc := service.NewCloudDiscoveryService(adapters.NewPostgresCloudDiscoveryAdapter(deps.DB), provHTTP, service.CloudDiscoveryConfigValues{
+		AWSRegions: cfg.AWS.AllowedRegions, GCPRegions: cfg.SelfService.AllowedCloudRegions,
+		OperationPathPrefx: cfg.SelfService.AsyncOperationPathPrefix,
+	}, time.Now, newSSPCloudID)
+	router.SetCloudHandler(restv1.NewSSPCloudHandler(cloudSvc, cfg.SelfService.AsyncOperationPathPrefix))
+	return cloudSvc
 }
 
 func buildClusterPort(deps ModuleDeps) ports.ClusterProvisionerPort {

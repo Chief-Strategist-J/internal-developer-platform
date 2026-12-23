@@ -157,7 +157,7 @@ func TestF04_ContextYMLDeclaresEntitiesAndInvariants(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"feature: incident-management", "- entity: webhook_inbox", "- entity: incidents", "- entity: incident_timeline", "enforced_by: incidents_postmortem_ck", "schema: incident_management"} {
+	for _, want := range []string{"feature: incident-management", "- entity: webhook_inbox", "- entity: incidents", "- entity: incident_timeline", "- entity: outbox", "enforced_by: incidents_postmortem_ck", "schema: incident_management"} {
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("context.yml missing %q", want)
 		}

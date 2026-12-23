@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY PORTS (V.3 role 08)
 
  1. Role:
     - Defines outbound ports for OCI vulnerability/SBOM scanning, attestation verification,
-      security waivers, scan ledger persistence, and runtime digest inventory.
+    security waivers, scan ledger persistence, and runtime digest inventory.
  2. Invariants:
     - Zero inline comments below this header.
 */
@@ -36,6 +36,7 @@ type ImageScanRepositoryPort interface {
 
 type RuntimeInventoryRepositoryPort interface {
 	UpsertRuntimeInventory(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error
+	ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error)
 	ListRuntimeInventory(ctx context.Context, tenantID string) ([]contracts.RuntimeDigestInventoryEntry, error)
 	FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error)
 }

@@ -40,6 +40,7 @@ type GitLabGitRevertAdapter struct {
 	repository string
 	baseBranch string
 	client     *http.Client
+	executor   *resilience.ResilienceExecutor
 }
 
 func NewGitLabGitRevertAdapter(baseURL, token, repository, baseBranch string, timeout time.Duration) *GitLabGitRevertAdapter {
@@ -49,6 +50,7 @@ func NewGitLabGitRevertAdapter(baseURL, token, repository, baseBranch string, ti
 		repository: strings.Trim(repository, "/"),
 		baseBranch: baseBranch,
 		client:     resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		executor:   newAdapterExecutor("automated-rollback-git-revert"),
 	}
 }
 
@@ -75,26 +77,39 @@ func (g *GitLabGitRevertAdapter) buildRequest(ctx context.Context, in contracts.
 func (g *GitLabGitRevertAdapter) OpenSignedRevertPR(ctx context.Context, in contracts.TriggerRollbackInput) (string, error) {
 	start := time.Now()
 	mrURL, err := instrument.ClientSpanResult(ctx, "POST git_provider open_revert_pr", func(cctx context.Context) (string, error) {
-		req, reqErr := g.buildRequest(cctx, in)
-		if reqErr != nil {
-			return "", reqErr
+		if uErr := validateOutboundURL(g.baseURL); uErr != nil {
+			return "", uErr
 		}
-		resp, doErr := g.client.Do(req)
-		if doErr != nil {
-			return "", instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("gitlab revert merge request API failed"))
-		}
-		defer func() { _ = resp.Body.Close() }()
-		if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
-			return "", instrument.NewError(kind, fmt.Sprintf("gitlab revert merge request API returned status %d", resp.StatusCode))
-		}
-		var parsed gitlabMergeRequestResponse
-		if dErr := json.NewDecoder(io.LimitReader(resp.Body, maxControlPlaneBody)).Decode(&parsed); dErr != nil {
-			return "", instrument.FromExternal(dErr)
-		}
-		if !strings.HasPrefix(parsed.WebURL, "https://") && !strings.HasPrefix(parsed.WebURL, "http://") {
-			return "", instrument.NewError("unavailable", "gitlab revert merge request API response carried no merge request URL")
-		}
-		return parsed.WebURL, nil
+		var out string
+		execErr := g.executor.Execute(cctx, false, func(execCtx context.Context) error {
+			u, mErr := g.doOpenMR(execCtx, in)
+			out = u
+			return mErr
+		})
+		return out, execErr
 	})
 	return mrURL, recordCPMetric("automated-rollback-git-revert-bot", "open_revert_pr", start, err)
+}
+
+func (g *GitLabGitRevertAdapter) doOpenMR(ctx context.Context, in contracts.TriggerRollbackInput) (string, error) {
+	req, reqErr := g.buildRequest(ctx, in)
+	if reqErr != nil {
+		return "", reqErr
+	}
+	resp, doErr := g.client.Do(req)
+	if doErr != nil {
+		return "", instrument.FromExternal(sharederrors.NewDownstreamUnavailableError("gitlab revert merge request API failed"))
+	}
+	defer func() { _ = resp.Body.Close() }()
+	if kind := gitProviderErrorKind(resp.StatusCode); kind != "" {
+		return "", instrument.NewError(kind, fmt.Sprintf("gitlab revert merge request API returned status %d", resp.StatusCode))
+	}
+	var parsed gitlabMergeRequestResponse
+	if dErr := json.NewDecoder(io.LimitReader(resp.Body, maxControlPlaneBody)).Decode(&parsed); dErr != nil {
+		return "", instrument.FromExternal(dErr)
+	}
+	if !strings.HasPrefix(parsed.WebURL, "https://") && !strings.HasPrefix(parsed.WebURL, "http://") {
+		return "", instrument.NewError("unavailable", "gitlab revert merge request API response carried no merge request URL")
+	}
+	return parsed.WebURL, nil
 }

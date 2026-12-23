@@ -3,10 +3,12 @@ package resilience
 import (
 	"context"
 	"errors"
+
 	"testing"
 	"time"
 
 	apperrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 func TestBulkheadSaturation(t *testing.T) {
@@ -36,6 +38,22 @@ func TestBulkheadSaturation(t *testing.T) {
 		t.Fatalf("expected acquisition to succeed after permit release")
 	}
 	defer rel4()
+}
+
+func TestKillSwitchFailsClosed(t *testing.T) {
+	defer SetGlobalKillSwitches(nil)
+	SetGlobalKillSwitches(map[string]bool{"enable_gitops_argocd_sync": true})
+	cfg := DefaultResilienceConfig()
+	cfg.IntegrationID = "gitops-reconciliation-argocd"
+	cfg.KillSwitchKey = "enable_gitops_argocd_sync"
+	ex := NewResilienceExecutor(cfg)
+	err := ex.Execute(context.Background(), true, func(ctx context.Context) error {
+		t.Fatal("operation must not execute when kill switch is disabled")
+		return nil
+	})
+	if err == nil || !apperrors.IsDownstreamUnavailableError(err) {
+		t.Fatalf("expected DownstreamUnavailableError, got %v", err)
+	}
 }
 
 func TestCircuitBreakerLifecycle(t *testing.T) {
@@ -176,4 +194,67 @@ func TestResilienceExecutorIntegration(t *testing.T) {
 			t.Fatalf("expected 1 attempt for permanent error, got %d", attempts)
 		}
 	})
+
+	t.Run("ClientErrorsAnd429DoNotTripCircuitBreaker", func(t *testing.T) {
+		cbCfg := DefaultResilienceConfig()
+		cbCfg.FailureThreshold = 2
+		cbCfg.MaxRetries = 1
+		cbExec := NewResilienceExecutor(cbCfg)
+		for i := 0; i < 4; i++ {
+			_ = cbExec.Execute(context.Background(), false, func(ctx context.Context) error {
+				return apperrors.NewValidationError("bad input")
+			})
+			_ = cbExec.Execute(context.Background(), false, func(ctx context.Context) error {
+				return apperrors.NewDownstreamRateLimitedError("throttled")
+			})
+		}
+		if cbExec.CircuitBreaker().State() != CircuitStateClosed {
+			t.Fatalf("expected circuit breaker to remain closed on 4xx/429, got %v", cbExec.CircuitBreaker().State())
+		}
+	})
+
+	t.Run("PortErrorMarksAttemptsExhaustedAndRespectsRetryAfter", func(t *testing.T) {
+		rCfg := DefaultResilienceConfig()
+		rCfg.MaxRetries = 2
+		rCfg.BackoffBase = time.Millisecond
+		rCfg.BackoffMax = 5 * time.Millisecond
+		rCfg.MaxRetryAfter = 20 * time.Millisecond
+		rExec := NewResilienceExecutor(rCfg)
+		pe := kernel.NewPortError(kernel.PortErrorThrottled, "rate limited", nil)
+		pe.RetryAfter = 10 * time.Millisecond
+		start := time.Now()
+		err := rExec.Execute(context.Background(), true, func(ctx context.Context) error {
+			return pe
+		})
+		elapsed := time.Since(start)
+		if !pe.AttemptsExhausted || err == nil {
+			t.Fatalf("expected AttemptsExhausted=true on exhausted retries, got %+v err=%v", pe, err)
+		}
+		if elapsed < 8*time.Millisecond {
+			t.Fatalf("expected RetryAfter backoff >= 8ms, got %v", elapsed)
+		}
+	})
+}
+
+func TestSharedRetryBudgetAndWindowBreaker(t *testing.T) {
+	b1 := SharedRetryBudget("github-test-shared", 0.1, 10)
+	b2 := SharedRetryBudget("github-test-shared", 0.1, 10)
+	if b1 != b2 {
+		t.Fatal("expected SharedRetryBudget to return same instance for same provider")
+	}
+	cfg := DefaultResilienceConfig()
+	cfg.BreakerWindow = time.Second
+	cfg.BreakerMinSamples = 4
+	cfg.BreakerFailureRate = 0.5
+	cb := NewCircuitBreaker(cfg)
+	cb.RecordSuccess()
+	cb.RecordSuccess()
+	cb.RecordFailure()
+	if cb.State() != CircuitStateClosed {
+		t.Fatalf("expected closed before min samples, got %v", cb.State())
+	}
+	cb.RecordFailure()
+	if cb.State() != CircuitStateOpen {
+		t.Fatalf("expected open when 2/4 = 0.5 failure rate in window, got %v", cb.State())
+	}
 }

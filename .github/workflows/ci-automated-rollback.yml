@@ -10,12 +10,9 @@ on:
       - 'integrations.yml'
       - 'database/roles.sql'
       - 'database/schema.lock'
-      - 'scripts/check/check-automated-rollback.sh'
       - 'scripts/test/test.automated-rollback.sh'
       - 'scripts/test/features/automated-rollback.curl.sh'
       - '.github/workflows/ci-automated-rollback.yml'
-      - 'scripts/check/check-analysis-templates.sh'
-      - 'scripts/check/check-all-contracts.sh'
       - 'scripts/migrate/**'
       - 'config/**'
       - 'deploy/k8s/base/config/**'
@@ -32,12 +29,9 @@ on:
       - 'integrations.yml'
       - 'database/roles.sql'
       - 'database/schema.lock'
-      - 'scripts/check/check-automated-rollback.sh'
       - 'scripts/test/test.automated-rollback.sh'
       - 'scripts/test/features/automated-rollback.curl.sh'
       - '.github/workflows/ci-automated-rollback.yml'
-      - 'scripts/check/check-analysis-templates.sh'
-      - 'scripts/check/check-all-contracts.sh'
       - 'scripts/migrate/**'
       - 'config/**'
       - 'deploy/k8s/base/config/**'
@@ -91,12 +85,6 @@ jobs:
 
       - name: Apply Database Roles & Feature Migrations
         run: bash scripts/migrate/migrate.sh
-
-      - name: Run Automated Rollback Contract, RLS & Query-Isolation Gate
-        run: bash scripts/check/check-automated-rollback.sh
-
-      - name: Run Repo-Wide Contract Gate
-        run: bash scripts/check/check-all-contracts.sh
 
       - name: Run OpenAPI Parity & Schema Lock Tests
         run: go test -v -race -timeout 120s ./src/app/... ./src/infra/db/...

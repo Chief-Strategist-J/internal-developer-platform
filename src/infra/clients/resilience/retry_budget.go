@@ -1,8 +1,29 @@
 package resilience
 
 import (
+	"strings"
 	"sync"
 )
+
+var (
+	sharedBudgetMu sync.Mutex
+	sharedBudgets  = make(map[string]*RetryBudget)
+)
+
+func SharedRetryBudget(provider string, ratio float64, maxTokens float64) *RetryBudget {
+	key := strings.ToLower(strings.TrimSpace(provider))
+	if key == "" {
+		return NewRetryBudget(ratio, maxTokens)
+	}
+	sharedBudgetMu.Lock()
+	defer sharedBudgetMu.Unlock()
+	if existing, ok := sharedBudgets[key]; ok {
+		return existing
+	}
+	rb := NewRetryBudget(ratio, maxTokens)
+	sharedBudgets[key] = rb
+	return rb
+}
 
 type RetryBudget struct {
 	mu           sync.Mutex

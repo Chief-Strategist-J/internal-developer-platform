@@ -14,7 +14,7 @@ const BREAKGLASS_PATH = "/api/v1/dr/breakglass:activate";
 export type DRTopology = "ACTIVE_ACTIVE" | "WARM_STANDBY" | "PILOT_LIGHT" | "RESTORE_TO_NEW";
 export type DRDataStoreType = "CLOUD_SQL" | "ALLOYDB" | "SPANNER" | "SELF_MANAGED";
 export type DRSecretSyncSource = "GOOGLE_SECRET_MANAGER" | "VAULT_REPLICATED";
-export type DisasterScope = "ZONE" | "REGION" | "PROVIDER_GLOBAL" | "DATA_CORRUPTION" | "TRUST_ANCHOR_COMPROMISE";
+export type DisasterScope = "ZONE" | "REGION" | "PROVIDER_GLOBAL" | "DATA_CORRUPTION" | "SECURITY_COMPROMISE";
 export type FailoverMode = "SWITCHOVER" | "FAILOVER";
 
 export interface DRPlanModel {

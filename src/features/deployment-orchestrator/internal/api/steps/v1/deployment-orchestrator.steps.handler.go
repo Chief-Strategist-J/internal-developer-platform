@@ -199,7 +199,7 @@ func (h *DeploymentStepsHandler) CompensateWorkload(ctx context.Context, task or
 	if compErr := h.deps.Lifecycle.CompensateWorkload(ctx, req); compErr != nil {
 		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(compErr), AttemptsExhausted: true, Reason: compErr.Error()}, nil
 	}
-	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "compensate-workload", Status: contracts.StageStatusPassed, Message: "workload resources compensated"}), nil
+	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "compensate-workload", Status: contracts.StageStatusPassed, Message: "workload resources created by this run compensated; pre-existing resources kept"}), nil
 }
 
 func (h *DeploymentStepsHandler) LookupWorkload(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
@@ -236,6 +236,10 @@ func (h *DeploymentStepsHandler) EvaluatePostDeploy(ctx context.Context, task or
 	return marshalStagesOutcome(ctx, h.deps.Durability, task, stagesOutcomeSpec{stages: stages, succeeded: true}), nil
 }
 
+type atomicStepRunOutcomeRepo interface {
+	SaveRunOutcomeAndOutbox(ctx context.Context, run contracts.DeploymentRun, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord, stepRec *contracts.StepResultRecord) error
+}
+
 func (h *DeploymentStepsHandler) RecordOutcome(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	var outIn contracts.DeployWorkflowOutput
 	if err := json.Unmarshal(task.Payload, &outIn); err != nil {
@@ -243,23 +247,31 @@ func (h *DeploymentStepsHandler) RecordOutcome(ctx context.Context, task orchest
 	}
 	now := time.Now().UTC()
 	outIn.Run.UpdatedAt = now
-	if err := h.persistOutcomeAndOutbox(ctx, task, outIn, now); err != nil {
-		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(err), Reason: err.Error()}, nil
-	}
-	if h.deps.Repo != nil {
-		if err := h.deps.Repo.UpdateRun(context.WithoutCancel(ctx), outIn.Run); err != nil {
-			return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(err), Reason: err.Error()}, nil
-		}
-	}
 	raw, _ := json.Marshal(outIn.Run)
 	out := orchestration.StepOutcome{Succeeded: true, Output: raw}
+	stepRec := buildOutcomeStepRecord(task, out)
+	atomicHandled, err := h.persistOutcomeRunAndOutbox(ctx, task, outIn, now, stepRec)
+	if err != nil {
+		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(err), Reason: err.Error()}, nil
+	}
+	if atomicHandled {
+		return out, nil
+	}
 	return persistStepResult(ctx, h.deps.Durability, task, out), nil
 }
 
-func (h *DeploymentStepsHandler) persistOutcomeAndOutbox(ctx context.Context, task orchestration.StepTask, outIn contracts.DeployWorkflowOutput, now time.Time) error {
-	if h.deps.Durability == nil {
+func buildOutcomeStepRecord(task orchestration.StepTask, out orchestration.StepOutcome) *contracts.StepResultRecord {
+	if task.IdempotencyKey == "" {
 		return nil
 	}
+	return &contracts.StepResultRecord{
+		ID: stepResultRecordID(task), TenantID: task.TenantID, StepKey: task.IdempotencyKey,
+		StepContract: task.StepContract, OutcomeClass: string(out.Class), Reason: out.Reason,
+		Succeeded: out.Succeeded, OutputJSON: out.Output, FencingToken: task.FencingToken,
+	}
+}
+
+func (h *DeploymentStepsHandler) persistOutcomeRunAndOutbox(ctx context.Context, task orchestration.StepTask, outIn contracts.DeployWorkflowOutput, now time.Time, stepRec *contracts.StepResultRecord) (bool, error) {
 	payload, _ := json.Marshal(outIn.Run.WithoutPersonalData())
 	outcome := contracts.ProcessOutcomeRecord{
 		ID: "pout_" + outIn.Run.ID, TenantID: outIn.Run.TenantID,
@@ -272,7 +284,18 @@ func (h *DeploymentStepsHandler) persistOutcomeAndOutbox(ctx context.Context, ta
 		AggregateID: outIn.Run.ID, EventType: "deployment-orchestrator.deploy-workload." + outIn.Outcome + ".v1",
 		SchemaVersion: "v1", Visibility: "internal", PayloadJSON: payload, OccurredAt: now,
 	}
-	return h.deps.Durability.SaveOutcomeAndOutbox(context.WithoutCancel(ctx), outcome, event)
+	if atomic, ok := h.deps.Repo.(atomicStepRunOutcomeRepo); ok {
+		return true, atomic.SaveRunOutcomeAndOutbox(context.WithoutCancel(ctx), outIn.Run, outcome, event, stepRec)
+	}
+	if h.deps.Durability != nil {
+		if err := h.deps.Durability.SaveOutcomeAndOutbox(context.WithoutCancel(ctx), outcome, event); err != nil {
+			return false, err
+		}
+	}
+	if h.deps.Repo != nil {
+		return false, h.deps.Repo.UpdateRun(context.WithoutCancel(ctx), outIn.Run)
+	}
+	return false, nil
 }
 
 func (h *DeploymentStepsHandler) failClosedGate(ctx context.Context, task orchestration.StepTask, stageName, reason string) orchestration.StepOutcome {

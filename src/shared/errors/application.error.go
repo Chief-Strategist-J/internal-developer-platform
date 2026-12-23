@@ -84,6 +84,7 @@ var catalogSpecs = map[string]ProblemSpec{
 	"INTERNAL_ERROR":                     {Status: 500, Title: "Unexpected internal server error", Retryable: false},
 	"DEPENDENCY_UNAVAILABLE":             {Status: 503, Title: "Downstream dependency unavailable", Retryable: true},
 	"OVERLOADED":                         {Status: 503, Title: "Service temporarily overloaded", Retryable: true},
+	"PENDING_CONFIRMATION":               {Status: 202, Title: "Operation outcome pending confirmation", Retryable: true},
 	"DEADLINE_EXCEEDED":                  {Status: 504, Title: "Request deadline exceeded before any effect started", Retryable: true},
 	"SCI_INVALID":                        {Status: 400, Title: "Source control request is invalid", Retryable: false},
 	"SCI_UNSUPPORTED_PROVIDER":           {Status: 400, Title: "Source control provider is not supported", Retryable: false},
@@ -319,6 +320,14 @@ func NewInternalError(message string, cause ...error) *ApplicationError {
 	return &ApplicationError{StatusCode: 500, CanonicalCode: "INTERNAL_ERROR", Message: errMsg}
 }
 
+func IsValidationError(err error) bool {
+	var appErr *ApplicationError
+	if stdErrors.As(err, &appErr) {
+		return appErr.CanonicalCode == "VALIDATION_FAILED"
+	}
+	return false
+}
+
 func IsConflictError(err error) bool {
 	var appErr *ApplicationError
 	if stdErrors.As(err, &appErr) {
@@ -363,5 +372,5 @@ func existingObject(id string) map[string]any {
 	if id == "" {
 		return nil
 	}
-	return map[string]any{"id": id}
+	return map[string]any{"id": id, "public_id": id}
 }

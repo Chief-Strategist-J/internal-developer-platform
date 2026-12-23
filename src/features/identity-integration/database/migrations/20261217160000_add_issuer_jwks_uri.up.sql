@@ -11,6 +11,9 @@
 -- statement_timeout: 10s
 -- recipe:         ADD COLUMN | CHECK
 
+SET lock_timeout = '3s';
+SET statement_timeout = '10s';
+
 ALTER TABLE identity_integration.identity_issuers
     ADD COLUMN IF NOT EXISTS jwks_uri text NOT NULL DEFAULT '';
 

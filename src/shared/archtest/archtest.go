@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SHARED ARCHITECTURE TEST HELPERS
  1. Role:
     - One implementation of the G-02 rule that a feature never imports another feature, called by each feature architecture test instead of a copied walker.
  2. Invariants:
-    - Test-only helper: parses non-test Go files under the given root and fails the calling test for every import of a different feature. Zero inline comments below this header.
+    - Test-only helper: parses all Go files (including _test.go per H-13a) under the given root and fails the calling test for every import of a different feature. Zero inline comments below this header.
 */
 package archtest
 
@@ -24,7 +24,7 @@ func goFiles(t *testing.T, root string) []string {
 	var out []string
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, walkErr error) error {
 		slashed := filepath.ToSlash(path)
-		if walkErr == nil && !entry.IsDir() && strings.HasSuffix(slashed, ".go") && !strings.HasSuffix(slashed, "_test.go") {
+		if walkErr == nil && !entry.IsDir() && strings.HasSuffix(slashed, ".go") {
 			out = append(out, slashed)
 		}
 		return walkErr

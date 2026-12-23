@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -74,26 +75,27 @@ const (
 )
 
 const (
-	defaultDedupWindow        = 300 * time.Second
-	defaultWorkerInterval     = 2 * time.Second
-	defaultWorkerBatch        = 50
-	defaultPageRetryDelay     = 30 * time.Second
-	defaultPageMaxAttempts    = 3
-	defaultPageLease          = 60 * time.Second
-	defaultPagerTimeout       = 5 * time.Second
-	defaultSev1AckDeadline    = 5 * time.Minute
-	defaultSev2AckDeadline    = 15 * time.Minute
-	defaultMaxWebhookBytes    = 1 << 20
-	defaultMaxAlerts          = 500
-	defaultMaxLabels          = 64
-	defaultMaxLabelLength     = 1024
-	defaultMaxInboxAttempts   = 5
-	defaultMaxListLimit       = 100
-	defaultMinTokenLength     = 32
-	defaultPostMortemReview   = 72 * time.Hour
-	defaultPostMortemActions  = 168 * time.Hour
-	defaultPagerDutyEventsURL = "https://events.pagerduty.com/v2/enqueue"
-	defaultOpsgenieAlertsURL  = "https://api.opsgenie.com/v2/alerts"
+	defaultDedupWindow         = 300 * time.Second
+	defaultWorkerInterval      = 2 * time.Second
+	defaultWorkerBatch         = 50
+	defaultPageRetryDelay      = 30 * time.Second
+	defaultPageMaxAttempts     = 3
+	defaultPageLease           = 60 * time.Second
+	defaultPagerTimeout        = 5 * time.Second
+	defaultSev1AckDeadline     = 5 * time.Minute
+	defaultSev2AckDeadline     = 15 * time.Minute
+	defaultMaxWebhookBytes     = 1 << 20
+	defaultMaxAlerts           = 500
+	defaultMaxLabels           = 64
+	defaultMaxLabelLength      = 1024
+	defaultMaxInboxAttempts    = 5
+	defaultMaxListLimit        = 100
+	defaultMinTokenLength      = 32
+	defaultWebhookReplayWindow = 300 * time.Second
+	defaultPostMortemReview    = 72 * time.Hour
+	defaultPostMortemActions   = 168 * time.Hour
+	defaultPagerDutyEventsURL  = "https://events.pagerduty.com/v2/enqueue"
+	defaultOpsgenieAlertsURL   = "https://api.opsgenie.com/v2/alerts"
 )
 
 type Tier struct {
@@ -102,29 +104,30 @@ type Tier struct {
 }
 
 type Config struct {
-	DedupWindow       time.Duration
-	WorkerInterval    time.Duration
-	WorkerBatch       int
-	PageRetryDelay    time.Duration
-	PageMaxAttempts   int
-	PageLease         time.Duration
-	PagerTimeout      time.Duration
-	MaxWebhookBytes   int64
-	MaxAlerts         int
-	MaxLabels         int
-	MaxLabelLength    int
-	MaxInboxAttempts  int
-	MaxListLimit      int
-	MinTokenLength    int
-	PostMortemReview  time.Duration
-	PostMortemActions time.Duration
-	PagerDutyURL      string
-	OpsgenieURL       string
-	Policy            map[string][]Tier
-	Severities        map[string]string
-	WebhookTokens     string
-	PagerTargets      string
-	ShutdownDeadline  time.Duration
+	DedupWindow         time.Duration
+	WorkerInterval      time.Duration
+	WorkerBatch         int
+	PageRetryDelay      time.Duration
+	PageMaxAttempts     int
+	PageLease           time.Duration
+	PagerTimeout        time.Duration
+	MaxWebhookBytes     int64
+	MaxAlerts           int
+	MaxLabels           int
+	MaxLabelLength      int
+	MaxInboxAttempts    int
+	MaxListLimit        int
+	MinTokenLength      int
+	PostMortemReview    time.Duration
+	PostMortemActions   time.Duration
+	PagerDutyURL        string
+	OpsgenieURL         string
+	Policy              map[string][]Tier
+	Severities          map[string]string
+	WebhookTokens       string
+	PagerTargets        string
+	ShutdownDeadline    time.Duration
+	WebhookReplayWindow time.Duration
 }
 
 func orDefault[T comparable](dst *T, def T) {
@@ -171,6 +174,7 @@ func (c Config) WithDefaults() Config {
 	orDefault(&c.MaxInboxAttempts, defaultMaxInboxAttempts)
 	orDefault(&c.MaxListLimit, defaultMaxListLimit)
 	orDefault(&c.MinTokenLength, defaultMinTokenLength)
+	orDefault(&c.WebhookReplayWindow, defaultWebhookReplayWindow)
 	orDefault(&c.PostMortemReview, defaultPostMortemReview)
 	orDefault(&c.PostMortemActions, defaultPostMortemActions)
 	orDefault(&c.PagerDutyURL, defaultPagerDutyEventsURL)
@@ -215,6 +219,48 @@ func (c Config) Validate() error {
 type WebhookToken struct {
 	TenantID string
 	Digest   [sha256.Size]byte
+	Secret   []byte
+}
+
+type WebhookAuthInput struct {
+	Credential string
+	Signature  string
+	Timestamp  string
+	Body       []byte
+}
+
+type OutboxEvent struct {
+	ID            string
+	TenantID      string
+	AggregateType string
+	AggregateID   string
+	EventType     string
+	Payload       map[string]string
+	OccurredAt    time.Time
+}
+
+func VerifyWebhookTimestamp(raw string, now time.Time, window time.Duration) bool {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || window <= 0 {
+		return false
+	}
+	ts, ok := parseTimestamp(trimmed)
+	if !ok {
+		return false
+	}
+	skew := now.Sub(ts)
+	if skew < 0 {
+		skew = -skew
+	}
+	return skew <= window
+}
+
+func parseTimestamp(raw string) (time.Time, bool) {
+	if unixSec, err := strconv.ParseInt(raw, 10, 64); err == nil {
+		return time.Unix(unixSec, 0).UTC(), true
+	}
+	ts, err := time.Parse(time.RFC3339, raw)
+	return ts, err == nil
 }
 
 type Target struct {
@@ -241,7 +287,7 @@ func ParseWebhookTokens(raw string, minLength int) []WebhookToken {
 		if len(parts) != tokenFields || parts[0] == "" || len(parts[1]) < minLength {
 			continue
 		}
-		out = append(out, WebhookToken{TenantID: parts[0], Digest: sha256.Sum256([]byte(parts[1]))})
+		out = append(out, WebhookToken{TenantID: parts[0], Digest: sha256.Sum256([]byte(parts[1])), Secret: []byte(parts[1])})
 	}
 	return unambiguous(out)
 }

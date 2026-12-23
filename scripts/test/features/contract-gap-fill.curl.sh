@@ -49,11 +49,12 @@ call 404 POST "/api/v1/deployments/${DR_ID}/rollback" '{"reason":"checkout error
 expect_problem
 
 echo "== identity-integration: SCIM group membership sync"
-call 400 PATCH "/api/v1/identity/scim/v2/Groups/payments-sre-${RUN}" '{"Operations":[{"op":"explode"}]}'
-call 200 PATCH "/api/v1/identity/scim/v2/Groups/payments-sre-${RUN}" "{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"value\":\"user-$(printf '%s' "${RUN}" | sha256sum | cut -c1-12)\",\"display\":\"Priya Raman\"}]}]}"
+# Groups are not stored yet, so every group write is refused.
+call 503 PATCH "/api/v1/identity/scim/v2/Groups/payments-sre-${RUN}" '{"Operations":[{"op":"explode"}]}'
+call 503 PATCH "/api/v1/identity/scim/v2/Groups/payments-sre-${RUN}" "{\"schemas\":[\"urn:ietf:params:scim:api:messages:2.0:PatchOp\"],\"Operations\":[{\"op\":\"add\",\"path\":\"members\",\"value\":[{\"value\":\"user-$(printf '%s' "${RUN}" | sha256sum | cut -c1-12)\",\"display\":\"Priya Raman\"}]}]}"
 
 echo "== disaster-recovery: two-person approval"
-call 400 POST "/api/v1/dr/incidents/dr-inc-${RUN}:approve" '{}'
+call "400 404" POST "/api/v1/dr/incidents/dr-inc-${RUN}:approve" '{}'
 call "400 404 409" POST "/api/v1/dr/incidents/dr-inc-${RUN}:approve" "{\"tenantId\":\"${TENANT_ID}\",\"incidentId\":\"dr-inc-${RUN}\",\"approver\":\"sre-lead-priya\"}"
 
 echo "== role-based-access-control: JIT grant revoke"

@@ -14,6 +14,7 @@ package deploymentorchestrator
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
@@ -32,6 +33,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	infraorch "internal-developer-platform/src/infra/orchestration"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 	kernelorch "internal-developer-platform/src/shared/kernel/orchestration"
 )
@@ -59,6 +61,11 @@ type ModuleDeps struct {
 	BuildEntitlement      BuildEntitlementBridge
 	ImageGate             ImageGateBridge
 	StrategyPlans         StrategyPlanBridge
+	DockerRuntime         DockerRuntimeBridge
+	AppSource             AppSourceBridge
+	RegistryLookup        RegistryLookupBridge
+	AppAudit              AppAuditBridge
+	AllowImageTags        bool
 }
 
 type DeploymentOrchestratorModule struct {
@@ -84,13 +91,16 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	stepDeps := buildStepDeps(stepDepsInput{repo: repo, sec: secBridge, pol: polBridge, id: idBridge, eco: ecoAdapter, rollout: rollout})
 	rt := buildOrchestrationRuntime(deps, stepDeps)
 	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
+		WithActivityPolicy(buildActivityPolicy(tcfg, deps.ResilienceCfg)).
 		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
-		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize)
+		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize).
+		WithImageTags(deps.AllowImageTags)
 	if inventory := resolveInventory(deps); inventory != nil {
 		svc.WithInventory(inventory)
 	}
 	wireBuild(svc, deps)
 	wireStrategyPlans(svc, deps)
+	wireAppCatalog(svc, repo, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, buildWorkerLifecycles(svc, deps)...), chainErr: rt.chainErr}
 }
@@ -131,6 +141,47 @@ type orchestrationRuntime struct {
 	chainErr  error
 }
 
+type failClosedProcessEngine struct {
+	err error
+}
+
+func (e *failClosedProcessEngine) Start(_ context.Context, _ kernelorch.StartProcessRequest) (kernelorch.InstanceRef, error) {
+	return kernelorch.InstanceRef{}, fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) ExecuteAndAwait(_ context.Context, _ kernelorch.StartProcessRequest, _ any) (kernelorch.InstanceRef, error) {
+	return kernelorch.InstanceRef{}, fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Signal(_ context.Context, _ kernelorch.SignalProcessRequest) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Query(_ context.Context, _ kernelorch.QueryProcessRequest) (kernelorch.InstanceStatus, error) {
+	return kernelorch.InstanceStatus{}, fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Cancel(_ context.Context, _ kernelorch.InstanceRef, _ string) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Pause(_ context.Context, _ kernelorch.InstanceRef, _ string) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func (e *failClosedProcessEngine) Resume(_ context.Context, _ kernelorch.InstanceRef) error {
+	return fmt.Errorf("m-04 step chain verification failed: %w", e.err)
+}
+
+func buildActivityPolicy(tcfg config.TemporalConfig, resCfg resilience.ResilienceConfig) contracts.WorkflowActivityPolicy {
+	return contracts.WorkflowActivityPolicy{
+		StepDeadline:    time.Duration(tcfg.StepDeadlineSecs) * time.Second,
+		ProcessDeadline: time.Duration(tcfg.ProcessDeadlineSecs) * time.Second,
+		MaxAttempts:     int32(tcfg.MaxAttempts),
+		InitialInterval: resCfg.BackoffBase,
+	}
+}
+
 func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps) orchestrationRuntime {
 	cfg := resolveTemporalConfig(deps.Config)
 	leaseTTL := time.Duration(cfg.LeaseTTLSeconds) * time.Second
@@ -138,11 +189,12 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 	stepsHandler := stepsv1.NewDeploymentStepsHandler(stepDeps)
 	stepBindings := stepsHandler.StepBindings(stepChain)
 	chainErr := stepChain.VerifyOrder()
-	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue, featOrch.ActivityPolicy{
-		StepDeadline:    time.Duration(cfg.StepDeadlineSecs) * time.Second,
-		ProcessDeadline: time.Duration(cfg.ProcessDeadlineSecs) * time.Second,
-		MaxAttempts:     int32(cfg.MaxAttempts),
-	})}
+	ap := buildActivityPolicy(cfg, deps.ResilienceCfg)
+	procBindings := []kernelorch.ProcessBinding{featOrch.DeployWorkloadProcessBinding(cfg.CriticalTaskQueue, featOrch.ActivityPolicy(ap))}
+	if chainErr != nil {
+		_, workers := resolveEngineClient(nil, cfg)
+		return orchestrationRuntime{engine: &failClosedProcessEngine{err: chainErr}, workers: workers, chainErr: chainErr}
+	}
 	engine, workers := resolveEngineClient(deps.ProcessEngine, cfg)
 	for _, pb := range procBindings {
 		workers.RegisterProcess(pb)
@@ -150,7 +202,7 @@ func buildOrchestrationRuntime(deps ModuleDeps, stepDeps stepsv1.StepHandlerDeps
 	for _, sb := range stepBindings {
 		workers.RegisterStep(sb)
 	}
-	return orchestrationRuntime{engine: engine, workers: workers, steps: stepBindings, processes: procBindings, chainErr: chainErr}
+	return orchestrationRuntime{engine: engine, workers: workers, steps: stepBindings, processes: procBindings}
 }
 
 func resolveLeaseStore(db *sql.DB, leaseTTL time.Duration) infraorch.LeaseStore {
@@ -304,6 +356,179 @@ func (m *DeploymentOrchestratorModule) VerifyChainOrder() error                {
 
 func (m *DeploymentOrchestratorModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)
+}
+
+func (m *DeploymentOrchestratorModule) AppCatalogProvider() AppCatalogBridgeProvider {
+	return &appCatalogBridge{svc: m.svc}
+}
+
+func (m *DeploymentOrchestratorModule) RegistryUsageProvider() RegistryUsageProvider {
+	return &registryUsageBridge{svc: m.svc}
+}
+
+func (m *DeploymentOrchestratorModule) SetDockerRuntimeBridge(b DockerRuntimeBridge) {
+	if b == nil {
+		return
+	}
+	m.svc.SetDockerRuntime(&dockerRuntimeAdapter{b: b})
+}
+
+func (m *DeploymentOrchestratorModule) SetRegistryLookupBridge(b RegistryLookupBridge) {
+	if b == nil {
+		return
+	}
+	m.svc.SetRegistryLookup(b)
+}
+
+func wireAppCatalog(svc *service.DeploymentOrchestratorService, repo ports.OrchestratorRepositoryPort, deps ModuleDeps) {
+	appRepo, _ := repo.(ports.AppCatalogRepositoryPort)
+	var cfg config.DeploymentOrchestratorConfig
+	if deps.Config != nil {
+		cfg = deps.Config.DeploymentOrchestrator
+	}
+	var dr ports.DockerRuntimePort
+	if deps.DockerRuntime != nil {
+		dr = &dockerRuntimeAdapter{b: deps.DockerRuntime}
+	}
+	var src ports.AppSourceControlPort
+	if deps.AppSource != nil {
+		src = &appSourceAdapter{b: deps.AppSource}
+	}
+	svc.ConfigureAppCatalog(service.AppServiceDeps{
+		AppRepo: appRepo, DockerRuntime: dr, AppSource: src,
+		RegLookup: deps.RegistryLookup, AppAudit: deps.AppAudit, Config: cfg,
+	})
+}
+
+type dockerRuntimeAdapter struct{ b DockerRuntimeBridge }
+
+func (d *dockerRuntimeAdapter) ListAllDockerWorkloads(ctx context.Context, tenantID string) ([]ports.DockerContainerWorkload, error) {
+	in, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ports.DockerContainerWorkload, 0, len(in))
+	for _, c := range in {
+		out = append(out, ports.DockerContainerWorkload{
+			HostID: c.HostID, ContainerID: c.ContainerID, Name: c.Name,
+			Image: c.Image, State: c.State, AppID: c.AppID, ComposeProjID: c.ComposeProjID,
+		})
+	}
+	return out, nil
+}
+
+func (d *dockerRuntimeAdapter) HostExists(ctx context.Context, tenantID, hostID string) (bool, error) {
+	return d.b.HostExists(ctx, tenantID, hostID)
+}
+
+func (d *dockerRuntimeAdapter) DeployAppToDocker(ctx context.Context, tenantID string, dep contracts.ApplicationDeployment) error {
+	actorID := ""
+	if dep.RequestedBy != nil {
+		actorID = dep.RequestedBy.ID
+	}
+	return d.b.DeployAppContainer(ctx, DockerDeployContainerInput{
+		TenantID: tenantID, ActorID: actorID, HostID: dep.Target.HostID, Name: dep.AppID + "-" + dep.Environment,
+		ImageRepo: dep.Image.Repository, ImageTag: dep.Image.Tag, Digest: dep.Image.Digest, Command: dep.Runtime.Command,
+		Labels: map[string]string{"idp.app_id": dep.AppID, "idp.deployment_id": dep.ID},
+	})
+}
+
+func (d *dockerRuntimeAdapter) ExecuteComposeAction(ctx context.Context, tenantID string, proj contracts.ComposeProject, action string, services []string) error {
+	items, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return err
+	}
+	allowed := map[string]bool{}
+	for _, s := range services {
+		allowed[s] = true
+	}
+	matched := 0
+	for _, c := range items {
+		if c.ComposeProjID != proj.ID || (len(allowed) > 0 && !allowed[c.Name]) {
+			continue
+		}
+		matched++
+		if aErr := d.b.ExecuteContainerAction(ctx, DockerContainerActionInput{
+			TenantID: tenantID, HostID: proj.HostID, ContainerID: c.ContainerID, Action: action,
+		}); aErr != nil {
+			return aErr
+		}
+	}
+	if matched == 0 && action != "down" {
+		return sharedErrors.NewRuleViolationError("COMPOSE_NO_CONTAINERS", "the compose project has no containers for this action")
+	}
+	return nil
+}
+
+func (d *dockerRuntimeAdapter) ListComposeContainers(ctx context.Context, tenantID, projectID string) ([]contracts.ComposeService, error) {
+	items, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	var out []contracts.ComposeService
+	for _, c := range items {
+		if c.ComposeProjID != projectID {
+			continue
+		}
+		out = append(out, contracts.ComposeService{Name: c.Name, Status: c.State, ContainerIDs: []string{c.ContainerID}})
+	}
+	return out, nil
+}
+
+func (d *dockerRuntimeAdapter) StreamComposeLogs(ctx context.Context, tenantID, hostID, serviceName string, tail int) ([]contracts.LogLine, error) {
+	raw, err := d.b.StreamContainerLogs(ctx, tenantID, hostID, serviceName, tail)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]contracts.LogLine, 0, len(raw))
+	for _, l := range raw {
+		out = append(out, contracts.LogLine{Sequence: l.Sequence, Timestamp: l.Timestamp, Stream: l.Stream, Source: l.Source, Message: l.Message})
+	}
+	return out, nil
+}
+
+type appSourceAdapter struct{ b AppSourceBridge }
+
+func (a *appSourceAdapter) FetchFileFromRepo(ctx context.Context, tenantID, repoID, ref, path string) (ports.AppSourceFileResult, error) {
+	c, sha, err := a.b.FetchFileFromRepo(ctx, tenantID, repoID, ref, path)
+	return ports.AppSourceFileResult{Content: c, CommitSHA: sha}, err
+}
+
+type appCatalogBridge struct {
+	svc *service.DeploymentOrchestratorService
+}
+
+func (b *appCatalogBridge) GetApplicationSummary(ctx context.Context, tenantID, appID string) (AppCatalogSummary, bool, error) {
+	app, err := b.svc.GetApplication(ctx, tenantID, appID)
+	if err != nil {
+		return AppCatalogSummary{}, false, nil
+	}
+	return AppCatalogSummary{ID: app.ID, Name: app.Name, DisplayName: app.DisplayName, Status: app.Status}, true, nil
+}
+
+func (b *appCatalogBridge) GetEnvironmentTarget(ctx context.Context, tenantID, appID, envName string) (string, string, string, bool, error) {
+	envs, err := b.svc.ListAppEnvironments(ctx, tenantID, appID, 200, "")
+	if err != nil {
+		return "", "", "", false, err
+	}
+	for _, e := range envs {
+		if e.Name != envName {
+			continue
+		}
+		if e.Target.Type == "DOCKER" {
+			return "DOCKER", e.Target.HostID, "", true, nil
+		}
+		return "KUBERNETES", e.Target.ClusterID, e.Target.Namespace, true, nil
+	}
+	return "", "", "", false, nil
+}
+
+type registryUsageBridge struct {
+	svc *service.DeploymentOrchestratorService
+}
+
+func (r *registryUsageBridge) IsRegistryReferenced(ctx context.Context, tenantID, registryID string) (bool, error) {
+	return r.svc.IsRegistryReferenced(ctx, tenantID, registryID)
 }
 
 func mapReportsToStages(reports []EcosystemStageReport) []contracts.StageResult {

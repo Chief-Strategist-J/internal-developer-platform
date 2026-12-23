@@ -15,7 +15,9 @@ import (
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/policy-as-code/internal/api/rest/v1"
+	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/policy-as-code/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
@@ -23,6 +25,7 @@ import (
 
 type ModuleDeps struct {
 	DB                    *sql.DB
+	TerraformPlans        TerraformPlanLookupBridge
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
@@ -52,6 +55,9 @@ type PolicyAsCodeModule struct {
 func BuildModule(deps ModuleDeps) *PolicyAsCodeModule {
 	repo := adapters.NewPostgresPolicyRepositoryAdapter(deps.DB)
 	svc := service.NewPolicyAsCodeService(repo)
+	if deps.TerraformPlans != nil {
+		svc.SetTerraformPlanPort(&tfpPlanBridgeAdapter{b: deps.TerraformPlans})
+	}
 	handler := restv1.NewPolicyAsCodeHandler(svc)
 	router := restv1.NewPolicyAsCodeRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &PolicyAsCodeModule{
@@ -61,6 +67,57 @@ func BuildModule(deps ModuleDeps) *PolicyAsCodeModule {
 		router:  router,
 	}
 }
+
+func (m *PolicyAsCodeModule) SetTerraformPlanBridge(b TerraformPlanLookupBridge) {
+	if b == nil {
+		return
+	}
+	m.svc.SetTerraformPlanPort(&tfpPlanBridgeAdapter{b: b})
+}
+
+func (m *PolicyAsCodeModule) TFPCheckBridge() TFPPolicyCheckBridgeProvider {
+	return &tfpCheckProvider{svc: m.svc}
+}
+
+type tfpPlanBridgeAdapter struct{ b TerraformPlanLookupBridge }
+
+func (t *tfpPlanBridgeAdapter) GetTerraformPlan(ctx context.Context, tenantID, planID string) (contracts.TerraformPlanInput, error) {
+	in, err := t.b.GetTerraformPlan(ctx, tenantID, planID)
+	if err != nil {
+		return contracts.TerraformPlanInput{}, err
+	}
+	out := contracts.TerraformPlanInput{
+		PlanID: in.PlanID, WorkspaceID: in.WorkspaceID, TenantID: in.TenantID,
+		Environment: in.Environment, Expired: in.Expired, Superseded: in.Superseded,
+		Resources: make([]contracts.TerraformPlanResourceInput, 0, len(in.Resources)),
+	}
+	for _, r := range in.Resources {
+		out.Resources = append(out.Resources, contracts.TerraformPlanResourceInput{
+			Address: r.Address, ResourceType: r.ResourceType, Action: r.Action, Attributes: r.Attributes,
+		})
+	}
+	return out, nil
+}
+
+type tfpCheckProvider struct{ svc *service.PolicyAsCodeService }
+
+func (p *tfpCheckProvider) CheckPlanPolicies(ctx context.Context, tenantID, planID string) (TFPEvaluationResult, error) {
+	res, err := p.svc.CheckTerraformPlanPolicies(ctx, tenantID, planID)
+	if err != nil {
+		return TFPEvaluationResult{}, err
+	}
+	out := TFPEvaluationResult{Status: res.Status, Results: make([]TFPEvaluationOutcomeItem, 0, len(res.Results))}
+	for _, r := range res.Results {
+		out.Results = append(out.Results, TFPEvaluationOutcomeItem{
+			PolicyID: r.PolicyID, PolicyName: r.PolicyName, Severity: r.Severity,
+			LifecycleState: r.LifecycleState, Outcome: r.Outcome, Blocking: r.Blocking,
+			ResourceAddress: r.ResourceAddress, Message: r.Message,
+		})
+	}
+	return out, nil
+}
+
+type portCheckAlias = ports.TerraformPlanPort
 
 func (m *PolicyAsCodeModule) Name() string                         { return "policy-as-code" }
 func (m *PolicyAsCodeModule) Routes() []kernel.Route               { return nil }

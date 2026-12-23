@@ -2,10 +2,11 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SHARED IDEMPOTENCY VALUE TYPES
 
 1. Purpose:
-   - Pure domain-neutral data transfer types shared between storage repositories (src/infra/db)
-     and HTTP idempotency middleware (src/infra/middleware) without circular imports.
+  - Pure domain-neutral data transfer types shared between storage repositories (src/infra/db)
+    and HTTP idempotency middleware (src/infra/middleware) without circular imports.
+
 2. Invariants:
-   - Strictly typed structs only; zero IO, zero untyped any containers.
+  - Strictly typed structs only; zero IO, zero untyped any containers.
 */
 package types
 

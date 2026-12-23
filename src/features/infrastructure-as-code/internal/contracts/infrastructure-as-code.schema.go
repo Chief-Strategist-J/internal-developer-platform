@@ -12,6 +12,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE ANTI-CORRUPTION SCHEM
 package contracts
 
 import (
+	"encoding/json"
 	"regexp"
 	"strings"
 
@@ -136,4 +137,9 @@ func FromAPISettings(body SettingsBody) (float64, float64, error) {
 			fieldErr("/budgetUsd", "required, >= 0"), fieldErr("/changeThresholdUsd", "required, >= 0"))
 	}
 	return *body.BudgetUSD, *body.ChangeThreshold, nil
+}
+
+func MarshalJSONBytes(v any) []byte {
+	raw, _ := json.Marshal(v)
+	return raw
 }

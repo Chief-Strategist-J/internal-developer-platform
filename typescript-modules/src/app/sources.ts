@@ -22,5 +22,8 @@ export const FEATURE_SOURCES: Readonly<Record<string, readonly DataSource[]>> = 
   "platform-regime": [s("Active regime", "/api/v1/regimes/active")],
   "platform-audit-trail": [s("Audit events", "/api/v1/audit/events")],
   "slo-management": [s("SLOs", "/api/v1/slo-management/slos"), s("Scorecards", "/api/v1/slo-management/scorecards")],
+  "centralized-observability": [s("Logs", "/api/v1/observability/logs")],
+  "incident-management": [s("Incidents", "/api/v1/incidents")],
+  "service-templates": [s("Templates", "/api/v1/service-templates"), s("Lineage", "/api/v1/service-templates/lineage")],
   "health-checks": [s("Liveness", "/healthz"), s("Readiness", "/readyz")]
 };

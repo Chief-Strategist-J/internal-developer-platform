@@ -2,6 +2,8 @@ openapi: 3.1.0
 info:
   title: 'internal-developer-platform :: health-checks API'
   version: 1.0.0
+security:
+  - BearerAuth: []
 paths:
   /healthz:
     get:
@@ -20,6 +22,11 @@ paths:
           description: Ready
       description: Readiness probe
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     PageMeta:
       type: object

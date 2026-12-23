@@ -179,6 +179,21 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 	return paged, WithPageMeta(r, &types.PageMeta{NextCursor: nextCursor, HasMore: hasMore}), nil
 }
 
+func FinalizeCursorPage[T any](r *http.Request, pageReq PageRequest, items []T, idFn func(T) string) ([]T, *http.Request) {
+	hasMore := len(items) > pageReq.Limit
+	if hasMore {
+		items = items[:pageReq.Limit]
+	}
+	nextCursor := ""
+	if hasMore && len(items) > 0 {
+		nextCursor = EncodeCursor(pageReq.Tenant, pageReq.FilterHash, pageReq.SortKey, idFn(items[len(items)-1]))
+	}
+	if items == nil {
+		items = []T{}
+	}
+	return items, WithPageMeta(r, &types.PageMeta{NextCursor: nextCursor, HasMore: hasMore})
+}
+
 func computeCursorMAC(payload []byte) []byte {
 	mac := hmac.New(sha256.New, cursorSigningKey())
 	mac.Write(payload)

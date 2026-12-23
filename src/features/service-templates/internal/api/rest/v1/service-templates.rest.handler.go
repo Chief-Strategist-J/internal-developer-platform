@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES REST HANDLER (V.3 role 02,
 
  1. Role:
     - Handles HTTP requests for template publishing, lifecycle transitions, instantiation,
-      workload status observation, lineage queries, and 3-way fleet upgrades.
+    workload status observation, lineage queries, and 3-way fleet upgrades.
     - Enforces verified SubjectContext (P1-2, zero untrusted group headers), expected client version
-      via If-Match or body version (DM-34/DM-37), and structured logging (OB-60/61).
+    via If-Match or body version (DM-34/DM-37), and structured logging (OB-60/61).
  2. Invariants:
     - Zero inline comments below package; <= 30 lines and <= 5 params per function.
 */
@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -56,6 +57,7 @@ func (h *ServiceTemplatesHandler) PublishTemplate(w http.ResponseWriter, r *http
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
+		w.Header().Set(constants.HeaderLocation, contracts.RouteServiceTemplatesPrefix+created.ID)
 		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusCreated, contracts.TemplateVersionToDTO(*created), created.Version)
 		return nil
 	})
@@ -141,6 +143,7 @@ func (h *ServiceTemplatesHandler) InstantiateTemplate(w http.ResponseWriter, r *
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
+		w.Header().Set(constants.HeaderLocation, contracts.RouteServiceTemplatesInstPrefix+req.ID)
 		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusCreated, contracts.ScaffoldRequestToDTO(*req), req.Version)
 		return nil
 	})
@@ -296,19 +299,16 @@ func (h *ServiceTemplatesHandler) ResolveUpgradePR(w http.ResponseWriter, r *htt
 }
 
 func resolveExpectedVersion(r *http.Request, bodyVersion int64) (int64, error) {
-	ifMatch := strings.TrimSpace(r.Header.Get("If-Match"))
+	ifMatch := strings.TrimSpace(r.Header.Get(constants.HeaderIfMatch))
 	if ifMatch == "" {
-		if bodyVersion <= 0 {
-			return 0, contracts.NewDomainError(contracts.DomainErrValidation, "ST-VER-REQ", "expected version via If-Match header or version field is required")
-		}
-		return bodyVersion, nil
+		return 0, sharedErrors.NewPreconditionRequiredError("If-Match header is required")
 	}
 	parsed, err := strconv.ParseInt(strings.Trim(ifMatch, `"`), 10, 64)
 	if err != nil || parsed <= 0 {
-		return 0, contracts.NewDomainError(contracts.DomainErrValidation, "ST-VER-HDR", "If-Match header must be a positive quoted integer version")
+		return 0, sharedErrors.NewPreconditionFailedError("If-Match header must be a positive quoted integer version")
 	}
 	if bodyVersion > 0 && bodyVersion != parsed {
-		return 0, contracts.NewDomainError(contracts.DomainErrValidation, "ST-VER-MISMATCH", "If-Match header conflicts with body version")
+		return 0, sharedErrors.NewPreconditionFailedError("If-Match header conflicts with body version")
 	}
 	return parsed, nil
 }

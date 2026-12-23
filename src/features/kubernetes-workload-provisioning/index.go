@@ -93,3 +93,61 @@ type DockerSecretsBridge interface {
 type DockerVolumeApprovalBridge interface {
 	IsVolumeDeletionApproved(ctx context.Context, tenantID, approvalID, hostID, volumeName string) (bool, error)
 }
+
+type DockerContainerSummary struct {
+	HostID        string
+	ContainerID   string
+	Name          string
+	Image         string
+	State         string
+	AppID         string
+	ComposeProjID string
+}
+
+type DockerDeployRequest struct {
+	TenantID  string
+	ActorID   string
+	HostID    string
+	Name      string
+	ImageRepo string
+	ImageTag  string
+	Digest    string
+	Command   []string
+	Labels    map[string]string
+}
+
+type DockerLogLineSummary struct {
+	Sequence  int64
+	Timestamp time.Time
+	Stream    string
+	Source    string
+	Message   string
+}
+
+type DockerMetricPoint struct {
+	Timestamp time.Time
+	Value     float64
+}
+
+type DockerHostMetricSeries struct {
+	Name   string
+	Unit   string
+	Points []DockerMetricPoint
+}
+
+type DockerContainerActionRequest struct {
+	TenantID    string
+	ActorID     string
+	HostID      string
+	ContainerID string
+	Action      string
+}
+
+type DockerBridgeProvider interface {
+	HostExists(ctx context.Context, tenantID, hostID string) (bool, error)
+	ListAllContainers(ctx context.Context, tenantID string) ([]DockerContainerSummary, error)
+	DeployContainer(ctx context.Context, req DockerDeployRequest) error
+	ExecuteContainerAction(ctx context.Context, req DockerContainerActionRequest) error
+	StreamContainerLogs(ctx context.Context, tenantID, hostID, containerID string, tail int) ([]DockerLogLineSummary, error)
+	GetHostStats(ctx context.Context, tenantID, hostID string) ([]DockerHostMetricSeries, error)
+}

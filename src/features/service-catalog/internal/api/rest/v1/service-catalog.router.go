@@ -51,4 +51,60 @@ func (r *ServiceCatalogRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		servicesHandler(w, req)
 	})
+	r.registerDomainRoutes(mux)
+}
+
+func (r *ServiceCatalogRouter) guardDomain(action authz.Action, next http.HandlerFunc) http.HandlerFunc {
+	if r.rbacMiddle == nil {
+		return next
+	}
+	return r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, next)
+}
+
+func (r *ServiceCatalogRouter) wrapDomainUnsafe(tpl string, next http.HandlerFunc) http.HandlerFunc {
+	if r.idempMiddle == nil {
+		return next
+	}
+	return r.idempMiddle.WrapRequired(tpl, next)
+}
+
+func (r *ServiceCatalogRouter) registerDomainRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointAppDomains, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			r.guardDomain(authz.ActionRead, r.handler.ListAppDomains)(w, req)
+		case http.MethodPost:
+			r.guardDomain(authz.ActionWrite, r.wrapDomainUnsafe(constants.EndpointAppDomains, r.handler.CreateAppDomain))(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	mux.HandleFunc(constants.EndpointAppDomainByID, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodPatch:
+			r.guardDomain(authz.ActionWrite, r.wrapDomainUnsafe(constants.EndpointAppDomainByID, r.handler.UpdateAppDomain))(w, req)
+		case http.MethodDelete:
+			r.guardDomain(authz.ActionWrite, r.wrapDomainUnsafe(constants.EndpointAppDomainByID, r.handler.DeleteAppDomain))(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPatch, http.MethodDelete)
+		}
+	})
+	r.registerSSLRoutes(mux)
+}
+
+func (r *ServiceCatalogRouter) registerSSLRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointAppDomainVerify, r.singleDomainMethod(http.MethodPost, r.guardDomain(authz.ActionWrite, r.wrapDomainUnsafe(constants.EndpointAppDomainVerify, r.handler.VerifyAppDomain))))
+	mux.HandleFunc(constants.EndpointAppDomainSSLIssue, r.singleDomainMethod(http.MethodPost, r.guardDomain(authz.ActionWrite, r.wrapDomainUnsafe(constants.EndpointAppDomainSSLIssue, r.handler.IssueDomainCertificate))))
+	mux.HandleFunc(constants.EndpointAppDomainSSL, r.singleDomainMethod(http.MethodGet, r.guardDomain(authz.ActionRead, r.handler.GetDomainCertificate)))
+	mux.HandleFunc(constants.EndpointAppDomainSSLRenew, r.singleDomainMethod(http.MethodPost, r.guardDomain(authz.ActionWrite, r.wrapDomainUnsafe(constants.EndpointAppDomainSSLRenew, r.handler.RenewDomainCertificate))))
+}
+
+func (r *ServiceCatalogRouter) singleDomainMethod(method string, next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != method {
+			middleware.WriteMethodNotAllowed(w, req, method)
+			return
+		}
+		next(w, req)
+	}
 }

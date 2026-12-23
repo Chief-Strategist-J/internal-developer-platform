@@ -24,9 +24,9 @@ docker compose -f deploy/docker/compose/docker-compose.polyglot.yml run --rm mig
 echo "Rolling out polyglot containers..."
 docker compose -f deploy/docker/compose/docker-compose.polyglot.yml up -d --wait --wait-timeout 180
 
-echo "Performing smoke verification against proxy..."
+echo "Performing live health verification against proxy..."
 if ! curl -sf http://127.0.0.1:8080/healthz >/dev/null; then
-  echo "Smoke check failed! Triggering automatic rollback..." >&2
+  echo "Proxy health check failed! Triggering automatic rollback..." >&2
   bash deploy/release/rollback.sh
   exit 1
 fi

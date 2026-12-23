@@ -29,7 +29,7 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: cloud-dr
     adapters: [cloud, gcp]
 

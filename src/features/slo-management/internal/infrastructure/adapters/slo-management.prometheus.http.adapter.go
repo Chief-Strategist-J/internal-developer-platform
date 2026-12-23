@@ -3,10 +3,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PROMETHEUS PROMQL HTTP ADAPTER (I-42, I-145,
 
  1. Role:
     - Queries Prometheus /api/v1/query for rolling window total requests, consumed errors,
-      and multi-window burn rates (1h/5m, 6h/30m, slow long/short).
+    and multi-window burn rates (1h/5m, 6h/30m, slow long/short).
  2. Invariants:
     - Uses resilience.NewHTTPClient (BlockRedirects: true), resilience.ResilienceExecutor,
-      4 MiB io.LimitReader, instrument.ClientSpanResult, and instrument.InjectHTTPHeaders.
+    4 MiB io.LimitReader, instrument.ClientSpanResult, and instrument.InjectHTTPHeaders.
     - Fails closed on HTTP errors, status="error", NaN, Inf, or empty vector (never returns 0% error rate).
     - Zero comments below package declaration; <= 30 non-blank lines and <= 5 params per function.
 */
@@ -41,6 +41,7 @@ type PromQLConfig struct {
 	BaseURL        string
 	BearerToken    string
 	RequestTimeout time.Duration
+	AllowedHosts   []string
 	Resilience     resilience.ResilienceConfig
 }
 
@@ -56,7 +57,7 @@ var _ ports.PrometheusQueryPort = (*HTTPPrometheusQueryAdapter)(nil)
 func NewHTTPPrometheusQueryAdapter(cfg PromQLConfig) (*HTTPPrometheusQueryAdapter, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || !isAllowedAdapterHost(parsed.Hostname(), cfg.AllowedHosts) {
 		return nil, instrument.NewError("ConfigError", "valid prometheus BaseURL is required")
 	}
 	if cfg.RequestTimeout <= 0 {
@@ -65,12 +66,31 @@ func NewHTTPPrometheusQueryAdapter(cfg PromQLConfig) (*HTTPPrometheusQueryAdapte
 	if err := validateAdapterResilience(cfg.Resilience); err != nil {
 		return nil, err
 	}
+	resCfg := cfg.Resilience
+	if resCfg.IntegrationID == "" {
+		resCfg.IntegrationID = "slo-management-promql"
+	}
+	if resCfg.KillSwitchKey == "" {
+		resCfg.KillSwitchKey = "slo-management-promql"
+	}
 	return &HTTPPrometheusQueryAdapter{
 		baseURL:  trimmed,
 		token:    cfg.BearerToken,
 		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
-		executor: resilience.NewResilienceExecutor(cfg.Resilience),
+		executor: resilience.NewResilienceExecutor(resCfg),
 	}, nil
+}
+
+func isAllowedAdapterHost(host string, allowed []string) bool {
+	if len(allowed) == 0 {
+		return true
+	}
+	for _, a := range allowed {
+		if strings.EqualFold(strings.TrimSpace(a), host) {
+			return true
+		}
+	}
+	return false
 }
 
 func validateAdapterResilience(cfg resilience.ResilienceConfig) error {

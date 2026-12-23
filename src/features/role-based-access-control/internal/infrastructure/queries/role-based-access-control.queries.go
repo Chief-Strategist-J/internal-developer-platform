@@ -55,8 +55,19 @@ const (
 		       duration_seconds, approved_by, status, expires_at, idempotency_key,
 		       version, created_at, updated_at
 		FROM role_based_access_control.access_grants
-		WHERE tenant_id = $1 AND subject_id = $2 AND status = 'ACTIVE' AND expires_at > $3
+		WHERE tenant_id = $1 AND ($2 = '' OR subject_id = $2) AND status = 'ACTIVE' AND expires_at > $3
 		ORDER BY created_at DESC;
+	`
+
+	FlowListActiveAccessGrantsPage = `
+		SELECT id, tenant_id, subject_id, target_namespace, role, reason,
+		       duration_seconds, approved_by, status, expires_at, idempotency_key,
+		       version, created_at, updated_at
+		FROM role_based_access_control.access_grants
+		WHERE tenant_id = $1 AND ($2 = '' OR subject_id = $2) AND status = 'ACTIVE' AND expires_at > $3
+		  AND ($4 = '' OR id > $4)
+		ORDER BY id ASC
+		LIMIT $5;
 	`
 
 	FlowInsertUserBinding = `

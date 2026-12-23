@@ -10,6 +10,8 @@ package service
 
 import (
 	"context"
+	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -25,10 +27,11 @@ import (
 )
 
 const (
-	SpanPrefixGitOps = "gitops.reconciliation"
-	MaxPageSize      = 100
-	DefaultPageSize  = 50
-	MaxCASRetries    = 3
+	SpanPrefixGitOps        = "gitops.reconciliation"
+	MaxPageSize             = 100
+	DefaultPageSize         = 50
+	MaxCASRetries           = 3
+	defaultWebhookRetention = 14 * 24 * time.Hour
 )
 
 type GitOpsReconciliationService struct {
@@ -36,13 +39,19 @@ type GitOpsReconciliationService struct {
 	argoCD        ports.ArgoCDClientPort
 	secretPort    ports.SecretMechanismPort
 	outboxPort    ports.OutboxPort
+	webhookInbox  ports.WebhookInboxPort
 	taskLeasePort ports.TaskLeaseGuardPort
 }
 
 func NewGitOpsReconciliationService(store ports.GitOpsStorePort, argoCD ports.ArgoCDClientPort) *GitOpsReconciliationService {
+	var inbox ports.WebhookInboxPort
+	if w, ok := store.(ports.WebhookInboxPort); ok {
+		inbox = w
+	}
 	return &GitOpsReconciliationService{
-		store:  store,
-		argoCD: argoCD,
+		store:        store,
+		argoCD:       argoCD,
+		webhookInbox: inbox,
 	}
 }
 
@@ -52,6 +61,10 @@ func (s *GitOpsReconciliationService) SetSecretAdapter(port ports.SecretMechanis
 
 func (s *GitOpsReconciliationService) SetOutboxPort(port ports.OutboxPort) {
 	s.outboxPort = port
+}
+
+func (s *GitOpsReconciliationService) SetWebhookInboxPort(port ports.WebhookInboxPort) {
+	s.webhookInbox = port
 }
 
 func (s *GitOpsReconciliationService) SetTaskLeasePort(port ports.TaskLeaseGuardPort) {
@@ -88,8 +101,27 @@ func (s *GitOpsReconciliationService) prepareSyncExecution(ctx context.Context, 
 	return s.resolveLastGoodRevision(ctx, cmd), manifests, nil, nil
 }
 
+func (s *GitOpsReconciliationService) executeReconciliationPlan(ctx context.Context, manifests []rules.ResourceManifest) workflows.WorkflowExecution {
+	ctx, span := observability.GetTracer().StartSpan(ctx, "gitops.workflow.execute_plan",
+		attribute.Int("manifest.count", len(manifests)),
+	)
+	defer span.End()
+	var execution workflows.WorkflowExecution
+	_ = observability.WithSpan(ctx, "gitops.workflow.fetch_manifests", func(stepCtx context.Context) error {
+		sorted := workflows.PlanReconciliationDAG(manifests)
+		batches := workflows.PlanWaveBatches(sorted)
+		_ = observability.WithSpan(stepCtx, "gitops.workflow.apply_sync_waves", func(context.Context) error {
+			return nil
+		}, attribute.Int("wave.batch_count", len(batches)))
+		execution = workflows.ExecuteReconciliationPlan(manifests)
+		return nil
+	}, attribute.Int("manifest.count", len(manifests)))
+	_ = observability.WithSpan(ctx, "gitops.workflow.verify_health", func(context.Context) error { return nil })
+	return execution
+}
+
 func (s *GitOpsReconciliationService) runSyncLifecycle(ctx context.Context, cmd contracts.SyncCommand, lastGoodRev string, manifests []rules.ResourceManifest) (*contracts.SyncResult, error) {
-	execution := workflows.ExecuteReconciliationPlan(ctx, manifests)
+	execution := s.executeReconciliationPlan(ctx, manifests)
 	record := buildInitialRecord(cmd, lastGoodRev)
 	if err := s.store.Save(ctx, record); err != nil {
 		return nil, err
@@ -111,27 +143,78 @@ func (s *GitOpsReconciliationService) runSyncLifecycle(ctx context.Context, cmd 
 
 func (s *GitOpsReconciliationService) IngestWebhook(
 	ctx context.Context,
-	payload contracts.GitOpsWebhookPayload,
-	signature string,
-	webhookSecret string,
-	payloadBytes []byte,
+	in contracts.WebhookIngressInput,
 ) (*contracts.GitOpsWebhookResult, error) {
 	return observability.RunTraced(ctx, SpanPrefixGitOps+".webhook", func(ctx context.Context) (*contracts.GitOpsWebhookResult, error) {
-		if err := contracts.ValidateWebhookPayload(payload); err != nil {
+		if s.webhookInbox == nil {
+			return nil, errors.NewDownstreamUnavailableError("webhook inbox store is not configured")
+		}
+		if err := contracts.ValidateWebhookPayload(in.Payload); err != nil {
 			return nil, err
 		}
-		if !rules.VerifyWebhookHMAC(payloadBytes, signature, webhookSecret) {
-			return nil, errors.NewUnauthorizedError("invalid webhook HMAC signature")
-		}
-		refreshedApps, err := s.argoCD.RefreshAppsForRepo(ctx, payload.RepositoryURL, payload.Branch)
-		if err != nil {
+		if err := s.persistWebhookInbox(ctx, in); err != nil {
 			return nil, err
 		}
 		return &contracts.GitOpsWebhookResult{
-			Accepted: true, RefreshedApps: refreshedApps, TriggeredSyncs: make([]string, 0),
-			Message: fmt.Sprintf("webhook accepted: refreshed %d applications for branch %s", len(refreshedApps), payload.Branch),
+			Accepted: true, RefreshedApps: make([]string, 0), TriggeredSyncs: make([]string, 0),
+			Message: fmt.Sprintf("webhook queued for async processing on branch %s", in.Payload.Branch),
 		}, nil
-	}, attribute.String("repository.url", payload.RepositoryURL), attribute.String("branch", payload.Branch), attribute.String("commit.sha", payload.CommitSHA))
+	}, attribute.String("repository.url", in.Payload.RepositoryURL), attribute.String("branch", in.Payload.Branch), attribute.String("commit.sha", in.Payload.CommitSHA))
+}
+
+func (s *GitOpsReconciliationService) persistWebhookInbox(ctx context.Context, in contracts.WebhookIngressInput) error {
+	now := time.Now().UTC()
+	retention := in.Retention
+	if retention <= 0 {
+		retention = defaultWebhookRetention
+	}
+	rec := contracts.WebhookInboxRecord{
+		TenantID: in.TenantID, ID: in.DeliveryKey, DeliveryKey: in.DeliveryKey,
+		RepositoryURL: in.Payload.RepositoryURL, Branch: in.Payload.Branch, CommitSHA: in.Payload.CommitSHA,
+		Body: in.Body, ReceivedAt: now, ExpiresAt: now.Add(retention),
+	}
+	ev := contracts.OutboxEvent{
+		ID: fmt.Sprintf("evt-wh-%d", now.UnixNano()), TenantID: in.TenantID, AggregateID: in.DeliveryKey,
+		EventType: contracts.OutboxEventWebhookReceived, AppName: in.Payload.Branch,
+		Revision: in.Payload.CommitSHA, OccurredAt: now,
+	}
+	return s.webhookInbox.SaveWebhookInboxWithOutbox(ctx, rec, ev)
+}
+
+func (s *GitOpsReconciliationService) ProcessPendingWebhooks(ctx context.Context, limit int) (int, error) {
+	return observability.RunTraced(ctx, SpanPrefixGitOps+".process_webhook_inbox", func(ctx context.Context) (int, error) {
+		if s.webhookInbox == nil {
+			return 0, errors.NewDownstreamUnavailableError("webhook inbox store is not configured")
+		}
+		items, err := s.webhookInbox.FetchPendingWebhooks(ctx, limit)
+		if err != nil {
+			return 0, err
+		}
+		processed := 0
+		var failures []error
+		for _, item := range items {
+			if pErr := s.processSingleWebhook(ctx, item); pErr != nil {
+				failures = append(failures, pErr)
+				continue
+			}
+			processed++
+		}
+		return processed, stderrors.Join(failures...)
+	}, attribute.Int("webhook_inbox.batch_limit", limit))
+}
+
+func (s *GitOpsReconciliationService) processSingleWebhook(ctx context.Context, item contracts.WebhookInboxRecord) error {
+	evCtx := observability.WithTenantID(ctx, item.TenantID)
+	var payload contracts.GitOpsWebhookPayload
+	if err := json.Unmarshal(item.Body, &payload); err != nil {
+		_ = s.webhookInbox.MarkWebhookFailed(evCtx, item.TenantID, item.ID)
+		return err
+	}
+	if _, err := s.argoCD.RefreshAppsForRepo(evCtx, payload.RepositoryURL, payload.Branch); err != nil {
+		_ = s.webhookInbox.MarkWebhookFailed(evCtx, item.TenantID, item.ID)
+		return err
+	}
+	return s.webhookInbox.MarkWebhookProcessed(evCtx, item.TenantID, item.ID)
 }
 
 func (s *GitOpsReconciliationService) InspectDrift(
@@ -391,6 +474,34 @@ func (s *GitOpsReconciliationService) dispatchArgoCDSync(ctx context.Context, cm
 	return hooksApplied, appHealth, syncErr
 }
 
+type atomicGitOpsOutboxStore interface {
+	UpdateWithOutbox(ctx context.Context, record contracts.ReconciliationRecord, event contracts.OutboxEvent) error
+}
+
+func buildGitOpsOutboxEvent(eventType contracts.OutboxEventType, record contracts.ReconciliationRecord) contracts.OutboxEvent {
+	return contracts.OutboxEvent{
+		ID: fmt.Sprintf("evt-%s-%d", record.ID, time.Now().UnixNano()), TenantID: record.TenantID,
+		AggregateID: record.ID, EventType: eventType, AppName: record.AppName,
+		Revision: record.CurrentRevision, OccurredAt: time.Now().UTC(),
+	}
+}
+
+func (s *GitOpsReconciliationService) updateWithOutbox(ctx context.Context, opName string, eventType contracts.OutboxEventType, record *contracts.ReconciliationRecord) error {
+	ev := buildGitOpsOutboxEvent(eventType, *record)
+	if atomic, ok := s.store.(atomicGitOpsOutboxStore); ok {
+		return s.retryTransaction(ctx, opName, func(txCtx context.Context) error {
+			return atomic.UpdateWithOutbox(txCtx, *record, ev)
+		})
+	}
+	if err := s.retryTransaction(ctx, opName, func(txCtx context.Context) error { return s.store.Update(txCtx, *record) }); err != nil {
+		return err
+	}
+	if s.outboxPort == nil {
+		return nil
+	}
+	return s.outboxPort.Enqueue(ctx, ev)
+}
+
 func (s *GitOpsReconciliationService) handleFailedSync(
 	ctx context.Context,
 	record *contracts.ReconciliationRecord,
@@ -402,11 +513,19 @@ func (s *GitOpsReconciliationService) handleFailedSync(
 	record.SyncPhase = failedPhase
 	record.HealthStatus = contracts.HealthStatusDegraded
 	record.LastFailedSHA = targetRevision
-	_ = s.retryTransaction(ctx, "update_failed", func(txCtx context.Context) error {
+	if err := s.retryTransaction(ctx, "update_failed", func(txCtx context.Context) error {
 		record.Version = record.Version + 1
-		return s.store.Update(txCtx, *record)
-	})
-	s.emitOutboxEvent(ctx, contracts.OutboxEventReconciliationFailed, *record)
+		ev := buildGitOpsOutboxEvent(contracts.OutboxEventReconciliationFailed, *record)
+		if atomic, ok := s.store.(atomicGitOpsOutboxStore); ok {
+			return atomic.UpdateWithOutbox(txCtx, *record, ev)
+		}
+		if err := s.store.Update(txCtx, *record); err != nil {
+			return err
+		}
+		return s.enqueueOutbox(txCtx, ev)
+	}); err != nil {
+		return err
+	}
 	return errors.NewConflictError("argocd sync failed: " + syncErr.Error())
 }
 
@@ -424,13 +543,10 @@ func (s *GitOpsReconciliationService) finalizeSuccessRecord(
 	record.SyncPhase = finalPhase
 	record.HealthStatus = workflows.DetermineFinalHealth(executionHasFailure(execution))
 	record.CurrentRevision = record.TargetRevision
-	if err := s.retryTransaction(ctx, "update_synced", func(txCtx context.Context) error {
-		return s.store.Update(txCtx, *record)
-	}); err != nil {
+	if err := s.updateWithOutbox(ctx, "update_synced", contracts.OutboxEventReconciliationSucceeded, record); err != nil {
 		return nil, err
 	}
 	record.Version++
-	s.emitOutboxEvent(ctx, contracts.OutboxEventReconciliationSucceeded, *record)
 	return &contracts.SyncResult{Reconciliation: *record, AppliedHooks: hooksApplied, Message: "reconciliation completed successfully"}, nil
 }
 
@@ -470,12 +586,9 @@ func (s *GitOpsReconciliationService) transitionToRollingBack(ctx context.Contex
 	}
 	record.SyncPhase = rollingBackPhase
 	record.RollbackTriggered = true
-	if err := s.retryTransaction(ctx, "update_rolling_back", func(txCtx context.Context) error {
-		return s.store.Update(txCtx, *record)
-	}); err != nil {
+	if err := s.updateWithOutbox(ctx, "update_rolling_back", contracts.OutboxEventRollbackTriggered, record); err != nil {
 		return "", err
 	}
-	s.emitOutboxEvent(ctx, contracts.OutboxEventRollbackTriggered, *record)
 	return rollingBackPhase, nil
 }
 
@@ -525,27 +638,22 @@ func (s *GitOpsReconciliationService) retryTransaction(ctx context.Context, opNa
 	}, attribute.String("tx.operation", opName))
 }
 
-func (s *GitOpsReconciliationService) emitOutboxEvent(ctx context.Context, eventType contracts.OutboxEventType, record contracts.ReconciliationRecord) {
+func (s *GitOpsReconciliationService) enqueueOutbox(ctx context.Context, ev contracts.OutboxEvent) error {
 	if s.outboxPort == nil {
-		return
+		return nil
 	}
-	_ = observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_emit", func(outboxCtx context.Context) error {
-		return s.outboxPort.Enqueue(outboxCtx, contracts.OutboxEvent{
-			ID:          fmt.Sprintf("evt-%s-%d", record.ID, time.Now().UnixNano()),
-			TenantID:    record.TenantID,
-			AggregateID: record.ID,
-			EventType:   eventType,
-			AppName:     record.AppName,
-			Revision:    record.CurrentRevision,
-			OccurredAt:  time.Now().UTC(),
-		})
-	}, attribute.String("outbox.event_type", string(eventType)), attribute.String("aggregate.id", record.ID))
+	return observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_emit", func(outboxCtx context.Context) error {
+		return s.outboxPort.Enqueue(outboxCtx, ev)
+	}, attribute.String("outbox.event_type", string(ev.EventType)), attribute.String("aggregate.id", ev.AggregateID))
 }
 
 func (s *GitOpsReconciliationService) RelayPendingOutboxEvents(
 	ctx context.Context, limit int, publishFn func(ctx context.Context, event contracts.OutboxEvent) error,
 ) (int, error) {
 	return observability.RunTraced(ctx, SpanPrefixGitOps+".outbox_relay", func(ctx context.Context) (int, error) {
+		if publishFn == nil {
+			return 0, errors.NewDownstreamUnavailableError("outbox publisher is not configured")
+		}
 		if s.outboxPort == nil {
 			err := errors.NewInternalError("outbox port not configured")
 			observability.GetLogger().Error(ctx, "outbox relay failed: outbox port not configured", observability.String("error", err.Error()))
@@ -612,7 +720,7 @@ func (s *GitOpsReconciliationService) relaySingleOutboxEvent(
 
 func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn func(context.Context, contracts.OutboxEvent) error) error {
 	if publishFn == nil {
-		return nil
+		return errors.NewDownstreamUnavailableError("outbox publisher is not configured")
 	}
 	return observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_relay.publish", func(pubCtx context.Context) error {
 		if pubErr := publishFn(pubCtx, ev); pubErr != nil {

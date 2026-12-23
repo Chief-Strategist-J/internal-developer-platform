@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT DOMAIN ORCHESTRATOR (V.3 role
 
  1. Commands & Queries:
     - COMMAND CreateSLODefinition, TransitionSLOLifecycle, EvaluateSLO, CreateOverride, RevokeOverride,
-      CheckBudgetGate (read-only or atomic :enforce), GenerateMonthlyScorecard.
+    CheckBudgetGate (read-only or atomic :enforce), GenerateMonthlyScorecard.
     - QUERY GetSLODefinition, ListSLODefinitions, ExportSLOCRD, ListMonthlyScorecards.
  2. Invariants:
     - Zero DB transactions held during Prometheus/Notifier HTTP calls (DM-42).
@@ -15,7 +15,6 @@ package service
 
 import (
 	"context"
-	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"time"
@@ -149,6 +148,9 @@ func (s *SLOManagementService) commitSLOLifecycle(ctx context.Context, slo contr
 
 func (s *SLOManagementService) EvaluateSLO(ctx context.Context, in EvaluateSLOInput) (*contracts.SLOEvaluation, error) {
 	return instrument.SpanResultWithDepth(ctx, "slo_management.service.evaluate_slo", instrument.D1, func(c context.Context) (*contracts.SLOEvaluation, error) {
+		if !validWindowBucket(in.WindowBucket) {
+			return nil, instrument.FromExternal(contracts.NewDomainError(contracts.DomainErrValidation, "SLO-EVAL-BUCKET", "windowBucket must be a UTC minute (20060102T1504) or an RFC 3339 time"))
+		}
 		slo, err := s.deps.Repo.GetSLODefinitionByID(c, in.TenantID, in.SLOID)
 		if err != nil {
 			return nil, mapPortErr(err)
@@ -160,10 +162,18 @@ func (s *SLOManagementService) EvaluateSLO(ctx context.Context, in EvaluateSLOIn
 	}, attribute.String("tenant.id", in.TenantID), attribute.String("slo.id", in.SLOID))
 }
 
+const windowBucketLayout = "20060102T1504"
+
+func validWindowBucket(bucket string) bool {
+	_, compactErr := time.Parse(windowBucketLayout, bucket)
+	_, rfcErr := time.Parse(time.RFC3339, bucket)
+	return bucket == "" || compactErr == nil || rfcErr == nil
+}
+
 func (s *SLOManagementService) executeEvaluationLoop(ctx context.Context, slo contracts.SLODefinition, bucket string) (*contracts.SLOEvaluation, error) {
 	now := s.deps.Clock.NowUTC()
 	if bucket == "" {
-		bucket = now.Format("20060102T1504")
+		bucket = now.Format(windowBucketLayout)
 	}
 	sample, err := s.deps.PromQL.QuerySLIMetrics(ctx, ports.PromQLSampleInput{
 		TenantID: slo.TenantID, SLO: slo, Config: s.deps.PolicyConfig, Now: now,
@@ -341,7 +351,7 @@ func (s *SLOManagementService) loadSLOAndFreeze(ctx context.Context, tenantID st
 	if err != nil {
 		return nil, nil, mapPortErr(err)
 	}
-	freeze, err := s.deps.Repo.GetActiveFreezeBySLO(ctx, tenantID, sloID)
+	freeze, err := s.deps.Repo.GetActiveFreezeBySLO(ctx, tenantID, slo.ID)
 	if err != nil {
 		return nil, nil, mapPortErr(err)
 	}
@@ -379,7 +389,7 @@ func (s *SLOManagementService) persistNewOverride(
 		OverrideTokenHash: rules.HashOverrideToken(rawToken), ApprovedBy: cmd.ApprovedBy,
 		ApproverRole: approverRole, Justification: cmd.Justification,
 		ExpiresAt: now.Add(time.Duration(cmd.TTLSeconds) * time.Second),
-		Status: contracts.OverrideStatusActive, Version: 1, CreatedAt: now, UpdatedAt: now,
+		Status:    contracts.OverrideStatusActive, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
 	instrument.Snapshot(ctx, "override.created",
 		instrument.SnapshotField{Key: "approved.by", Value: cmd.ApprovedBy, Class: instrument.DataClassPersonal},
@@ -804,12 +814,12 @@ func (s *SLOManagementService) buildScorecardOutbox(sc contracts.MonthlyScorecar
 }
 
 func (s *SLOManagementService) marshalOutbox(in outboxInput) (contracts.OutboxEvent, error) {
-	raw, err := json.Marshal(in.Payload)
+	raw, err := contracts.MarshalOutboxPayload(in.Payload)
 	if err != nil {
 		return contracts.OutboxEvent{}, instrument.NewError("PortErrorInternal", "marshal outbox payload failed", err)
 	}
 	return contracts.OutboxEvent{
 		ID: s.deps.IDGen.NewUUID(), TenantID: in.TenantID, AggregateType: in.AggType, AggregateID: in.AggID,
-		AggregateVersion: in.AggVer, EventType: in.EvtType, SchemaVersion: "v1", PayloadJSON: string(raw), OccurredAt: in.Now,
+		AggregateVersion: in.AggVer, EventType: in.EvtType, SchemaVersion: "v1", PayloadJSON: raw, OccurredAt: in.Now,
 	}, nil
 }

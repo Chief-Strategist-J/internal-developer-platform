@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CI SANDBOX VERIFICATION ADAPTER (D-CI, IMG-0
 
  1. Role:
     - Implements ports.CISandboxPort isolating the D-CI system for build, unit test, SBOM,
-      Cosign signing, and Binary Authorization attestation verification in sandboxed CI.
+    Cosign signing, and Binary Authorization attestation verification in sandboxed CI.
  2. Invariants:
     - Uses resilience.NewHTTPClient exclusively (I-146); fails closed when CI base URL is unset.
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
@@ -33,23 +33,23 @@ type CIConfig struct {
 	BaseURL        string
 	BearerToken    string
 	RequestTimeout time.Duration
+	AllowedHosts   []string
+	Resilience     resilience.ResilienceConfig
 }
 
 type HTTPCISandboxAdapter struct {
-	cfg    CIConfig
-	client *http.Client
+	cfg      CIConfig
+	client   *http.Client
+	executor *resilience.ResilienceExecutor
 }
 
 var _ ports.CISandboxPort = (*HTTPCISandboxAdapter)(nil)
 
 func NewHTTPCISandboxAdapter(cfg CIConfig) *HTTPCISandboxAdapter {
-	timeout := cfg.RequestTimeout
-	if timeout <= 0 {
-		timeout = 15 * time.Second
-	}
 	return &HTTPCISandboxAdapter{
-		cfg:    cfg,
-		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		cfg:      cfg,
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("service-templates-ci", cfg.Resilience),
 	}
 }
 
@@ -65,11 +65,20 @@ func (a *HTTPCISandboxAdapter) VerifyBuildAndAttest(ctx context.Context, in port
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
 			return ports.CISandboxResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "D-CI base URL is not configured", Retryable: true}
 		}
+		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
+			return ports.CISandboxResult{}, err
+		}
 		raw, err := json.Marshal(buildCIPayload(in))
 		if err != nil {
 			return ports.CISandboxResult{}, instrument.FromExternal(err)
 		}
-		return a.sendVerifyRequest(c, raw)
+		var out ports.CISandboxResult
+		execErr := a.executor.Execute(c, true, func(execCtx context.Context) error {
+			res, rErr := a.sendVerifyRequest(execCtx, raw)
+			out = res
+			return rErr
+		})
+		return out, execErr
 	}, attribute.String("template.id", in.TemplateID), attribute.String("template.semver", in.SemVer))
 }
 

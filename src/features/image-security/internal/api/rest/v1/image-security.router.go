@@ -76,6 +76,37 @@ func (r *ImageSecurityRouter) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointImageSecurityVEX, allowReadWrite(r.guard(authz.ActionRead, r.handler.HandleVEX), r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityVEX, r.handler.HandleVEX))))
 	mux.HandleFunc(constants.EndpointImageSecurityQuarantine, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityQuarantine, r.handler.HandleQuarantine))))
 	mux.HandleFunc(constants.EndpointImageSecurityTriggerRescan, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointImageSecurityTriggerRescan, r.handler.HandleTriggerRescan))))
+	r.registerRegistryRoutes(mux)
+}
+
+func (r *ImageSecurityRouter) registerRegistryRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointRegistries, r.registriesCollectionHandler())
+	mux.HandleFunc(constants.EndpointRegistryByID, r.registryItemHandler())
+	mux.HandleFunc(constants.EndpointRegistryTest, allowSingleMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointRegistryTest, r.handler.HandleTestRegistry))))
+	mux.HandleFunc(constants.EndpointImages, allowSingleMethod(http.MethodGet, r.guard(authz.ActionRead, r.handler.HandleListImages)))
+	mux.HandleFunc(constants.EndpointImageByID, allowSingleMethod(http.MethodGet, r.guard(authz.ActionRead, r.handler.HandleGetImage)))
+}
+
+func (r *ImageSecurityRouter) registriesCollectionHandler() http.HandlerFunc {
+	return allowReadWrite(
+		r.guard(authz.ActionRead, r.handler.HandleListRegistries),
+		r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointRegistries, r.handler.HandleCreateRegistry)),
+	)
+}
+
+func (r *ImageSecurityRouter) registryItemHandler() http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			r.guard(authz.ActionRead, r.handler.HandleGetRegistry)(w, req)
+		case http.MethodPatch:
+			r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointRegistryByID, r.handler.HandleUpdateRegistry))(w, req)
+		case http.MethodDelete:
+			r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointRegistryByID, r.handler.HandleDeleteRegistry))(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPatch, http.MethodDelete)
+		}
+	}
 }
 
 func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
@@ -92,5 +123,13 @@ func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityVEX, Handler: http.HandlerFunc(r.handler.HandleVEX)},
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityQuarantine, Handler: http.HandlerFunc(r.handler.HandleQuarantine)},
 		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityTriggerRescan, Handler: http.HandlerFunc(r.handler.HandleTriggerRescan)},
+		{Method: http.MethodPost, Pattern: constants.EndpointRegistries, Handler: http.HandlerFunc(r.handler.HandleCreateRegistry)},
+		{Method: http.MethodGet, Pattern: constants.EndpointRegistries, Handler: http.HandlerFunc(r.handler.HandleListRegistries)},
+		{Method: http.MethodGet, Pattern: constants.EndpointRegistryByID, Handler: http.HandlerFunc(r.handler.HandleGetRegistry)},
+		{Method: http.MethodPatch, Pattern: constants.EndpointRegistryByID, Handler: http.HandlerFunc(r.handler.HandleUpdateRegistry)},
+		{Method: http.MethodDelete, Pattern: constants.EndpointRegistryByID, Handler: http.HandlerFunc(r.handler.HandleDeleteRegistry)},
+		{Method: http.MethodPost, Pattern: constants.EndpointRegistryTest, Handler: http.HandlerFunc(r.handler.HandleTestRegistry)},
+		{Method: http.MethodGet, Pattern: constants.EndpointImages, Handler: http.HandlerFunc(r.handler.HandleListImages)},
+		{Method: http.MethodGet, Pattern: constants.EndpointImageByID, Handler: http.HandlerFunc(r.handler.HandleGetImage)},
 	}
 }

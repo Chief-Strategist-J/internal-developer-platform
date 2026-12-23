@@ -46,4 +46,46 @@ if [[ "${CODE}" == "200" ]]; then
   expect '.data | length > 0' "trace has spans"
 fi
 call 404 GET "${O}/traces/$(printf '%032x' $((RUN + 7)))"
+
+echo "== per-application observability & docker host metrics"
+OBS_APP_ID="app_$(printf '%s' "${RUN}" | sha256sum | cut -c1-26)"
+OBS_HOST_ID="host_$(printf '%s' "${RUN}" | sha256sum | cut -c1-26)"
+unauth GET "/api/v1/apps/${OBS_APP_ID}/health"
+unauth GET "/api/v1/apps/${OBS_APP_ID}/metrics"
+unauth GET "/api/v1/apps/${OBS_APP_ID}/logs"
+unauth GET "/api/v1/apps/${OBS_APP_ID}/alerts"
+unauth GET "/api/v1/docker/hosts/${OBS_HOST_ID}/metrics"
+
+call "400 503" GET "/api/v1/apps/not-an-app-id/health"
+call "400 503" GET "/api/v1/docker/hosts/not-a-host-id/metrics"
+
+external "Prometheus / App Health" "centralized_observability.enabled=false or Prometheus/appLookup unavailable" GET "/api/v1/apps/${OBS_APP_ID}/health" "200 404 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect_keys '.data' appId status environments observedAt
+fi
+
+external "Prometheus / App Metrics" "centralized_observability.enabled=false or Prometheus/appLookup unavailable" GET "/api/v1/apps/${OBS_APP_ID}/metrics?stepSeconds=60" "200 404 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect_keys '.data' appId window series
+fi
+
+external "Loki / App Logs" "centralized_observability.enabled=false or Loki/appLookup unavailable" GET "/api/v1/apps/${OBS_APP_ID}/logs" "200 404 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect '.data.items | type == "array"' "app logs returns items array"
+fi
+
+external "Prometheus / App Alerts" "centralized_observability.enabled=false or Prometheus/appLookup unavailable" GET "/api/v1/apps/${OBS_APP_ID}/alerts" "200 404 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect '.data.items | type == "array"' "app alerts returns items array"
+fi
+
+external "Docker Host Metrics" "centralized_observability.enabled=false or Docker host metrics unavailable" GET "/api/v1/docker/hosts/${OBS_HOST_ID}/metrics?stepSeconds=60" "200 404 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect_envelope
+  expect_keys '.data' hostId window series
+fi
 cc_finish

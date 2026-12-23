@@ -15,17 +15,17 @@ package instrument
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"net/http"
-	"path/filepath"
 	"runtime"
-	"strings"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
 	"go.opentelemetry.io/otel/trace"
+
+	"internal-developer-platform/src/infra/observability"
 )
 
 const tracerName = "internal-developer-platform"
@@ -38,13 +38,7 @@ type markedError struct {
 func (m *markedError) Error() string { return m.wrapped.Error() }
 func (m *markedError) Unwrap() error { return m.wrapped }
 
-func repoRelative(abs string) string {
-	const marker = "internal-developer-platform/"
-	if idx := strings.LastIndex(abs, marker); idx >= 0 {
-		return abs[idx:]
-	}
-	return filepath.Base(abs)
-}
+func (m *markedError) OriginSpanID() string { return m.originSpanID }
 
 func codeAttrs(skip int) []attribute.KeyValue {
 	pc, file, line, ok := runtime.Caller(skip + 1)
@@ -58,71 +52,24 @@ func codeAttrs(skip int) []attribute.KeyValue {
 	}
 	return []attribute.KeyValue{
 		attribute.String("code.function.name", name),
-		attribute.String("code.file.path", repoRelative(file)),
+		attribute.String("code.file.path", observability.RepoRelative(file)),
 		attribute.Int("code.line.number", line),
 	}
 }
 
-func recordAtOriginOrFlag(span trace.Span, err error) {
-	if err == nil {
-		return
-	}
-	var marked *markedError
-	if isMarked(err, &marked) {
-		span.SetStatus(codes.Error, err.Error())
-		span.SetAttributes(attribute.String("error.type", errorType(err)), attribute.String("app.error.origin_span_id", marked.originSpanID))
-		return
-	}
-	recordOriginSpanException(span, err)
-	span.SetStatus(codes.Error, err.Error())
-	span.SetAttributes(attribute.String("error.type", errorType(err)), attribute.String("app.error.origin_span_id", span.SpanContext().SpanID().String()))
+func start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
+	return otel.Tracer(tracerName).Start(observability.WithErrorLedger(ctx), name, opts...)
 }
 
-func recordOriginSpanException(span trace.Span, err error) {
-	var originErr *OriginError
-	if asOriginError(err, &originErr) {
-		span.RecordError(err, trace.WithAttributes(
-			attribute.String("exception.stacktrace", originErr.Stack),
-			attribute.String("code.function.name", originErr.Function),
-			attribute.String("code.file.path", originErr.File),
-			attribute.Int("code.line.number", originErr.Line),
-		))
-		return
+func recordAtOriginOrFlag(ctx context.Context, span trace.Span, err error) {
+	if err != nil {
+		observability.RecordOrigin(ctx, span, err)
 	}
-	span.RecordError(err)
 }
 
-func asOriginError(err error, out **OriginError) bool {
-	type unwrapper interface{ Unwrap() error }
-	for err != nil {
-		if o, ok := err.(*OriginError); ok {
-			*out = o
-			return true
-		}
-		if u, ok := err.(unwrapper); ok {
-			err = u.Unwrap()
-		} else {
-			break
-		}
-	}
-	return false
-}
+func asOriginError(err error, out **OriginError) bool { return errors.As(err, out) }
 
-func isMarked(err error, out **markedError) bool {
-	type unwrapper interface{ Unwrap() error }
-	for err != nil {
-		if m, ok := err.(*markedError); ok {
-			*out = m
-			return true
-		}
-		if u, ok := err.(unwrapper); ok {
-			err = u.Unwrap()
-		} else {
-			break
-		}
-	}
-	return false
-}
+func isMarked(err error, out **markedError) bool { return errors.As(err, out) }
 
 func markError(err error, spanID string) error {
 	if err == nil {
@@ -135,31 +82,19 @@ func markError(err error, spanID string) error {
 	return &markedError{wrapped: err, originSpanID: spanID}
 }
 
-func errorType(err error) string {
-	var origin *OriginError
-	if asOriginError(err, &origin) && origin.Type != "" {
-		return origin.Type
-	}
-	var marked *markedError
-	if isMarked(err, &marked) {
-		err = marked.wrapped
-	}
-	return fmt.Sprintf("%T", err)
-}
-
 func SpanWithDepth(ctx context.Context, name string, minDepth Depth, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	if ActiveDepth(ctx) < minDepth {
 		return fn(ctx)
 	}
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -171,14 +106,14 @@ func SpanResultWithDepth[T any](ctx context.Context, name string, minDepth Depth
 		return fn(ctx)
 	}
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	val, err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return val, markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -198,11 +133,11 @@ func WrapRole(ctx context.Context, spec RoleSpanSpec, fn func(context.Context) e
 	}
 	attrs := append(codeAttrs(1), attribute.String("app.feature", spec.Feature), attribute.String("app.role", spec.Role))
 	attrs = append(attrs, extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, spec.Feature+"."+spec.Role+"."+spec.Op,
+	ctx, span := start(ctx, spec.Feature+"."+spec.Role+"."+spec.Op,
 		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...))
 	defer span.End()
 	if err := fn(ctx); err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -211,14 +146,14 @@ func WrapRole(ctx context.Context, spec RoleSpanSpec, fn func(context.Context) e
 
 func Span(ctx context.Context, name string, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -227,14 +162,14 @@ func Span(ctx context.Context, name string, fn func(context.Context) error, extr
 
 func SpanResult[T any](ctx context.Context, name string, fn func(context.Context) (T, error), extra ...attribute.KeyValue) (T, error) {
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindInternal),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	val, err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return val, markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -243,14 +178,14 @@ func SpanResult[T any](ctx context.Context, name string, fn func(context.Context
 
 func ClientSpan(ctx context.Context, name string, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -259,14 +194,14 @@ func ClientSpan(ctx context.Context, name string, fn func(context.Context) error
 
 func ClientSpanResult[T any](ctx context.Context, name string, fn func(context.Context) (T, error), extra ...attribute.KeyValue) (T, error) {
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindClient),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	val, err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return val, markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")
@@ -275,14 +210,14 @@ func ClientSpanResult[T any](ctx context.Context, name string, fn func(context.C
 
 func ServerSpan(ctx context.Context, name string, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	attrs := append(codeAttrs(1), extra...)
-	ctx, span := otel.Tracer(tracerName).Start(ctx, name,
+	ctx, span := start(ctx, name,
 		trace.WithSpanKind(trace.SpanKindServer),
 		trace.WithAttributes(attrs...),
 	)
 	defer span.End()
 	err := fn(ctx)
 	if err != nil {
-		recordAtOriginOrFlag(span, err)
+		recordAtOriginOrFlag(ctx, span, err)
 		return markError(err, span.SpanContext().SpanID().String())
 	}
 	span.SetStatus(codes.Ok, "")

@@ -62,6 +62,8 @@ type LeaseStore interface {
 	LiveLeasesByConnection(ctx context.Context, tenantID, path string) ([]contracts.Lease, error)
 	InsertRetrieval(ctx context.Context, r contracts.Retrieval, now time.Time) error
 	TakeRetrieval(ctx context.Context, tenantID, leaseID string, tokenHash []byte, now time.Time) ([]byte, error)
+	UpsertOrphanResolution(ctx context.Context, item contracts.OrphanLeaseResolution) error
+	ResolveOrphanResolution(ctx context.Context, tenantID, leaseID, resolvedBy string, resolvedAt time.Time) error
 }
 
 type LeaseDueQueue interface {

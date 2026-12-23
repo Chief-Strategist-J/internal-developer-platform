@@ -5,15 +5,17 @@ echo "[CURL TEST 24] POST /api/v1/dr/plans -> Create Disaster Recovery Plan"
 echo "--------------------------------------------------------------------------------"
 DR_TENANT_ID="00a02d55-cd2a-43d8-be83-a151ebc41553"
 DR_ADMIN_TOKEN="$(mint_tenant_admin_token "http://127.0.0.1:${CLI_PORT}" "${RBAC_BOOTSTRAP_SECRET}" "${DR_TENANT_ID}" "dr-admin")"
+# Keys and the plan name are per run: the plan stays in the database after a run.
+DR_RUN="$(date +%s)"
 DR_PLAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/dr/plans" \
   -H "Authorization: Bearer ${DR_ADMIN_TOKEN}" \
   -H "Content-Type: application/json" \
   -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
   -H "X-Tenant-ID: ${DR_TENANT_ID}" \
-  -H "X-Idempotency-Key: idemp-dr-plan-curl-01" \
+  -H "X-Idempotency-Key: idemp-dr-plan-curl-${DR_RUN}" \
   -d "{
     \"tenantId\": \"${DR_TENANT_ID}\",
-    \"planName\": \"fintech-ledger-dr-plan\",
+    \"planName\": \"fintech-ledger-dr-plan-${DR_RUN}\",
     \"incidentTier\": \"TIER_0\",
     \"primaryRegion\": \"us-central1\",
     \"drRegion\": \"us-east4\",
@@ -24,11 +26,11 @@ DR_PLAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
     \"secretSyncSource\": \"GOOGLE_SECRET_MANAGER\",
     \"primaryClusterId\": \"gke-primary-01\",
     \"drClusterId\": \"gke-dr-01\",
-    \"idempotencyKey\": \"idemp-dr-plan-curl-01\"
+    \"idempotencyKey\": \"idemp-dr-plan-curl-${DR_RUN}\"
   }")
 
 echo "${DR_PLAN_RESP}"
-if echo "${DR_PLAN_RESP}" | grep -q "201 Created" && echo "${DR_PLAN_RESP}" | grep -q "fintech-ledger-dr-plan"; then
+if echo "${DR_PLAN_RESP}" | grep -q "201 Created" && echo "${DR_PLAN_RESP}" | grep -q "fintech-ledger-dr-plan-${DR_RUN}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully created Disaster Recovery plan in PostgreSQL"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for DR plan"
@@ -46,7 +48,7 @@ DR_LIST_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${DR_LIST_RESP}"
-if echo "${DR_LIST_RESP}" | grep -q "200 OK" && echo "${DR_LIST_RESP}" | grep -q "fintech-ledger-dr-plan"; then
+if echo "${DR_LIST_RESP}" | grep -q "200 OK" && echo "${DR_LIST_RESP}" | grep -q "fintech-ledger-dr-plan-${DR_RUN}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully listed Disaster Recovery plans from PostgreSQL"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with DR plan in list"
@@ -81,7 +83,7 @@ DR_INC_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -d "{
     \"tenantId\": \"${DR_TENANT_ID}\",
     \"planId\": \"${PLAN_ID}\",
-    \"scope\": \"REGION_WIDE\",
+    \"scope\": \"REGION\",
     \"declarer\": \"ops-incident-commander\",
     \"evidenceLinks\": [\"https://monitoring.gov.io/incidents/INC-8921\"]
   }")

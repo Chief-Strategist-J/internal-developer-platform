@@ -111,6 +111,7 @@ type Config struct {
 	RevokeAmplificationCap  int      `yaml:"revoke_amplification_cap"`
 	RevokeJitterPercent     int      `yaml:"revoke_backoff_jitter_percent"`
 	ShutdownDeadlineSeconds int      `yaml:"-"`
+	Environment             string   `yaml:"-"`
 	AllowedDatabaseHosts    []string `yaml:"allowed_database_hosts"`
 }
 

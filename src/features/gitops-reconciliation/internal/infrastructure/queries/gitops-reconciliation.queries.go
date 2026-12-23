@@ -89,4 +89,42 @@ ON CONFLICT (tenant_id) DO UPDATE SET
 	version = gitops_reconciliation.gitops_secret_mechanisms.version + 1,
 	updated_at = NOW()
 `
+
+	FLOW_UPSERT_WEBHOOK_INBOX = `
+INSERT INTO gitops_reconciliation.webhook_inbox (
+	tenant_id, id, delivery_key, repository_url, branch, commit_sha, body, received_at, expires_at
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+ON CONFLICT (tenant_id, id) DO UPDATE SET
+	delivery_key = EXCLUDED.delivery_key,
+	repository_url = EXCLUDED.repository_url,
+	branch = EXCLUDED.branch,
+	commit_sha = EXCLUDED.commit_sha,
+	body = EXCLUDED.body,
+	received_at = EXCLUDED.received_at,
+	expires_at = EXCLUDED.expires_at,
+	processed_at = NULL,
+	attempts = 0
+WHERE gitops_reconciliation.webhook_inbox.expires_at <= $8
+`
+
+	FLOW_FETCH_PENDING_WEBHOOKS = `
+SELECT tenant_id, id, delivery_key, repository_url, branch, commit_sha, body, received_at, processed_at, attempts, expires_at
+FROM gitops_reconciliation.webhook_inbox
+WHERE processed_at IS NULL
+ORDER BY received_at ASC
+LIMIT $1
+FOR UPDATE SKIP LOCKED
+`
+
+	FLOW_MARK_WEBHOOK_PROCESSED = `
+UPDATE gitops_reconciliation.webhook_inbox
+SET processed_at = NOW()
+WHERE tenant_id = $1 AND id = $2 AND processed_at IS NULL
+`
+
+	FLOW_MARK_WEBHOOK_FAILED = `
+UPDATE gitops_reconciliation.webhook_inbox
+SET attempts = attempts + 1
+WHERE tenant_id = $1 AND id = $2 AND processed_at IS NULL
+`
 )

@@ -142,7 +142,7 @@ func (s *ClusterInfoService) recordAudit(ctx context.Context, who CreateActor, p
 		return
 	}
 	s.audit.Record(ctx, contracts.ClusterAuditEntry{
-		TenantID: who.TenantID, ActorID: who.ActorID, Action: plan.action, Target: plan.namespace + "/" + plan.name, DryRun: who.DryRun, At: s.now(),
+		TenantID: who.TenantID, ActorID: who.ActorID, Action: plan.action, Target: plan.namespace + "/" + plan.name, DryRun: who.DryRun, At: s.currentTime(),
 	})
 }
 

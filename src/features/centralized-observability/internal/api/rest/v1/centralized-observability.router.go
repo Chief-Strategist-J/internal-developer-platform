@@ -70,5 +70,10 @@ func (r *ObservabilityRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: RouteLogs, Handler: r.guard(r.handler.HandleSearchLogs)},
 		{Method: http.MethodGet, Pattern: RouteTrace, Handler: r.guard(r.handler.HandleGetTrace)},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppHealth, Handler: r.guard(r.handler.HandleGetAppHealth)},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppMetrics, Handler: r.guard(r.handler.HandleGetAppMetrics)},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppLogs, Handler: r.guard(r.handler.HandleGetAppLogs)},
+		{Method: http.MethodGet, Pattern: constants.EndpointAppAlerts, Handler: r.guard(r.handler.HandleListAppAlerts)},
+		{Method: http.MethodGet, Pattern: constants.EndpointDockerHostMetrics, Handler: r.guard(r.handler.HandleGetDockerHostMetrics)},
 	}
 }

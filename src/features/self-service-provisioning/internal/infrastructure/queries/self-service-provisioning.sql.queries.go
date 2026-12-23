@@ -17,6 +17,7 @@ const (
 			attempt = EXCLUDED.attempt,
 			status = EXCLUDED.status,
 			updated_at = NOW()
+		WHERE self_service_provisioning.provisioning_intents.tenant_id = EXCLUDED.tenant_id
 	`
 
 	UpdateProvisioningOutcomeFencedSQL = `
@@ -102,7 +103,7 @@ const (
 	ConsumeProvisioningApprovalSQL = `
 		UPDATE self_service_provisioning.provisioning_approvals
 		SET status = 'CONSUMED', updated_at = NOW()
-		WHERE id = $1 AND status = 'APPROVED'
+		WHERE id = $1 AND tenant_id = $2 AND status = 'APPROVED'
 	`
 
 	UpdateIntentOperationIDSQL = `
@@ -144,6 +145,7 @@ const (
 			state = 'RUNNING',
 			updated_at = NOW()
 		WHERE self_service_provisioning.saga_locks.state = 'COMPLETED'
+			AND self_service_provisioning.saga_locks.tenant_id = EXCLUDED.tenant_id
 	`
 
 	ReleaseSagaLockSQL = `

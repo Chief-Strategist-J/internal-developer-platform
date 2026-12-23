@@ -49,29 +49,35 @@ func RecordRoute(r *http.Request) {
 	trace.SpanFromContext(r.Context()).SetAttributes(attribute.String(AttrHTTPRoute, r.Pattern))
 }
 
+func AddLink(ctx context.Context, origin map[string]string) {
+	if linked := trace.SpanContextFromContext(ExtractMap(context.Background(), origin)); linked.IsValid() {
+		trace.SpanFromContext(ctx).AddLink(trace.Link{SpanContext: linked, Attributes: []attribute.KeyValue{attribute.String(AttrLinkedKind, LinkKindOrigin)}})
+	}
+}
+
 func startKind(ctx context.Context, name string, kind trace.SpanKind, opts []trace.SpanStartOption, extra []attribute.KeyValue) (context.Context, trace.Span) {
 	attrs := append(codeAttrs(2), extra...)
 	opts = append(opts, trace.WithSpanKind(kind), trace.WithAttributes(attrs...))
-	return otel.Tracer(tracerName).Start(ctx, name, opts...)
+	return start(ctx, name, opts...)
 }
 
-func finish(span trace.Span, err error) error {
+func finish(ctx context.Context, span trace.Span, err error) error {
 	defer span.End()
 	if err == nil {
 		return nil
 	}
-	recordAtOriginOrFlag(span, err)
+	recordAtOriginOrFlag(ctx, span, err)
 	return markError(err, span.SpanContext().SpanID().String())
 }
 
 func ProducerSpan(ctx context.Context, name string, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	ctx, span := startKind(ctx, name, trace.SpanKindProducer, nil, extra)
-	return finish(span, fn(ctx))
+	return finish(ctx, span, fn(ctx))
 }
 
 func ConsumerSpan(ctx context.Context, name string, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	ctx, span := startKind(ctx, name, trace.SpanKindConsumer, nil, extra)
-	return finish(span, fn(ctx))
+	return finish(ctx, span, fn(ctx))
 }
 
 func LinkedRootSpan(ctx context.Context, name string, origin map[string]string, fn func(context.Context) error, extra ...attribute.KeyValue) error {
@@ -80,5 +86,5 @@ func LinkedRootSpan(ctx context.Context, name string, origin map[string]string, 
 		opts = append(opts, trace.WithLinks(trace.Link{SpanContext: linked, Attributes: []attribute.KeyValue{attribute.String(AttrLinkedKind, LinkKindOrigin)}}))
 	}
 	ctx, span := startKind(ctx, name, trace.SpanKindInternal, opts, extra)
-	return finish(span, fn(ctx))
+	return finish(ctx, span, fn(ctx))
 }

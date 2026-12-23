@@ -6,11 +6,17 @@ aliases: []
 
 provides:
   - deployment-orchestrator
-exposes: []
+exposes:
+  - DeployRunProvider
+  - AppCatalogBridgeProvider
+  - RegistryUsageProvider
 asks:
   - image-security
   - policy-as-code
   - deployment-strategies
+  - kubernetes-workload-provisioning
+  - source-control-integration
+  - audit-trail
 
 processes:
   owns: ["deployment-orchestrator.deploy-workload"]
@@ -81,13 +87,13 @@ events:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: security_gate
     adapters: [bridge]
   - name: policy_gate
     adapters: [bridge]
   - name: rollout
-    adapters: [kubernetes, memory]
+    adapters: [kubernetes]
   - name: workload_inventory
     adapters: [kubernetes]
   - name: build_entitlement
@@ -99,8 +105,18 @@ ports:
   - name: image_gate
     adapters: [default-skip]
   - name: build_queue
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: strategy_plan
+    adapters: [bridge]
+  - name: app_catalog
+    adapters: [postgres]
+  - name: docker_runtime
+    adapters: [bridge]
+  - name: app_source
+    adapters: [bridge]
+  - name: registry_lookup
+    adapters: [bridge]
+  - name: app_audit
     adapters: [bridge]
 
 lifecycles:
@@ -115,6 +131,9 @@ integrations:
   - deployment-orchestrator-workload-provisioning
   - deployment-orchestrator-deployment-strategies
   - deployment-orchestrator-strategy-plan-lookup
+  - deployment-orchestrator-docker-engine
+  - deployment-orchestrator-source-control
+  - deployment-orchestrator-audit-trail
 
 tunables:
   # api.* parameters; source: decision, bounds match varchar widths of deployment_runs (migration 20261215100000)
@@ -772,3 +791,435 @@ entities:
     invariants:
       - text: "Every outbox row is written inside deployment_orchestrator's own transaction with visibility internal (H-50, H-52)"
         enforced_by: FlowCheckProcessOutcomesWithoutOutbox
+  - entity: step_leases
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: platform-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: step_leases
+    fields:
+      - name: lease_key
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_step_leases_pk, do_step_leases_key_ck]
+        mutability: immutable
+        data_class: internal
+      - name: owner
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_step_leases_owner_ck]
+        mutability: mutable
+        data_class: internal
+      - name: token
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [do_step_leases_token_ck]
+        mutability: mutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Step leases enforce Postgres-authoritative monotonic fencing tokens (H-63)"
+        enforced_by: do_step_leases_token_ck
+  - entity: build_settings
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: build_settings
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [build_settings_pkey, build_settings_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: image_repository_prefix
+        type: varchar(255)
+        null: yes
+        default: none
+        normalize: trim
+        constraints: [build_settings_prefix_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [build_settings_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Per-tenant build settings enforce optimistic version locking and FORCE RLS"
+        enforced_by: build_settings_version_ck
+  - entity: applications
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: applications
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_apps_pk, do_apps_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_apps_pk, do_apps_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(63)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_apps_tenant_name_uk, do_apps_name_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACTIVE'"
+        normalize: none
+        constraints: [do_apps_status_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [do_apps_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Application name is unique per tenant"
+        enforced_by: do_apps_tenant_name_uk
+  - entity: app_environments
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: applications
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_app_envs_pk, do_app_envs_app_fk]
+        mutability: immutable
+        data_class: internal
+      - name: app_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_envs_pk, do_app_envs_app_fk]
+        mutability: immutable
+        data_class: internal
+      - name: name
+        type: varchar(31)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_app_envs_pk, do_app_envs_name_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: target_type
+        type: varchar(32)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_envs_target_type_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every environment belongs to an existing application via ON DELETE RESTRICT"
+        enforced_by: do_app_envs_app_fk
+  - entity: app_storage_volumes
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: applications
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_app_volumes_pk, do_app_volumes_app_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_volumes_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Volume size must be non-negative"
+        enforced_by: do_app_volumes_size_ck
+  - entity: builds
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: builds
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_builds_pk, do_builds_app_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_builds_pk, do_builds_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'QUEUED'"
+        normalize: none
+        constraints: [do_builds_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Builds bind to existing applications via ON DELETE RESTRICT"
+        enforced_by: do_builds_app_fk
+  - entity: build_artifacts
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: builds
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_build_artifacts_pk, do_build_artifacts_build_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_build_artifacts_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Artifacts reference existing build rows"
+        enforced_by: do_build_artifacts_build_fk
+  - entity: application_deployments
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: application_deployments
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_app_deployments_pk, do_app_deployments_app_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_deployments_pk, do_app_deployments_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'PENDING'"
+        normalize: none
+        constraints: [do_app_deployments_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Application deployments reference existing applications via ON DELETE RESTRICT"
+        enforced_by: do_app_deployments_app_fk
+  - entity: execution_logs
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: execution_logs
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_exec_logs_pk]
+        mutability: immutable
+        data_class: internal
+      - name: sequence
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_exec_logs_pk, do_exec_logs_seq_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Execution log sequences are strictly positive per resource"
+        enforced_by: do_exec_logs_seq_ck
+  - entity: deployment_events
+    owner_feature: deployment-orchestrator
+    nature: ledger
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: ledger
+    consistency_boundary: application_deployments
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_deploy_events_pk, do_deploy_events_dep_fk]
+        mutability: immutable
+        data_class: internal
+      - name: sequence
+        type: bigint
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_deploy_events_pk, do_deploy_events_seq_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Deployment events bind to an existing deployment"
+        enforced_by: do_deploy_events_dep_fk
+  - entity: compose_projects
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: compose_projects
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_compose_pk, do_compose_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_compose_pk, do_compose_id_fmt_ck]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'DEFINED'"
+        normalize: none
+        constraints: [do_compose_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Compose project names are unique per tenant and Docker host"
+        enforced_by: do_compose_tenant_host_name_uk
+  - entity: async_operations
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: async_operations
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [do_async_ops_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_async_ops_pk]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(32)
+        null: no
+        default: "'ACCEPTED'"
+        normalize: none
+        constraints: [do_async_ops_status_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Async operations always hold valid status state"
+        enforced_by: do_async_ops_status_ck

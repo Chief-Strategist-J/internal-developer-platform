@@ -15,8 +15,6 @@ import (
 	"fmt"
 	"runtime/debug"
 
-	"go.opentelemetry.io/otel/attribute"
-	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
 	"internal-developer-platform/src/infra/observability"
@@ -29,11 +27,7 @@ func Launch(ctx context.Context, fn func(context.Context)) {
 				stack := string(debug.Stack())
 				span := trace.SpanFromContext(ctx)
 				err := fmt.Errorf("panic: %v", r)
-				span.RecordError(err, trace.WithAttributes(
-					attribute.String("exception.stacktrace", stack),
-					attribute.String("error.type", "panic"),
-				))
-				span.SetStatus(codes.Error, err.Error())
+				observability.RecordError(span, err)
 				observability.GetLogger().Error(ctx, "panic recovered in launched task",
 					observability.String("error", err.Error()),
 					observability.String("stack", stack),

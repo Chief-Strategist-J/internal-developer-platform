@@ -39,6 +39,7 @@ type Event struct {
 	Traceparent string    `json:"traceparent,omitempty"`
 	ContentType string    `json:"datacontenttype"`
 	Data        any       `json:"data"`
+	carrier     map[string]string
 }
 
 type Publisher struct {

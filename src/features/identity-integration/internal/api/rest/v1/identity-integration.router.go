@@ -151,7 +151,7 @@ func (r *IdentityRouter) registerOIDCRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointIdentityOIDCBackchannelLogout, allowIDMethod(r.handler.HandleOIDCBackchannelLogout, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySSFEvents, allowIDMethod(r.handler.HandleSSFEvents, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySessionsRefresh, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsRefresh)), http.MethodPost))
-	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsLogout)), http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionRead, r.wrapUnsafe(r.handler.HandleSessionsLogout)), http.MethodPost))
 }
 
 func (r *IdentityRouter) registerSCIMAndMappingRoutes(mux *http.ServeMux) {
@@ -252,8 +252,13 @@ func (r *IdentityRouter) registerTrustAndWorkloadRoutes(mux *http.ServeMux) {
 }
 
 func (r *IdentityRouter) KernelRoutes() []kernel.Route {
-	routes := r.coreIdentityKernelRoutes()
-	return append(routes, r.adminIdentityKernelRoutes()...)
+	mux := http.NewServeMux()
+	r.RegisterRoutes(mux)
+	routes := append(r.coreIdentityKernelRoutes(), r.adminIdentityKernelRoutes()...)
+	for i := range routes {
+		routes[i].Handler = mux
+	}
+	return routes
 }
 
 func (r *IdentityRouter) coreIdentityKernelRoutes() []kernel.Route {

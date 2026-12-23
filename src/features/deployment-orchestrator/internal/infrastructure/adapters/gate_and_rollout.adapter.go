@@ -13,7 +13,7 @@ package adapters
 import (
 	"context"
 	"fmt"
-	"strings"
+	"internal-developer-platform/src/shared/kernel"
 	"sync"
 	"time"
 
@@ -23,6 +23,7 @@ import (
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
@@ -269,31 +270,53 @@ func (a *LiveKubernetesRolloutAdapter) ProvisionAndDeploy(ctx context.Context, r
 
 func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Context, req contracts.DeployRequest) (string, error) {
 	labels := buildWorkloadLabels(req)
+	if err := a.guardServiceOwner(ctx, req); err != nil {
+		return "", err
+	}
 	nsLabels, nsErr := a.namespaceLabels(ctx, req, labels)
 	if nsErr != nil {
 		return "", nsErr
 	}
-	if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, nsLabels); err != nil {
-		return "", err
+	if nsLabels != nil {
+		if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, nsLabels); err != nil {
+			return "", err
+		}
 	}
 	if _, err := a.client.CreateOrUpdateDeploymentGuarded(ctx, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID)); err != nil {
 		return "", err
 	}
-	if err := a.reconcileService(ctx, req.Namespace, req.ServiceName, int32(req.Port), labels); err != nil {
+	if err := a.reconcileService(ctx, req, labels); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), nil
 }
 
-const tenantLabel = "idp.platform/tenant"
+const tenantLabel = kernel.WorkloadTenantLabelKey
 
 func tenantOwnerGuard(tenantID string) k8sclient.DeploymentGuard {
 	return func(existing *appsv1.Deployment) error {
-		if existing.Labels[tenantLabel] != tenantID {
-			return sharedErrors.NewForbiddenError("a deployment with this name in this namespace belongs to someone else")
-		}
-		return nil
+		return checkTenantOwner(existing.Labels, tenantID, "deployment")
 	}
+}
+
+func checkTenantOwner(labels map[string]string, tenantID, kind string) error {
+	if labels[tenantLabel] != tenantID {
+		return sharedErrors.NewForbiddenError("a " + kind + " with this name in this namespace belongs to someone else")
+	}
+	return nil
+}
+
+func (a *LiveKubernetesRolloutAdapter) guardServiceOwner(ctx context.Context, req contracts.DeployRequest) error {
+	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		existing, err := a.client.Clientset().CoreV1().Services(req.Namespace).Get(opCtx, req.ServiceName, metav1.GetOptions{})
+		if k8serrors.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return checkTenantOwner(existing.Labels, req.TenantID, "service")
+	})
 }
 
 func buildWorkloadLabels(req contracts.DeployRequest) map[string]string {
@@ -324,11 +347,11 @@ func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]stri
 	replicas := int32(req.Replicas)
 	port := int32(req.Port)
 	imageRef := fmt.Sprintf("%s@%s", req.ImageRepository, req.ImageDigest)
-	if strings.Contains(req.ImageRepository, ":") {
+	if contracts.HasImageTag(req.ImageRepository) {
 		imageRef = req.ImageRepository
 	}
 	return &appsv1.Deployment{
-		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels, Annotations: buildSourceAnnotations(req)},
+		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels, Annotations: withCreatorRun(buildSourceAnnotations(req), req.RunID)},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": req.ServiceName}},
@@ -349,21 +372,26 @@ func buildWorkloadContainer(name, imageRef string, port int32) corev1.Container 
 	}
 }
 
-func (a *LiveKubernetesRolloutAdapter) reconcileService(ctx context.Context, namespace, name string, port int32, labels map[string]string) error {
-	svc := buildWorkloadService(namespace, name, port, labels)
+func (a *LiveKubernetesRolloutAdapter) reconcileService(ctx context.Context, req contracts.DeployRequest, labels map[string]string) error {
+	svc := buildWorkloadService(req.Namespace, req.ServiceName, int32(req.Port), labels)
 	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
-		cs := a.client.Clientset()
-		existing, getErr := cs.CoreV1().Services(namespace).Get(opCtx, name, metav1.GetOptions{})
+		services := a.client.Clientset().CoreV1().Services(req.Namespace)
+		existing, getErr := services.Get(opCtx, req.ServiceName, metav1.GetOptions{})
+		if k8serrors.IsNotFound(getErr) {
+			svc.Annotations = withCreatorRun(map[string]string{}, req.RunID)
+			_, createErr := services.Create(opCtx, svc, metav1.CreateOptions{})
+			return createErr
+		}
 		if getErr != nil {
-			if k8serrors.IsNotFound(getErr) {
-				_, createErr := cs.CoreV1().Services(namespace).Create(opCtx, svc, metav1.CreateOptions{})
-				return createErr
-			}
 			return getErr
 		}
+		if err := checkTenantOwner(existing.Labels, req.TenantID, "service"); err != nil {
+			return err
+		}
+		svc.Annotations = existing.Annotations
 		svc.ResourceVersion = existing.ResourceVersion
 		svc.Spec.ClusterIP = existing.Spec.ClusterIP
-		_, updateErr := cs.CoreV1().Services(namespace).Update(opCtx, svc, metav1.UpdateOptions{})
+		_, updateErr := services.Update(opCtx, svc, metav1.UpdateOptions{})
 		return updateErr
 	})
 }
@@ -383,37 +411,114 @@ func (a *LiveKubernetesRolloutAdapter) CompensateWorkload(ctx context.Context, r
 		if a.client == nil {
 			return sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
 		}
-		return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		unreverted := false
+		err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
 			cs := a.client.Clientset()
-			if err := cs.AppsV1().Deployments(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			if later, err := supersededByLaterRun(opCtx, cs, req); err != nil || later {
 				return err
 			}
-			if err := cs.CoreV1().Services(req.Namespace).Delete(opCtx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+			var err error
+			if unreverted, err = deleteOwnedDeployment(opCtx, cs, req); err != nil {
 				return err
 			}
-			return nil
+			return deleteOwnedService(opCtx, cs, req)
 		})
+		if err == nil && unreverted {
+			return sharedErrors.NewRuleViolationError("ROLLOUT_NOT_REVERTED", "the failed update is still applied to the existing deployment")
+		}
+		return err
 	})
+}
+
+func supersededByLaterRun(ctx context.Context, cs kubernetes.Interface, req contracts.DeployRequest) (bool, error) {
+	dep, err := cs.AppsV1().Deployments(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return dep.Spec.Template.Annotations[annotationDeployRunID] != labelSafe(req.RunID), nil
+}
+
+func deleteOwnedDeployment(ctx context.Context, cs kubernetes.Interface, req contracts.DeployRequest) (bool, error) {
+	dep, err := cs.AppsV1().Deployments(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if !createdByRun(dep.Annotations, req.RunID) {
+		return true, nil
+	}
+	if !isOwnedWorkloadLabels(dep.Labels, req.TenantID) {
+		return false, sharedErrors.NewForbiddenError("refusing compensation delete: deployment not owned by orchestrator tenant")
+	}
+	if err := cs.AppsV1().Deployments(req.Namespace).Delete(ctx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+		return false, err
+	}
+	return false, nil
+}
+
+func deleteOwnedService(ctx context.Context, cs kubernetes.Interface, req contracts.DeployRequest) error {
+	svc, err := cs.CoreV1().Services(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if !createdByRun(svc.Annotations, req.RunID) {
+		return nil
+	}
+	if !isOwnedWorkloadLabels(svc.Labels, req.TenantID) {
+		return sharedErrors.NewForbiddenError("refusing compensation delete: service not owned by orchestrator tenant")
+	}
+	if err := cs.CoreV1().Services(req.Namespace).Delete(ctx, req.ServiceName, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+		return err
+	}
+	return nil
+}
+
+func isOwnedWorkloadLabels(labels map[string]string, tenantID string) bool {
+	return labels["app.kubernetes.io/managed-by"] == "idp-deployment-orchestrator" && labels[tenantLabel] == tenantID
 }
 
 func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
 	if a.client == nil {
 		return "", false, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
 	}
-	var exists bool
+	var applied bool
 	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
-		_, getErr := a.client.Clientset().AppsV1().Deployments(req.Namespace).Get(opCtx, req.ServiceName, metav1.GetOptions{})
-		if k8serrors.IsNotFound(getErr) {
-			return nil
-		}
-		if getErr != nil {
-			return getErr
-		}
-		exists = true
-		return nil
+		var lookupErr error
+		applied, lookupErr = runApplied(opCtx, a.client.Clientset(), req)
+		return lookupErr
 	})
-	if err != nil || !exists {
+	if err != nil || !applied {
 		return "", false, err
 	}
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), true, nil
+}
+
+func runApplied(ctx context.Context, cs kubernetes.Interface, req contracts.DeployRequest) (bool, error) {
+	dep, err := cs.AppsV1().Deployments(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	runID := labelSafe(req.RunID)
+	if runID == "" || dep.Spec.Template.Annotations[annotationDeployRunID] != runID {
+		return false, nil
+	}
+	svc, err := cs.CoreV1().Services(req.Namespace).Get(ctx, req.ServiceName, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return len(svc.Spec.Ports) > 0 && svc.Spec.Ports[0].Port == int32(req.Port), nil
 }

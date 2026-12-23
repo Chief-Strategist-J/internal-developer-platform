@@ -10,9 +10,6 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL PUBLIC SURFACE (V.3 rol
 package platformaudittrail
 
 import (
-	"context"
-	"database/sql"
-
 	"internal-developer-platform/src/features/platform-audit-trail/internal/contracts"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/lifecycle"
 )
@@ -28,7 +25,3 @@ type (
 	InboundEvent   = contracts.InboundEvent
 	EventSource    = lifecycle.EventSource
 )
-
-type Recorder interface {
-	Record(ctx context.Context, tx *sql.Tx, ev AuditEvent) error
-}

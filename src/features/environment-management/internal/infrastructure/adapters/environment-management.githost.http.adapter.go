@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SWAPPABLE GIT HOST HTTP ADAPTERS (GitHub v3 
 
  1. Role:
     - Implements ports.GitHostPort using GitHub REST API v3 (default) or self-hosted/open-source GitLab CE/EE REST v4
-      selected via config.git_provider.
+    selected via config.git_provider.
  2. Invariants:
     - Fail-closed with HTTP 503 when base URL or owner/repo/project coordinates are unset.
     - Uses shared ControlPlaneHTTPAdapter bounded transport + resilience executor (I-146/I-147).

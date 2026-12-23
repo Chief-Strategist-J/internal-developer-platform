@@ -43,7 +43,14 @@ type DockerService struct {
 }
 
 func NewDockerService(hosts ports.DockerHostStorePort, engine ports.DockerEnginePort, params contracts.DockerParams) *DockerService {
-	return &DockerService{hosts: hosts, engine: engine, params: params, now: time.Now}
+	return &DockerService{hosts: hosts, engine: engine, params: params}
+}
+
+func (s *DockerService) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Time{}
 }
 
 func (s *DockerService) WithSecrets(p ports.DockerSecretPort) *DockerService { s.secrets = p; return s }
@@ -195,7 +202,7 @@ func dockerRead[T any](s *DockerService, ctx context.Context, call dockerCallOpt
 }
 
 func (s *DockerService) buildEvent(ctx context.Context, in dockerEventInput) contracts.ClusterEvent {
-	id, at := uuid.NewString(), s.now().UTC()
+	id, at := uuid.NewString(), s.currentTime().UTC()
 	payload := map[string]any{
 		contracts.EventKeyEventID: id, contracts.EventKeyOccurredAt: at.Format(time.RFC3339Nano),
 		contracts.EventKeyTenantID: in.who.TenantID, contracts.EventKeyActorID: in.who.ActorID,
@@ -241,7 +248,7 @@ func (s *DockerService) RegisterHost(ctx context.Context, who CreateActor, req c
 		if err != nil {
 			return contracts.DockerHost{}, err
 		}
-		at := s.now().UTC()
+		at := s.currentTime().UTC()
 		host := contracts.DockerHost{
 			TenantID: who.TenantID, ID: id, Name: req.Name, Endpoint: req.Endpoint, CredentialRef: req.CredentialRef,
 			Status: contracts.DockerHostRegistered, Labels: copyStringMap(req.Labels), Version: 1, CreatedAt: at, UpdatedAt: at,
@@ -315,7 +322,7 @@ func (s *DockerService) UpdateHost(ctx context.Context, who CreateActor, hostID,
 		if err != nil {
 			return contracts.DockerHost{}, err
 		}
-		next.Version, next.UpdatedAt = cur.Version+1, s.now().UTC()
+		next.Version, next.UpdatedAt = cur.Version+1, s.currentTime().UTC()
 		return s.hosts.Save(ctx, next, cur.Version, nil)
 	})
 }
@@ -417,7 +424,7 @@ func (s *DockerService) probe(ctx context.Context, h contracts.DockerHost) (cont
 }
 
 func (s *DockerService) markConnected(ctx context.Context, who CreateActor, cur contracts.DockerHost, ver contracts.DockerHostVersion) (contracts.DockerHost, error) {
-	at := s.now().UTC()
+	at := s.currentTime().UTC()
 	next := cur
 	next.Status, next.LastConnectedAt, next.Version, next.UpdatedAt = contracts.DockerHostConnected, &at, cur.Version+1, at
 	next.Engine = &contracts.DockerEngineSummary{EngineVersion: ver.EngineVersion, APIVersion: ver.APIVersion, OS: ver.OS, Architecture: ver.Architecture}
@@ -427,7 +434,7 @@ func (s *DockerService) markConnected(ctx context.Context, who CreateActor, cur 
 
 func (s *DockerService) markUnreachable(ctx context.Context, who CreateActor, cur contracts.DockerHost, cause error) error {
 	next := cur
-	next.Status, next.Version, next.UpdatedAt = contracts.DockerHostUnreachable, cur.Version+1, s.now().UTC()
+	next.Status, next.Version, next.UpdatedAt = contracts.DockerHostUnreachable, cur.Version+1, s.currentTime().UTC()
 	reason := cause.Error()
 	if appErr, ok := cause.(*sharedErrors.ApplicationError); ok {
 		reason = appErr.Message
@@ -469,7 +476,7 @@ func (s *DockerService) HostStats(ctx context.Context, tenant, hostID string) (c
 		}
 		return contracts.DockerHostStats{
 			HostID: hostID, MemoryTotalBytes: info.MemoryTotalBytes,
-			ContainerCount: info.ContainersRunning + info.ContainersPaused + info.ContainersStopped, CollectedAt: s.now().UTC(),
+			ContainerCount: info.ContainersRunning + info.ContainersPaused + info.ContainersStopped, CollectedAt: s.currentTime().UTC(),
 		}, nil
 	})
 }
@@ -486,7 +493,7 @@ func (s *DockerService) HostEvents(ctx context.Context, tenant, hostID string, f
 		if err := rules.DockerValidateEventType(f.EvtType); err != nil {
 			return zero, err
 		}
-		from, to, err := rules.DockerEventWindow(f.Since, f.Until, s.now().UTC())
+		from, to, err := rules.DockerEventWindow(f.Since, f.Until, s.currentTime().UTC())
 		if err != nil {
 			return zero, err
 		}

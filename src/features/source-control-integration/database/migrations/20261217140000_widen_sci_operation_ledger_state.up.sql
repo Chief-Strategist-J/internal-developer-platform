@@ -11,6 +11,9 @@
 -- statement_timeout: 10s
 -- recipe:         TABLE | FORCE RLS
 
+SET lock_timeout = '3s';
+SET statement_timeout = '10s';
+
 ALTER TABLE source_control_integration.operation_ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE source_control_integration.operation_ledger FORCE ROW LEVEL SECURITY;
 

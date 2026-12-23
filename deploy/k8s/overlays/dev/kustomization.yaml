@@ -55,22 +55,6 @@ patches:
             secretKeyRef:
               name: platform-credentials
               key: RBAC_BOOTSTRAP_SECRET
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: API_PAGE_CURSOR_SECRET
-          valueFrom:
-            secretKeyRef:
-              name: platform-credentials
-              key: API_PAGE_CURSOR_SECRET
-      - op: add
-        path: /spec/template/spec/containers/0/env/-
-        value:
-          name: API_IDEMPOTENCY_FINGERPRINT_KEY
-          valueFrom:
-            secretKeyRef:
-              name: platform-credentials
-              key: API_IDEMPOTENCY_FINGERPRINT_KEY
   - target:
       kind: Deployment
       name: orchestration-worker

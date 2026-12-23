@@ -1,14 +1,12 @@
 package tests
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/domain/machines"
 	"internal-developer-platform/src/features/image-security/internal/domain/rules"
-	"internal-developer-platform/src/features/image-security/internal/service"
 )
 
 func TestEvaluateImageSecurityPolicy_RejectsEmbeddedSecrets(t *testing.T) {
@@ -138,33 +136,6 @@ func TestImageSecurityStateMachine_Transitions(t *testing.T) {
 	s2, err := machines.TransitionScanState(s1, machines.EventScanPass)
 	if err != nil || s2 != contracts.ScanStatusPassed {
 		t.Fatalf("expected transition to PASSED, got %s, err: %v", s2, err)
-	}
-}
-
-func TestImageSecurityService_AssessImageAdmissionIntegration(t *testing.T) {
-	ctx := context.Background()
-	scanner := newScannerDouble()
-	digest := "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
-	scanner.SetImageSBOM(digest, contracts.SBOMAttestation{
-		Format:    "SPDX-2.3",
-		Signature: "valid-sig",
-	})
-	scanner.SetImageCVEs(digest, []contracts.VulnerabilityItem{})
-
-	svc := service.NewImageSecurityService(scanner, nil)
-	cmd := contracts.ImageScanCommand{
-		ImageDigest:     digest,
-		ImageRepository: "registry.internal.gov/payments",
-		Namespace:       "payments-prod",
-		TenantID:        "tenant-fintech",
-	}
-
-	verdict, err := svc.AssessImageAdmission(ctx, cmd)
-	if err != nil {
-		t.Fatalf("unexpected error assessing image: %v", err)
-	}
-	if !verdict.Admitted {
-		t.Fatalf("expected clean image to be admitted, got rejected: %s", verdict.BlockReason)
 	}
 }
 

@@ -39,10 +39,17 @@ func TestOC55_PostgresPoisonRowIsIsolatedBySavepoint(t *testing.T) {
 	t.Cleanup(func() {
 		_ = b.uow.Run(context.Background(), func(ctx context.Context) error { return b.outbox.MarkPublished(ctx, tenant, poison.ID) })
 	})
-	for _, ev := range []contracts.AuditEvent{poison, good} {
-		if err := patRecord(t, svc, b, ev); err != nil {
-			t.Fatal(err)
-		}
+	if err := patRecord(t, svc, b, poison); !errors.Is(err, contracts.ErrInvalidEvent) {
+		t.Fatalf("expected Record to reject overlong action.verb before outbox: %v", err)
+	}
+	tx, finish := b.begin(t, tenant)
+	err := b.outbox.Append(context.Background(), tx, poison)
+	finish(err == nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := patRecord(t, svc, b, good); err != nil {
+		t.Fatal(err)
 	}
 	if _, err := svc.RelayPending(context.Background(), contracts.DefaultRelayBatchSize); !errors.Is(err, contracts.ErrInvalidEvent) {
 		t.Fatalf("ledger rejection must surface as ErrInvalidEvent: %v", err)

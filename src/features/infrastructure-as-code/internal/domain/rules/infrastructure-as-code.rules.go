@@ -14,6 +14,7 @@ package rules
 import (
 	"fmt"
 	"math"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -35,6 +36,12 @@ const (
 	RuleFlow      = "EC-C16"
 	RuleStack     = "EC-C05"
 )
+
+var semverPattern = regexp.MustCompile(`^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
+
+func IsSemVer(version string) bool {
+	return semverPattern.MatchString(strings.TrimSpace(version))
+}
 
 func Contains(list []string, v string) bool {
 	for _, item := range list {

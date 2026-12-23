@@ -27,6 +27,7 @@ var (
 type BuildPolicy struct {
 	ServerEnabled bool
 	CIAllowed     bool
+	TagAllowed    bool
 }
 
 func IsPlatformBuilt(mode string) bool {

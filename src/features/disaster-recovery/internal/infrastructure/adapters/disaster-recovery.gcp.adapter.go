@@ -14,7 +14,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os/exec"
+	"net/url"
 	"strings"
 	"time"
 
@@ -25,50 +25,82 @@ import (
 )
 
 type GoogleCloudDRConfig struct {
-	ProjectID          string
-	SQLAdminBaseURL    string
-	DNSBaseURL         string
-	OAuthAccessToken   string
-	CloudDNSZone       string
-	CloudDNSRecordName string
-	StandbyLBIP        string
-	PrimaryLBIP        string
+	ProjectID               string
+	SQLAdminBaseURL         string
+	DNSBaseURL              string
+	ComputeBaseURL          string
+	ArtifactRegistryBaseURL string
+	BinaryAuthzBaseURL      string
+	KMSBaseURL              string
+	LoggingBaseURL          string
+	OAuthAccessToken        string
+	CloudDNSZone            string
+	CloudDNSRecordName      string
+	StandbyLBIP             string
+	PrimaryLBIP             string
+	AllowedHosts            []string
+	RequestTimeout          time.Duration
+	Resilience              resilience.ResilienceConfig
 }
 
 type GoogleCloudDRAdapter struct {
-	projectID          string
-	sqlAdminBaseURL    string
-	dnsBaseURL         string
-	oauthAccessToken   string
-	cloudDNSZone       string
-	cloudDNSRecordName string
-	standbyLBIP        string
-	primaryLBIP        string
-	httpClient         *http.Client
+	projectID               string
+	sqlAdminBaseURL         string
+	dnsBaseURL              string
+	computeBaseURL          string
+	artifactRegistryBaseURL string
+	binaryAuthzBaseURL      string
+	kmsBaseURL              string
+	loggingBaseURL          string
+	oauthAccessToken        string
+	cloudDNSZone            string
+	cloudDNSRecordName      string
+	standbyLBIP             string
+	primaryLBIP             string
+	allowedHosts            []string
+	httpClient              *http.Client
+	executor                *resilience.ResilienceExecutor
 }
 
 func NewGoogleCloudDRAdapter(projectID string) *GoogleCloudDRAdapter {
 	return NewGoogleCloudDRAdapterWithConfig(GoogleCloudDRConfig{ProjectID: projectID})
 }
 
-func defaultStrDR(val, fallback string) string {
-	if val == "" {
-		return fallback
+func trimBaseURL(val string) string {
+	return strings.TrimRight(strings.TrimSpace(val), "/")
+}
+
+func newGCPDRExecutor(cfg resilience.ResilienceConfig) *resilience.ResilienceExecutor {
+	if cfg.MaxConcurrentRequests <= 0 {
+		cfg = resilience.DefaultResilienceConfig()
 	}
-	return val
+	if cfg.IntegrationID == "" {
+		cfg.IntegrationID = "disaster-recovery-gcp"
+	}
+	if cfg.KillSwitchKey == "" {
+		cfg.KillSwitchKey = "disaster-recovery-gcp"
+	}
+	return resilience.NewResilienceExecutor(cfg)
 }
 
 func NewGoogleCloudDRAdapterWithConfig(cfg GoogleCloudDRConfig) *GoogleCloudDRAdapter {
 	return &GoogleCloudDRAdapter{
-		projectID:          cfg.ProjectID,
-		sqlAdminBaseURL:    strings.TrimRight(defaultStrDR(cfg.SQLAdminBaseURL, constants.DefaultCloudSQLAdminBaseURL), "/"),
-		dnsBaseURL:         strings.TrimRight(defaultStrDR(cfg.DNSBaseURL, constants.DefaultCloudDNSBaseURL), "/"),
-		oauthAccessToken:   cfg.OAuthAccessToken,
-		cloudDNSZone:       cfg.CloudDNSZone,
-		cloudDNSRecordName: cfg.CloudDNSRecordName,
-		standbyLBIP:        cfg.StandbyLBIP,
-		primaryLBIP:        cfg.PrimaryLBIP,
-		httpClient:         resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: 30 * time.Second}),
+		projectID:               cfg.ProjectID,
+		sqlAdminBaseURL:         trimBaseURL(cfg.SQLAdminBaseURL),
+		dnsBaseURL:              trimBaseURL(cfg.DNSBaseURL),
+		computeBaseURL:          trimBaseURL(cfg.ComputeBaseURL),
+		artifactRegistryBaseURL: trimBaseURL(cfg.ArtifactRegistryBaseURL),
+		binaryAuthzBaseURL:      trimBaseURL(cfg.BinaryAuthzBaseURL),
+		kmsBaseURL:              trimBaseURL(cfg.KMSBaseURL),
+		loggingBaseURL:          trimBaseURL(cfg.LoggingBaseURL),
+		oauthAccessToken:        strings.TrimSpace(cfg.OAuthAccessToken),
+		cloudDNSZone:            cfg.CloudDNSZone,
+		cloudDNSRecordName:      cfg.CloudDNSRecordName,
+		standbyLBIP:             cfg.StandbyLBIP,
+		primaryLBIP:             cfg.PrimaryLBIP,
+		allowedHosts:            cfg.AllowedHosts,
+		httpClient:              resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
+		executor:                newGCPDRExecutor(cfg.Resilience),
 	}
 }
 
@@ -80,36 +112,59 @@ func (g *GoogleCloudDRAdapter) errNoBackend(capability string) error {
 	return errors.NewDownstreamUnavailableError(constants.ErrDRCapabilityNoBackend + capability)
 }
 
-func (g *GoogleCloudDRAdapter) getAccessToken(ctx context.Context) (string, error) {
-	if g.oauthAccessToken != "" {
-		return g.oauthAccessToken, nil
+func (g *GoogleCloudDRAdapter) getAccessToken(_ context.Context) (string, error) {
+	if g.oauthAccessToken == "" {
+		return "", errors.NewDownstreamUnavailableError("GCP OAuth access token is not configured")
 	}
+	return g.oauthAccessToken, nil
+}
 
-	cmd := exec.CommandContext(ctx, "gcloud", "auth", "print-access-token")
-	out, err := cmd.Output()
-	if err != nil {
-		return "", errors.NewInternalError(fmt.Sprintf("failed to retrieve gcloud access token: %v", err))
+func (g *GoogleCloudDRAdapter) validateURL(rawURL string) error {
+	parsed, err := url.Parse(strings.TrimSpace(rawURL))
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") || parsed.User != nil {
+		return errors.NewDownstreamUnavailableError("invalid GCP DR target URL")
 	}
-	return strings.TrimSpace(string(out)), nil
+	if len(g.allowedHosts) == 0 {
+		return nil
+	}
+	host := parsed.Hostname()
+	for _, allowed := range g.allowedHosts {
+		if strings.EqualFold(strings.TrimSpace(allowed), host) {
+			return nil
+		}
+	}
+	return errors.NewDownstreamUnavailableError("GCP DR target host not in allowed_api_base_urls")
 }
 
 func (g *GoogleCloudDRAdapter) executeGoogleAPI(ctx context.Context, method, urlStr string, bodyData interface{}) (int, []byte, error) {
+	if err := g.validateURL(urlStr); err != nil {
+		return 0, nil, err
+	}
 	token, err := g.getAccessToken(ctx)
 	if err != nil {
 		return 0, nil, err
 	}
-	req, err := buildGoogleAPIRequest(ctx, method, urlStr, token, bodyData)
-	if err != nil {
-		return 0, nil, err
-	}
-	resp, err := g.httpClient.Do(req)
-	if err != nil {
-		return 0, nil, err
-	}
-	defer resp.Body.Close()
-	var buf bytes.Buffer
-	_, _ = buf.ReadFrom(resp.Body)
-	return resp.StatusCode, buf.Bytes(), nil
+	var statusCode int
+	var raw []byte
+	execErr := g.executor.Execute(ctx, method == http.MethodGet, func(execCtx context.Context) error {
+		req, rErr := buildGoogleAPIRequest(execCtx, method, urlStr, token, bodyData)
+		if rErr != nil {
+			return rErr
+		}
+		resp, doErr := g.httpClient.Do(req)
+		if doErr != nil {
+			return doErr
+		}
+		defer resp.Body.Close()
+		var buf bytes.Buffer
+		_, _ = buf.ReadFrom(resp.Body)
+		statusCode, raw = resp.StatusCode, buf.Bytes()
+		if statusCode >= http.StatusInternalServerError || statusCode == http.StatusTooManyRequests {
+			return errors.NewDownstreamUnavailableError(fmt.Sprintf("GCP API returned HTTP %d", statusCode))
+		}
+		return nil
+	})
+	return statusCode, raw, execErr
 }
 
 func buildGoogleAPIRequest(ctx context.Context, method, urlStr, token string, bodyData interface{}) (*http.Request, error) {
@@ -140,6 +195,9 @@ func (g *GoogleCloudDRAdapter) InitiateSwitchover(ctx context.Context, storeType
 	if g.projectID == "" {
 		return errors.NewValidationError("GCP project ID is not configured (set GOOGLE_CLOUD_PROJECT)")
 	}
+	if g.sqlAdminBaseURL == "" {
+		return g.errNoBackend("cloud sql admin base url")
+	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s/switchover", g.sqlAdminBaseURL, g.projectID, dbInstance)
 	statusCode, bodyBytes, err := g.executeGoogleAPI(ctx, http.MethodPost, reqURL, map[string]interface{}{})
@@ -156,6 +214,9 @@ func (g *GoogleCloudDRAdapter) InitiateSwitchover(ctx context.Context, storeType
 func (g *GoogleCloudDRAdapter) InitiateReplicaFailover(ctx context.Context, storeType contracts.DRDataStoreType, drRegion, dbInstance string) error {
 	if g.projectID == "" {
 		return errors.NewValidationError("GCP project ID is not configured (set GOOGLE_CLOUD_PROJECT)")
+	}
+	if g.sqlAdminBaseURL == "" {
+		return g.errNoBackend("cloud sql admin base url")
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s/failover", g.sqlAdminBaseURL, g.projectID, dbInstance)
@@ -177,6 +238,9 @@ func (g *GoogleCloudDRAdapter) InitiateFailbackSwitchover(ctx context.Context, s
 func (g *GoogleCloudDRAdapter) FenceOldPrimary(ctx context.Context, storeType contracts.DRDataStoreType, primaryRegion, dbInstance string) error {
 	if g.projectID == "" {
 		return g.errNoProject()
+	}
+	if g.sqlAdminBaseURL == "" {
+		return g.errNoBackend("cloud sql admin base url")
 	}
 
 	reqURL := fmt.Sprintf("%s/projects/%s/instances/%s", g.sqlAdminBaseURL, g.projectID, dbInstance)
@@ -205,7 +269,7 @@ func (g *GoogleCloudDRAdapter) SwitchTrafficToDR(ctx context.Context, planName s
 	if g.projectID == "" {
 		return g.errNoProject()
 	}
-	if g.cloudDNSZone == "" || g.cloudDNSRecordName == "" || g.standbyLBIP == "" {
+	if g.dnsBaseURL == "" || g.cloudDNSZone == "" || g.cloudDNSRecordName == "" || g.standbyLBIP == "" {
 		return g.errNoBackend("cloud dns routing")
 	}
 
@@ -236,7 +300,7 @@ func (g *GoogleCloudDRAdapter) FailbackTrafficToPrimary(ctx context.Context, pla
 	if g.projectID == "" {
 		return g.errNoProject()
 	}
-	if g.cloudDNSZone == "" || g.cloudDNSRecordName == "" || g.primaryLBIP == "" {
+	if g.dnsBaseURL == "" || g.cloudDNSZone == "" || g.cloudDNSRecordName == "" || g.primaryLBIP == "" {
 		return g.errNoBackend("cloud dns routing")
 	}
 
@@ -284,8 +348,10 @@ func (g *GoogleCloudDRAdapter) CheckCapacityReservation(ctx context.Context, reg
 	if g.projectID == "" {
 		return false, "", 0, g.errNoProject()
 	}
-
-	reqURL := fmt.Sprintf("https://compute.googleapis.com/compute/v1/projects/%s/zones/%s-a/reservations", g.projectID, region)
+	if g.computeBaseURL == "" {
+		return false, "", 0, g.errNoBackend("compute base url")
+	}
+	reqURL := fmt.Sprintf("%s/projects/%s/zones/%s-a/reservations", g.computeBaseURL, g.projectID, region)
 	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
@@ -300,8 +366,10 @@ func (g *GoogleCloudDRAdapter) CheckRegistryReachability(ctx context.Context, dr
 	if g.projectID == "" {
 		return false, "", 0, g.errNoProject()
 	}
-
-	reqURL := fmt.Sprintf("https://artifactregistry.googleapis.com/v1/projects/%s/locations/%s/repositories", g.projectID, drRegion)
+	if g.artifactRegistryBaseURL == "" {
+		return false, "", 0, g.errNoBackend("artifact registry base url")
+	}
+	reqURL := fmt.Sprintf("%s/projects/%s/locations/%s/repositories", g.artifactRegistryBaseURL, g.projectID, drRegion)
 	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
@@ -316,8 +384,10 @@ func (g *GoogleCloudDRAdapter) CheckBinaryAuthorization(ctx context.Context, drR
 	if g.projectID == "" {
 		return false, "", 0, g.errNoProject()
 	}
-
-	reqURL := fmt.Sprintf("https://binaryauthorization.googleapis.com/v1/projects/%s/policy", g.projectID)
+	if g.binaryAuthzBaseURL == "" {
+		return false, "", 0, g.errNoBackend("binary authorization base url")
+	}
+	reqURL := fmt.Sprintf("%s/projects/%s/policy", g.binaryAuthzBaseURL, g.projectID)
 	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
@@ -332,8 +402,10 @@ func (g *GoogleCloudDRAdapter) CheckKMSKeyAvailability(ctx context.Context, drRe
 	if g.projectID == "" {
 		return false, "", 0, g.errNoProject()
 	}
-
-	reqURL := fmt.Sprintf("https://cloudkms.googleapis.com/v1/projects/%s/locations/%s/keyRings", g.projectID, drRegion)
+	if g.kmsBaseURL == "" {
+		return false, "", 0, g.errNoBackend("kms base url")
+	}
+	reqURL := fmt.Sprintf("%s/projects/%s/locations/%s/keyRings", g.kmsBaseURL, g.projectID, drRegion)
 	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 
@@ -352,7 +424,9 @@ func (g *GoogleCloudDRAdapter) CheckDNSRoutingPrecreated(ctx context.Context, pl
 	if g.projectID == "" {
 		return false, "", 0, g.errNoProject()
 	}
-
+	if g.dnsBaseURL == "" || g.cloudDNSZone == "" {
+		return false, "", 0, g.errNoBackend("cloud dns zone")
+	}
 	reqURL := fmt.Sprintf("%s/projects/%s/managedZones/%s", g.dnsBaseURL, g.projectID, g.cloudDNSZone)
 	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
@@ -372,8 +446,10 @@ func (g *GoogleCloudDRAdapter) CheckObservabilitySink(ctx context.Context, drReg
 	if g.projectID == "" {
 		return false, "", 0, g.errNoProject()
 	}
-
-	reqURL := fmt.Sprintf("https://logging.googleapis.com/v2/projects/%s/sinks", g.projectID)
+	if g.loggingBaseURL == "" {
+		return false, "", 0, g.errNoBackend("logging base url")
+	}
+	reqURL := fmt.Sprintf("%s/projects/%s/sinks", g.loggingBaseURL, g.projectID)
 	statusCode, _, err := g.executeGoogleAPI(ctx, http.MethodGet, reqURL, nil)
 	latency := time.Since(start).Milliseconds()
 

@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261223100000"
+feature: kubernetes-workload-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: kubernetes_workload_provisioning.workload_lifecycle_states
+    mode: ROW_EXCLUSIVE
+    note: two lookup rows
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Without these rows a decommission fails on the status foreign key."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

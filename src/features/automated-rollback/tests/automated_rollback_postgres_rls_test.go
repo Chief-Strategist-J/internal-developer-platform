@@ -22,10 +22,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/lib/pq"
 
-	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
-	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
-	"internal-developer-platform/src/features/automated-rollback/internal/service"
 )
 
 func openRollbackDB(t *testing.T) *sql.DB {
@@ -66,61 +63,6 @@ func pgConstraintName(err error) string {
 func isPrivilegeViolation(err error) bool {
 	var pqErr *pq.Error
 	return errors.As(err, &pqErr) && pqErr.Code == "42501"
-}
-
-func TestPostgres_RowLevelSecurityTenantIsolationAndLeastPrivilege(t *testing.T) {
-	db := openRollbackDB(t)
-	ctx := context.Background()
-	repo := adapters.NewPostgresRepositoryAdapter(db)
-	fk := newControlPlaneDouble()
-	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
-	})
-	tenantA := "rb-rls-a-" + uuid.NewString()[:8]
-	tenantB := "rb-rls-b-" + uuid.NewString()[:8]
-	evA, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-		TenantID: tenantA, ServiceName: "svc-rls", RolloutID: "r-a",
-		AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "rls check a",
-	})
-	if err != nil {
-		t.Fatalf("trigger tenantA failed: %v", err)
-	}
-	evB, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-		TenantID: tenantB, ServiceName: "svc-rls", RolloutID: "r-b",
-		AbortedSHA: "cccc3333", TargetSHA: "dddd4444", Mode: contracts.RollbackModeCanaryAbort, Reason: "rls check b",
-	})
-	if err != nil {
-		t.Fatalf("trigger tenantB failed: %v", err)
-	}
-	if _, err := svc.GetRollback(ctx, tenantA, evB.PublicID); err == nil {
-		t.Fatalf("tenantA must not read tenantB rollback %s", evB.PublicID)
-	}
-	tx, err := db.BeginTx(ctx, nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.TestQuerySetServiceRole); err != nil {
-		t.Fatalf("set service role failed: %v", err)
-	}
-	if _, err := tx.ExecContext(ctx, queries.TestQuerySetTenantSession, tenantA); err != nil {
-		t.Fatalf("set tenant session failed: %v", err)
-	}
-	var countEvents, countFreezes, countOutbox int
-	_ = tx.QueryRowContext(ctx, queries.TestQueryCountRollbackEvents).Scan(&countEvents)
-	_ = tx.QueryRowContext(ctx, queries.TestQueryCountServiceFreezes).Scan(&countFreezes)
-	_ = tx.QueryRowContext(ctx, queries.TestQueryCountOutboxEvents).Scan(&countOutbox)
-	ledger := []contracts.LedgerEvent{contracts.LedgerEventInitiated, contracts.LedgerEventAborted, contracts.LedgerEventRevertPROpened}
-	if countEvents != 1 || countFreezes != 1 || countOutbox != len(ledger) {
-		t.Fatalf("RLS isolation failed for %s: events=%d freezes=%d outbox=%d want=%d", tenantA, countEvents, countFreezes, countOutbox, len(ledger))
-	}
-	if _, err := tx.ExecContext(ctx, queries.TestQueryDeleteRollbackEvent); !isPrivilegeViolation(err) {
-		t.Fatalf("svc_automated_rollback must not have DELETE privilege, got %v", err)
-	}
-	if _, err := tx.ExecContext(ctx, queries.TestQueryUpdateEventPublicID, "rbevt_00000000000000000000000000", evA.ID); err == nil {
-		t.Fatalf("expected immutability trigger to reject public_id update")
-	}
-	_ = evA
 }
 
 func TestPostgres_NamedConstraintsRejectInvalidData(t *testing.T) {

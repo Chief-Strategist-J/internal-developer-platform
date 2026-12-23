@@ -1,6 +1,6 @@
 # Integration Contract v1.1 - numbered rule list
 
-Source: /home/btpl-lap-22/live/System-Architect/llm-obs-policies/rules/contracts/v1.0-integration-contract.md (1500 lines, read fully in 4 chunks).
+Source: /home/btpl-lap-22/live/System-Architect/llm-obs-policies/rules/contracts-by-task/integration/ (1500 lines, read fully in 4 chunks).
 Levels: every rule is MUST (or MUST NOT / MAY where stated). No SHOULD rules (Part 0.5 r1).
 NW = non-waivable (Part 0.5 r3 table). W = waivable (waiver max_duration/max_renewals, architecture owner + security owner, recorded in context.yml, referenced from registry).
 Severity (Part 0.5 r9): S1 = missing signature verification, leaked secret, cross-tenant data path, unprotected deletion of stateful resource (release blocked, incident); S2 = missing timeout, double-layer retries, unregistered integration, no degradation mode (merge blocked); S3 = missing dashboard label, stale runbook link, review overdue. I-152 failed compensation on money/access/provisioning is explicitly S1.

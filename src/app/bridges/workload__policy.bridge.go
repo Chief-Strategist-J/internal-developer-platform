@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: WORKLOAD <-> POLICY-AS-CODE BRIDGE (X-03, GO
 
  1. Role:
     - Implements kubernetes-workload-provisioning's PolicyExceptionBridge using policy-as-code's
-      PolicyBridgeProvider via root index imports only.
+    PolicyBridgeProvider via root index imports only.
  2. Invariants:
     - Fail-closed when policy provider is nil, erroring, or kill-switched (I-06, I-15).
     - Enforces caller deadline budget / derived hop timeout (I-04).

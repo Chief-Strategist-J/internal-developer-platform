@@ -2,7 +2,7 @@
 
 all: build test
 
-build: build-go build-ts build-rust
+build: build-go build-ts
 
 build-go:
 	@echo "==> Compiling Go platform core..."
@@ -12,10 +12,6 @@ build-ts:
 	@echo "==> Compiling TypeScript modules..."
 	cd typescript-modules && npm run build --if-present
 
-build-rust:
-	@echo "==> Compiling Rust modules..."
-	if command -v cargo >/dev/null 2>&1; then cd rust-modules && cargo build --release; else echo "cargo not found on host, build via Docker"; fi
-
 run:
 	idp start
 	./scripts/run/dev.sh
@@ -24,16 +20,21 @@ test:
 	@echo "==> Executing Go unit tests..."
 	go test -v ./...
 
+REGISTRY ?= ghcr.io/scaibu
+TAG ?= latest
+APP_BUILD_REVISION = $(shell git rev-parse HEAD)
+
 docker-build:
-	@echo "==> Building Docker images via build script..."
-	./scripts/build/build-all.sh
+	@echo "==> Building Docker images..."
+	DOCKER_BUILDKIT=1 docker build -f deploy/docker/service/Dockerfile -t $(REGISTRY)/platform-api:$(TAG) --build-arg APP_BUILD_REVISION=$(APP_BUILD_REVISION) .
+	DOCKER_BUILDKIT=1 docker build -f deploy/docker/service/Dockerfile.typescript -t $(REGISTRY)/developer-portal:$(TAG) --build-arg APP_BUILD_REVISION=$(APP_BUILD_REVISION) .
 
 docker-build-all: docker-build
 
 K8S_OVERLAY ?= deploy/k8s/overlays/local-polyglot
 K8S_NAMESPACE ?= idp
 KIND_CLUSTER ?= idp
-IDP_IMAGES ?= ghcr.io/scaibu/platform-api:latest ghcr.io/scaibu/rust-worker:latest ghcr.io/scaibu/developer-portal:latest
+IDP_IMAGES ?= ghcr.io/scaibu/platform-api:latest ghcr.io/scaibu/developer-portal:latest
 
 k8s-render:
 	@echo "==> Rendering $(K8S_OVERLAY)..."

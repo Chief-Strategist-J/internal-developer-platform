@@ -19,6 +19,10 @@ VALUES ($1, $2, 1, $3, $3)
 ON CONFLICT (tenant_id) DO UPDATE
 SET status = EXCLUDED.status`
 
+	FlowEnsureTenantRef = `
+INSERT INTO slo_management.tenant_ref (tenant_id, status) VALUES ($1, 'ACTIVE')
+ON CONFLICT (tenant_id) DO NOTHING`
+
 	FlowInsertSLODefinition = `
 INSERT INTO slo_management.slo_definitions (
     tenant_id, id, public_id, service_name, namespace, owner_group, name,
@@ -33,7 +37,7 @@ SELECT tenant_id, id, public_id, service_name, namespace, owner_group, name,
        latency_threshold_ms, min_traffic_floor, min_absolute_error_count,
        freeze_mode, crd_family, status, version, created_at, updated_at
 FROM slo_management.slo_definitions
-WHERE tenant_id = $1 AND id = $2`
+WHERE tenant_id = $1 AND (id = $2 OR public_id = $2)`
 
 	FlowSelectSLODefinitionByService = `
 SELECT tenant_id, id, public_id, service_name, namespace, owner_group, name,

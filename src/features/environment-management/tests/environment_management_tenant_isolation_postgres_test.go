@@ -146,11 +146,15 @@ func TestEMIsolation_FlowsAndAccessRequestsCarryTenantAndHideFromOthers(t *testi
 }
 
 func rolledTx(t *testing.T, db *sql.DB, guc map[string]string) *sql.Tx {
+	return rolledTxAsRole(t, db, "svc_environment_management", guc)
+}
+
+func rolledTxAsRole(t *testing.T, db *sql.DB, role string, guc map[string]string) *sql.Tx {
 	t.Helper()
 	tx, err := db.BeginTx(context.Background(), nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = tx.Rollback() })
-	_, err = tx.Exec(`SET LOCAL ROLE svc_environment_management`)
+	_, err = tx.Exec(`SET LOCAL ROLE ` + role)
 	require.NoError(t, err)
 	for k, v := range guc {
 		_, err = tx.Exec(`SELECT set_config($1, $2, true)`, k, v)
@@ -190,9 +194,12 @@ func TestEMRLS_RoleMatrixNoTenantTenantAndPlatformScope(t *testing.T) {
 	txA := rolledTx(t, fx.db, map[string]string{"app.current_tenant_id": fx.a})
 	totalA, _ := countWhere(t, txA, "environments", "tenant_ref", fx.a)
 	require.Equal(t, 1, totalA)
-	txP := rolledTx(t, fx.db, map[string]string{"app.statement_scope": "platform"})
+	txDeniedPlat := rolledTx(t, fx.db, map[string]string{"app.statement_scope": "platform"})
+	totalDenied, _ := countWhere(t, txDeniedPlat, "environments", "tenant_ref", "")
+	require.Equal(t, 0, totalDenied, "svc_environment_management must not escalate via app.statement_scope")
+	txP := rolledTxAsRole(t, fx.db, "svc_platform_worker", map[string]string{"app.statement_scope": "platform"})
 	totalP, _ := countWhere(t, txP, "environments", "tenant_ref", "")
-	require.GreaterOrEqual(t, totalP, 2, "platform scope sees all tenants")
+	require.GreaterOrEqual(t, totalP, 2, "svc_platform_worker platform scope sees all tenants")
 }
 
 func TestEMRLS_WritesRejectedWithoutMatchingTenantAndPolicyCatalog(t *testing.T) {

@@ -24,7 +24,7 @@ import (
 )
 
 const (
-	drBridgeIntegrationID    = "deployment-strategies-disaster-recovery-fencing"
+	drBridgeIntegrationID     = "deployment-strategies-disaster-recovery-fencing"
 	defaultDRBridgeHopTimeout = 2 * time.Second
 )
 

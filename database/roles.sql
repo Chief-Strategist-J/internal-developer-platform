@@ -103,13 +103,41 @@ DECLARE
         'svc_environment_management',
         'svc_identity_integration',
         'svc_automated_rollback',
-        'svc_deployment_orchestrator'
+        'svc_deployment_orchestrator',
+        'svc_deployment_strategies',
+        'svc_self_service_provisioning',
+        'svc_infrastructure_as_code',
+        'svc_service_templates',
+        'svc_slo_management',
+        'svc_platform_worker'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP
         IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = role_name) THEN
             EXECUTE format('CREATE ROLE %I NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS', role_name);
         END IF;
+    END LOOP;
+    FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'svc\_%' AND rolname <> 'svc_platform_worker' AND rolname <> 'svc_orchestration' AND rolname NOT LIKE '%\_relay' AND NOT rolcanlogin LOOP
+        EXECUTE format('GRANT %I TO svc_platform_worker', role_name);
+    END LOOP;
+END $$;
+
+DO $$
+DECLARE
+    role_name TEXT;
+    v_app_pw  TEXT := nullif(current_setting('idp.gateway_password', true), '');
+BEGIN
+    IF coalesce(current_setting('idp.env', true), '') NOT IN ('development', 'test') AND v_app_pw IS NULL THEN
+        RETURN;
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'idp_gateway') THEN
+        CREATE ROLE idp_gateway LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOINHERIT;
+    END IF;
+    IF v_app_pw IS NOT NULL THEN
+        EXECUTE format('ALTER ROLE idp_gateway PASSWORD %L', v_app_pw);
+    END IF;
+    FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'svc\_%' AND NOT rolcanlogin LOOP
+        EXECUTE format('GRANT %I TO idp_gateway', role_name);
     END LOOP;
 END $$;
 

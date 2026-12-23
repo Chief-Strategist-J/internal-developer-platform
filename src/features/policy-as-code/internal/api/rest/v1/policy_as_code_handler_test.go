@@ -61,12 +61,10 @@ func setupTestPolicyHandler(t *testing.T) *PolicyAsCodeHandler {
 
 func TestPolicyHttpCreateAndGet(t *testing.T) {
 	handler := setupTestPolicyHandler(t)
-	tenantID, policyID := uniqueName("tenant-dev"), uuid.NewString()
+	tenantID := uniqueName("tenant-dev")
 
-	policyPayload := contracts.PolicyRecord{
-		ID:               policyID,
+	policyPayload := CreatePolicyInput{
 		PublicID:         uniqueName("pol_public_01"),
-		TenantID:         tenantID,
 		ExternalID:       "SEC-01",
 		Name:             "Restricted Pod Security",
 		Description:      "Disallow privileged containers",
@@ -94,13 +92,17 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 		t.Fatalf("expected HTTP 201 Created, got %d. Body: %s", rec.Code, rec.Body.String())
 	}
 
-	var resp types.ApiResponse
+	var resp struct {
+		Success bool                   `json:"success"`
+		Data    contracts.PolicyRecord `json:"data"`
+	}
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("failed to decode response envelope: %v", err)
 	}
 	if !resp.Success {
 		t.Errorf("expected success: true in envelope")
 	}
+	policyID := resp.Data.ID
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/"+policyID+"?tenantId="+tenantID, nil)
 	getRec := httptest.NewRecorder()
@@ -113,11 +115,9 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 
 func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 	handler := setupTestPolicyHandler(t)
-	tenantID, policyID := uniqueName("tenant-dev"), uuid.NewString()
+	tenantID := uniqueName("tenant-dev")
 
-	policyPayload := contracts.PolicyRecord{
-		ID:               policyID,
-		TenantID:         tenantID,
+	policyPayload := CreatePolicyInput{
 		ExternalID:       "SEC-02",
 		Name:             "Non-root Policy",
 		Description:      "Require runAsNonRoot",
@@ -131,8 +131,14 @@ func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 	body, _ := json.Marshal(policyPayload)
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/policies", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set(constants.HeaderXTenantID, tenantID)
 	rec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(rec, req)
+	var createdResp struct {
+		Data contracts.PolicyRecord `json:"data"`
+	}
+	_ = json.NewDecoder(rec.Body).Decode(&createdResp)
+	policyID := createdResp.Data.ID
 
 	transitionPayload := LifecycleTransitionRequest{
 		Event:            "PROMOTE_TO_CI_ONLY",
@@ -195,11 +201,8 @@ func TestPolicyHttpAdmissionEvaluation(t *testing.T) {
 func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 	handler := setupTestPolicyHandler(t)
 	tenantID := uniqueName("tenant-scan-01")
-	policyID := uuid.NewString()
 
-	policyPayload := contracts.PolicyRecord{
-		ID:               policyID,
-		TenantID:         tenantID,
+	createPayload := CreatePolicyInput{
 		ExternalID:       "SEC-SCAN-01",
 		Name:             "Audit Scan Policy",
 		Description:      "Detect privileged containers in audit scan",
@@ -212,14 +215,21 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 		Source:           contracts.PolicySourceAPI,
 	}
 
-	pBody, _ := json.Marshal(policyPayload)
+	pBody, _ := json.Marshal(createPayload)
 	pReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies", bytes.NewReader(pBody))
 	pReq.Header.Set("Content-Type", "application/json")
+	pReq.Header.Set(constants.HeaderXTenantID, tenantID)
 	pRec := httptest.NewRecorder()
 	middlewaretest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(pRec, pReq)
 	if pRec.Code != http.StatusCreated {
 		t.Fatalf("failed to create policy: %d", pRec.Code)
 	}
+	var createdEnv struct {
+		Data contracts.PolicyRecord `json:"data"`
+	}
+	_ = json.NewDecoder(pRec.Body).Decode(&createdEnv)
+	policyPayload := createdEnv.Data
+	policyID := policyPayload.ID
 
 	auditInput := workflows.AuditScanInput{
 		TenantID: tenantID,

@@ -9,6 +9,14 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT PUBLIC SURFACE (V.3 role
 */
 package incidentmanagement
 
-import "internal-developer-platform/src/features/incident-management/internal/contracts"
+import (
+	"context"
+
+	"internal-developer-platform/src/features/incident-management/internal/contracts"
+)
 
 type Config = contracts.Config
+
+type IncidentAppLookupBridge interface {
+	GetAppName(ctx context.Context, tenantID, appID string) (string, bool, error)
+}

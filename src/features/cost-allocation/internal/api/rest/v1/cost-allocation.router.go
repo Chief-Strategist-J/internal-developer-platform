@@ -28,14 +28,19 @@ const (
 )
 
 type CostAllocationRouter struct {
-	operator    string
-	handler     *CostAllocationHandler
-	rbacMiddle  *middleware.RBACMiddleware
-	idempMiddle *middleware.IdempotencyMiddleware
+	operator     string
+	handler      *CostAllocationHandler
+	cloudHandler *CloudCostHandler
+	rbacMiddle   *middleware.RBACMiddleware
+	idempMiddle  *middleware.IdempotencyMiddleware
 }
 
 func NewCostAllocationRouter(handler *CostAllocationHandler, rbacM *middleware.RBACMiddleware, idempM *middleware.IdempotencyMiddleware, operatorTenantID string) *CostAllocationRouter {
 	return &CostAllocationRouter{handler: handler, rbacMiddle: rbacM, idempMiddle: idempM, operator: operatorTenantID}
+}
+
+func (r *CostAllocationRouter) SetCloudHandler(ch *CloudCostHandler) {
+	r.cloudHandler = ch
 }
 
 func (r *CostAllocationRouter) operatorOnly(denied *errors.ApplicationError, next http.HandlerFunc) http.HandlerFunc {
@@ -87,12 +92,79 @@ func (r *CostAllocationRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		write(w, req)
 	})
+	if r.cloudHandler != nil {
+		r.registerCloudRoutes(mux)
+	}
+}
+
+func (r *CostAllocationRouter) registerCloudRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointCloudCostsOverview, r.guardRead(r.cloudHandler.HandleGetOverview))
+	mux.HandleFunc(constants.EndpointCloudCostsAccounts, r.guardRead(r.cloudHandler.HandleListByAccount))
+	mux.HandleFunc(constants.EndpointCloudCostsProjects, r.guardRead(r.cloudHandler.HandleListByProject))
+	mux.HandleFunc(constants.EndpointCloudCostsResources, r.guardRead(r.cloudHandler.HandleListByResource))
+	mux.HandleFunc(constants.EndpointCloudCostsServices, r.guardRead(r.cloudHandler.HandleListByService))
+	mux.HandleFunc(constants.EndpointCloudCostsTrends, r.guardRead(r.cloudHandler.HandleGetTrend))
+	mux.HandleFunc(constants.EndpointCloudCostsForecasts, r.guardRead(r.cloudHandler.HandleGetForecast))
+	r.registerBudgetRoutes(mux)
+}
+
+func (r *CostAllocationRouter) guardRead(h http.HandlerFunc) http.HandlerFunc {
+	return r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet {
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet)
+			return
+		}
+		h(w, req)
+	}))
+}
+
+func (r *CostAllocationRouter) registerBudgetRoutes(mux *http.ServeMux) {
+	listH := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleListBudgets))
+	createH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgets, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleCreateBudget)))
+	mux.HandleFunc(constants.EndpointCloudCostsBudgets, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			listH(w, req)
+		case http.MethodPost:
+			createH(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	patchH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgetByID, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleUpdateBudget)))
+	delH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgetByID, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleDeleteBudget)))
+	mux.HandleFunc(constants.EndpointCloudCostsBudgetByID, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodPatch:
+			patchH(w, req)
+		case http.MethodDelete:
+			delH(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPatch, http.MethodDelete)
+		}
+	})
 }
 
 func (r *CostAllocationRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
+	routes := []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointCostAllocationRuns, Handler: http.HandlerFunc(r.handler.HandleCreateRun)},
 		{Method: http.MethodGet, Pattern: constants.EndpointCostAllocationRuns, Handler: http.HandlerFunc(r.handler.HandleListLines)},
 		{Method: http.MethodGet, Pattern: constants.EndpointCostAllocationRunsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleRunSubresource)},
 	}
+	if r.cloudHandler == nil {
+		return routes
+	}
+	return append(routes,
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsOverview, Handler: http.HandlerFunc(r.cloudHandler.HandleGetOverview)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsAccounts, Handler: http.HandlerFunc(r.cloudHandler.HandleListByAccount)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsProjects, Handler: http.HandlerFunc(r.cloudHandler.HandleListByProject)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsResources, Handler: http.HandlerFunc(r.cloudHandler.HandleListByResource)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsServices, Handler: http.HandlerFunc(r.cloudHandler.HandleListByService)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsTrends, Handler: http.HandlerFunc(r.cloudHandler.HandleGetTrend)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsForecasts, Handler: http.HandlerFunc(r.cloudHandler.HandleGetForecast)},
+		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsBudgets, Handler: http.HandlerFunc(r.cloudHandler.HandleListBudgets)},
+		kernel.Route{Method: http.MethodPost, Pattern: constants.EndpointCloudCostsBudgets, Handler: http.HandlerFunc(r.cloudHandler.HandleCreateBudget)},
+		kernel.Route{Method: http.MethodPatch, Pattern: constants.EndpointCloudCostsBudgetByID, Handler: http.HandlerFunc(r.cloudHandler.HandleUpdateBudget)},
+		kernel.Route{Method: http.MethodDelete, Pattern: constants.EndpointCloudCostsBudgetByID, Handler: http.HandlerFunc(r.cloudHandler.HandleDeleteBudget)},
+	)
 }

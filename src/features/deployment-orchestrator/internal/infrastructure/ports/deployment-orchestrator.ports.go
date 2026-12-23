@@ -20,6 +20,7 @@ type OrchestratorRepositoryPort interface {
 	SaveRun(ctx context.Context, run contracts.DeploymentRun) error
 	UpdateRun(ctx context.Context, run contracts.DeploymentRun) error
 	GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error)
+	HasReadyPlatformBuild(ctx context.Context, tenantID, serviceName, repository, digest string) (bool, error)
 	ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error)
 	GetPreviousReadyRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error)
 	GetRollbackRunFor(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error)

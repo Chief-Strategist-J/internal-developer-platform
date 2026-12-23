@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OB v4.0 HANDLER SPAN WRAPPER (OB-10, OB-11, 
 
  1. Role:
     - TracedHandler opens one INTERNAL handler span per request under the ingress server span,
-      stamps the matched route template and the response status class, and flags 5xx as ERROR.
+    stamps the matched route template and the response status class, and flags 5xx as ERROR.
  2. Invariants:
     - The span name is supplied by the feature from its contract constants; the raw path is never recorded.
     - 4xx leaves the span status unset and records error.type only, per the HTTP semantic conventions.
@@ -12,9 +12,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OB v4.0 HANDLER SPAN WRAPPER (OB-10, OB-11, 
 package instrument
 
 import (
+	"context"
 	"net/http"
 
-	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
@@ -48,10 +48,11 @@ func (s *statusRecorder) Write(b []byte) (int, error) {
 func (s *statusRecorder) Unwrap() http.ResponseWriter { return s.ResponseWriter }
 
 func TracedHandler(name string, next http.HandlerFunc) http.HandlerFunc {
+	location := codeAttrs(1)
 	return func(w http.ResponseWriter, r *http.Request) {
 		RecordRoute(r)
-		attrs := append(codeAttrs(1), attribute.String(AttrHTTPRoute, r.Pattern), attribute.String(AttrHTTPMethod, r.Method))
-		ctx, span := otel.Tracer(tracerName).Start(r.Context(), name, trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...))
+		attrs := append([]attribute.KeyValue{attribute.String(AttrHTTPRoute, r.Pattern), attribute.String(AttrHTTPMethod, r.Method)}, location...)
+		ctx, span := start(r.Context(), name, trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...))
 		defer span.End()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next(rec, r.WithContext(ctx))
@@ -67,5 +68,18 @@ func markStatus(span trace.Span, status int) {
 		span.SetStatus(codes.Error, ErrorTypeServer)
 	case status >= http.StatusBadRequest:
 		span.SetAttributes(attribute.String(AttrErrorType, ErrorTypeClient))
+	}
+}
+
+func Step(ctx context.Context, name string, fn func(context.Context) string) {
+	if !trace.SpanContextFromContext(ctx).IsValid() || ActiveDepth(ctx) < D2 {
+		fn(ctx)
+		return
+	}
+	ctx, span := start(ctx, name, trace.WithAttributes(codeAttrs(1)...))
+	defer span.End()
+	if errType := fn(ctx); errType != "" {
+		span.SetAttributes(attribute.String(AttrErrorType, errType))
+		span.SetStatus(codes.Error, errType)
 	}
 }

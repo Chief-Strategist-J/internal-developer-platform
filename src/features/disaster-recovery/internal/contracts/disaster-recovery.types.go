@@ -63,7 +63,7 @@ const (
 	ScopeRegion     DisasterScope = "REGION"
 	ScopeGlobal     DisasterScope = "PROVIDER_GLOBAL"
 	ScopeCorruption DisasterScope = "DATA_CORRUPTION"
-	ScopeCompromise DisasterScope = "TRUST_ANCHOR_COMPROMISE"
+	ScopeCompromise DisasterScope = "SECURITY_COMPROMISE"
 )
 
 type FailoverMode string

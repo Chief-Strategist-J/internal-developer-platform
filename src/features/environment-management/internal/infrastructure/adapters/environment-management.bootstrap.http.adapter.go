@@ -3,8 +3,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: GO-NATIVE GCP CONTROL PLANE SA & IAM API BOO
 
  1. Role:
     - Idempotently creates role-scoped GCP service accounts defined in config.bootstrap_profiles
-      (dual or nine_role), grants folder/organization IAM roles via ETag read-modify-write, and binds
-      roles/iam.serviceAccountTokenCreator for the runtime workload identity via GCP REST APIs.
+    (dual or nine_role), grants folder/organization IAM roles via ETag read-modify-write, and binds
+    roles/iam.serviceAccountTokenCreator for the runtime workload identity via GCP REST APIs.
  2. Invariants:
     - Zero gcloud subprocess calls; zero hardcoded API paths, SA names, or IAM role lists.
     - Zero inline comments below this header; <= 30 lines per function; <= 5 parameters.

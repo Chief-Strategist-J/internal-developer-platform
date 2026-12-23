@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY POSTGRES ADAPTER (V.3 role 09
 
  1. Role:
     - Concrete PostgreSQL persistence adapter for image_scans, image_scan_transitions,
-      security_waivers, and runtime_digest_inventory with tenant RLS context.
+    security_waivers, and runtime_digest_inventory with tenant RLS context.
  2. Invariants:
     - Every public method wraps its DB operation in a CLIENT span named "db.{operation} {table}" (OB-10).
     - Sets app.current_tenant in transaction before every query.
@@ -17,6 +17,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -25,6 +26,7 @@ import (
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -66,14 +68,15 @@ func mapPGError(err error) error {
 }
 
 func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
+		Schema:   "image_security",
+		Role:     "svc_image_security",
+		TenantID: tenantID,
+	})
 	if err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.SetTenantContext, tenantID); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
-	}
 	if err := fn(tx); err != nil {
 		return err
 	}
@@ -146,6 +149,9 @@ func (a *PostgresRepositoryAdapter) SaveScanRecord(ctx context.Context, record c
 }
 
 func insertScanAndTransitionTx(ctx context.Context, tx *sql.Tx, rec contracts.StoredScanRecord) error {
+	if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, rec.TenantID); err != nil {
+		return mapPGError(err)
+	}
 	_, err := tx.ExecContext(ctx, queries.InsertImageScan,
 		rec.ID, rec.PublicID, rec.TenantID, rec.Namespace, rec.ImageRepository, rec.ImageDigest,
 		string(rec.Status), rec.Admitted, rec.BlockReason, string(rec.HighestPriority),
@@ -156,7 +162,29 @@ func insertScanAndTransitionTx(ctx context.Context, tx *sql.Tx, rec contracts.St
 	if _, err = tx.ExecContext(ctx, queries.InsertImageScanTransition, generatePublicID("itran"), rec.TenantID, rec.ID, string(contracts.ScanStatusScanning), string(rec.Status), rec.BlockReason); err != nil {
 		return mapPGError(err)
 	}
-	instrument.AddEvent(ctx, "snapshot.repository", attribute.String("db.statement", "INSERT image_scans + image_scan_transitions"), attribute.Int("db.rows_affected", 2))
+	if err := insertOutboxTx(ctx, tx, imageOutboxRow{
+		tenantID: rec.TenantID, aggType: "image_scan", aggID: rec.ID, eventType: "image-security.scan.assessed.v1",
+		payload: map[string]any{"scanId": rec.ID, "imageDigest": rec.ImageDigest, "status": string(rec.Status), "admitted": rec.Admitted},
+	}); err != nil {
+		return err
+	}
+	instrument.AddEvent(ctx, "snapshot.repository", attribute.String("db.statement", "INSERT image_scans + image_scan_transitions + outbox"), attribute.Int("db.rows_affected", 3))
+	return nil
+}
+
+type imageOutboxRow struct {
+	tenantID, aggType, aggID, eventType string
+	payload                             any
+}
+
+func insertOutboxTx(ctx context.Context, tx *sql.Tx, row imageOutboxRow) error {
+	raw, err := json.Marshal(row.payload)
+	if err != nil {
+		return sharedErrors.NewInternalError(err.Error())
+	}
+	if _, err := tx.ExecContext(ctx, queries.InsertImageSecurityOutbox, row.tenantID, generatePublicID("iout"), row.aggType, row.aggID, row.eventType, string(raw)); err != nil {
+		return mapPGError(err)
+	}
 	return nil
 }
 
@@ -222,6 +250,25 @@ func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, te
 	})
 }
 
+func (a *PostgresRepositoryAdapter) ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	return instrument.ClientSpanResult(ctx, "db.select runtime_digest_inventory all", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "image_security", Role: "svc_platform_worker", Platform: true})
+		if err != nil {
+			return nil, sharedErrors.NewInternalError(err.Error())
+		}
+		defer func() { _ = tx.Rollback() }()
+		rows, err := tx.QueryContext(ctx, queries.ListAllRuntimeDigestInventory)
+		if err != nil {
+			return nil, mapPGError(err)
+		}
+		entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
+		if err := scanInventoryRows(rows, &entries); err != nil {
+			return nil, err
+		}
+		return entries, tx.Commit()
+	})
+}
+
 func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	return a.queryInventoryEntries(ctx, "db.select runtime_digest_inventory by_digest", tenantID, func(tx *sql.Tx) (*sql.Rows, error) {
 		return tx.QueryContext(ctx, queries.FindRuntimeDigestInventoryByDigest, tenantID, digest)
@@ -265,26 +312,30 @@ func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, stal
 	var orphanScans, staleDigests int
 	err := instrument.ClientSpan(ctx, "db.select flow_check_integrity", func(ctx context.Context) error {
 		instrument.SetAttrs(ctx, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"), attribute.String("db.sql.table", "image_security.image_scans,image_security.runtime_digest_inventory"))
-		var qErr error
-		if orphanScans, qErr = countQueryRows(ctx, a.db, queries.FlowCheckImageSecurityScansWithoutTransitions); qErr != nil {
-			return qErr
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "image_security", Role: "svc_image_security", Platform: true})
+		if err != nil {
+			return sharedErrors.NewInternalError(err.Error())
 		}
-		if staleDigests, qErr = countQueryRows(ctx, a.db, queries.FlowCheckImageSecurityStaleRuntimeDigests, staleInterval); qErr != nil {
-			return qErr
+		defer func() { _ = tx.Rollback() }()
+		if orphanScans, err = countQueryRows(ctx, tx, queries.FlowCheckImageSecurityScansWithoutTransitions); err != nil {
+			return err
+		}
+		if staleDigests, err = countQueryRows(ctx, tx, queries.FlowCheckImageSecurityStaleRuntimeDigests, staleInterval); err != nil {
+			return err
 		}
 		instrument.SetAttrs(ctx, attribute.Int("flow_check.orphan_scans", orphanScans), attribute.Int("flow_check.stale_digests", staleDigests))
-		return nil
+		return tx.Commit()
 	})
 	return orphanScans, staleDigests, err
 }
 
-func countQueryRows(ctx context.Context, db *sql.DB, query string, args ...string) (int, error) {
+func countQueryRows(ctx context.Context, tx *sql.Tx, query string, args ...string) (int, error) {
 	var rows *sql.Rows
 	var err error
 	if len(args) > 0 {
-		rows, err = db.QueryContext(ctx, query, args[0])
+		rows, err = tx.QueryContext(ctx, query, args[0])
 	} else {
-		rows, err = db.QueryContext(ctx, query)
+		rows, err = tx.QueryContext(ctx, query)
 	}
 	if err != nil {
 		return 0, mapPGError(err)
@@ -302,10 +353,16 @@ func (a *PostgresRepositoryAdapter) SaveVEXStatement(ctx context.Context, tenant
 		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, tenantID); err != nil {
 			return mapPGError(err)
 		}
-		_, err := tx.ExecContext(ctx, queries.InsertVEXStatement,
-			generatePublicID("vex"), stmt.VEXID, tenantID, stmt.TargetDigest, stmt.CVEID, stmt.Status, stmt.Justification, stmt.ApprovedBy, stmt.ExpiresAt,
-		)
-		return mapPGError(err)
+		vexID := generatePublicID("vex")
+		if _, err := tx.ExecContext(ctx, queries.InsertVEXStatement,
+			vexID, stmt.VEXID, tenantID, stmt.TargetDigest, stmt.CVEID, stmt.Status, stmt.Justification, stmt.ApprovedBy, stmt.ExpiresAt,
+		); err != nil {
+			return mapPGError(err)
+		}
+		return insertOutboxTx(ctx, tx, imageOutboxRow{
+			tenantID: tenantID, aggType: "vex_statement", aggID: vexID, eventType: "image-security.vex.recorded.v1",
+			payload: map[string]any{"vexId": stmt.VEXID, "imageDigest": stmt.TargetDigest, "cveId": stmt.CVEID, "status": stmt.Status},
+		})
 	})
 }
 
@@ -334,10 +391,16 @@ func (a *PostgresRepositoryAdapter) QuarantineDigest(ctx context.Context, req co
 		if _, err := tx.ExecContext(ctx, queries.UpsertTenantRef, req.TenantID); err != nil {
 			return mapPGError(err)
 		}
-		_, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
-			generatePublicID("quar"), generatePublicID("iquar"), req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy,
-		)
-		return mapPGError(err)
+		qID := generatePublicID("quar")
+		if _, err := tx.ExecContext(ctx, queries.InsertDigestQuarantine,
+			qID, generatePublicID("iquar"), req.TenantID, req.ImageDigest, req.Reason, req.PlaybookRef, req.RevokedBy,
+		); err != nil {
+			return mapPGError(err)
+		}
+		return insertOutboxTx(ctx, tx, imageOutboxRow{
+			tenantID: req.TenantID, aggType: "digest_quarantine", aggID: qID, eventType: "image-security.digest.quarantined.v1",
+			payload: map[string]any{"imageDigest": req.ImageDigest, "playbookRef": req.PlaybookRef, "revokedBy": req.RevokedBy},
+		})
 	})
 }
 

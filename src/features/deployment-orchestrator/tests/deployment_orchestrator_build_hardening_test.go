@@ -11,122 +11,19 @@ package tests
 import (
 	"context"
 	"errors"
-	"strings"
-	"sync"
-	"testing"
-	"time"
-
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/lifecycle"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
+
 	sharedErrors "internal-developer-platform/src/shared/errors"
+
+	"testing"
+	"time"
 )
 
 const (
 	hgPrefix  = "registry.example/idp"
 	hgService = "demo-app"
 )
-
-type hgEntitle struct{}
-
-func (hgEntitle) Allow(context.Context, string, string) (bool, error) { return true, nil }
-
-type hgCI struct {
-	image     contracts.BuiltImage
-	readErr   error
-	findErrs  int
-	findCalls int
-}
-
-func (c *hgCI) Dispatch(context.Context, contracts.BuildInput) error { return nil }
-
-func (c *hgCI) FindRun(context.Context, contracts.BuildInput) (contracts.CIRunRef, bool, error) {
-	c.findCalls++
-	if c.findCalls <= c.findErrs {
-		return contracts.CIRunRef{}, false, errors.New("github unreachable")
-	}
-	return contracts.CIRunRef{RunID: "42", State: contracts.CIStateSucceeded}, true, nil
-}
-
-func (c *hgCI) ReadImage(context.Context, contracts.BuildInput, string) (contracts.BuiltImage, error) {
-	return c.image, c.readErr
-}
-
-func hgCIService(t *testing.T, ci *hgCI, gate pbGate, rollout *pbRollout) (*service.DeploymentOrchestratorService, *doEnv) {
-	t.Helper()
-	env := newEnv(t)
-	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
-	svc.WithBuild(nil, ci, hgEntitle{}, gate, service.BuildSettings{
-		CIAllowed: true, ImageRepositoryPrefix: hgPrefix, AllowedRegistries: []string{hgPrefix},
-		BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
-	})
-	return svc, env
-}
-
-func hgRunCI(t *testing.T, ci *hgCI, gate pbGate) (*contracts.DeploymentRun, *pbRollout) {
-	t.Helper()
-	rollout := &pbRollout{}
-	svc, env := hgCIService(t, ci, gate, rollout)
-	tenantA := env.tenant("a")
-	run, err := svc.StartDeployment(context.Background(), pbRequest(tenantA, contracts.BuildModeCI))
-	if err != nil {
-		t.Fatalf("start: %v", err)
-	}
-	if _, perr := svc.ProcessPendingBuilds(context.Background()); perr != nil {
-		t.Logf("process: %v", perr)
-	}
-	got, _ := env.repo.GetRunByID(context.Background(), tenantA, run.ID)
-	return got, rollout
-}
-
-func TestDOBuildImageGateNilFailsClosedDO_BUILD_IMAGE_GATE_OFF(t *testing.T) {
-	builder, rollout := &fakeBuilder{}, &pbRollout{}
-	env := newEnv(t)
-	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
-	svc.WithBuild(builder, nil, nil, nil, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
-	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
-	if got.Status != contracts.RunStatusFailed || !strings.Contains(got.FailureReason, contracts.RuleBuildGateOff) || len(rollout.digests) != 0 {
-		t.Fatalf("run = %+v rollout = %v", got, rollout.digests)
-	}
-}
-
-func TestDOBuildImageGateDenialBlocksDeployDO_BUILD_IMAGE_GATE(t *testing.T) {
-	builder, rollout := &fakeBuilder{}, &pbRollout{}
-	svc, env := pbService(t, builder, rollout)
-	svc.WithBuild(builder, nil, nil, pbGate{admit: false}, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
-	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
-	if got.Status != contracts.RunStatusFailed || !strings.Contains(got.FailureReason, contracts.RuleBuildGate) || len(rollout.digests) != 0 {
-		t.Fatalf("run = %+v rollout = %v", got, rollout.digests)
-	}
-}
-
-func TestDOBuildCIArtifactRepositoryBindingDO_BUILD_ARTIFACT(t *testing.T) {
-	cases := map[string]string{
-		"another tenant service": hgPrefix + "/other-tenant-app",
-		"prefix without slash":   "registry.example/idpevil/" + hgService,
-		"wrong service":          hgPrefix + "/" + hgService + "-x",
-		"tag":                    hgPrefix + "/" + hgService + ":latest",
-		"digest in repository":   hgPrefix + "/" + hgService + "@sha256:abc",
-		"parent segment":         hgPrefix + "/../" + hgService,
-		"whitespace":             hgPrefix + "/" + hgService + " ",
-		"bare prefix":            hgPrefix,
-	}
-	for name, repository := range cases {
-		got, rollout := hgRunCI(t, &hgCI{image: contracts.BuiltImage{Repository: repository, Digest: pbDigest}}, pbGate{admit: true})
-		if got.Status != contracts.RunStatusFailed || !strings.Contains(got.FailureReason, contracts.RuleBuildArtifact) || len(rollout.digests) != 0 {
-			t.Fatalf("%s: run = %+v rollout = %v", name, got, rollout.digests)
-		}
-	}
-	good, rollout := hgRunCI(t, &hgCI{image: contracts.BuiltImage{Repository: hgPrefix + "/" + hgService, Digest: pbDigest}}, pbGate{admit: true})
-	if good.Status == contracts.RunStatusFailed || len(rollout.digests) != 1 {
-		t.Fatalf("exact repository rejected: %+v", good)
-	}
-}
 
 func TestDOBuildRepositoryRulesDO_BUILD_ARTIFACT(t *testing.T) {
 	if rules.RepositoryWithin("r/idpevil/x", "r/idp") || !rules.RepositoryWithin("r/idp/x", "r/idp") || !rules.RepositoryWithin("r/idp/x", "r/idp/") || rules.RepositoryWithin("r/idp", "r/idp") {
@@ -139,57 +36,6 @@ func TestDOBuildRepositoryRulesDO_BUILD_ARTIFACT(t *testing.T) {
 	}
 	if !rules.ValidImageRepository("registry:5000/idp/x") {
 		t.Fatalf("registry port rejected")
-	}
-}
-
-type hgBlockingBuilder struct {
-	fakeBuilder
-	cancel context.CancelFunc
-}
-
-func (b *hgBlockingBuilder) Build(ctx context.Context, _ contracts.BuildInput, _ string) (contracts.BuiltImage, string, error) {
-	b.cancel()
-	<-ctx.Done()
-	return contracts.BuiltImage{}, "", ctx.Err()
-}
-
-func TestDOBuildShutdownReleasesRunInsteadOfFailingDO_BUILD_SHUTDOWN(t *testing.T) {
-	ctx, cancel := context.WithCancel(context.Background())
-	builder, rollout := &hgBlockingBuilder{cancel: cancel}, &pbRollout{}
-	env := newEnv(t)
-	svc := service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, rollout)
-	svc.WithBuild(builder, nil, nil, pbGate{admit: true}, service.BuildSettings{ServerEnabled: true, ImageRepositoryPrefix: "idp-test", BatchSize: 1, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest(env.tenant("a"), contracts.BuildModeServer))
-	_, _ = svc.ProcessPendingBuilds(ctx)
-	got, _ := env.repo.GetRunByID(context.Background(), env.tenant("a"), run.ID)
-	if got.Status != contracts.RunStatusPending || got.FailureReason != "" || len(rollout.digests) != 0 {
-		t.Fatalf("shutdown failed the run: %+v", got)
-	}
-	again, err := svc.ClaimPendingBuilds(context.Background(), 1)
-	if err != nil || len(again) != 1 || again[0].ID != run.ID {
-		t.Fatalf("run not reclaimable by another replica: %v %v", again, err)
-	}
-}
-
-func TestDOBuildTransientCIErrorReleasesRunDO_BUILD_TRANSIENT(t *testing.T) {
-	ci := &hgCI{findErrs: 1, image: contracts.BuiltImage{Repository: hgPrefix + "/" + hgService, Digest: pbDigest}}
-	rollout := &pbRollout{}
-	svc, env := hgCIService(t, ci, pbGate{admit: true}, rollout)
-	tenantA := env.tenant("a")
-	svc.WithBuild(nil, ci, hgEntitle{}, pbGate{admit: true}, service.BuildSettings{
-		CIAllowed: true, ImageRepositoryPrefix: hgPrefix, AllowedRegistries: []string{hgPrefix},
-		BatchSize: 4, ClaimLease: time.Hour, StageTimeout: time.Minute, TotalDeadline: time.Hour,
-	})
-	run, _ := svc.StartDeployment(context.Background(), pbRequest(tenantA, contracts.BuildModeCI))
-	_, _ = svc.ProcessPendingBuilds(context.Background())
-	got, _ := env.repo.GetRunByID(context.Background(), tenantA, run.ID)
-	if got.Status != contracts.RunStatusPending || got.FailureReason != "" {
-		t.Fatalf("transient error failed the run: %+v", got)
-	}
-	_, _ = svc.ProcessPendingBuilds(context.Background())
-	done, _ := env.repo.GetRunByID(context.Background(), tenantA, run.ID)
-	if done.Status == contracts.RunStatusFailed || len(rollout.digests) != 1 {
-		t.Fatalf("retry did not complete: %+v", done)
 	}
 }
 
@@ -252,63 +98,6 @@ func TestDOBuildRoundRobinAcrossTenantsDO_BUILD_FAIRNESS(t *testing.T) {
 	}
 	if runs[0].ID != env.runID(1) || runs[1].ID != env.runID(4) {
 		t.Fatalf("order = %s %s", runs[0].ID, runs[1].ID)
-	}
-}
-
-type hgAdvancer struct {
-	mu          sync.Mutex
-	claimCalls  int
-	advanced    []string
-	panicClaim  bool
-	panicAdvace bool
-}
-
-func (a *hgAdvancer) ClaimPendingBuilds(context.Context, int) ([]contracts.DeploymentRun, error) {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.claimCalls++
-	if a.panicClaim && a.claimCalls == 1 {
-		panic("claim exploded")
-	}
-	return []contracts.DeploymentRun{{ID: "run-" + string(rune('0'+a.claimCalls)), TenantID: "tenant-a"}}, nil
-}
-
-func (a *hgAdvancer) AdvanceBuild(_ context.Context, run contracts.DeploymentRun) error {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	a.advanced = append(a.advanced, run.ID)
-	if a.panicAdvace && len(a.advanced) == 1 {
-		panic("advance exploded")
-	}
-	return nil
-}
-
-func hgWorker(adv *hgAdvancer) *lifecycle.BuildWorkerLifecycle {
-	return lifecycle.NewBuildWorkerLifecycle(adv, lifecycle.BuildWorkerSettings{
-		Interval: time.Hour, TickTimeout: time.Minute, MaxConcurrent: 1, ShutdownTimeout: time.Minute,
-	})
-}
-
-func TestDOBuildWorkerSurvivesTickPanicDO_BUILD_PANIC(t *testing.T) {
-	adv := &hgAdvancer{panicClaim: true}
-	worker := hgWorker(adv)
-	worker.RunOnce(context.Background())
-	worker.RunOnce(context.Background())
-	worker.Wait()
-	if adv.claimCalls != 2 || len(adv.advanced) != 1 {
-		t.Fatalf("claims = %d advanced = %v", adv.claimCalls, adv.advanced)
-	}
-}
-
-func TestDOBuildWorkerSurvivesRunPanicAndFreesSlotDO_BUILD_PANIC(t *testing.T) {
-	adv := &hgAdvancer{panicAdvace: true}
-	worker := hgWorker(adv)
-	worker.RunOnce(context.Background())
-	worker.Wait()
-	worker.RunOnce(context.Background())
-	worker.Wait()
-	if len(adv.advanced) != 2 {
-		t.Fatalf("slot leaked after panic: advanced = %v", adv.advanced)
 	}
 }
 

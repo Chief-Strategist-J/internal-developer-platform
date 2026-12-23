@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20261222100000"
+feature: deployment-orchestrator
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: deployment_orchestrator.deployment_runs
+    mode: ACCESS_EXCLUSIVE
+    note: policy replacement
+  - object: deployment_orchestrator.process_outcome
+    mode: ACCESS_EXCLUSIVE
+    note: policy replacement
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Ship only after the release whose reaper runs SET LOCAL ROLE svc_platform_worker; earlier reaper code would see no rows."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

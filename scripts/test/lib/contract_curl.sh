@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Shared helpers for the contract-first curl suites in scripts/test/features/*.curl.sh that run against a deployed API.
-# Env (same names as scripts/check/dev-api-smoke.sh and environment-management.curl.sh):
+# Env (same names as environment-management.curl.sh):
 #   API_URL or API_BASE          base URL of the API (default http://127.0.0.1:8080)
 #   RBAC_BOOTSTRAP_SECRET        required: used only to mint the admin and developer tokens
 #   TENANT_ID                    tenant to act for (default: a fresh acme-<feature>-<run> tenant per run)
@@ -28,6 +28,7 @@ cc_init() {
   trap 'rm -rf "${WORK}"' EXIT
   printf 'header = "X-Bootstrap-Secret: %s"\n' "${RBAC_BOOTSTRAP_SECRET}" > "${WORK}/bootstrap"
   mint admin "admin-${FEATURE}" '"PlatformAdmin","Admin"'
+  cp "${WORK}/admin" "${WORK}/auth"
   mint developer "dev-${FEATURE}" '"Developer"'
   echo "== ${FEATURE}: API=${CC_URL} tenant=${TENANT_ID} run=${RUN}"
 }
@@ -70,7 +71,16 @@ call() {
   CODE="$(curl "${args[@]}" "${CC_URL}${path}")" || CODE="curl-error"
   if [[ " ${expected} " == *" ${CODE} "* ]]; then
     ok "${CODE} ${method} ${path}"
-    case "${CODE}" in 401 | 429 | 5* | curl-error) ;; *) traced "${trace}" "${method} ${path}" ;; esac
+    case "${CODE}" in
+      401 | 429 | 5* | curl-error) ;;
+      *)
+        if [[ "$(hdr X-Idempotency-Replayed)" == "true" ]]; then
+          [[ -n "$(hdr X-Trace-Id)" ]] || fail "missing X-Trace-Id on idempotent replay for ${method} ${path}"
+        else
+          traced "${trace}" "${method} ${path}"
+        fi
+        ;;
+    esac
   else
     fail "${CODE} (want ${expected}) ${method} ${path}: $(head -c 400 "${WORK}/body" | tr -d '\n')"
   fi
@@ -113,7 +123,7 @@ expect_problem() {
 expect_problem_detail() { expect '.detail' "problem carries detail"; }
 
 # expect_page: list endpoints carry meta.page.hasMore.
-expect_page() { expect '(.data|type=="array") and (.meta.page.hasMore|type=="boolean")' "paged list (data[], meta.page.hasMore)"; }
+expect_page() { expect '(((.data|type)=="array") or ((.data.items|type)=="array")) and (.meta.page.hasMore|type=="boolean")' "paged list (data[] or data.items[], meta.page.hasMore)"; }
 
 # replay <expected status> <method> <path> <body> [If-Match]: same Idempotency-Key twice must return the same status and data.
 replay() {
@@ -140,8 +150,20 @@ external() {
 }
 
 # Realistic data generators.
-iso_in() { date -u -d "+$1" +%Y-%m-%dT%H:%M:%SZ; }
-iso_ago() { date -u -d "-$1" +%Y-%m-%dT%H:%M:%SZ; }
+_expand_dur() {
+  local v="$1"
+  if [[ "${v}" =~ ^([0-9]+)([smhd])$ ]]; then
+    case "${BASH_REMATCH[2]}" in
+      s) v="${BASH_REMATCH[1]} seconds" ;;
+      m) v="${BASH_REMATCH[1]} minutes" ;;
+      h) v="${BASH_REMATCH[1]} hours" ;;
+      d) v="${BASH_REMATCH[1]} days" ;;
+    esac
+  fi
+  printf '%s' "${v}"
+}
+iso_in() { date -u -d "+$(_expand_dur "$1")" +%Y-%m-%dT%H:%M:%SZ; }
+iso_ago() { date -u -d "-$(_expand_dur "$1")" +%Y-%m-%dT%H:%M:%SZ; }
 digest() { printf 'sha256:%s' "$(printf '%s' "$1-${RUN}" | sha256sum | cut -d' ' -f1)"; }
 month_now() { date -u +%Y-%m; }
 

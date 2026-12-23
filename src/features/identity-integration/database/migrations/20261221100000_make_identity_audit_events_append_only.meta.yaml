@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261221100000"
+feature: identity-integration
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: identity_integration.identity_audit_events
+    mode: SHARE ROW EXCLUSIVE
+    note: attach append-only BEFORE UPDATE OR DELETE trigger and revoke UPDATE/DELETE privileges
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Enforces DC-65 append-only immutability on identity_audit_events."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

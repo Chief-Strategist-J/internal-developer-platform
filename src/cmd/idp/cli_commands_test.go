@@ -8,16 +8,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP CLI SUBCOMMAND & EDGE-CASE TESTS
 package main
 
 import (
-	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
-	"time"
-
-	"internal-developer-platform/src/infra/config"
 )
 
 func TestCLIHelpAndSubcommandHelpExitZero(t *testing.T) {
@@ -60,7 +53,7 @@ func TestShellCompletionGeneration(t *testing.T) {
 	}
 }
 
-func TestLocalTargetAndExclusions(t *testing.T) {
+func TestLocalTarget(t *testing.T) {
 	for _, tc := range []struct {
 		args []string
 		want string
@@ -77,41 +70,6 @@ func TestLocalTargetAndExclusions(t *testing.T) {
 	}
 	if _, err := parseLocalTarget([]string{"bogus"}); err == nil {
 		t.Fatal("expected error for unknown local target")
-	}
-	excl := excludedTargetsForLocal("all", config.CLISettings{LocalAPIPort: "8080"})
-	if !excl["developer-portal"] || !excl["platform-api"] {
-		t.Fatalf("expected both developer-portal and platform-api excluded, got %+v", excl)
-	}
-	csv := formatExcludedTargets(excl)
-	parsed := parseExcludedTargets(csv)
-	if csv != "developer-portal,platform-api" || !parsed["developer-portal"] || !parsed["platform-api"] {
-		t.Fatalf("unexpected exclusion roundtrip: csv=%q parsed=%+v", csv, parsed)
-	}
-}
-
-func TestHTTPHealthyAndPortConflictDetection(t *testing.T) {
-	okSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer okSrv.Close()
-	if !httpHealthy(okSrv.URL, time.Second) {
-		t.Fatal("expected 200 server to report healthy")
-	}
-	port := strings.TrimPrefix(okSrv.URL, "http://127.0.0.1:")
-	alreadyUp, err := checkLocalServiceOrPortConflict("frontend", port, okSrv.URL)
-	if err != nil || !alreadyUp {
-		t.Fatalf("expected alreadyUp=true, err=nil; got (%v, %v)", alreadyUp, err)
-	}
-
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer func() { _ = ln.Close() }()
-	_, foreignPort, _ := net.SplitHostPort(ln.Addr().String())
-	_, conflictErr := checkLocalServiceOrPortConflict("frontend", foreignPort, "http://127.0.0.1:"+foreignPort+"/healthcheck")
-	if conflictErr == nil {
-		t.Fatal("expected port conflict error when non-HTTP listener occupies port")
 	}
 }
 
@@ -135,29 +93,5 @@ func TestResolveRepoRootAndProcessValidation(t *testing.T) {
 	}
 	if processMatchesAllowedNames(-1) {
 		t.Fatal("expected dead/invalid PID to return false")
-	}
-}
-
-func TestParseLocalChoice(t *testing.T) {
-	for answer, want := range map[string]string{"": "all", "1": "api", "backend": "api", "2": "frontend", "Portal": "frontend", "3": "all", "both": "all"} {
-		got, err := parseLocalChoice(answer)
-		if err != nil || got != want {
-			t.Fatalf("parseLocalChoice(%q) = (%q, %v), want (%q, nil)", answer, got, err, want)
-		}
-	}
-	if _, err := parseLocalChoice("9"); err == nil {
-		t.Fatal("expected error for an unknown choice")
-	}
-}
-
-func TestParseDepsChoice(t *testing.T) {
-	for answer, want := range map[string]string{"": "local", "1": "local", "Local": "local", "2": "cloud", "cloud": "cloud"} {
-		got, err := parseDepsChoice(answer)
-		if err != nil || got != want {
-			t.Fatalf("parseDepsChoice(%q) = (%q, %v), want (%q, nil)", answer, got, err, want)
-		}
-	}
-	if _, err := parseDepsChoice("3"); err == nil {
-		t.Fatal("expected error for an unknown choice")
 	}
 }

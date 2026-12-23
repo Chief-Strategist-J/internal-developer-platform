@@ -13,12 +13,15 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"regexp"
+	"strings"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/machines"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 type Deps struct {
@@ -29,12 +32,17 @@ type Deps struct {
 }
 
 type IncidentService struct {
-	repo    ports.Repository
-	pager   ports.Pager
-	rt      contracts.Runtime
-	cfg     contracts.Config
-	tokens  []contracts.WebhookToken
-	targets map[string]contracts.Target
+	repo      ports.Repository
+	pager     ports.Pager
+	rt        contracts.Runtime
+	cfg       contracts.Config
+	tokens    []contracts.WebhookToken
+	targets   map[string]contracts.Target
+	appLookup ports.IncidentAppLookupPort
+}
+
+func (s *IncidentService) SetAppLookup(l ports.IncidentAppLookupPort) {
+	s.appLookup = l
 }
 
 func NewIncidentService(d Deps) *IncidentService {
@@ -67,6 +75,36 @@ func (s *IncidentService) Authenticate(credential string) (string, error) {
 	return tenant, nil
 }
 
+func (s *IncidentService) AuthenticateWebhook(in contracts.WebhookAuthInput) (string, error) {
+	if !contracts.VerifyWebhookTimestamp(in.Timestamp, s.rt.Clock.Now(), s.cfg.WebhookReplayWindow) {
+		return "", contracts.ErrUnauthenticated
+	}
+	digest := sha256.Sum256([]byte(in.Credential))
+	matched := ""
+	for _, token := range s.tokens {
+		credOK := in.Credential != "" && subtle.ConstantTimeCompare(digest[:], token.Digest[:]) == 1
+		hmacOK := rules.VerifyWebhookHMAC(in.Body, in.Signature, token.Secret)
+		if credOK && hmacOK {
+			matched = token.TenantID
+		}
+	}
+	if matched == "" {
+		return "", contracts.ErrUnauthenticated
+	}
+	return matched, nil
+}
+
+func (s *IncidentService) emitOutbox(ctx context.Context, tenantID, aggType, aggID, eventType string) error {
+	id, err := s.rt.IDs.NewID()
+	if err != nil {
+		return err
+	}
+	return s.repo.AppendOutbox(ctx, contracts.OutboxEvent{
+		ID: id, TenantID: tenantID, AggregateType: aggType, AggregateID: aggID,
+		EventType: eventType, Payload: map[string]string{"aggregate_id": aggID}, OccurredAt: s.rt.Clock.Now(),
+	})
+}
+
 func (s *IncidentService) Receive(ctx context.Context, tenantID string, body []byte) error {
 	return s.observe(ctx, "receive", func(ctx context.Context) error {
 		if _, err := contracts.DecodeWebhook(body, s.cfg); err != nil {
@@ -75,7 +113,10 @@ func (s *IncidentService) Receive(ctx context.Context, tenantID string, body []b
 		now := s.rt.Clock.Now()
 		delivery := contracts.Delivery{TenantID: tenantID, ID: contracts.Hash(string(body)), Body: body, ReceivedAt: now}
 		return s.repo.RunTenant(ctx, tenantID, func(ctx context.Context) error {
-			return s.repo.SaveDelivery(ctx, delivery, now.Add(-s.cfg.DedupWindow))
+			if err := s.repo.SaveDelivery(ctx, delivery, now.Add(-s.cfg.DedupWindow)); err != nil {
+				return err
+			}
+			return s.emitOutbox(ctx, tenantID, "webhook_inbox", delivery.ID, "incident-management.webhook.received.v1")
 		})
 	})
 }
@@ -123,7 +164,10 @@ func (s *IncidentService) transition(ctx context.Context, cmd contracts.Command,
 		return inc, err
 	}
 	kind := map[string]string{contracts.CommandAcknowledge: contracts.EntryAcknowledged, contracts.CommandResolve: contracts.EntryResolved}[name]
-	return inc, s.record(ctx, inc, kind, map[string]string{"actor": cmd.Actor})
+	if err = s.record(ctx, inc, kind, map[string]string{"actor": cmd.Actor}); err != nil {
+		return inc, err
+	}
+	return inc, s.emitOutbox(ctx, inc.TenantID, "incident", inc.ID, "incident-management.incident."+kind+".v1")
 }
 
 func (s *IncidentService) Acknowledge(ctx context.Context, cmd contracts.Command) (contracts.Incident, error) {
@@ -157,4 +201,50 @@ func (s *IncidentService) List(ctx context.Context, q contracts.ListQuery) ([]co
 		})
 	})
 	return out, err
+}
+
+var incidentAppIDRe = regexp.MustCompile(`^app_[0-9a-f]{26}$`)
+
+func (s *IncidentService) ListByApp(ctx context.Context, q contracts.AppIncidentQuery) ([]contracts.Incident, error) {
+	var out []contracts.Incident
+	err := s.observe(ctx, "list_by_app", func(ctx context.Context) error {
+		if err := validateAppIncQuery(&q); err != nil {
+			return err
+		}
+		if s.appLookup != nil {
+			name, ok, err := s.appLookup.GetAppName(ctx, q.TenantID, q.AppID)
+			if err != nil {
+				return err
+			}
+			if !ok {
+				return sharedErrors.NewNotFoundError("application not found")
+			}
+			q.AppName = name
+		}
+		return s.runListByAppTx(ctx, q, &out)
+	})
+	return out, err
+}
+
+func validateAppIncQuery(q *contracts.AppIncidentQuery) error {
+	if !incidentAppIDRe.MatchString(strings.TrimSpace(q.AppID)) {
+		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+	}
+	q.Status = strings.ToUpper(strings.TrimSpace(q.Status))
+	if q.Status != "" && q.Status != "OPEN" && q.Status != "ACKNOWLEDGED" && q.Status != "RESOLVED" {
+		return sharedErrors.NewValidationError("status must be OPEN, ACKNOWLEDGED, or RESOLVED")
+	}
+	return nil
+}
+
+func (s *IncidentService) runListByAppTx(ctx context.Context, q contracts.AppIncidentQuery, out *[]contracts.Incident) error {
+	store, ok := s.repo.(ports.AppIncidentStore)
+	if !ok {
+		return nil
+	}
+	return s.repo.RunTenant(ctx, q.TenantID, func(ctx context.Context) error {
+		found, err := store.ListIncidentsByService(ctx, q)
+		*out = found
+		return err
+	})
 }

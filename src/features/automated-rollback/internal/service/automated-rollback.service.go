@@ -66,19 +66,15 @@ type AutomatedRollbackService struct {
 }
 
 func waitContext(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-	select {
-	case <-ctx.Done():
-		return instrument.FromExternal(ctx.Err())
-	case <-timer.C:
-		return nil
+	if err := contracts.WaitContext(ctx, d); err != nil {
+		return instrument.FromExternal(err)
 	}
+	return nil
 }
 
 func NewAutomatedRollbackService(deps ServiceDeps) *AutomatedRollbackService {
 	if deps.NowFunc == nil {
-		deps.NowFunc = func() time.Time { return time.Now().UTC() }
+		deps.NowFunc = contracts.DefaultClock().Now
 	}
 	if deps.IDFunc == nil {
 		deps.IDFunc = uuid.NewString

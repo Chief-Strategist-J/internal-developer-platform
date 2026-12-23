@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: WORKLOAD API HTTP HANDOFF ADAPTER (ADR-001, 
 
  1. Role:
     - Implements ports.WorkloadHandoffPort by submitting declarative WorkloadSpec payloads
-      to POST /api/v1/workloads with the deterministic Idempotency-Key.
+    to POST /api/v1/workloads with the deterministic Idempotency-Key.
  2. Invariants:
     - Never bypasses admission or writes Kubernetes/cloud resources directly.
     - Uses resilience.NewHTTPClient exclusively (I-146); fails closed when BaseURL is unset.
@@ -34,23 +34,23 @@ type WorkloadAPIConfig struct {
 	BaseURL        string
 	BearerToken    string
 	RequestTimeout time.Duration
+	AllowedHosts   []string
+	Resilience     resilience.ResilienceConfig
 }
 
 type HTTPWorkloadHandoffAdapter struct {
-	cfg    WorkloadAPIConfig
-	client *http.Client
+	cfg      WorkloadAPIConfig
+	client   *http.Client
+	executor *resilience.ResilienceExecutor
 }
 
 var _ ports.WorkloadHandoffPort = (*HTTPWorkloadHandoffAdapter)(nil)
 
 func NewHTTPWorkloadHandoffAdapter(cfg WorkloadAPIConfig) *HTTPWorkloadHandoffAdapter {
-	timeout := cfg.RequestTimeout
-	if timeout <= 0 {
-		timeout = 10 * time.Second
-	}
 	return &HTTPWorkloadHandoffAdapter{
-		cfg:    cfg,
-		client: resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: timeout, BlockRedirects: true}),
+		cfg:      cfg,
+		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
+		executor: newAdapterExecutor("service-templates-workload", cfg.Resilience),
 	}
 }
 
@@ -78,11 +78,20 @@ func (a *HTTPWorkloadHandoffAdapter) SubmitWorkload(ctx context.Context, spec co
 		if strings.TrimSpace(a.cfg.BaseURL) == "" {
 			return ports.WorkloadHandoffResult{}, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "Workload API base URL is not configured", Retryable: true}
 		}
+		if err := validateAdapterURL(a.cfg.BaseURL, a.cfg.AllowedHosts); err != nil {
+			return ports.WorkloadHandoffResult{}, err
+		}
 		raw, err := json.Marshal(toWorkloadSubmitPayload(spec))
 		if err != nil {
 			return ports.WorkloadHandoffResult{}, instrument.FromExternal(err)
 		}
-		return a.doSubmit(c, spec, raw)
+		var out ports.WorkloadHandoffResult
+		execErr := a.executor.Execute(c, false, func(execCtx context.Context) error {
+			res, sErr := a.doSubmit(execCtx, spec, raw)
+			out = res
+			return sErr
+		})
+		return out, execErr
 	}, attribute.String("tenant.id", spec.TenantID), attribute.String("workload.name", spec.WorkloadName))
 }
 

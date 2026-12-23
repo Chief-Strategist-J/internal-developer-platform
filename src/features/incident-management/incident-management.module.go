@@ -27,11 +27,13 @@ type ModuleDeps struct {
 	DB     *sql.DB
 	Config Config
 
+	AppLookup             IncidentAppLookupBridge
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type IncidentManagementModule struct {
+	svc        *service.IncidentService
 	lifecycles []kernel.Lifecycle
 	router     *restv1.IncidentRouter
 }
@@ -47,9 +49,16 @@ func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
 		Runtime: contracts.DefaultRuntime(),
 		Config:  cfg,
 	})
+	if deps.AppLookup != nil {
+		svc.SetAppLookup(deps.AppLookup)
+	}
 	router := restv1.NewIncidentRouter(restv1.NewIncidentHandler(svc, cfg), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	worker := lifecycle.NewWorkerLifecycle(svc, cfg.WorkerInterval, db.NewExclusive(deps.DB, contracts.FeatureName+".worker"))
-	return &IncidentManagementModule{router: router, lifecycles: []kernel.Lifecycle{worker}}, nil
+	return &IncidentManagementModule{svc: svc, router: router, lifecycles: []kernel.Lifecycle{worker}}, nil
+}
+
+func (m *IncidentManagementModule) SetAppLookupBridge(b IncidentAppLookupBridge) {
+	m.svc.SetAppLookup(b)
 }
 
 func (m *IncidentManagementModule) Name() string { return contracts.FeatureName }

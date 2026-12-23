@@ -12,6 +12,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR DATA LINKS (V.3 role
 package contracts
 
 import (
+	"path"
 	"regexp"
 	"strings"
 	"unicode"
@@ -68,6 +69,10 @@ func ValidateRollbackReason(reason string) (string, error) {
 
 func fieldError(pointer, detail, rule string) error {
 	return sharedErrors.NewValidationError(detail, sharedErrors.ProblemFieldError{Pointer: pointer, Detail: detail, Rule: rule})
+}
+
+func HasImageTag(repository string) bool {
+	return strings.Contains(path.Base(repository), ":")
 }
 
 func RollbackRequestFrom(prev DeploymentRun, from string, reason string) DeployRequest {

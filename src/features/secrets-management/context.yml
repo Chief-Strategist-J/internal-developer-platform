@@ -826,3 +826,56 @@ entities:
         enforced_by: leases_request_uk
       - text: "A lease never outlives 24 hours"
         enforced_by: leases_expiry_ck
+  - entity: orphan_lease_resolutions
+    owner_feature: secrets-management
+    criticality: critical
+    nature: entity
+    schema: secrets_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: leases
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [orphan_lease_resolutions_pk, orphan_lease_resolutions_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [orphan_lease_resolutions_pk, orphan_lease_resolutions_id_ck]
+        mutability: immutable
+        data_class: internal
+      - name: lease_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [orphan_lease_resolutions_lease_uk, orphan_lease_resolutions_lease_fk]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [orphan_lease_resolutions_status_ck, orphan_lease_resolutions_resolved_ck]
+        mutability: mutable
+        data_class: internal
+      - name: resolved_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: utc
+        constraints: [orphan_lease_resolutions_resolved_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every orphaned lease records a durable manual resolution item until resolved (I-152)"
+        enforced_by: orphan_lease_resolutions_lease_uk

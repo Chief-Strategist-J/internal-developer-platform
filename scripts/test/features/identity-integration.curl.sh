@@ -56,11 +56,11 @@ ID_SCIM_GRP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   -H "Idempotency-Key: idem-curl-scim-grp-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","groupId":"grp-curl-sre","displayName":"Curl SRE Team"}')
-if echo "${ID_SCIM_GRP_RESP}" | grep -q "201 Created"; then
-    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Groups returned 201 Created"
+if echo "${ID_SCIM_GRP_RESP}" | grep -q "503 Service Unavailable"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Groups refused: groups are not stored yet (503)"
 else
     echo "${ID_SCIM_GRP_RESP}"
-    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/scim/v2/Groups"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 503 from POST /api/v1/identity/scim/v2/Groups"
     exit 1
 fi
 
@@ -118,11 +118,11 @@ ID_BG_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/
   -H "Idempotency-Key: idem-curl-bg-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","holderOne":"op-1","holderTwo":"op-2","reason":"curl verification"}')
-if echo "${ID_BG_RESP}" | grep -q "200 OK"; then
-    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/break-glass:activate returned 200 OK"
+if echo "${ID_BG_RESP}" | grep -q "503 Service Unavailable"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/break-glass:activate refused with 503 (no access grant is implemented)"
 else
     echo "${ID_BG_RESP}"
-    echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK from POST /api/v1/identity/break-glass:activate"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 503 from POST /api/v1/identity/break-glass:activate"
     exit 1
 fi
 

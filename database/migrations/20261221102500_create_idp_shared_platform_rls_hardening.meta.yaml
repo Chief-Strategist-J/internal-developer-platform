@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261221102500"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: legacy tenant-scoped tables and platform RLS policies
+    mode: access_exclusive_brief
+    note: enables and forces RLS and tightens platform-scope policies
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-team
+reviewers:
+  - platform-security (review pending)
+  - platform-data (review pending)

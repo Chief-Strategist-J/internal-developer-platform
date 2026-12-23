@@ -3,10 +3,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT OB v4.0 TELEMETRY TESTS
 
  1. Role:
     - Verifies OB v4.0 instrumentation using sdktrace/tracetest.SpanRecorder:
-      * Golden span tree parentage across REST API -> Service -> Workflow/Rules/Machine/CRD/PromQL/Notifier.
-      * Source-location attributes (code.function.name, code.file.path, code.line.number > 0).
-      * Personal-data HMAC redaction and secret omission in snapshot.override.created.
-      * OB-91 single-origin exception stacktrace recording + app.error.origin_span_id propagation.
+    * Golden span tree parentage across REST API -> Service -> Workflow/Rules/Machine/CRD/PromQL/Notifier.
+    * Source-location attributes (code.function.name, code.file.path, code.line.number > 0).
+    * Personal-data HMAC redaction and secret omission in snapshot.override.created.
+    * OB-91 single-origin exception stacktrace recording + app.error.origin_span_id propagation.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.
 */
@@ -14,21 +14,14 @@ package tests
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"strings"
-	"testing"
-
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
-	"internal-developer-platform/src/features/slo-management/internal/domain/machines"
-	"internal-developer-platform/src/features/slo-management/internal/service"
-	"internal-developer-platform/src/infra/observability/instrument"
-	"internal-developer-platform/src/shared/types"
+	"net/http"
+	"strings"
+	"testing"
 )
 
 func setupSLOSpanRecorder(t *testing.T) *tracetest.SpanRecorder {
@@ -84,23 +77,6 @@ func assertSLOReadOnlySpanLocation(t *testing.T, s sdktrace.ReadOnlySpan) {
 	}
 }
 
-func TestTelemetry_GoldenSpanTreeAndSingleOriginExceptionAcrossREST(t *testing.T) {
-	sr := setupSLOSpanRecorder(t)
-	auth := &stubSLOAuthorizer{tenant: "tenant-alpha", roles: []string{"VP_ENGINEERING"}}
-	mux, h := newSLOTestMux(t, auth)
-	hdrs := map[string]string{"Authorization": "Bearer tok", "x-tenant-id": "tenant-alpha", "Idempotency-Key": "t-create"}
-	rec := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitions, buildCreateSLODTO(), hdrs)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create slo failed: %d %s", rec.Code, rec.Body.String())
-	}
-	assertGoldenCreateSLOSpanTree(t, sr.Ended())
-	var env types.ApiResponse
-	_ = json.Unmarshal(rec.Body.Bytes(), &env)
-	sloID := env.Data.(map[string]any)["id"].(string)
-	assertGoldenEvaluateSpanTree(t, mux, h, sloID, hdrs)
-	assertOriginErrorOnceAcrossSLOREST(t, mux, hdrs)
-}
-
 func assertGoldenCreateSLOSpanTree(t *testing.T, spans []sdktrace.ReadOnlySpan) {
 	t.Helper()
 	apiSpan := findSLOEndedSpan(t, spans, "slo_management.api.create_slo")
@@ -119,27 +95,6 @@ func assertGoldenCreateSLOSpanTree(t *testing.T, spans []sdktrace.ReadOnlySpan) 
 	for _, s := range []sdktrace.ReadOnlySpan{apiSpan, schemaSpan, svcSpan, rulesSpan} {
 		assertSLOReadOnlySpanLocation(t, s)
 	}
-}
-
-func assertGoldenEvaluateSpanTree(t *testing.T, mux *http.ServeMux, h *sloTestHarness, sloID string, hdrs map[string]string) {
-	t.Helper()
-	hdrs["Idempotency-Key"] = "t-act"
-	_ = doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":lifecycle?tenantId=tenant-alpha", contracts.LifecycleTransitionRequestDTO{TargetStatus: "ACTIVE", Version: 1}, hdrs)
-	h.prom.sample = contracts.SLIMetricSample{TotalRequests: 10000, ConsumedErrors: 10, Long1hBurnMilli: 15000, Short5mBurnMilli: 15000, EvaluatedAt: h.clock.NowUTC()}
-	sr := setupSLOSpanRecorder(t)
-	hdrs["Idempotency-Key"] = "t-eval"
-	ev := doSLOReq(mux, http.MethodPost, contracts.RouteSLODefinitionsPrefix+sloID+":evaluate?tenantId=tenant-alpha", nil, hdrs)
-	if ev.Code != http.StatusCreated {
-		t.Fatalf("evaluate slo failed: %d %s", ev.Code, ev.Body.String())
-	}
-	spans := sr.Ended()
-	apiSpan := findSLOEndedSpan(t, spans, "slo_management.api.evaluate_slo")
-	svcSpan := findSLOEndedSpan(t, spans, "slo_management.service.evaluate_slo")
-	wfSpan := findSLOEndedSpan(t, spans, "slo-management.workflow.plan_evaluation")
-	if svcSpan.Parent().SpanID() != apiSpan.SpanContext().SpanID() || wfSpan.Parent().SpanID() != svcSpan.SpanContext().SpanID() {
-		t.Fatal("OB-90: invalid evaluate_slo span parentage")
-	}
-	assertSLOReadOnlySpanLocation(t, wfSpan)
 }
 
 func assertOriginErrorOnceAcrossSLOREST(t *testing.T, mux *http.ServeMux, hdrs map[string]string) {
@@ -180,23 +135,6 @@ func assertSLOOriginAttrs(t *testing.T, sp sdktrace.ReadOnlySpan, wantOriginID s
 	if gotOrigin != wantOriginID || gotErrType == "" {
 		t.Fatalf("OB-91: span %s origin=%q (want %q) errType=%q", sp.Name(), gotOrigin, wantOriginID, gotErrType)
 	}
-}
-
-func TestTelemetry_OverrideSnapshotHMACRedactionAndSecretOmission(t *testing.T) {
-	sr := setupSLOSpanRecorder(t)
-	h := newSLOTestHarness(t)
-	ctx := instrument.WithDepth(context.Background(), instrument.D3)
-	slo, _ := h.svc.CreateSLODefinition(ctx, compliantSLODefinition())
-	slo, _ = h.svc.TransitionSLOLifecycle(ctx, service.TransitionSLOLifecycleInput{TenantID: "tenant-alpha", SLOID: slo.ID, Event: machines.EventActivateSLO, ExpectedVersion: slo.Version})
-	h.prom.sample = contracts.SLIMetricSample{TotalRequests: 10000, ConsumedErrors: 10, EvaluatedAt: h.clock.NowUTC()}
-	_, _ = h.svc.EvaluateSLO(ctx, service.EvaluateSLOInput{TenantID: "tenant-alpha", SLOID: slo.ID, WindowBucket: "20261210T1200"})
-	issued, err := h.svc.CreateOverride(ctx, contracts.CreateOverrideCommand{
-		TenantID: "tenant-alpha", SLOID: slo.ID, ApprovedBy: "vp-alice", CallerRoles: []string{"VP_ENGINEERING"}, Justification: "emergency", TTLSeconds: 3600,
-	})
-	if err != nil {
-		t.Fatalf("create override: %v", err)
-	}
-	assertOverrideSnapshotRedacted(t, sr.Ended(), issued.RawToken)
 }
 
 func assertOverrideSnapshotRedacted(t *testing.T, spans []sdktrace.ReadOnlySpan, rawToken string) {

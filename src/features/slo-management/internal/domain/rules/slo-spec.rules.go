@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO SPECIFICATION VALIDATION RULES (P0-01)
 
  1. Role:
     - Validates declarative SLODefinition attributes: DNS service name, target ppm bounds,
-      rolling window bounds, PromQL queries, low-volume thresholds, freeze mode, and CRD family.
+    rolling window bounds, PromQL queries, low-volume thresholds, freeze mode, and CRD family.
  2. Invariants:
     - Pure domain rules: zero I/O, <= 30 non-blank lines, <= 5 params, zero inline comments.
 */
@@ -54,10 +54,41 @@ func validateSLOTargetAndQueries(slo contracts.SLODefinition) error {
 	if strings.TrimSpace(slo.GoodEventsQuery) == "" || strings.TrimSpace(slo.TotalEventsQuery) == "" {
 		return contracts.NewDomainError(contracts.DomainErrRuleViolated, "SLO-SPEC-06", "goodEventsQuery and totalEventsQuery are required")
 	}
+	if !balancedQuery(slo.GoodEventsQuery) || !balancedQuery(slo.TotalEventsQuery) {
+		return contracts.NewDomainError(contracts.DomainErrValidation, "SLO-SPEC-06", "PromQL queries must have matching brackets and quotes")
+	}
 	if slo.SLIKind == contracts.SLIKindLatency && slo.LatencyThresholdMs <= 0 {
 		return contracts.NewDomainError(contracts.DomainErrRuleViolated, "SLO-SPEC-07", "latencyThresholdMs must be positive for LATENCY SLOs")
 	}
 	return nil
+}
+
+func balancedQuery(q string) bool {
+	var open []rune
+	var quote rune
+	escaped := false
+	closers := map[rune]rune{')': '(', ']': '[', '}': '{'}
+	for _, r := range q {
+		switch {
+		case escaped:
+			escaped = false
+		case quote != 0:
+			escaped = r == '\\' && quote != '`'
+			if r == quote {
+				quote = 0
+			}
+		case r == '"' || r == '\'' || r == '`':
+			quote = r
+		case r == '(' || r == '[' || r == '{':
+			open = append(open, r)
+		case closers[r] != 0:
+			if len(open) == 0 || open[len(open)-1] != closers[r] {
+				return false
+			}
+			open = open[:len(open)-1]
+		}
+	}
+	return quote == 0 && len(open) == 0
 }
 
 func validateSLOGovernanceFields(slo contracts.SLODefinition) error {

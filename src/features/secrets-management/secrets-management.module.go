@@ -50,7 +50,7 @@ func BuildModule(deps ModuleDeps) (*SecretsManagementModule, error) {
 		Repo:      adapters.NewPostgresAdapter(deps.DB),
 		Keys:      adapters.NewKMSKeyWrap(deps.KMS),
 		Publisher: deps.Publisher,
-		Databases: adapters.NewPostgresProvisioner(cfg.UpstreamTimeoutSeconds),
+		Databases: adapters.NewPostgresProvisionerWithEnv(cfg.UpstreamTimeoutSeconds, cfg.Environment),
 		Runtime:   contracts.DefaultRuntime(),
 		Config:    cfg,
 	})

@@ -3,6 +3,8 @@ info:
   title: Source Control Integration API
   version: 1.0.0
   description: Tenant-scoped GitHub App/OAuth/PAT connections, repository registration & sync, branch/commit/protection inspection, CI bindings & runs, and raw-body HMAC-verified webhook ingestion. Requires the source-control permission.
+security:
+  - BearerAuth: []
 paths:
   /webhooks/github/v1:
     post:
@@ -2439,6 +2441,11 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
 components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
   schemas:
     GitHubWebhookPayload:
       type: object

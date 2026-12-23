@@ -40,6 +40,7 @@ type WorkloadProvisioningService struct {
 	asyncDriftPort ports.AsyncJobDriftPort
 	imageSecGuard  ports.ImageSecurityGuardPort
 	identityGuard  ports.IdentityGuardPort
+	now            func() time.Time
 }
 
 type asyncJobAuthContextKey struct{}
@@ -99,6 +100,18 @@ func (s *WorkloadProvisioningService) WithGitOpsDelivery(gitopsDelivery ports.Gi
 func (s *WorkloadProvisioningService) WithAsyncDriftPort(asyncDriftPort ports.AsyncJobDriftPort) *WorkloadProvisioningService {
 	s.asyncDriftPort = asyncDriftPort
 	return s
+}
+
+func (s *WorkloadProvisioningService) WithClock(now func() time.Time) *WorkloadProvisioningService {
+	s.now = now
+	return s
+}
+
+func (s *WorkloadProvisioningService) currentTime() time.Time {
+	if s.now != nil {
+		return s.now()
+	}
+	return time.Time{}
 }
 
 func NewService(store ports.WorkloadStorePort, k8sClient ports.K8sClientPort, policyGuard ...ports.PolicyExceptionGuardPort) *WorkloadProvisioningService {
@@ -181,7 +194,7 @@ func (s *WorkloadProvisioningService) advanceStateMachine(ctx context.Context, r
 			return err
 		}
 		record.Status = pStatus
-		record.UpdatedAt = time.Now().UTC()
+		record.UpdatedAt = s.currentTime().UTC()
 		if err := s.store.Update(ctx, *record); err != nil {
 			return err
 		}
@@ -236,7 +249,7 @@ func (s *WorkloadProvisioningService) observeWorkloadStatus(ctx context.Context,
 		if ready {
 			if obs, err := machines.TransitionWorkloadState(record.Status, machines.EventReplicasReady); err == nil {
 				record.Status = obs
-				record.UpdatedAt = time.Now().UTC()
+				record.UpdatedAt = s.currentTime().UTC()
 				if err := s.store.Update(ctx, *record); err != nil {
 					return err
 				}
@@ -261,14 +274,13 @@ func resolveApprovalBinding(cmd contracts.WorkloadProvisionCommand, specHash str
 	return approved, role
 }
 
-func buildInitialRecord(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) contracts.WorkloadProvisionRecord {
+func buildInitialRecord(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, now time.Time) contracts.WorkloadProvisionRecord {
 	strategy := cmd.Strategy
 	if strategy == "" {
 		strategy = contracts.StrategyCanary
 	}
 	specHash := contracts.ComputeWorkloadSpecHash(cmd)
 	approvedHash, approverRole := resolveApprovalBinding(cmd, specHash)
-	now := time.Now().UTC()
 	rec := contracts.WorkloadProvisionRecord{
 		ID: cmd.ID, PublicID: derivePublicID(cmd.PublicID, cmd.ID), TenantID: cmd.TenantID,
 		Source: deriveFallback(cmd.Source, "api"), ExternalID: deriveFallback(cmd.ExternalID, cmd.ID),
@@ -347,7 +359,7 @@ func (s *WorkloadProvisioningService) executePipeline(ctx context.Context, cmd c
 	if err != nil {
 		return nil, err
 	}
-	record := buildInitialRecord(cmd, mutations)
+	record := buildInitialRecord(cmd, mutations, s.currentTime().UTC())
 	if err := s.store.Save(ctx, record); err != nil {
 		return nil, err
 	}
@@ -547,18 +559,20 @@ func (s *WorkloadProvisioningService) verifyAsyncJobDrift(ctx context.Context, r
 }
 
 func (s *WorkloadProvisioningService) pollWorkloadReadiness(ctx context.Context, record *contracts.WorkloadProvisionRecord, timeout time.Duration) (*contracts.WorkloadProvisionRecord, error) {
-	deadline := time.Now().Add(timeout)
+	waitCtx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
 	for {
-		ready, _ := s.k8sClient.ObserveWorkloadReadiness(ctx, record.Namespace, record.WorkloadName, record.Replicas)
+		ready, _ := s.k8sClient.ObserveWorkloadReadiness(waitCtx, record.Namespace, record.WorkloadName, record.Replicas)
 		if ready {
 			return s.markWorkloadReady(ctx, record)
 		}
-		if time.Now().After(deadline) {
-			return s.markWorkloadDegraded(ctx, record, errors.NewDeadlineExceededError("workload readiness timeout exceeded"))
-		}
 		select {
-		case <-ctx.Done():
-			return s.markWorkloadDegraded(ctx, record, ctx.Err())
+		case <-waitCtx.Done():
+			cause := waitCtx.Err()
+			if ctx.Err() == nil {
+				cause = errors.NewDeadlineExceededError("workload readiness timeout exceeded")
+			}
+			return s.markWorkloadDegraded(ctx, record, cause)
 		case <-time.After(25 * time.Millisecond):
 		}
 	}
@@ -605,7 +619,7 @@ func (s *WorkloadProvisioningService) RollbackWorkload(ctx context.Context, tena
 			return nil, err
 		}
 		record.Status = newStatus
-		record.UpdatedAt = time.Now().UTC()
+		record.UpdatedAt = s.currentTime().UTC()
 		if uErr := s.store.Update(ctx, *record); uErr != nil {
 			return nil, uErr
 		}
@@ -662,7 +676,7 @@ func (s *WorkloadProvisioningService) advanceDecommissionState(ctx context.Conte
 		return err
 	}
 	rec.Status = next
-	rec.UpdatedAt = time.Now().UTC()
+	rec.UpdatedAt = s.currentTime().UTC()
 	if err := s.store.Update(ctx, *rec); err != nil {
 		return err
 	}

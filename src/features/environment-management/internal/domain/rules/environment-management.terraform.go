@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: TERRAFORM CONFIG RENDERER & POLICY CHECKER (
 
  1. Role:
     - Pure, stateless renderer that derives Terraform JSON configuration (*.tf.json, *.auto.tfvars.json,
-      and import blocks for adoption) from Environment, EnvironmentClass, and active CrossEnvFlows.
+    and import blocks for adoption) from Environment, EnvironmentClass, and active CrossEnvFlows.
     - Enforces EM-16, EM-19, EM-20, EC-E20, and EC-E25 plan JSON policy checks.
  2. Invariants:
     - Zero hardcoded environment values; zero inline comments below this header; <= 30 lines per function.
@@ -24,12 +24,12 @@ import (
 )
 
 var (
-	ErrTerraformDataDestroy    = errors.New("plan destroys data-bearing resource without retention decision")
-	ErrTerraformRegionDenied   = errors.New("plan provisions resource outside class.allowed_regions")
-	ErrTerraformAuthoritative  = errors.New("authoritative project IAM policy resources forbidden per EM-19")
-	ErrTerraformPrimitiveRole  = errors.New("primitive roles owner/editor forbidden")
-	ErrTerraformScopeViolation    = errors.New("plan mutates resources outside environment projects")
-	ErrTerraformWriterConflict    = errors.New("plan mutates resource owned by another writer per EM-16")
+	ErrTerraformDataDestroy        = errors.New("plan destroys data-bearing resource without retention decision")
+	ErrTerraformRegionDenied       = errors.New("plan provisions resource outside class.allowed_regions")
+	ErrTerraformAuthoritative      = errors.New("authoritative project IAM policy resources forbidden per EM-19")
+	ErrTerraformPrimitiveRole      = errors.New("primitive roles owner/editor forbidden")
+	ErrTerraformScopeViolation     = errors.New("plan mutates resources outside environment projects")
+	ErrTerraformWriterConflict     = errors.New("plan mutates resource owned by another writer per EM-16")
 	ErrTerraformStateBucketMissing = errors.New("tf_state_bucket must be configured on environment class or settings")
 )
 
@@ -77,30 +77,30 @@ type GoogleIAMMemberResource struct {
 }
 
 type TerraformGoogleResources struct {
-	GoogleProject         map[string]GoogleProjectResource        `json:"google_project"`
-	GoogleProjectService  map[string]GoogleProjectServiceResource `json:"google_project_service,omitempty"`
-	GoogleSharedVPC       map[string]GoogleSharedVPCResource      `json:"google_compute_shared_vpc_service_project,omitempty"`
-	GoogleProjectIAMMember map[string]GoogleIAMMemberResource     `json:"google_project_iam_member,omitempty"`
+	GoogleProject          map[string]GoogleProjectResource        `json:"google_project"`
+	GoogleProjectService   map[string]GoogleProjectServiceResource `json:"google_project_service,omitempty"`
+	GoogleSharedVPC        map[string]GoogleSharedVPCResource      `json:"google_compute_shared_vpc_service_project,omitempty"`
+	GoogleProjectIAMMember map[string]GoogleIAMMemberResource      `json:"google_project_iam_member,omitempty"`
 }
 
 type TerraformRenderedConfig struct {
-	StackName        string                    `json:"stack_name"`
-	EnvUID           string                    `json:"env_uid"`
-	FolderID         string                    `json:"folder_id"`
-	PerimeterID      string                    `json:"perimeter_id"`
-	ProjectIDs       map[string]string         `json:"project_ids"`
-	SubnetCIDRs      map[string]string         `json:"subnet_cidrs,omitempty"`
-	KMSKeys          map[string]string         `json:"kms_keys,omitempty"`
-	AllowedRegions   []string                  `json:"allowed_regions"`
-	SharedVPCHosts   map[string]string         `json:"shared_vpc_hosts"`
-	ActiveFlowCount  int                       `json:"active_flow_count"`
-	AdditiveIAMOnly  bool                      `json:"additive_iam_only"`
-	StateLocked      bool                      `json:"state_locked"`
-	StateEncrypted   bool                      `json:"state_encrypted"`
-	Terraform        TerraformBlock            `json:"terraform"`
-	Resources        TerraformGoogleResources  `json:"resource"`
-	ImportBlocks     []TerraformImportBlock    `json:"import_blocks,omitempty"`
-	ConfigDigestHash string                    `json:"config_digest_hash"`
+	StackName        string                   `json:"stack_name"`
+	EnvUID           string                   `json:"env_uid"`
+	FolderID         string                   `json:"folder_id"`
+	PerimeterID      string                   `json:"perimeter_id"`
+	ProjectIDs       map[string]string        `json:"project_ids"`
+	SubnetCIDRs      map[string]string        `json:"subnet_cidrs,omitempty"`
+	KMSKeys          map[string]string        `json:"kms_keys,omitempty"`
+	AllowedRegions   []string                 `json:"allowed_regions"`
+	SharedVPCHosts   map[string]string        `json:"shared_vpc_hosts"`
+	ActiveFlowCount  int                      `json:"active_flow_count"`
+	AdditiveIAMOnly  bool                     `json:"additive_iam_only"`
+	StateLocked      bool                     `json:"state_locked"`
+	StateEncrypted   bool                     `json:"state_encrypted"`
+	Terraform        TerraformBlock           `json:"terraform"`
+	Resources        TerraformGoogleResources `json:"resource"`
+	ImportBlocks     []TerraformImportBlock   `json:"import_blocks,omitempty"`
+	ConfigDigestHash string                   `json:"config_digest_hash"`
 }
 
 func RenderTerraformConfig(env contracts.Environment, class contracts.EnvironmentClass, flows []contracts.CrossEnvFlow) (TerraformRenderedConfig, error) {

@@ -2,11 +2,12 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: IDEMPOTENCY EFFECT & OPERATION TRACKER
 
 1. Purpose:
-   - Tracks within a request context whether an irreversible side effect or downstream mutation has begun and captures any emitted operation public identifier.
-   - Enables IdempotencyMiddleware to distinguish safe retry cleanup (pre-effect 5xx) from pending_confirmation fail-safe responses (post-effect 5xx or timeout per AP-41).
+  - Tracks within a request context whether an irreversible side effect or downstream mutation has begun and captures any emitted operation public identifier.
+  - Enables IdempotencyMiddleware to distinguish safe retry cleanup (pre-effect 5xx) from pending_confirmation fail-safe responses (post-effect 5xx or timeout per AP-41).
+
 2. Invariants:
-   - Thread-safe per-request tracker via atomic/mutex state; safe no-op when called outside idempotent requests.
-   - Zero inline comments inside function bodies.
+  - Thread-safe per-request tracker via atomic/mutex state; safe no-op when called outside idempotent requests.
+  - Zero inline comments inside function bodies.
 */
 package middleware
 

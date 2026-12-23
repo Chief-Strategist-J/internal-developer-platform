@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: BUDGET OVERRIDE LIFECYCLE FSM
 
  1. Role:
     - Enforces single-use VP/Director emergency override token transitions:
-      ACTIVE -> CONSUMED | EXPIRED | REVOKED.
+    ACTIVE -> CONSUMED | EXPIRED | REVOKED.
  2. Invariants:
     - CONSUMED, EXPIRED, and REVOKED are strictly terminal (single-use enforcement).
     - Pure domain logic: zero I/O, <= 30 non-blank lines, <= 5 params, zero inline comments.

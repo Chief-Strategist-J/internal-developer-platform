@@ -10,11 +10,6 @@ services:
     port: 7007
     protocol: "HTTP/REST"
     description: "Backstage developer portal and service catalog frontend"
-  - name: "rust-worker"
-    runtime: "rust"
-    port: 9000
-    protocol: "gRPC"
-    description: "High-throughput Rust execution worker"
   - name: "envoy-gateway"
     runtime: "caddy/envoy"
     port: 8443

@@ -55,6 +55,10 @@ func (s *DeploymentOrchestratorService) RecoverStaleOutcomes(ctx context.Context
 	return recovered, errors.Join(errs...)
 }
 
+type atomicRunOutcomeRepo interface {
+	SaveRunOutcomeAndOutbox(ctx context.Context, run contracts.DeploymentRun, outcome contracts.ProcessOutcomeRecord, event contracts.OutboxEventRecord, stepRec *contracts.StepResultRecord) error
+}
+
 func (s *DeploymentOrchestratorService) recoverRunOutcome(ctx context.Context, ledger ports.OrchestrationDurabilityPort, run contracts.DeploymentRun) error {
 	if err := machines.Transition(&run, contracts.RunStatusFailed); err != nil {
 		return err
@@ -77,6 +81,9 @@ func (s *DeploymentOrchestratorService) recoverRunOutcome(ctx context.Context, l
 	}
 	fctx, cancel := s.finalizeCtx(ctx)
 	defer cancel()
+	if atomic, ok := s.repo.(atomicRunOutcomeRepo); ok {
+		return atomic.SaveRunOutcomeAndOutbox(fctx, run, outcome, event, nil)
+	}
 	if err := ledger.SaveOutcomeAndOutbox(fctx, outcome, event); err != nil {
 		return err
 	}

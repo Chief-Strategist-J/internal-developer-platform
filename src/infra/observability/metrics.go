@@ -21,34 +21,34 @@ import (
 )
 
 type SSPMetrics struct {
-	SweeperOrphanedDirty              prometheus.Gauge
-	SweeperDuplicates                 prometheus.Gauge
-	SweeperDanglingDNS                prometheus.Gauge
-	SagaStalled                       prometheus.Gauge
-	ObservedReadyNoHealthyReplicas    prometheus.Gauge
-	RepoSecretScanViolations          prometheus.Counter
-	RetentionUnauthorizedDeletions    prometheus.Counter
-	StaleOutcomeRejections            prometheus.Counter
-	IPCIDRAllocated                   prometheus.Gauge
-	IPCIDRTotalCapacity               prometheus.Gauge
-	TenantQuotaUnitsUsed              prometheus.Gauge
-	TenantQuotaUnitsLimit             prometheus.Gauge
-	SagaActiveCount                   *prometheus.GaugeVec
-	ReservationsCount                 *prometheus.GaugeVec
-	SagaStepExecutions                *prometheus.CounterVec
-	SagaStepRetries                   *prometheus.CounterVec
-	DownstreamRequests                *prometheus.CounterVec
-	DownstreamDurationSeconds         *prometheus.HistogramVec
-	MeshTrafficWeightActual           *prometheus.GaugeVec
-	MeshTrafficWeightTarget           *prometheus.GaugeVec
-	RolloutErrorRatePercent           *prometheus.GaugeVec
-	RolloutP99LatencyMs               *prometheus.GaugeVec
-	RolloutAbortsTotal                prometheus.Counter
-	RolloutPretrafficFailuresTotal    prometheus.Counter
-	IntegrationRequests               *prometheus.CounterVec
-	IntegrationErrors                 *prometheus.CounterVec
-	IntegrationDurationSeconds        *prometheus.HistogramVec
-	IntegrationCircuitState           *prometheus.GaugeVec
+	SweeperOrphanedDirty           prometheus.Gauge
+	SweeperDuplicates              prometheus.Gauge
+	SweeperDanglingDNS             prometheus.Gauge
+	SagaStalled                    prometheus.Gauge
+	ObservedReadyNoHealthyReplicas prometheus.Gauge
+	RepoSecretScanViolations       prometheus.Counter
+	RetentionUnauthorizedDeletions prometheus.Counter
+	StaleOutcomeRejections         prometheus.Counter
+	IPCIDRAllocated                prometheus.Gauge
+	IPCIDRTotalCapacity            prometheus.Gauge
+	TenantQuotaUnitsUsed           prometheus.Gauge
+	TenantQuotaUnitsLimit          prometheus.Gauge
+	SagaActiveCount                *prometheus.GaugeVec
+	ReservationsCount              *prometheus.GaugeVec
+	SagaStepExecutions             *prometheus.CounterVec
+	SagaStepRetries                *prometheus.CounterVec
+	DownstreamRequests             *prometheus.CounterVec
+	DownstreamDurationSeconds      *prometheus.HistogramVec
+	MeshTrafficWeightActual        *prometheus.GaugeVec
+	MeshTrafficWeightTarget        *prometheus.GaugeVec
+	RolloutErrorRatePercent        *prometheus.GaugeVec
+	RolloutP99LatencyMs            *prometheus.GaugeVec
+	RolloutAbortsTotal             prometheus.Counter
+	RolloutPretrafficFailuresTotal prometheus.Counter
+	IntegrationRequests            *prometheus.CounterVec
+	IntegrationErrors              *prometheus.CounterVec
+	IntegrationDurationSeconds     *prometheus.HistogramVec
+	IntegrationCircuitState        *prometheus.GaugeVec
 }
 
 var (

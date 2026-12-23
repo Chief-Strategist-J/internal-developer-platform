@@ -136,4 +136,10 @@ INSERT INTO service_templates.template_outbox_events (
     tenant_id, id, aggregate_type, aggregate_id, aggregate_version,
     event_type, schema_version, payload_json, occurred_at
 ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
+
+	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect      = `SELECT id, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at FROM service_templates.template_outbox_events WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	RelayTenantScope = `SET LOCAL ROLE svc_service_templates; SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE service_templates.template_outbox_events SET published_at = now() WHERE tenant_id = $1 AND id = $2`
 )

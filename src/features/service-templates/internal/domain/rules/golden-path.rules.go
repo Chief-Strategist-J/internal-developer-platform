@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: GOLDEN PATH CONTRACT RULES (§2.1..§2.5, AD
 
  1. Role:
     - Enforces Golden Path compliance by construction across all five §2 pillars:
-      Build & Image, Runtime Manifests, Secrets & Config, Operability, and Repo Governance.
+    Build & Image, Runtime Manifests, Secrets & Config, Operability, and Repo Governance.
  2. Invariants:
     - Zero exceptions allowed for POD-04..07/11, IMG-01..04, SEC-01..03, NET-01..03, AVL-01..02.
     - Pure deterministic domain checks, <= 30 lines and <= 5 params per function, zero comments below package.

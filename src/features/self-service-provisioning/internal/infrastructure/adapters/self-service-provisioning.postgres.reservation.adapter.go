@@ -52,7 +52,7 @@ func (a *PostgresProvisioningReservationAdapter) Reserve(ctx context.Context, re
 }
 
 func (a *PostgresProvisioningReservationAdapter) reserveInTx(ctx context.Context, req contracts.ReservationRequest, ttl int) (*contracts.ReservationRecord, error) {
-	tx, err := a.db.BeginTx(ctx, nil)
+	tx, err := beginSSPFeatureTx(ctx, a.db, req.TenantID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin reservation transaction: %w", err)
 	}
@@ -104,8 +104,15 @@ func (a *PostgresProvisioningReservationAdapter) Commit(ctx context.Context, res
 		if a.db == nil {
 			return errors.NewInternalError("provisioning reservation database connection is nil")
 		}
-		_, err := a.db.ExecContext(ctx, queries.CommitProvisioningReservationSQL, reservationID)
-		return err
+		tx, err := beginSSPFeatureTx(ctx, a.db, "")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.CommitProvisioningReservationSQL, reservationID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("reservation.id", reservationID))
 }
 
@@ -114,8 +121,15 @@ func (a *PostgresProvisioningReservationAdapter) Release(ctx context.Context, re
 		if a.db == nil {
 			return errors.NewInternalError("provisioning reservation database connection is nil")
 		}
-		_, err := a.db.ExecContext(ctx, queries.ReleaseProvisioningReservationSQL, reservationID)
-		return err
+		tx, err := beginSSPFeatureTx(ctx, a.db, "")
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.ReleaseProvisioningReservationSQL, reservationID); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("reservation.id", reservationID))
 }
 
@@ -124,8 +138,15 @@ func (a *PostgresProvisioningReservationAdapter) SetTenantCeiling(ctx context.Co
 		if a.db == nil {
 			return errors.NewInternalError("provisioning reservation database connection is nil")
 		}
-		_, err := a.db.ExecContext(ctx, queries.UpsertTenantCapacityCeilingSQL, ceiling.TenantID, ceiling.MaxQuotaUnits, ceiling.MaxIPCIDRBlocks, ceiling.MaxClusterIPUtilPct)
-		return err
+		tx, err := beginSSPFeatureTx(ctx, a.db, ceiling.TenantID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err := tx.ExecContext(ctx, queries.UpsertTenantCapacityCeilingSQL, ceiling.TenantID, ceiling.MaxQuotaUnits, ceiling.MaxIPCIDRBlocks, ceiling.MaxClusterIPUtilPct); err != nil {
+			return err
+		}
+		return tx.Commit()
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant.id", ceiling.TenantID))
 }
 

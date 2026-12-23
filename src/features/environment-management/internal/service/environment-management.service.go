@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ENVIRONMENT MANAGEMENT SERVICE (V.3 role 06)
 
  1. Role:
     - Orchestrates API-driven GCP project initialization (CREATE_NEW and ATTACH_EXISTING),
-      enables required APIs, links billing, and persists tenant project bindings.
+    enables required APIs, links billing, and persists tenant project bindings.
  2. Invariants:
     - Fail-closed when provisioner is nil or GCP API call fails.
     - Zero inline comments below this header; <= 30 lines per function.

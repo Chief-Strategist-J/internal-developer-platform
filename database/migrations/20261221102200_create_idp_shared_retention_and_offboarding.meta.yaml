@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261221102200"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: none
+locks:
+  - object: platform.legal_holds
+    mode: none
+    note: creates retention/offboarding governance tables and stored routines
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-team
+reviewers:
+  - platform-security (review pending)
+  - platform-data (review pending)

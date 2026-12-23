@@ -1,7 +1,109 @@
 #!/usr/bin/env bash
 # Single unified script to run the platform locally (backend, portal, or both).
-# Usage: scripts/run/dev.sh   (asks what to run; an optional all|backend|portal argument skips the question for automation; optional env: DEV_NAMESPACE, ARGOCD_NAMESPACE, DEPS_MODE=local|cloud)
+# Usage: scripts/run/dev.sh   (asks what to run; an optional all|backend|portal|cluster argument skips the question for automation; optional env: DEV_NAMESPACE, ARGOCD_NAMESPACE, DEPS_MODE=local|cloud)
+#        scripts/run/dev.sh debug <service> <command> [args...]   (run `dev.sh debug` for the list)
+#        scripts/run/dev.sh urls                                  (Grafana and Argo CD addresses and passwords)
+#        scripts/run/dev.sh replay-dead-letters
 set -Eeuo pipefail
+
+log_info() { echo -e "\033[1;34m[INFO]\033[0m $1"; }
+log_error() { echo -e "\033[1;31m[ERROR]\033[0m $1" >&2; }
+
+debug_usage() {
+  cat <<EOF
+Usage: dev.sh debug <service> <command> [args...]
+
+Services: postgres|db, redis|cache, app|platform-api, otel|collector, tempo|tracing, all
+Commands:
+  shell                 open a shell in the container
+  query "<sql|cmd>"     psql for postgres, redis-cli for redis
+  logs [-f] [--tail=N]  stream or tail logs
+  status                pod details
+  follow-flow           (all) stream API, database and collector logs together
+EOF
+  exit 1
+}
+
+debug_cmd() {
+  [[ $# -ge 2 ]] || debug_usage
+  local ns="${DEV_NAMESPACE:-dev}" service="$1" cmd="$2" app pod
+  shift 2
+  case "${service}" in
+    postgres|db) app=postgres ;;
+    redis|cache) app=redis ;;
+    app|platform-api) app=platform-api ;;
+    otel|collector) app=otel-collector ;;
+    tempo|tracing) app=tempo ;;
+    all)
+      case "${cmd}" in
+        follow-flow)
+          trap 'kill 0' INT TERM EXIT
+          for app in platform-api postgres otel-collector; do
+            kubectl logs -n "${ns}" -l "app.kubernetes.io/name=${app}" -f --prefix=true &
+          done
+          wait
+          ;;
+        status)
+          kubectl get pods -n "${ns}" -o wide
+          kubectl get svc -n "${ns}"
+          ;;
+        *) debug_usage ;;
+      esac
+      return
+      ;;
+    *)
+      log_error "Unknown service '${service}'"
+      debug_usage
+      ;;
+  esac
+  pod="$(kubectl get pods -n "${ns}" -l "app.kubernetes.io/name=${app}" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)"
+  if [[ -z "${pod}" ]]; then
+    log_error "No running ${app} pod in namespace '${ns}'"
+    exit 1
+  fi
+  case "${cmd}" in
+    shell|sh|exec)
+      if [[ "${app}" == "postgres" ]]; then
+        kubectl exec -it -n "${ns}" "${pod}" -- bash || kubectl exec -it -n "${ns}" "${pod}" -- sh
+      else
+        kubectl exec -it -n "${ns}" "${pod}" -- sh
+      fi
+      ;;
+    query)
+      [[ $# -ge 1 ]] || debug_usage
+      case "${app}" in
+        postgres) kubectl exec -n "${ns}" "${pod}" -- psql -U postgres -d idp_db -c "$1" ;;
+        redis) kubectl exec -n "${ns}" "${pod}" -- redis-cli "$@" ;;
+        *) debug_usage ;;
+      esac
+      ;;
+    logs) kubectl logs -n "${ns}" "${pod}" "$@" ;;
+    status) kubectl describe pod -n "${ns}" "${pod}" ;;
+    *) debug_usage ;;
+  esac
+}
+
+show_cluster_urls() {
+  local grafana_pass argocd_pass
+  echo "=== Grafana ==="
+  kubectl get svc,ingress -A -l app.kubernetes.io/name=grafana 2>/dev/null || kubectl get svc -A | grep -i grafana || true
+  grafana_pass="$(kubectl get secret -A -l app.kubernetes.io/name=grafana -o jsonpath='{.items[0].data.admin-password}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+  echo "Grafana admin password: ${grafana_pass:-(not found in default secret)}"
+  echo ""
+  echo "=== ArgoCD ==="
+  kubectl get svc,ingress -n argocd 2>/dev/null || kubectl get svc -A | grep -i argocd || true
+  argocd_pass="$(kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || true)"
+  echo "ArgoCD admin password: ${argocd_pass:-(argocd-initial-admin-secret not found)}"
+}
+
+case "${1:-}" in
+  debug) shift; debug_cmd "$@"; exit 0 ;;
+  urls) show_cluster_urls; exit 0 ;;
+  replay-dead-letters)
+    cd "$(dirname "${BASH_SOURCE[0]}")/../.."
+    exec go run ./src/cmd/replay-dead-letters
+    ;;
+esac
 
 choose_mode() {
   local answer=""
@@ -9,20 +111,27 @@ choose_mode() {
     echo "${1:-all}"
     return 0
   fi
-  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default): " answer
+  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards  [5] update the cluster with my code: " answer
   case "${answer,,}" in
     1|backend) echo "backend" ;;
     2|portal) echo "portal" ;;
     ""|3|all|both) echo "all" ;;
+    4|deps) echo "deps" ;;
+    5|cluster) echo "cluster" ;;
     *) echo "invalid" ;;
   esac
 }
 
 MODE="$(choose_mode "${1:-}")"
+# `idp start local` passes its own target names through.
 case "${MODE}" in
-  all|backend|portal) ;;
+  api) MODE=backend ;;
+  frontend) MODE=portal ;;
+esac
+case "${MODE}" in
+  all|backend|portal|deps|cluster) ;;
   *)
-    echo "Choose 1 (backend), 2 (portal) or 3 (both)." >&2
+    echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards) or 5 (update the cluster)." >&2
     exit 2
     ;;
 esac
@@ -89,7 +198,8 @@ start_port_forward() {
 }
 
 credential() {
-  kubectl -n "${NAMESPACE}" get secret platform-credentials -o "jsonpath={.data.$1}" | base64 -d
+  local secret_name="${2:-platform-credentials}"
+  kubectl -n "${NAMESPACE}" get secret "${secret_name}" -o "jsonpath={.data.$1}" | base64 -d
 }
 
 grafana_env() {
@@ -220,10 +330,88 @@ forward_observability() {
   fi
 }
 
+start_cluster_if_stopped() {
+  kubectl cluster-info >/dev/null 2>&1 && return 0
+  local node i=0
+  node="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
+  if [[ -z "${node}" ]]; then
+    log_error "No local cluster found. Run 'idp install' first, or choose cloud dependencies."
+    return 1
+  fi
+  log_info "Starting ${node}..."
+  docker start "${node}" >/dev/null
+  until kubectl cluster-info >/dev/null 2>&1; do
+    if (( ++i > 60 )); then
+      log_error "The cluster did not become ready."
+      return 1
+    fi
+    sleep 1
+  done
+}
+
+# .env.example lists what a user can set. Each unset one is asked once and remembered in .env.
+load_runtime_config() {
+  local env_file="${REPO_ROOT}/.env" name line value flags
+  local -a names
+  mapfile -t names < <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "${REPO_ROOT}/.env.example")
+  for name in "${names[@]}"; do
+    [[ -z "${!name:-}" ]] || continue
+    if line="$(grep -m1 "^${name}=" "${env_file}" 2>/dev/null)"; then
+      value="${line#*=}"
+      value="${value#\"}"
+      value="${value%\"}"
+    elif [[ -t 0 ]]; then
+      flags="-r"
+      [[ "${name}" =~ SECRET|TOKEN|KEY|TARGETS|DATABASE_URL ]] && flags="-rs"
+      read ${flags} -p "${name} (Enter to leave unset): " value
+      [[ "${flags}" == "-rs" ]] && echo ""
+      (umask 077 && printf '%s=%s\n' "${name}" "${value}" >> "${env_file}")
+    else
+      continue
+    fi
+    [[ -z "${value}" ]] || export "${name}=${value}"
+  done
+}
+
+# Asks for a fresh start; otherwise reuses the last backend build only if the code is unchanged (DEV_BUILD=new|reuse skips this).
+want_new_build() {
+  local answer=""
+  [[ -x "${BINARY}" ]] || return 0
+  case "${DEV_BUILD:-}" in
+    new) return 0 ;;
+    reuse) return 1 ;;
+  esac
+  local built changed
+  built="$(date -r "${BINARY}" '+%F %R')"
+  if [[ -t 0 ]]; then
+    read -r -p "Do you want a fresh start? This deletes the build of ${built} and makes a new one. [y/N]: " answer
+    [[ "${answer,,}" == "y" || "${answer,,}" == "yes" ]] && return 0
+  fi
+  # Directories are included so that deleted files count as changes too.
+  changed="$(cd "${REPO_ROOT}" && find src database deploy assets.go go.mod go.sum "$@" -newer "${BINARY}" -print -quit)"
+  if [[ -n "${changed}" ]]; then
+    echo "Code changed since the build of ${built} (for example ${changed}); building again." >&2
+    return 0
+  fi
+  echo "No code changes since the build of ${built}; using it." >&2
+  return 1
+}
+
 prepare_local_dependencies() {
   local argocd_port="${LOCAL_ARGOCD_PORT:-8082}"
+  start_cluster_if_stopped
   local_build_settings
   forward_observability
+  if [[ -z "${KUBECONFIG:-}" && -f "${HOME}/.kube/config" ]]; then
+    export KUBECONFIG="${HOME}/.kube/config"
+  fi
+  if [[ -z "${KUBERNETES_API_URL:-}" ]] && command -v kubectl >/dev/null 2>&1; then
+    local k8s_server
+    k8s_server="$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}' 2>/dev/null || true)"
+    if [[ -n "${k8s_server}" ]]; then
+      export KUBERNETES_API_URL="${k8s_server}"
+    fi
+  fi
   if [[ -z "${DATABASE_URL:-}" ]]; then
     local_dependency "PostgreSQL" "${NAMESPACE}" "postgres" 5432 5432 1 "${PROBE_POSTGRES}"
   fi
@@ -231,17 +419,127 @@ prepare_local_dependencies() {
     local_dependency "Redis" "${NAMESPACE}" "redis" 6379 6379 1 "${PROBE_REDIS}"
     export REDIS_ADDR="127.0.0.1:6379"
   fi
-  if [[ -z "${ARGOCD_SERVER_URL:-}" ]] && tool_wanted argocd && local_dependency "ArgoCD" "${ARGOCD_NAMESPACE}" "argocd-server" "${argocd_port}" 80 0 "${PROBE_HTTP}" && port_listening "${argocd_port}"; then
-    export ARGOCD_SERVER_URL="http://127.0.0.1:${argocd_port}"
+  # The server does not start without these while observability is switched on.
+  local loki_port="${LOCAL_LOKI_PORT:-3100}" tempo_port="${LOCAL_TEMPO_PORT:-3200}"
+  if [[ -z "${LOKI_URL:-}" ]]; then
+    local_dependency "Loki" "${NAMESPACE}" "loki" "${loki_port}" 3100 0 "${PROBE_HTTP}"
+    export LOKI_URL="http://127.0.0.1:${loki_port}"
   fi
+  if [[ -z "${TEMPO_URL:-}" ]]; then
+    local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 0 "${PROBE_HTTP}"
+    export TEMPO_URL="http://127.0.0.1:${tempo_port}"
+  fi
+  prepare_image_scanner
+  prepare_argocd "${argocd_port}"
   if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
     export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+  fi
+}
+
+argocd_ca() {
+  kubectl -n "${ARGOCD_NAMESPACE}" get secret argocd-secret -o jsonpath='{.data.tls\.crt}' 2>/dev/null | base64 -d
+}
+
+# Signs in with the initial admin password; the token expires, so every run gets a new one.
+argocd_login() {
+  local url="$1" ca="$2" password
+  password="$(kubectl -n "${ARGOCD_NAMESPACE}" get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' 2>/dev/null | base64 -d)" || return 1
+  printf '{"username":"admin","password":"%s"}' "${password}" |
+    curl -fsS -m 15 --cacert "${ca}" -H 'Content-Type: application/json' -d @- "${url}/api/v1/session" |
+    sed -n 's/.*"token":"\([^"]*\)".*/\1/p'
+}
+
+# ArgoCD uses a self-signed certificate for "localhost"; it is trusted explicitly, never skipped.
+prepare_argocd() {
+  local port="$1" ca="${REPO_ROOT}/bin/argocd-ca.crt" token
+  [[ -z "${ARGOCD_SERVER_URL:-}" ]] || return 0
+  kubectl -n "${ARGOCD_NAMESPACE}" get svc argocd-server >/dev/null 2>&1 || return 0
+  local_dependency "ArgoCD" "${ARGOCD_NAMESPACE}" "argocd-server" "${port}" 443 0 "${PROBE_HTTP}" || return 0
+  mkdir -p "${REPO_ROOT}/bin"
+  argocd_ca >"${ca}" || return 0
+  if ! token="$(argocd_login "https://localhost:${port}" "${ca}")" || [[ -z "${token}" ]]; then
+    echo "[WARN] Could not sign in to ArgoCD; GitOps sync stays off." >&2
+    return 0
+  fi
+  export ARGOCD_SERVER_URL="https://localhost:${port}" ARGOCD_TOKEN="${token}" SSL_CERT_FILE="${ca}"
+}
+
+# Gives the API running in the cluster the same ArgoCD access.
+apply_cluster_argocd() {
+  local port="${LOCAL_ARGOCD_PORT:-8082}"
+  ARGOCD_SERVER_URL="" prepare_argocd "${port}"
+  if [[ -z "${ARGOCD_TOKEN:-}" ]]; then
+    return 0
+  fi
+  kubectl -n "${NAMESPACE}" create configmap argocd-ca --from-file=ca.crt="${REPO_ROOT}/bin/argocd-ca.crt" --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+  printf '%s' "${ARGOCD_TOKEN}" | kubectl -n "${NAMESPACE}" create secret generic argocd-api-token --from-file=ARGOCD_TOKEN=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+}
+
+# Builds both images from this checkout, loads them into the local cluster, applies the manifests and restarts.
+update_cluster() {
+  local stamp="${REPO_ROOT}/bin/cluster-images.stamp" node image d
+  local api="ghcr.io/scaibu/platform-api:latest" portal="ghcr.io/scaibu/developer-portal:latest"
+  local deployments=(platform-api local-git-worker orchestration-worker developer-portal)
+  cd "${REPO_ROOT}"
+  start_cluster_if_stopped
+  node="$(docker ps --format '{{.Names}}' | grep -m1 -- '-control-plane$' || true)"
+  if [[ -z "${node}" ]]; then
+    log_error "No local cluster node found. Run 'idp install' first."
+    return 1
+  fi
+  if BINARY="${stamp}" want_new_build typescript-modules/src; then
+    rm -f "${stamp}"
+    docker rmi "${api}" "${portal}" >/dev/null 2>&1 || true
+    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile -t "${api}" .
+    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile.typescript -t "${portal}" .
+    mkdir -p "${REPO_ROOT}/bin" && touch "${stamp}" && chmod +x "${stamp}"
+  fi
+  for image in "${api}" "${portal}"; do
+    log_info "Loading ${image} into ${node}..."
+    docker save "${image}" | docker exec -i "${node}" ctr -n k8s.io images import - >/dev/null
+  done
+  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
+  apply_cluster_argocd
+  for d in "${deployments[@]}"; do
+    kubectl -n "${NAMESPACE}" rollout restart "deployment/${d}" >/dev/null
+  done
+  for d in "${deployments[@]}"; do
+    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-180s}"
+  done
+  log_info "The cluster now runs this checkout."
+}
+
+# Image checks use the Trivy server in the cluster; the client is copied from that server's own image.
+prepare_image_scanner() {
+  local port="${LOCAL_TRIVY_PORT:-4954}" bin="${IMAGE_SECURITY_TRIVY_BINARY:-}" image cid
+  if [[ -z "${bin}" ]]; then
+    bin="$(command -v trivy || echo "${HOME}/.local/bin/trivy")"
+  fi
+  if [[ ! -x "${bin}" ]]; then
+    image="$(kubectl -n "${NAMESPACE}" get deploy trivy-scanner -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+    if [[ -z "${image}" ]]; then
+      echo "[WARN] No Trivy server in the cluster: images are not scanned." >&2
+      return 0
+    fi
+    log_info "Installing the Trivy client from ${image} to ${bin}..."
+    mkdir -p "$(dirname "${bin}")"
+    cid="$(docker create "${image}")"
+    docker cp "${cid}:/usr/local/bin/trivy" - | tar -xO >"${bin}.tmp"
+    docker rm "${cid}" >/dev/null
+    chmod +x "${bin}.tmp" && mv "${bin}.tmp" "${bin}"
+  fi
+  export IMAGE_SECURITY_TRIVY_BINARY="${bin}"
+  if [[ -z "${IMAGE_SECURITY_SCANNER_URL:-}" ]]; then
+    local_dependency "Trivy" "${NAMESPACE}" "trivy-scanner" "${port}" 4954 0 "${PROBE_HTTP}"
+    export IMAGE_SECURITY_SCANNER_URL="http://127.0.0.1:${port}"
   fi
 }
 
 prepare_cloud_dependencies() {
   require_external "DATABASE_URL" DATABASE_URL "postgres://..." 1
   require_external "REDIS_ADDR" REDIS_ADDR "host:port" 1
+  require_external "LOKI_URL" LOKI_URL "http(s)://..." 1
+  require_external "TEMPO_URL" TEMPO_URL "http(s)://..." 1
   require_external "JWT_SECRET" JWT_SECRET "secret" 1 1
   require_external "RBAC_BOOTSTRAP_SECRET" RBAC_BOOTSTRAP_SECRET "secret" 1 1
   require_external "API_PAGE_CURSOR_SECRET" API_PAGE_CURSOR_SECRET "secret" 1 1
@@ -266,6 +564,9 @@ prepare_backend() {
   if [[ -z "${DATABASE_URL:-}" ]]; then
     local db_pw
     db_pw="$(credential POSTGRES_PASSWORD)"
+    if [[ -z "${db_pw}" ]]; then
+      db_pw="$(credential POSTGRES_PASSWORD postgres-credentials)"
+    fi
     export DATABASE_PASSWORD="${db_pw}"
     export DB_PASSWORD="${db_pw}"
     export DATABASE_URL="postgres://postgres:${db_pw}@127.0.0.1:5432/idp_db?sslmode=disable"
@@ -277,6 +578,7 @@ prepare_backend() {
     export JWT_SECRET RBAC_BOOTSTRAP_SECRET API_PAGE_CURSOR_SECRET
   fi
 
+  load_runtime_config
   "${REPO_ROOT}/scripts/migrate/migrate.sh"
   export APP_ENV=development
   export PORT="${LOCAL_API_PORT:-8090}"
@@ -284,14 +586,23 @@ prepare_backend() {
   export METRICS_PORT="${LOCAL_METRICS_PORT:-9091}"
 
   cd "${REPO_ROOT}"
-  rm -f "${BINARY}"
-  go build -o "${BINARY}" ./src
+  if want_new_build; then
+    rm -f "${BINARY}"
+    go build -o "${BINARY}" ./src
+  fi
 }
 
 prepare_portal() {
+  [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
   export DEV_BOOTSTRAP_SECRET="${DEV_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET 2>/dev/null || true)}"
-  if [[ "${DEPS:-local}" == "local" ]]; then forward_observability; fi
+  if [[ "${DEPS:-local}" == "local" ]]; then
+    forward_observability
+    if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
+      export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
+    fi
+  fi
+  export APP_BUILD_REVISION="${APP_BUILD_REVISION:-$(git -C "${REPO_ROOT}" rev-parse HEAD)}"
   export DEV_TOOL_GRAFANA_URL="${DEV_TOOL_GRAFANA_URL:-http://localhost:${LOCAL_GRAFANA_PORT:-3000}}"
   export DEV_TOOL_GRAFANA_USER="${DEV_TOOL_GRAFANA_USER:-$(grafana_env GF_SECURITY_ADMIN_USER)}"
   export DEV_TOOL_GRAFANA_USER="${DEV_TOOL_GRAFANA_USER:-admin}"
@@ -316,7 +627,12 @@ prepare_portal() {
   fi
 }
 
-if [[ "${MODE}" == "backend" ]]; then
+if [[ "${MODE}" == "cluster" ]]; then
+  update_cluster
+elif [[ "${MODE}" == "deps" ]]; then
+  prepare_local_dependencies
+  trap - EXIT INT TERM # leave the port forwards running for the caller
+elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
   exec "${BINARY}"
 elif [[ "${MODE}" == "portal" ]]; then

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRAL SLO MANAGEMENT CONFIGURATION (G-07, 
 
  1. Role:
     - Typed central configuration structs mapped from config/default.yaml (slo_management.*)
-      into slomanagement.ModuleDeps at composition root without per-feature env reads.
+    into slomanagement.ModuleDeps at composition root without per-feature env reads.
  2. Invariants:
     - Zero inline comments below package; fails closed downstream when any bound is zero/unset.
 */
@@ -16,25 +16,25 @@ type SLOBurnWindowConfig struct {
 }
 
 type SLOPromQLClientConfig struct {
-	BearerToken             string `yaml:"bearer_token"`
-	TimeoutSeconds          int    `yaml:"timeout_seconds"`
-	MaxConcurrentRequests   int    `yaml:"max_concurrent_requests"`
-	FailureThreshold        int    `yaml:"failure_threshold"`
-	RecoveryTimeoutSeconds  int    `yaml:"recovery_timeout_seconds"`
-	HalfOpenMaxRequests     int    `yaml:"half_open_max_requests"`
+	BearerToken            string `yaml:"bearer_token"`
+	TimeoutSeconds         int    `yaml:"timeout_seconds"`
+	MaxConcurrentRequests  int    `yaml:"max_concurrent_requests"`
+	FailureThreshold       int    `yaml:"failure_threshold"`
+	RecoveryTimeoutSeconds int    `yaml:"recovery_timeout_seconds"`
+	HalfOpenMaxRequests    int    `yaml:"half_open_max_requests"`
 }
 
 type SLONotifierClientConfig struct {
-	PagerDutyEndpoint       string `yaml:"pagerduty_endpoint"`
-	PagerDutyRoutingKey     string `yaml:"pagerduty_routing_key"`
-	JiraEndpoint            string `yaml:"jira_endpoint"`
-	JiraAPIToken            string `yaml:"jira_api_token"`
-	JiraProjectKey          string `yaml:"jira_project_key"`
-	TimeoutSeconds          int    `yaml:"timeout_seconds"`
-	MaxConcurrentRequests   int    `yaml:"max_concurrent_requests"`
-	FailureThreshold        int    `yaml:"failure_threshold"`
-	RecoveryTimeoutSeconds  int    `yaml:"recovery_timeout_seconds"`
-	HalfOpenMaxRequests     int    `yaml:"half_open_max_requests"`
+	PagerDutyEndpoint      string `yaml:"pagerduty_endpoint"`
+	PagerDutyRoutingKey    string `yaml:"pagerduty_routing_key"`
+	JiraEndpoint           string `yaml:"jira_endpoint"`
+	JiraAPIToken           string `yaml:"jira_api_token"`
+	JiraProjectKey         string `yaml:"jira_project_key"`
+	TimeoutSeconds         int    `yaml:"timeout_seconds"`
+	MaxConcurrentRequests  int    `yaml:"max_concurrent_requests"`
+	FailureThreshold       int    `yaml:"failure_threshold"`
+	RecoveryTimeoutSeconds int    `yaml:"recovery_timeout_seconds"`
+	HalfOpenMaxRequests    int    `yaml:"half_open_max_requests"`
 }
 
 type SLOManagementConfig struct {

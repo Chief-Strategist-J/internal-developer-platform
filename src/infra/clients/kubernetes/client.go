@@ -2,8 +2,7 @@ package kubernetes
 
 import (
 	"context"
-	"os"
-	"path/filepath"
+	"fmt"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
@@ -14,7 +13,6 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
-	"k8s.io/client-go/util/homedir"
 
 	"internal-developer-platform/src/infra/clients/resilience"
 	apperrors "internal-developer-platform/src/shared/errors"
@@ -58,20 +56,19 @@ func isInClusterEndpoint(masterURL string) bool {
 
 func resolveRestConfig(kubeconfigPath string, masterURL string) (*rest.Config, error) {
 	if kubeconfigPath != "" {
-		return clientcmd.BuildConfigFromFlags(masterURL, kubeconfigPath)
+		serverOverride := masterURL
+		if isInClusterEndpoint(masterURL) {
+			serverOverride = ""
+		}
+		return clientcmd.BuildConfigFromFlags(serverOverride, kubeconfigPath)
 	}
 	if isInClusterEndpoint(masterURL) {
 		if restConfig, err := rest.InClusterConfig(); err == nil {
 			return restConfig, nil
 		}
 	}
-	if home := homedir.HomeDir(); home != "" {
-		kubeFile := filepath.Join(home, ".kube", "config")
-		if _, statErr := os.Stat(kubeFile); statErr == nil {
-			if cfg, err := clientcmd.BuildConfigFromFlags("", kubeFile); err == nil {
-				return cfg, nil
-			}
-		}
+	if strings.TrimSpace(masterURL) == "" {
+		return nil, fmt.Errorf("kubernetes endpoint or kubeconfig path is required")
 	}
 	return clientcmd.BuildConfigFromFlags(masterURL, "")
 }
@@ -285,7 +282,10 @@ func (c *KubernetesClient) mapKubernetesError(err error) error {
 	if k8serrors.IsForbidden(err) {
 		return apperrors.NewForbiddenError(err.Error())
 	}
-	if k8serrors.IsServerTimeout(err) || k8serrors.IsServiceUnavailable(err) || k8serrors.IsTooManyRequests(err) {
+	if k8serrors.IsTooManyRequests(err) {
+		return apperrors.NewDownstreamRateLimitedError(err.Error())
+	}
+	if k8serrors.IsServerTimeout(err) || k8serrors.IsServiceUnavailable(err) {
 		return apperrors.NewDownstreamUnavailableError(err.Error())
 	}
 

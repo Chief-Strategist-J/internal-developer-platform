@@ -24,8 +24,8 @@ import (
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/domain/machines"
-	"internal-developer-platform/src/features/image-security/internal/domain/workflows"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
@@ -42,6 +42,11 @@ type ImageSecurityService struct {
 	inventory       ports.RuntimeInventoryRepositoryPort
 	vex             ports.DigestVEXRepositoryPort
 	quarantines     ports.DigestQuarantineRepositoryPort
+	regRepo         ports.RegistryRepositoryPort
+	ociRegistry     ports.OCIRegistryPort
+	regSecrets      ports.RegistrySecretsPort
+	regUsage        ports.RegistryUsagePort
+	regCfg          config.ImageSecurityRegistryConfig
 	trustedBuilders []string
 	repoAllowlist   []string
 	maxExceptionTTL time.Duration
@@ -235,7 +240,7 @@ func (s *ImageSecurityService) applyWaiversAndVEX(ctx context.Context, cmd contr
 }
 
 func (s *ImageSecurityService) evaluateAndPersistVerdict(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageAdmissionVerdict, error) {
-	verdict, wfErr := workflows.ExecuteImageSecurityWorkflow(ctx, cmd, time.Now().UTC())
+	verdict, wfErr := runImageSecurityWorkflow(ctx, cmd, time.Now().UTC())
 	if wfErr != nil {
 		return contracts.ImageAdmissionVerdict{}, wfErr
 	}
@@ -371,6 +376,13 @@ func (s *ImageSecurityService) ListRuntimeInventory(ctx context.Context, tenantI
 		}
 		return s.inventory.ListRuntimeInventory(ctx, tenantID)
 	})
+}
+
+func (s *ImageSecurityService) ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	if s.inventory == nil {
+		return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
+	}
+	return s.inventory.ListAllRuntimeInventory(ctx)
 }
 
 func (s *ImageSecurityService) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {

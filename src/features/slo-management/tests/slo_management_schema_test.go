@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SLO MANAGEMENT SCHEMA, ERROR & SPEC PARITY T
 
  1. Role:
     - Verifies exhaustive DomainErrorKind -> sharedErrors.ApplicationError mapping against the
-      problem catalog (AP-04).
+    problem catalog (AP-04).
     - Verifies CreateSLODTOToDomain / ParseDeploymentType ACL conversions, OpenAPI 3.1.0 parity,
-      and AsyncAPI JSON schema parity for all 7 slo-management domain events.
+    and AsyncAPI JSON schema parity for all 7 slo-management domain events.
  2. Invariants:
     - Zero inline comments below package declaration; <= 30 non-blank lines and <= 5 params per func.
 */

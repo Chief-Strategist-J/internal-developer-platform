@@ -7,8 +7,7 @@ aliases: []
 
 provides: []
 
-exposes:
-  - Recorder
+exposes: []
 
 asks: []
 

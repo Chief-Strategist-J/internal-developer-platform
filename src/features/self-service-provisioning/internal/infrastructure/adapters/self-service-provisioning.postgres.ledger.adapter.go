@@ -42,9 +42,13 @@ func (a *PostgresProvisioningLedgerAdapter) RecordIntent(ctx context.Context, in
 }
 
 func (a *PostgresProvisioningLedgerAdapter) execInsertIntent(ctx context.Context, it contracts.ProvisioningIntent) error {
-	_, err := a.db.ExecContext(ctx, queries.UpsertProvisioningIntentSQL,
-		it.ID, it.PublicID, it.TenantID, it.ResourceKind, it.TargetID, it.Attempt, it.Status, it.OutcomeID, it.ErrorMessage)
+	tx, err := beginSSPFeatureTx(ctx, a.db, it.TenantID)
 	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, queries.UpsertProvisioningIntentSQL,
+		it.ID, it.PublicID, it.TenantID, it.ResourceKind, it.TargetID, it.Attempt, it.Status, it.OutcomeID, it.ErrorMessage); err != nil {
 		observability.GetLogger().Error(ctx, "postgres provisioning intent insert failed",
 			observability.String("db.system", "postgresql"),
 			observability.String("intent_id", it.ID),
@@ -52,7 +56,7 @@ func (a *PostgresProvisioningLedgerAdapter) execInsertIntent(ctx context.Context
 		)
 		return fmt.Errorf("failed to record provisioning intent: %w", err)
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (a *PostgresProvisioningLedgerAdapter) RecordOutcome(ctx context.Context, spec contracts.OutcomeRecordSpec) error {
@@ -67,8 +71,13 @@ func (a *PostgresProvisioningLedgerAdapter) RecordOutcome(ctx context.Context, s
 }
 
 func (a *PostgresProvisioningLedgerAdapter) execUpdateOutcome(ctx context.Context, spec contracts.OutcomeRecordSpec) error {
+	tx, err := beginSSPFeatureTx(ctx, a.db, "")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
 	logger := observability.GetLogger()
-	res, err := a.db.ExecContext(ctx, queries.UpdateProvisioningOutcomeFencedSQL, spec.IntentID, spec.Attempt, spec.Status, spec.OutcomeID, spec.ErrMsg)
+	res, err := tx.ExecContext(ctx, queries.UpdateProvisioningOutcomeFencedSQL, spec.IntentID, spec.Attempt, spec.Status, spec.OutcomeID, spec.ErrMsg)
 	if err != nil {
 		logger.Error(ctx, "postgres provisioning outcome update failed", observability.String("intent_id", spec.IntentID), observability.String("error", err.Error()))
 		return fmt.Errorf("failed to record provisioning outcome: %w", err)
@@ -77,7 +86,7 @@ func (a *PostgresProvisioningLedgerAdapter) execUpdateOutcome(ctx context.Contex
 		logger.Warn(ctx, "stale attempt rejected on provisioning outcome", observability.String("intent_id", spec.IntentID), observability.Int("attempt", spec.Attempt))
 		return errors.NewConflictError("stale attempt fencing conflict on provisioning intent")
 	}
-	return nil
+	return tx.Commit()
 }
 
 func (a *PostgresProvisioningLedgerAdapter) ListIntents(ctx context.Context, tenantID string, limit int) ([]contracts.ProvisioningIntent, error) {
@@ -93,7 +102,12 @@ func (a *PostgresProvisioningLedgerAdapter) ListIntents(ctx context.Context, ten
 }
 
 func (a *PostgresProvisioningLedgerAdapter) queryIntentRows(ctx context.Context, tenantID string, limit int) ([]contracts.ProvisioningIntent, error) {
-	rows, err := a.db.QueryContext(ctx, queries.ListProvisioningIntentsByTenantSQL, tenantID, limit)
+	tx, err := beginSSPFeatureTx(ctx, a.db, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	rows, err := tx.QueryContext(ctx, queries.ListProvisioningIntentsByTenantSQL, tenantID, limit)
 	if err != nil {
 		observability.GetLogger().Error(ctx, "postgres provisioning intents query failed", observability.String("error", err.Error()))
 		return nil, err
@@ -107,5 +121,8 @@ func (a *PostgresProvisioningLedgerAdapter) queryIntentRows(ctx context.Context,
 		}
 		items = append(items, it)
 	}
-	return items, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, tx.Commit()
 }

@@ -15,10 +15,19 @@ package contracts
 
 import (
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
+
+type systemClock struct{}
+
+func (systemClock) Now() time.Time { return time.Now().UTC() }
+
+func DefaultClock() kernel.Clock { return systemClock{} }
 
 var (
 	rxGenericID  = regexp.MustCompile(`^[a-zA-Z0-9_\-\.]{1,128}$`)
@@ -99,6 +108,9 @@ func ValidateDeclareIncidentCommand(cmd DeclareIncidentCommand) error {
 	}
 	if cmd.Declarer == "" || len(strings.TrimSpace(cmd.Declarer)) == 0 {
 		return errors.NewValidationError("declarer identity is required")
+	}
+	if !slices.Contains([]DisasterScope{ScopeZone, ScopeRegion, ScopeGlobal, ScopeCorruption, ScopeCompromise}, cmd.Scope) {
+		return errors.NewValidationError("scope must be ZONE, REGION, PROVIDER_GLOBAL, DATA_CORRUPTION or SECURITY_COMPROMISE")
 	}
 	if len(cmd.EvidenceLinks) == 0 {
 		return errors.NewValidationError("at least one evidence link is mandatory for declaration")

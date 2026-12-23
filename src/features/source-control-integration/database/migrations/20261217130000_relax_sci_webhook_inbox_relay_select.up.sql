@@ -11,6 +11,9 @@
 -- statement_timeout: 10s
 -- recipe:         POLICY | FORCE RLS
 
+SET lock_timeout = '3s';
+SET statement_timeout = '10s';
+
 ALTER TABLE source_control_integration.webhook_inbox ENABLE ROW LEVEL SECURITY;
 ALTER TABLE source_control_integration.webhook_inbox FORCE ROW LEVEL SECURITY;
 

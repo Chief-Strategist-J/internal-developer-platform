@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SANDBOXED GO TEMPLATE RENDERER ADAPTER (D-TP
 
  1. Role:
     - Implements ports.TemplateRendererPort using Go stdlib text/template with strict missingkey=error
-      and zero custom unsafe FuncMap functions.
+    and zero custom unsafe FuncMap functions.
     - Validates rendered YAML files with gopkg.in/yaml.v3 and enforces output path/symlink containment.
  2. Invariants:
     - Zero network access, zero filesystem reads outside provided template files, zero credentials.

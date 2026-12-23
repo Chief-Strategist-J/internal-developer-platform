@@ -88,3 +88,14 @@ func (a *PostgresAdapter) TakeRetrieval(ctx context.Context, tenantID, leaseID s
 func scanCiphertext(row scanner) (out []byte, err error) {
 	return out, row.Scan(&out)
 }
+
+func (a *PostgresAdapter) UpsertOrphanResolution(ctx context.Context, item contracts.OrphanLeaseResolution) error {
+	return exec(ctx, "db.insert orphan_lease_resolutions", queries.FlowUpsertOrphanResolution,
+		item.ID, item.TenantID, item.LeaseID, item.LeasePublicID, item.Username, item.Target,
+		item.ConnectionPath, item.RoleName, item.LastErrorCode, item.Attempts, item.Status, item.CreatedAt)
+}
+
+func (a *PostgresAdapter) ResolveOrphanResolution(ctx context.Context, tenantID, leaseID, resolvedBy string, resolvedAt time.Time) error {
+	return exec(ctx, "db.update orphan_lease_resolutions", queries.FlowResolveOrphanResolution,
+		tenantID, leaseID, resolvedAt, resolvedBy)
+}

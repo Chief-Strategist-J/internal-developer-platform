@@ -36,6 +36,7 @@ type IncidentStore interface {
 	UpdateIncident(ctx context.Context, inc contracts.Incident) error
 	ListIncidents(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error)
 	AppendTimeline(ctx context.Context, entry contracts.TimelineEntry) error
+	AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error
 }
 
 type EscalationQueue interface {

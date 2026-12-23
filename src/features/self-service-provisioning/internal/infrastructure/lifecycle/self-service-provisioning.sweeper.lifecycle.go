@@ -20,6 +20,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -111,7 +112,7 @@ func (l *SelfServiceSweeperLifecycle) runCycleWithLease(ctx context.Context) {
 	}
 
 	_ = observability.WithSpan(ctx, "self_service.sweeper.cycle", func(ctx context.Context) error {
-		report, err := l.svc.RunSweeper(ctx)
+		report, err := l.svc.RunSweeper(db.WithPlatformScope(ctx))
 		if err != nil {
 			logger.Error(ctx, "ssp sweeper cycle execution failed", observability.String("error", err.Error()))
 			return err

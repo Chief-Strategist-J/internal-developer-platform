@@ -3,9 +3,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ERROR BUDGET & LOW-VOLUME GUARD RULES (TIER 
 
  1. Role:
     - Computes fixed-point integer SLI (ppm), allowable errors, and remaining error budget (ppm)
-      without float equality or overflow using math/big integer ratios.
+    without float equality or overflow using math/big integer ratios.
     - Enforces Case 01 low-volume guard: TotalRequests < MinTrafficFloor defers budget depletion
-      unless ConsumedErrors >= MinAbsoluteErrorCount.
+    unless ConsumedErrors >= MinAbsoluteErrorCount.
  2. Invariants:
     - Pure domain logic: zero I/O, zero time.Now(), <= 30 non-blank lines, <= 5 params, zero inline comments.
 */

@@ -48,6 +48,8 @@ type ModuleDeps struct {
 	ControlPlane           ports.ControlPlanePort
 	BillingBridge          TenantBillingBridge
 	AttestationBridge      ArtifactAttestationBridge
+	AppEnvSecrets          AppEnvSecretsBridge
+	AppLookup              EnvAppLookupBridge
 	K8sClient              *kubernetes.KubernetesClient
 	ArgoClient             *argocd.ArgoCDClient
 	RBACMiddleware         *middleware.RBACMiddleware
@@ -92,8 +94,29 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	if deps.AttestationBridge != nil {
 		regSvc.SetAttestationPort(deps.AttestationBridge)
 	}
+	configureAppEnvService(deps, regSvc, regRepo)
 	regSvc.SetEdgeSettingsStore(edgeStore)
 	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
+}
+
+func configureAppEnvService(deps ModuleDeps, regSvc *service.EnvironmentRegistryService, regRepo ports.EnvironmentRegistryRepositoryPort) {
+	appEnvRepo, _ := regRepo.(ports.AppEnvRepositoryPort)
+	var params contracts.AppEnvParams
+	if deps.Config != nil {
+		em := deps.Config.EnvironmentManagement
+		params = contracts.AppEnvParams{
+			MaxVariables: em.MaxAppVariables, MaxVariableValueBytes: em.MaxVariableValueBytes,
+			ReservedKeyPrefix: em.ReservedVarKeyPrefix, MaxFeatureFlags: em.MaxFeatureFlags,
+			MaxRotateKeys: em.MaxRotateKeys, SecretGenMinLen: em.SecretGenerateMinLen,
+			SecretGenMaxLen: em.SecretGenerateMaxLen, SecretGenDefLen: em.SecretGenerateDefLen,
+			SecretPathPrefix: em.AppSecretPathPrefix, AsyncOpPrefix: em.AsyncOperationPathPrefix,
+		}
+	}
+	regSvc.ConfigureAppEnv(appEnvRepo, deps.AppEnvSecrets, deps.AppLookup, params)
+}
+
+func (m *EnvironmentManagementModule) SetEnvAppLookupBridge(b EnvAppLookupBridge) {
+	m.regSvc.SetEnvAppLookup(b)
 }
 
 func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManagementService, regSvc *service.EnvironmentRegistryService, settings contracts.RegistrySettings) *EnvironmentManagementModule {
