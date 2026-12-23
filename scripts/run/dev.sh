@@ -421,11 +421,11 @@ prepare_local_dependencies() {
   # The server does not start without these while observability is switched on.
   local loki_port="${LOCAL_LOKI_PORT:-3100}" tempo_port="${LOCAL_TEMPO_PORT:-3200}"
   if [[ -z "${LOKI_URL:-}" ]]; then
-    local_dependency "Loki" "${NAMESPACE}" "loki" "${loki_port}" 3100 1 "${PROBE_HTTP}"
+    local_dependency "Loki" "${NAMESPACE}" "loki" "${loki_port}" 3100 0 "${PROBE_HTTP}"
     export LOKI_URL="http://127.0.0.1:${loki_port}"
   fi
   if [[ -z "${TEMPO_URL:-}" ]]; then
-    local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 1 "${PROBE_HTTP}"
+    local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 0 "${PROBE_HTTP}"
     export TEMPO_URL="http://127.0.0.1:${tempo_port}"
   fi
   if [[ -z "${ARGOCD_SERVER_URL:-}" ]] && tool_wanted argocd && local_dependency "ArgoCD" "${ARGOCD_NAMESPACE}" "argocd-server" "${argocd_port}" 80 0 "${PROBE_HTTP}" && port_listening "${argocd_port}"; then
