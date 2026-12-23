@@ -244,7 +244,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
               <Stack gap={16}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <AppSelect label="Plan" description="Disaster Recovery plan invoked for this incident" required searchable clearable data={plans.map((p) => ({ value: p.id || p.publicId, label: `${p.planName} (${p.primaryRegion} → ${p.drRegion})` }))} emptyMessage="Create a Disaster Recovery plan first" value={opPlanId || null} onChange={(v) => setOpPlanId(v ?? "")} />
-                  <AppSelect searchable label="Scope" description="Blast radius of the service disruption" value={incidentScope} onChange={(v) => setIncidentScope((v as DisasterScope) || "REGION")} data={["ZONE", "REGION", "PROVIDER_GLOBAL", "DATA_CORRUPTION", "TRUST_ANCHOR_COMPROMISE"]} />
+                  <AppSelect searchable label="Scope" description="Blast radius of the service disruption" value={incidentScope} onChange={(v) => setIncidentScope((v as DisasterScope) || "REGION")} data={["ZONE", "REGION", "PROVIDER_GLOBAL", "DATA_CORRUPTION", "SECURITY_COMPROMISE"]} />
                   <AppTextInput clearable label="Declarer" description="Operator authorizing the incident declaration" required value={declarer} onChange={(e) => setDeclarer(e.currentTarget.value)} />
                   <AppTextInput clearable label="Evidence link" description="Dashboard or runbook link documenting the outage" required value={evidenceLink} onChange={(e) => setEvidenceLink(e.currentTarget.value)} />
                 </SimpleGrid>

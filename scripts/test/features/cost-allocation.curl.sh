@@ -20,7 +20,7 @@ run_body() {
   cat <<JSON
 {"runId":"${run_id}","invoiceMonth":"${MONTH}","source":"EXPORT",
  "lines":[
-  {"id":"ln-compute","usageMonth":"${MONTH}","invoiceMonth":"${MONTH}","projectId":"acme-prod-gke","costType":"NODE_COMPUTE","namespace":"orders-prod","costMinor":"${compute}","creditsMinor":"40000","currency":"USD"},
+  {"id":"ln-compute","usageMonth":"${MONTH}","invoiceMonth":"${MONTH}","projectId":"acme-prod-gke","costType":"NODE_COMPUTE","namespace":"orders-prod","costMinor":"${compute}","creditsMinor":"-40000","currency":"USD"},
   {"id":"ln-compute-pay","usageMonth":"${MONTH}","invoiceMonth":"${MONTH}","projectId":"acme-prod-gke","costType":"NODE_COMPUTE","namespace":"payments-prod","costMinor":"610000","creditsMinor":"0","currency":"USD"},
   {"id":"ln-disk","usageMonth":"${MONTH}","invoiceMonth":"${MONTH}","projectId":"acme-prod-gke","costType":"NODE_DISK","namespace":"orders-prod","costMinor":"210000","creditsMinor":"0","currency":"USD"},
   {"id":"ln-egress","usageMonth":"${MONTH}","invoiceMonth":"${MONTH}","projectId":"acme-prod-gke","costType":"NETWORK","costMinor":"85000","creditsMinor":"0","currency":"USD"},

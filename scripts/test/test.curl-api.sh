@@ -67,7 +67,8 @@ echo -e "\033[1;34m[BUILD]\033[0m Compiling platform binary..."
 go build -o /tmp/platform-api-server ./src/main.go
 
 echo -e "\033[1;34m[RUN]\033[0m Starting platform API server (PORT=${CLI_PORT}, ADMIN_PORT=${CLI_ADMIN_PORT})..."
-/tmp/platform-api-server >/tmp/platform-server.log 2>&1 &
+export RB_SERVER_LOG=/tmp/platform-server.log
+/tmp/platform-api-server >"${RB_SERVER_LOG}" 2>&1 &
 SERVER_PID=$!
 
 cleanup() {
@@ -102,13 +103,20 @@ FAILED_SUITES=()
 
 # run_sourced <suite>: a failing suite is recorded and the run goes on to the next one.
 run_sourced() {
+  local state
+  state="$(mktemp)"
   set +e
   (
+    # Later suites reuse the tokens and ids this one creates, even when it fails.
+    trap 'for v in $(compgen -v | grep -E "_(TOKEN|ID|SUB)$"); do printf "%s=%q\n" "$v" "${!v}"; done >"${state}"' EXIT
     set -e
     # shellcheck disable=SC1090
     source "${SCRIPT_DIR}/features/$1.curl.sh"
   )
   local rc=$?
+  # shellcheck disable=SC1090
+  source "${state}"
+  rm -f "${state}"
   set -e
   [ "${rc}" -eq 0 ] || FAILED_SUITES+=("$1")
 }

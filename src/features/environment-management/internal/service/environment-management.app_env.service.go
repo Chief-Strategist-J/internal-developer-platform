@@ -13,6 +13,7 @@ package service
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"math/big"
 	"strings"
 
@@ -182,7 +183,7 @@ func (s *EnvironmentRegistryService) RotateEnvSecrets(ctx context.Context, tenan
 	if err := s.ensureAppEnvValid(ctx, tenantID, appID, envName); err != nil {
 		return contracts.AppEnvAsyncOperation{}, err
 	}
-	if err := s.validateRotateCount(req.Keys); err != nil {
+	if err := s.validateRotateRequest(req); err != nil {
 		return contracts.AppEnvAsyncOperation{}, err
 	}
 	list, err := s.appEnvRepo.GetEnvVariables(ctx, tenantID, appID, envName)
@@ -195,9 +196,13 @@ func (s *EnvironmentRegistryService) RotateEnvSecrets(ctx context.Context, tenan
 	return s.emitRotateOp(ctx, tenantID, appID, envName)
 }
 
-func (s *EnvironmentRegistryService) validateRotateCount(keys []string) error {
-	if len(keys) == 0 || (s.appEnvParams.MaxRotateKeys > 0 && len(keys) > s.appEnvParams.MaxRotateKeys) {
+func (s *EnvironmentRegistryService) validateRotateRequest(req contracts.RotateSecretsRequest) error {
+	p := s.appEnvParams
+	if len(req.Keys) == 0 || (p.MaxRotateKeys > 0 && len(req.Keys) > p.MaxRotateKeys) {
 		return sharedErrors.NewValidationError("keys count is empty or exceeds max_rotate_keys")
+	}
+	if g := req.Generate; g != nil && g.Length != 0 && (g.Length < p.SecretGenMinLen || g.Length > p.SecretGenMaxLen) {
+		return sharedErrors.NewValidationError(fmt.Sprintf("generate.length must be between %d and %d", p.SecretGenMinLen, p.SecretGenMaxLen))
 	}
 	return nil
 }

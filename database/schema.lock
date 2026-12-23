@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261223090100",
+    "last_migration": "20261223100000",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -438,6 +438,10 @@
         "policy-as-code/20261223090100_add_policy_scope_and_rule.up.sql": "ec7393928aded7870c7730ad433aac3ee389606f5bbd0cfd55fd1fbb6960e5ec",
         "policy-as-code/20261223090100_add_policy_scope_and_rule.down.sql": "f41775560deaa8fdb4f81ee15f3899ddae6459cccb2ec0f33eb5245b9136a7f9",
         "policy-as-code/20261223090100_add_policy_scope_and_rule.check.sql": "6b6f55c93ac83acce16d37efd1621434346fea535afba6e193027ae3a8722237",
-        "policy-as-code/20261223090100_add_policy_scope_and_rule.meta.yaml": "dc84d66805dcb8c6429ecc32377774f3fc1f6fb2d7e6a2723570c20c3767e713"
+        "policy-as-code/20261223090100_add_policy_scope_and_rule.meta.yaml": "dc84d66805dcb8c6429ecc32377774f3fc1f6fb2d7e6a2723570c20c3767e713",
+        "kubernetes-workload-provisioning/20261223100000_add_decommission_states.up.sql": "ed2d95ef7d19ef798f6f52e57cd33fd71625faf5ac7a76f8750e527a1a35622a",
+        "kubernetes-workload-provisioning/20261223100000_add_decommission_states.down.sql": "bead0b0ac48ef82459d46d27154b70c792e4aed0fb3231ff1f94abaff97e3264",
+        "kubernetes-workload-provisioning/20261223100000_add_decommission_states.check.sql": "d21275e3d6a0712ccb464819b29078c970b52227a094cfaf0ded8406aa801faa",
+        "kubernetes-workload-provisioning/20261223100000_add_decommission_states.meta.yaml": "cce638816d7b8c06d10404cc2fc55f9fb059996fecc20e7b048b21fcbcbb89e0"
     }
 }

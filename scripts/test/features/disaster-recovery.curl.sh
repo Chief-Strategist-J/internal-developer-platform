@@ -83,7 +83,7 @@ DR_INC_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -d "{
     \"tenantId\": \"${DR_TENANT_ID}\",
     \"planId\": \"${PLAN_ID}\",
-    \"scope\": \"REGION_WIDE\",
+    \"scope\": \"REGION\",
     \"declarer\": \"ops-incident-commander\",
     \"evidenceLinks\": [\"https://monitoring.gov.io/incidents/INC-8921\"]
   }")

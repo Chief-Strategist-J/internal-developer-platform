@@ -15,6 +15,7 @@ package contracts
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -107,6 +108,9 @@ func ValidateDeclareIncidentCommand(cmd DeclareIncidentCommand) error {
 	}
 	if cmd.Declarer == "" || len(strings.TrimSpace(cmd.Declarer)) == 0 {
 		return errors.NewValidationError("declarer identity is required")
+	}
+	if !slices.Contains([]DisasterScope{ScopeZone, ScopeRegion, ScopeGlobal, ScopeCorruption, ScopeCompromise}, cmd.Scope) {
+		return errors.NewValidationError("scope must be ZONE, REGION, PROVIDER_GLOBAL, DATA_CORRUPTION or SECURITY_COMPROMISE")
 	}
 	if len(cmd.EvidenceLinks) == 0 {
 		return errors.NewValidationError("at least one evidence link is mandatory for declaration")
