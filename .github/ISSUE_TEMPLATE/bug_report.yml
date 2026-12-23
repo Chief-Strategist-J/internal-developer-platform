@@ -1,0 +1,52 @@
+name: Bug Report
+description: Report reproducible unexpected behavior in the API, CLI, portal, or manifests
+title: "bug(<scope>): "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: >
+        Do **not** report security vulnerabilities here. Follow `SECURITY.md` or Private Vulnerability Reporting.
+        Remove any credentials, tokens, or real account identifiers before submitting logs.
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component / Feature Area
+      options:
+        - platform-api (composition/infra)
+        - idp CLI (src/cmd/idp)
+        - developer-portal (typescript-modules)
+        - deployment-orchestrator / strategies / rollback
+        - infrastructure-as-code / self-service-provisioning
+        - kubernetes-workload-provisioning / gitops / environment-management
+        - image-security / policy-as-code / rbac / secrets / identity
+        - centralized-observability / slo-management / incident-management / audit-trail
+        - cost-allocation / service-catalog / service-templates
+        - database / migrations / deploy
+    validations:
+      required: true
+  - type: input
+    id: commit
+    attributes:
+      label: Commit SHA or Version Tag
+      placeholder: e.g. b89a69d or v0.1.0
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      description: Exact API request, CLI command, or workflow to reproduce
+    validations:
+      required: true
+  - type: textarea
+    id: expected_actual
+    attributes:
+      label: Expected vs Actual Behavior
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Sanitized Logs, HTTP Status, or Trace ID
+      render: text

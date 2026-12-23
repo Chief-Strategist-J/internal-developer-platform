@@ -1,0 +1,26 @@
+name: Feature Request / Enhancement
+description: Propose a new platform capability, integration, or contract change
+title: "feat(<scope>): "
+labels: ["enhancement", "triage"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem Statement
+      description: Describe the operational gap or user need this addresses
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed Design & Affected Contracts
+      description: Mention impacted feature module(s), OpenAPI/AsyncAPI contracts, or ADR considerations
+    validations:
+      required: true
+  - type: checkboxes
+    id: governance
+    attributes:
+      label: Readiness Checks
+      options:
+        - label: Checked `docs/desison/platform-decision-register.md` and `docs/features/` for existing design decisions
+        - label: Confirmed no static/hardcoded credentials or in-memory bypass adapters are required

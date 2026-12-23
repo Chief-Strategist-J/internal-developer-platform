@@ -1,161 +1,190 @@
 # Contributing to internal-developer-platform
 
-This repository is the control plane for provisioning and operating Kubernetes workloads (GKE primary, AWS secondary). A mistake here can reach production clusters, so the bar for changes is higher than for a typical application repo.
+This repository is the control plane for provisioning and operating Kubernetes, Docker, and cloud infrastructure workloads. Changes here can affect deployment pipelines, cluster state, secrets, and multi-tenant isolation, so contributions follow strict contract, security, and verification standards.
 
-- **Security vulnerabilities:** do not open an issue or PR. Follow [SECURITY.md](SECURITY.md).
-- **Design intent:** read `docs/desison/platform-decision-register.md` and the feature's folder under `docs/features/<feature>/` before changing behaviour.
-- **Status of each module:** the README lists which feature modules are wired into `src/main.go` and which are still pending. Do not assume a directory under `src/features/` is live.
+- **Security vulnerabilities:** Do **not** open a public issue or PR. Follow [`SECURITY.md`](SECURITY.md) or GitHub Private Vulnerability Reporting.
+- **Architecture & design intent:** Read [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/desison/platform-decision-register.md`](docs/desison/platform-decision-register.md), [`docs/decisions/`](docs/decisions/), and the relevant feature directory under [`docs/features/`](docs/features/) before changing behavior.
+- **Governance & conduct:** All contributors agree to abide by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) and [`GOVERNANCE.md`](GOVERNANCE.md).
 
 ---
 
-## 1. Repository map
+## 1. Repository Map
 
-| Path | What lives here |
+| Path | Purpose |
 |---|---|
-| `src/main.go`, `src/cmd/idp/` | Platform entry points. `src/main.go` wires active feature modules. |
-| `src/app/` | Module registry, capability bindings, bridges, and the contract-parity test. |
-| `src/features/<feature>/` | One directory per feature (see section 2). |
-| `src/infra/` | Shared infrastructure: clients, resilience, middleware, observability. |
-| `src/shared/` | Shared types, constants, errors, utilities. Keep it small. |
-| `src/api/contracts/` | OpenAPI, AsyncAPI, GraphQL contracts, problem types, and `changelog.md` files. |
-| `contracts/` | Repo-level contracts. |
-| `database/` | Roles, topology, row-level security, `schema.lock`. |
-| `typescript-modules/` | Next.js developer portal. |
-| `deploy/` | `k8s` (kustomize), `helm`, `argocd`, `docker`, `terraform`, `topology`, `release`. |
-| `scripts/` | Build, check, migrate, test, DR and deploy scripts. |
-| `docs/` | Decision register, per-feature docs, runbooks, setup guides. |
-| `integration-policy.yml` | Organisation-wide numeric parameters, each with a declared source. |
-| `violations.todo.yml` | Architecture-violation ratchet. It must stay empty. |
+| [`src/main.go`](src/main.go), [`src/cmd/`](src/cmd/) | Platform binaries: `platform-api` (`src/main.go`), `idp` CLI (`src/cmd/idp`), `migrate`, `local-git-worker`, `orchestration-worker`, and `replay-dead-letters`. |
+| [`src/app/`](src/app/) | Modular-monolith wiring (`compose*.go`, `modules.go`, `capability_bindings.go`, `step_bindings.go`), cross-feature [`bridges/`](src/app/bridges/), and [`contract_parity_test.go`](src/app/contract_parity_test.go). |
+| [`src/features/<feature>/`](src/features/) | 25 bounded-context feature modules (see Section 2). |
+| [`src/infra/`](src/infra/) | Shared chassis: config, PostgreSQL, Redis, NATS/messaging, Temporal orchestration, HTTP middleware, resilience clients, and OpenTelemetry observability. |
+| [`src/shared/`](src/shared/) | Small shared types, constants, errors, and domain helpers. |
+| [`src/api/contracts/`](src/api/contracts/), [`contracts/`](contracts/) | OpenAPI, AsyncAPI, problem definitions, and per-contract changelogs. |
+| [`database/`](database/) | Database roles (`roles.sql`), PostgreSQL configuration, migrations, and `schema.lock`. |
+| [`messaging/`](messaging/) | Event topics, schemas, policies, and `topics.lock`. |
+| [`config/`](config/), [`integrations.yml`](integrations.yml), [`integration-policy.yml`](integration-policy.yml) | Default runtime settings, endpoint catalog, env schema, feature flags, platform regimes, and external integration policies. |
+| [`typescript-modules/`](typescript-modules/) | Next.js developer portal UI and Playwright E2E/visual suites. |
+| [`deploy/`](deploy/) | Deployment definitions: `k8s` (Kustomize), `helm`, `argocd`, `docker`, `terraform`, `topology`, `release`. |
+| [`scripts/`](scripts/) | Local dev (`run/dev.sh`), schema migrations (`migrate/`), and verification suites (`test/`). |
+| [`docs/`](docs/) | Decision registers (`decisions/`, `desison/`), per-feature docs, process records, runbooks, and local setup guides. |
 
-## 2. Anatomy of a feature
+---
+
+## 2. Feature Module Layout
+
+Each feature under `src/features/<feature>/` follows a hexagonal architecture:
 
 ```
 src/features/<feature>/
-  context.yml                 # feature contract: owners, ports, entities, invariants
-  <feature>.module.go         # wiring into the platform
-  index.go
-  tests/                      # *_architecture_test.go, *_guardrails_test.go, service/rest/rules tests
+  context.yml                 # ownership, ports, entities, invariants
+  <feature>.module.go         # DI module constructor and router registration
+  index.go                    # public exported module facade
+  database/migrations/        # forward-compatible .up.sql and .down.sql files
   internal/
-    api/rest/v1/              # HTTP handlers
-    service/
-    contracts/
-    domain/{machines,rules}/  # state machines and business rules
+    api/rest/v1/              # HTTP handlers and route table
+    contracts/                # typed request/response & bridge DTOs
+    domain/{machines,rules}/  # pure state machines and business rules
     infrastructure/{ports,adapters,queries}/
-  database/migrations/        # NNN_name.up.sql and NNN_name.down.sql
+    service/                  # application orchestration & transactions
+  tests/                      # architecture, rule, guardrail, and DB integration tests
 ```
 
-Rules the CI gate enforces (`scripts/check/check-all-contracts.sh`):
+All 25 feature modules are currently wired into the platform composition in [`src/app/compose.go`](src/app/compose.go).
 
-- Every active feature has a non-empty `context.yml` (DC-10).
-- Every field in an entity declares `type`, `null`, `default`, `normalize`, `constraints`, `mutability`, `data_class` (DC-11).
-- Every entity has invariants and every invariant names `enforced_by` (DC-12).
-- A critical entity cannot use `history: current-only` (DC-18).
-
-Run the script locally. Its output is the authoritative list; the rules above are a summary and may lag the script.
+---
 
 ## 3. Prerequisites
 
-| Tool | Needed for |
+| Tool | Version / Role |
 |---|---|
-| Go (version in `go.mod`) | backend, tests |
-| Node.js and npm | `typescript-modules/` |
-| Python 3 | `scripts/check/check-all-contracts.sh` |
-| PostgreSQL client (`psql`) and a database | migrations, Postgres-backed tests |
-| Docker, `kubectl`, `kind` | local cluster (`make k8s-*`) |
-| `cargo` | optional; `make build` skips it with a message if absent |
+| Go | Version declared in [`go.mod`](go.mod) (`go 1.26.0`) |
+| Node.js & npm | Portal build, typecheck, `tsx` unit tests, and Playwright (`typescript-modules/`) |
+| PostgreSQL 16 (`psql`) | Schema migrations and real-database integration tests |
+| Redis | Idempotency store, caching, and API integration tests |
+| Docker, `kubectl`, `kind` | Local Kubernetes cluster and manifest validation (`make k8s-*`) |
+
+Local environment setup:
 
 ```bash
-cp .env.example .env     # .env is git-ignored; never commit it
+cp .env.example .env     # Never commit .env or .env.secrets-dev.local
 ```
 
-`.env.example` must match `config/env.schema`. If you add a variable, update both.
+Keep `.env.example` synchronized with [`config/env.schema`](config/env.schema) whenever you add or rename environment variables.
 
-## 4. Build and test
-
-Run these before opening a PR. They mirror CI (`.github/workflows/ci-platform-main.yml`).
+To run the full local development environment (backend, portal, debug helpers):
 
 ```bash
+bash scripts/run/dev.sh          # interactive, or pass: all | backend | portal | urls | debug
+```
+
+---
+
+## 4. Build, Verification, and CI Parity
+
+Main CI is defined in [`.github/workflows/ci-platform-main.yml`](.github/workflows/ci-platform-main.yml), with additional per-feature workflows (`ci-<feature>.yml`) and [`codeql.yml`](.github/workflows/codeql.yml). Run the matching checks locally before opening or updating a PR:
+
+### Go Backend & Database
+```bash
 go mod verify
-bash scripts/check/check-all-contracts.sh
+go vet ./...
+bash scripts/migrate/migrate.sh          # requires PostgreSQL reachable via DATABASE_URL
 go test -race -timeout 300s ./...
+```
 
-# portal
-cd typescript-modules && npm ci && npm run typecheck && npm test
+### API & Operational Curl Suites
+```bash
+bash scripts/test/test.unit.sh
+bash scripts/test/test.integration.sh    # requires PostgreSQL & Redis
+bash scripts/test/test.curl-api.sh       # end-to-end REST contract verification
+```
 
-# manifests (only if you touched deploy/k8s)
+### Developer Portal (`typescript-modules/`)
+```bash
+cd typescript-modules
+npm ci
+npm run typecheck
+npm test
+# Optional UI suites when portal screens change:
+# npm run test:visual
+# npm run test:bdd
+```
+
+### Kubernetes Manifests (required when modifying `deploy/k8s/`)
+```bash
 kubectl kustomize deploy/k8s/base/observability > /dev/null
 kubectl kustomize deploy/k8s/base/apps > /dev/null
 kubectl kustomize deploy/k8s/overlays/dev > /dev/null
 ```
 
-Useful targets: `make build`, `make test`, `make k8s-up`, `make k8s-status`, `make k8s-down`.
+Useful [`Makefile`](Makefile) targets: `make build`, `make test`, `make docker-build`, `make k8s-render`, `make k8s-up`, `make k8s-status`, `make k8s-down`.
 
-Per-feature workflows (`ci-<feature>.yml`) also run on PRs that touch that feature. End-to-end scripts live in `scripts/test/` (`*.curl.sh`); this platform is API-first, so they exercise it with `curl`.
+---
 
-## 5. Changing things
+## 5. Change Standards
 
-### 5.1 API contracts
-- The OpenAPI file under `src/api/contracts/openapi/` is the source of truth for a feature's REST surface.
-- Change the contract, the handler, and the parity test (`src/app/contract_parity_test.go`) in the same PR.
-- Add an entry to the relevant `changelog.md`. A breaking change needs a new version path, not an edit in place.
+### 5.1 API Contracts
+- OpenAPI specifications in [`src/api/contracts/openapi/`](src/api/contracts/openapi/) (and mirrored schemas in [`contracts/`](contracts/)) are the source of truth for every REST endpoint.
+- Update the OpenAPI spec, handler/router, [`src/app/contract_parity_test.go`](src/app/contract_parity_test.go), and the feature curl script in the same PR.
+- Breaking changes require a new API version path rather than mutating an existing contract in place.
 
-### 5.2 Database migrations
-- Add `NNN_name.up.sql` **and** `NNN_name.down.sql` under the feature's `database/migrations/`.
-- Never edit a migration that has been merged. Add a new one.
-- Migrations are forward-compatible: old code must keep working while the migration runs (add nullable or defaulted columns, backfill, then enforce).
-- Apply locally with `scripts/migrate/migrate.sh`; test the rollback with `scripts/migrate/rollback.sh`.
-- Changes to roles, RLS, or topology go in `database/` and need a security-owner review.
+### 5.2 Database Migrations
+- Place paired `.up.sql` and `.down.sql` migrations in `src/features/<feature>/database/migrations/` (or [`database/migrations/`](database/migrations/) for shared/platform objects).
+- Never modify a migration that has already been merged to `main`; create a new forward migration instead.
+- Migrations must be expand-and-contract compatible so running binaries tolerate the schema transition.
+- Verify both forward execution and rollback via [`scripts/migrate/migrate.sh`](scripts/migrate/migrate.sh) and [`scripts/migrate/rollback.sh`](scripts/migrate/rollback.sh).
+- Changes to [`database/roles.sql`](database/roles.sql), row-level security policies, or database topology require review from `@platform-security` and `@platform-core`.
 
-### 5.3 Wiring a new feature
-1. Create the directory with the layout in section 2 and a complete `context.yml`.
-2. Register it in `src/app/modules.go` and `src/app/capability_bindings.go`; add the bridge if it crosses features.
-3. Add contracts, migrations, architecture and guardrail tests.
-4. Add `docs/features/<feature>/` and a `ci-<feature>.yml` workflow.
-5. Update the status in `README.md`.
+### 5.3 Configuration & Non-Hardcoded Values
+- Limits, timeouts, retry budgets, and integration toggles belong in [`integration-policy.yml`](integration-policy.yml), [`integrations.yml`](integrations.yml), or [`config/`](config/) — never hardcoded inside handlers or services.
+- Do not hardcode project IDs, hostnames, cluster names, ports, credentials, or URLs. Resolve them from config or request context.
 
-### 5.4 Numeric policy values
-Timeouts, retry limits, waiver durations and similar values live in `integration-policy.yml`. Every parameter needs a `source` (decision, vendor_doc, regulation or measured). Do not hardcode a number in Go that belongs there.
+### 5.4 No Fake or In-Memory Production Adapters
+- Adapters must talk to real backing systems (PostgreSQL, Redis, NATS, Kubernetes, Temporal, cloud SDKs, container engines). Do not introduce in-memory bypasses, mock repositories, or stub adapters in production code or live integration paths.
 
-### 5.5 Dynamic by default
-No hardcoded project IDs, regions, cluster names, account IDs or URLs. Resolve them from configuration or the request. If a value truly must be fixed, say why in the PR.
+---
 
-## 6. Security rules for every PR
+## 6. Security & Compliance Requirements
 
-- No secrets, tokens, keys or real account identifiers in code, tests, fixtures, scripts or docs. Use obviously fake values.
-- No long-lived cloud keys. Use workload identity or short-lived credentials.
-- Least privilege: a new RBAC role, IAM binding or Kubernetes permission must be justified in the PR description.
-- Do not log secret values or full request bodies that may contain them.
-- Image references are digests (`sha256:...`), not mutable tags.
-- Destructive or irreversible operations need an explicit approval path and an audit record.
-- New dependencies: state why, check the licence, and run `go mod verify`.
+- **Zero secrets in git:** Never commit `.env` files, private keys, API tokens, real cloud account IDs, or production fixtures.
+- **Short-lived credentials:** Prefer workload identity and ephemeral tokens over static secrets.
+- **Container image pinning:** Reference container images by immutable `sha256:` digest rather than mutable tags.
+- **Signed commits mandatory (`required_signatures`):** Protected `main` requires cryptographically signed commits (`git config commit.gpgsign true` via SSH or GPG key registered on GitHub) and Developer Certificate of Origin sign-off (`git commit -s`).
+- **Least privilege & auditability:** Document why any new RBAC permission, IAM binding, or cluster role is needed, and ensure destructive operations enforce explicit approval checks and emit audit trail events.
+- **Dependencies:** Explain every new Go or npm dependency in the PR, confirm license compatibility with `GPL-3.0`, and run `go mod verify`.
 
-## 7. Pull requests
+---
 
-- Branch from `main`; keep PRs focused on one concern.
-- Title in the imperative mood and scoped to a feature, for example `cost-allocation: reject negative budget`.
-- Describe **what changed, why, and how you tested it**. For risky changes include rollback steps.
-- Link the decision-register item or issue if one exists. If you are changing a recorded decision, add or update the entry in the same PR.
-- Tests are required for behaviour changes: unit plus the architecture and guardrail tests for the feature. A bug fix includes a test that fails without the fix.
-- Do not weaken a gate (skip a test, loosen a check, add to `violations.todo.yml`) to get green. If a gate is wrong, fix the gate in its own PR.
-- Required checks must pass before merge.
+## 7. Pull Request Workflow
 
-### Change classes
+1. Sync `main` (`git checkout main && git pull --ff-only`) and create a scoped branch (`feat/...`, `fix/...`, `docs/...`, `chore/...`). Never push or force-push directly to `main`.
+2. Commit with SSH/GPG signature and DCO sign-off:
+   ```bash
+   git commit -s -S -m "feat(<scope>): concise imperative summary"
+   ```
+3. Fill out [`.github/PULL_REQUEST_TEMPLATE.md`](.github/PULL_REQUEST_TEMPLATE.md): what changed, why, ADR/issue references, risk/rollback plan, and exact verification commands executed.
+4. Ensure CI (`ci-platform-main.yml`, relevant `ci-<feature>.yml`, and `codeql.yml`), review threads, and [`CODEOWNERS`](CODEOWNERS) approvals are green before merge.
 
-| Class | Examples | Review |
+### Review & Escalation Tiers
+
+| Change Class | Scope Examples | Required Review |
 |---|---|---|
-| Low | docs, tests, internal refactor with no behaviour change | one maintainer |
-| Standard | feature logic, new endpoint, new migration | feature owner in `context.yml` |
-| Sensitive | auth, RBAC, secrets, `database/` roles/RLS, `deploy/`, CI workflows, anything that reaches a cluster or cloud account | feature owner plus `@platform-security` |
-| Emergency | live incident fix | merge first, then a follow-up PR within 24 hours with the retro and tests |
+| Low | Docs, comments, non-behavioral test cleanup | 1 maintainer (`@platform-core`) |
+| Standard | Feature service logic, REST endpoint, portal screen, feature migration | Feature owner / `@platform-core` |
+| Sensitive | Auth/RBAC, secrets/KMS, `database/` roles or RLS, `deploy/`, CI workflows, integration limits | `@platform-core` + `@platform-security` |
+| Emergency | Production incident mitigation | Expedited review with mandatory follow-up test/postmortem PR within 24h |
 
-## 8. Working with AI coding tools
+---
 
-The repo ships `CLAUDE.md`, `AGENTS.md`, `GEMINI.md` and `.github/copilot-instructions.md`. They are generated or maintained for agents. If you use an agent:
+## 8. AI-Assisted Contributions
 
-- You are responsible for every line it produces; review it as you would a colleague's PR.
-- Do not let an agent edit migrations, `database/`, `deploy/` or workflows without reading the diff.
-- Do not paste secrets or production data into prompts.
+This repository provides agent guidance in [`AGENTS.md`](AGENTS.md), [`CLAUDE.md`](CLAUDE.md), [`GEMINI.md`](GEMINI.md), and [`.github/copilot-instructions.md`](.github/copilot-instructions.md). If you use AI tooling:
 
-## 9. Licence
+- You remain fully accountable for correctness, security, and test fidelity of every line submitted.
+- Inspect every diff across `database/`, migrations, `deploy/`, RBAC, secrets, and `.github/workflows/` manually before committing.
+- Never paste credentials, private keys, or live customer/cluster data into prompts.
 
-By contributing you agree that your contribution is licensed under the repository's [LICENSE](LICENSE).
+---
+
+## 9. Support, Release, and Licensing
+
+- **Support & Troubleshooting:** See [`SUPPORT.md`](SUPPORT.md) and [`docs/runbooks/`](docs/runbooks/).
+- **Versioning & Releases:** See [`RELEASE.md`](RELEASE.md) and [`CHANGELOG.md`](CHANGELOG.md).
+- **License:** Contributions are licensed under the repository's GNU General Public License v3.0 ([`LICENSE`](LICENSE)).

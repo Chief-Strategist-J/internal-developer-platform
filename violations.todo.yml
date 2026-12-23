@@ -1,7 +1,0 @@
-# violations.todo.yml — v3.0 adoption ratchet (XII.2)
-# All Phase 1–5 structural, boundary, polyglot, internal/, and database ownership items resolved.
-
-format_version: "1.0"
-contract_version: "3.0.0"
-
-violations: []

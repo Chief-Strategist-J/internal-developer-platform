@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a Security Vulnerability
+    url: https://github.com/Chief-Strategist-J/internal-developer-platform/security/advisories/new
+    about: Never open public issues for vulnerabilities. Follow SECURITY.md or use GitHub Private Vulnerability Reporting.
+  - name: Operations & Troubleshooting Docs
+    url: https://github.com/Chief-Strategist-J/internal-developer-platform/blob/main/SUPPORT.md
+    about: Review local debug scripts, runbooks, and known platform gaps before filing an issue.
