@@ -249,6 +249,9 @@ func generateRotatedSecret(spec *contracts.SecretGenSpec, params contracts.AppEn
 	if spec != nil && spec.Length > 0 {
 		length = spec.Length
 	}
+	if length > params.SecretGenMaxLen {
+		length = params.SecretGenMaxLen
+	}
 	const alpha = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_"
 	out := make([]byte, length)
 	for i := range out {
