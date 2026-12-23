@@ -277,7 +277,7 @@ const (
 	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM environment_management.outbox
 	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
-	RelayTenantScope = `SET LOCAL ROLE svc_environment_management; SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayTenantScope = `SELECT set_config('role', 'svc_environment_management', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
 )
 

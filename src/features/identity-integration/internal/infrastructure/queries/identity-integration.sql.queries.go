@@ -175,7 +175,7 @@ const (
 	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
 	RelaySelect      = `SELECT id, tenant_id, topic, id, payload, created_at FROM identity_integration.identity_outbox WHERE published = FALSE ORDER BY created_at, id LIMIT $1`
-	RelayTenantScope = `SET LOCAL ROLE svc_identity_integration; SELECT set_config('app.current_tenant_id', $1, true)`
+	RelayTenantScope = `SELECT set_config('role', 'svc_identity_integration', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE identity_integration.identity_outbox SET published = TRUE WHERE tenant_id = $1 AND id = $2`
 
 	UpsertRevocationMarker = `
