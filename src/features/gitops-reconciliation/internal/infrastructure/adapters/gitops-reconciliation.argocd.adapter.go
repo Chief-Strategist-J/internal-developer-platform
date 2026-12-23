@@ -2,6 +2,8 @@ package adapters
 
 import (
 	"context"
+	"slices"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -179,13 +181,35 @@ func buildLiveDriftReport(app *argocd.ApplicationStatusResponse, appName, revisi
 
 func (c *ArgoCDClientAdapter) RefreshAppsForRepo(ctx context.Context, repoURL string, branch string) ([]string, error) {
 	return observability.RunTraced(ctx, "argocd.refresh_apps_for_repo", func(ctx context.Context) ([]string, error) {
-		app, err := c.client.GetApplication(ctx, branch)
+		list, err := c.client.ListApplications(ctx)
 		if err != nil {
 			return nil, err
 		}
-		if app == nil || app.Metadata.Name == "" {
-			return nil, errors.NewNotFoundError(constants.ErrArgoCDAppNotFound)
+		var refreshed []string
+		for _, app := range list.Items {
+			sources := app.Spec.Sources
+			if app.Spec.Source != nil {
+				sources = append(sources, *app.Spec.Source)
+			}
+			if !slices.ContainsFunc(sources, func(src argocd.ApplicationSource) bool { return SourceTracks(src, repoURL, branch) }) {
+				continue
+			}
+			if err := c.client.RefreshApplication(ctx, app.Metadata.Name); err != nil {
+				return refreshed, err
+			}
+			refreshed = append(refreshed, app.Metadata.Name)
 		}
-		return []string{app.Metadata.Name}, nil
+		return refreshed, nil
 	}, attribute.String("repository.url", repoURL), attribute.String("branch", branch))
+}
+
+func SourceTracks(src argocd.ApplicationSource, repoURL, branch string) bool {
+	normalize := func(u string) string {
+		return strings.TrimSuffix(strings.TrimSuffix(strings.ToLower(strings.TrimSpace(u)), "/"), ".git")
+	}
+	if normalize(src.RepoURL) != normalize(repoURL) {
+		return false
+	}
+	revision := strings.TrimPrefix(src.TargetRevision, "refs/heads/")
+	return revision == "" || revision == "HEAD" || revision == strings.TrimPrefix(branch, "refs/heads/")
 }

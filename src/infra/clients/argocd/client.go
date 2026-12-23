@@ -90,6 +90,30 @@ func (c *ArgoCDClient) GetApplication(ctx context.Context, appName string) (*App
 	return c.doStatusRequest(ctx, http.MethodGet, url, "", nil)
 }
 
+func (c *ArgoCDClient) ListApplications(ctx context.Context) (*ApplicationList, error) {
+	var list ApplicationList
+	err := c.executor.Execute(ctx, true, func(opCtx context.Context) error {
+		req, reqErr := c.newRequest(opCtx, http.MethodGet, c.baseURL+EndpointApplicationList, "", nil)
+		if reqErr != nil {
+			return reqErr
+		}
+		return c.executeAndDecode(req, &list, false)
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &list, nil
+}
+
+func (c *ArgoCDClient) RefreshApplication(ctx context.Context, appName string) error {
+	if appName == "" {
+		return apperrors.NewValidationError("appName is required")
+	}
+	url := fmt.Sprintf("%s"+EndpointApplicationGet+queryRefresh, c.baseURL, appName)
+	_, err := c.doStatusRequest(ctx, http.MethodGet, url, "", nil)
+	return err
+}
+
 func buildSyncPayloadAndKey(appName string, revision string, prune bool, dryRun bool) ([]byte, string, error) {
 	payload := SyncRequestPayload{
 		Revision: revision,
@@ -153,7 +177,7 @@ func (c *ArgoCDClient) readBoundedBody(body io.Reader) ([]byte, error) {
 	return raw, nil
 }
 
-func (c *ArgoCDClient) executeAndDecode(req *http.Request, statusResp *ApplicationStatusResponse, allowEmpty bool) error {
+func (c *ArgoCDClient) executeAndDecode(req *http.Request, out any, allowEmpty bool) error {
 	resp, respErr := c.httpClient.Do(req)
 	if respErr != nil {
 		return apperrors.NewDownstreamUnavailableError("argocd api network failure: " + respErr.Error())
@@ -173,7 +197,7 @@ func (c *ArgoCDClient) executeAndDecode(req *http.Request, statusResp *Applicati
 		return nil
 	}
 
-	if parseErr := json.Unmarshal(bodyBytes, statusResp); parseErr != nil {
+	if parseErr := json.Unmarshal(bodyBytes, out); parseErr != nil {
 		return apperrors.NewDownstreamUnavailableError("failed to parse argocd response: " + parseErr.Error())
 	}
 	return nil

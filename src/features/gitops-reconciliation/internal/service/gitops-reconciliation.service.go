@@ -11,6 +11,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"time"
 
@@ -190,13 +191,15 @@ func (s *GitOpsReconciliationService) ProcessPendingWebhooks(ctx context.Context
 			return 0, err
 		}
 		processed := 0
+		var failures []error
 		for _, item := range items {
 			if pErr := s.processSingleWebhook(ctx, item); pErr != nil {
-				return processed, pErr
+				failures = append(failures, pErr)
+				continue
 			}
 			processed++
 		}
-		return processed, nil
+		return processed, stderrors.Join(failures...)
 	}, attribute.Int("webhook_inbox.batch_limit", limit))
 }
 
