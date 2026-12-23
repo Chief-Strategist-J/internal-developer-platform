@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261222173000",
+    "last_migration": "20261223090100",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -430,6 +430,14 @@
         "source-control-integration/20261222150000_relax_sci_outbox_relay_select.check.sql": "04a90a8ee97a0d4879aab11186c8914479d7ffb08a3b741dea1f63e8c720eec0",
         "source-control-integration/20261222150000_relax_sci_outbox_relay_select.down.sql": "bb475f1fcc7e2b85c29038cabd10c2959a730a8a3cc7aa2de22e3c084681352a",
         "source-control-integration/20261222150000_relax_sci_outbox_relay_select.meta.yaml": "101b6837d89390e9d0fca4311b37bc28bee52498274289f2f5a3ff2fccea6f60",
-        "source-control-integration/20261222150000_relax_sci_outbox_relay_select.up.sql": "25cfb70abd2e0b08b1f8389c80ca7ae14d94fe44da572cb5b6cb5943d5eba512"
+        "source-control-integration/20261222150000_relax_sci_outbox_relay_select.up.sql": "25cfb70abd2e0b08b1f8389c80ca7ae14d94fe44da572cb5b6cb5943d5eba512",
+        "identity-integration/20261223090000_add_group_mapping_created_by.up.sql": "61f9a7ed6fda5852a66477e49888fdeaed905189a670e5c0ae19603db87b0ee6",
+        "identity-integration/20261223090000_add_group_mapping_created_by.down.sql": "0d98e29abea2c56b06045d9682ec5c4d0f8a714a37cffa200c7a4a1d30ce2a53",
+        "identity-integration/20261223090000_add_group_mapping_created_by.check.sql": "627bf727ccad992df61272909c2c95e02de11602a2d2f19d2ff63414c7e91b8f",
+        "identity-integration/20261223090000_add_group_mapping_created_by.meta.yaml": "08ae204683ce38fda8595e26bd147f04ceb21d960e23273398f1f3cf06b6a21f",
+        "policy-as-code/20261223090100_add_policy_scope_and_rule.up.sql": "ec7393928aded7870c7730ad433aac3ee389606f5bbd0cfd55fd1fbb6960e5ec",
+        "policy-as-code/20261223090100_add_policy_scope_and_rule.down.sql": "f41775560deaa8fdb4f81ee15f3899ddae6459cccb2ec0f33eb5245b9136a7f9",
+        "policy-as-code/20261223090100_add_policy_scope_and_rule.check.sql": "6b6f55c93ac83acce16d37efd1621434346fea535afba6e193027ae3a8722237",
+        "policy-as-code/20261223090100_add_policy_scope_and_rule.meta.yaml": "dc84d66805dcb8c6429ecc32377774f3fc1f6fb2d7e6a2723570c20c3767e713"
     }
 }

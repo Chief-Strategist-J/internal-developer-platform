@@ -78,10 +78,11 @@ func (s *DeploymentOrchestratorService) ExecuteComposeAction(ctx context.Context
 	if err != nil {
 		return contracts.AsyncOperation{}, err
 	}
-	if s.dockerRuntime != nil {
-		if err := s.dockerRuntime.ExecuteComposeAction(ctx, tenantID, proj, action, services); err != nil {
-			return contracts.AsyncOperation{}, err
-		}
+	if s.dockerRuntime == nil {
+		return contracts.AsyncOperation{}, sharedErrors.NewDownstreamUnavailableError("docker runtime is not available")
+	}
+	if err := s.dockerRuntime.ExecuteComposeAction(ctx, tenantID, proj, action, services); err != nil {
+		return contracts.AsyncOperation{}, err
 	}
 	nextStatus := composeNextStatus(action)
 	proj.Status = nextStatus

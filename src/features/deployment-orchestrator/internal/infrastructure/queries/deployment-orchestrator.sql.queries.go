@@ -80,6 +80,12 @@ const (
 		ORDER BY created_at DESC
 		LIMIT 50`
 
+	SelectReadyPlatformBuild = `
+		SELECT EXISTS (
+		    SELECT 1 FROM deployment_orchestrator.deployment_runs
+		    WHERE tenant_id = $1 AND service_name = $2 AND image_repository = $3 AND image_digest = $4
+		      AND status = 'READY' AND build_mode IN ('server', 'ci'))`
+
 	SelectPreviousReadyRun = `
 		SELECT prev.id, prev.tenant_id, prev.service_name, prev.namespace, prev.environment,
 		       prev.image_repository, prev.image_digest, prev.port, prev.replicas, prev.strategy,

@@ -3,10 +3,12 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	stdErrors "errors"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
 
@@ -91,6 +93,14 @@ func (a *PostgresPolicyRepositoryAdapter) SavePolicy(ctx context.Context, policy
 	return nil
 }
 
+// The column is a UUID but callers may send any correlation id; the same text always maps to the same UUID.
+func correlationUUID(id string) string {
+	if _, err := uuid.Parse(id); err == nil {
+		return id
+	}
+	return uuid.NewSHA1(uuid.NameSpaceOID, []byte(id)).String()
+}
+
 func (a *PostgresPolicyRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: policyDBSchema, Role: policyDBRole, TenantID: tenantID})
 	if err != nil {
@@ -107,10 +117,11 @@ func (a *PostgresPolicyRepositoryAdapter) execInsertPolicy(ctx context.Context, 
 	return a.withTenantTx(ctx, policy.TenantID, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.FLOW_INSERT_POLICY,
 			policy.ID, policy.PublicID, policy.TenantID, string(policy.Source),
-			policy.ExternalID, policy.CorrelationID, policy.Name, policy.Description,
+			policy.ExternalID, correlationUUID(policy.CorrelationID), policy.Name, policy.Description,
 			string(policy.EnforcementPoint), string(policy.Severity), string(policy.LifecycleState),
 			policy.RuleExpression, policy.Exceptable, policy.DetectionPair,
 			policy.Version, policy.CreatedAt, policy.UpdatedAt,
+			textArray(policy.AppliesToProviders), textArray(policy.AppliesToTiers), nullableJSON(policy.Rule),
 		)
 		return err
 	})
@@ -245,6 +256,16 @@ func (a *PostgresPolicyRepositoryAdapter) listPoliciesByQuery(ctx context.Contex
 	return records, nil
 }
 
+// textArray keeps a nil list from being written as NULL.
+func textArray(v []string) any { return pq.Array(append([]string{}, v...)) }
+
+func nullableJSON(v json.RawMessage) any {
+	if len(v) == 0 || string(v) == "null" {
+		return nil
+	}
+	return string(v)
+}
+
 func scanPolicyRows(rows *sql.Rows) ([]contracts.PolicyRecord, error) {
 	var records []contracts.PolicyRecord
 	for rows.Next() {
@@ -272,6 +293,8 @@ func (a *PostgresPolicyRepositoryAdapter) UpdatePolicy(ctx context.Context, poli
 		res, execErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_POLICY,
 			policy.Name, policy.Description, policy.RuleExpression, policy.Exceptable,
 			policy.DetectionPair, time.Now().UTC(), policy.TenantID, policy.ID, expectedVersion,
+			string(policy.Severity),
+			textArray(policy.AppliesToProviders), textArray(policy.AppliesToTiers), nullableJSON(policy.Rule),
 		)
 		if execErr != nil {
 			return execErr
@@ -353,7 +376,7 @@ func (a *PostgresPolicyRepositoryAdapter) SaveException(ctx context.Context, exc
 		_, execErr := tx.ExecContext(ctx, queries.FLOW_INSERT_EXCEPTION,
 			exception.ID, exception.PublicID, exception.TenantID, exception.PolicyID,
 			exception.WorkloadID, exception.Namespace, exception.ApproverID, exception.Justification,
-			string(exception.Status), exception.ExpiresAt, exception.CorrelationID,
+			string(exception.Status), exception.ExpiresAt, correlationUUID(exception.CorrelationID),
 			exception.Version, exception.CreatedAt, exception.UpdatedAt,
 		)
 		return execErr
@@ -512,6 +535,7 @@ func scanPolicyRecord(scanner rowScanner) (*contracts.PolicyRecord, error) {
 		&rec.CorrelationID, &rec.Name, &rec.Description, &enforcement,
 		&severity, &lifecycle, &rec.RuleExpression, &rec.Exceptable,
 		&rec.DetectionPair, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt, &rec.DeletedAt,
+		(*pq.StringArray)(&rec.AppliesToProviders), (*pq.StringArray)(&rec.AppliesToTiers), (*[]byte)(&rec.Rule),
 	)
 	if err != nil {
 		return nil, err
@@ -573,7 +597,7 @@ func (a *PostgresPolicyRepositoryAdapter) execInsertViolation(ctx context.Contex
 	return a.withTenantTx(ctx, v.TenantID, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.FLOW_INSERT_VIOLATION,
 			v.ID, v.PublicID, v.TenantID, v.PolicyID, v.Source, v.ExternalID,
-			v.CorrelationID, v.WorkloadID, v.Namespace, string(v.Severity),
+			correlationUUID(v.CorrelationID), v.WorkloadID, v.Namespace, string(v.Severity),
 			string(v.EnforcementPoint), string(v.Status), v.Message, v.DetectionPair,
 			v.Version, v.CreatedAt, v.UpdatedAt,
 		)

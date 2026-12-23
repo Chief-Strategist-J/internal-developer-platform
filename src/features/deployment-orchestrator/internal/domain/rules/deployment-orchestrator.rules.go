@@ -51,7 +51,7 @@ func NormalizeAndValidateWith(req contracts.DeployRequest, policy BuildPolicy) (
 	if isProtectedNamespace(req.Namespace) {
 		return req, sharedErrors.NewForbiddenError("namespace is reserved for the platform")
 	}
-	if err := validateImageRef(req); err != nil {
+	if err := validateImageRef(req, policy); err != nil {
 		return req, err
 	}
 	if req.Port > 65535 {
@@ -63,12 +63,15 @@ func NormalizeAndValidateWith(req contracts.DeployRequest, policy BuildPolicy) (
 	return req, validateBuiltSource(req)
 }
 
-func validateImageRef(req contracts.DeployRequest) error {
+func validateImageRef(req contracts.DeployRequest, policy BuildPolicy) error {
 	if IsPlatformBuilt(req.BuildMode) {
 		return nil
 	}
 	if req.ImageRepository == "" {
 		return sharedErrors.NewValidationError("image_repository is required")
+	}
+	if !policy.TagAllowed && contracts.HasImageTag(req.ImageRepository) {
+		return sharedErrors.NewValidationError("image_repository must not carry a tag in this environment; pin the image with image_digest")
 	}
 	if !sha256Pattern.MatchString(req.ImageDigest) {
 		return sharedErrors.NewValidationError("image_digest must match sha256:<64-hex>")

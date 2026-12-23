@@ -15,7 +15,7 @@ Published Docker Hub image:
 DOCKER_BUILDKIT=1 docker build -f deploy/docker/service/Dockerfile -t chiefj/platform-api:latest .
 
 # Or build all polyglot images
-./scripts/build/build-all.sh
+make docker-build
 
 # Push platform-api to Docker Hub
 docker push chiefj/platform-api:latest

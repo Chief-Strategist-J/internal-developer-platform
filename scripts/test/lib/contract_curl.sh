@@ -123,7 +123,7 @@ expect_problem() {
 expect_problem_detail() { expect '.detail' "problem carries detail"; }
 
 # expect_page: list endpoints carry meta.page.hasMore.
-expect_page() { expect '(.data|type=="array") and (.meta.page.hasMore|type=="boolean")' "paged list (data[], meta.page.hasMore)"; }
+expect_page() { expect '(((.data|type)=="array") or ((.data.items|type)=="array")) and (.meta.page.hasMore|type=="boolean")' "paged list (data[] or data.items[], meta.page.hasMore)"; }
 
 # replay <expected status> <method> <path> <body> [If-Match]: same Idempotency-Key twice must return the same status and data.
 replay() {

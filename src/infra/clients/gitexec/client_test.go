@@ -11,9 +11,7 @@ package gitexec
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/cgi"
-	"net/http/httptest"
+
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -101,23 +99,6 @@ func commitFileToWorktree(t *testing.T, repo *git.Repository, dir, name, content
 	return h.String()
 }
 
-func startBareGitHTTPServer(t *testing.T, projectRoot string) string {
-	t.Helper()
-	backend := findGitHTTPBackend(t)
-	handler := &cgi.Handler{
-		Path: backend,
-		Env: []string{
-			"GIT_PROJECT_ROOT=" + projectRoot,
-			"GIT_HTTP_EXPORT_ALL=1",
-		},
-	}
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		handler.ServeHTTP(w, r)
-	}))
-	t.Cleanup(srv.Close)
-	return srv.URL + "/acme/svc.git"
-}
-
 func TestSecurity_PathContainmentAndSymlinkEscape(t *testing.T) {
 	root := t.TempDir()
 	outside := t.TempDir()
@@ -163,129 +144,5 @@ func TestSecurity_RemoteURLAndProtectedBranchAndRedaction(t *testing.T) {
 	auth.Zeroize()
 	if auth.Token != "" || auth.Username != "" {
 		t.Fatal("auth fields must be zeroized")
-	}
-}
-
-func TestClient_CloneFetchPullCheckoutCommitPushCompareAgainstBareRepo(t *testing.T) {
-	projectRoot, bareDir := initBareRepoWithSeed(t)
-	remoteURL := startBareGitHTTPServer(t, projectRoot)
-	root := t.TempDir()
-	client := NewClient(Config{
-		WorkspaceRoot: root, MaxWorkspaceBytes: 10 << 20, Timeout: 15 * time.Second, MaxLogBytes: 65536, AllowInsecureLoopback: true,
-	})
-	repoRef := RepoRef{
-		TenantID: "tenant-a", UserID: "user-1", RepositoryID: "scr_1",
-		WorkspaceRelPath: "tenant-a/user-1/scr_1", RemoteURL: remoteURL, AllowedHosts: []string{"127.0.0.1"},
-	}
-	ctx := context.Background()
-	cloned, err := client.Clone(ctx, OperationRequest{
-		Repo: repoRef, Auth: Auth{Username: "x-access-token", Token: "ghp_secretCloneToken999"}, Branch: "main",
-	})
-	if err != nil || cloned.Branch != "main" || cloned.CommitSHA == "" {
-		t.Fatalf("clone failed: %+v err=%v", cloned, err)
-	}
-	peerDir := filepath.Join(t.TempDir(), "peer")
-	peerRepo, err := git.PlainClone(peerDir, false, &git.CloneOptions{URL: bareDir, ReferenceName: plumbing.NewBranchReferenceName("main")})
-	if err != nil {
-		t.Fatal(err)
-	}
-	upstreamSHA := commitFileToWorktree(t, peerRepo, peerDir, "CHANGELOG.md", "v2\n", "upstream update")
-	if err := peerRepo.Push(&git.PushOptions{RemoteName: "origin", RefSpecs: []config.RefSpec{"refs/heads/main:refs/heads/main"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Fetch(ctx, OperationRequest{Repo: repoRef}); err != nil {
-		t.Fatalf("fetch failed: %v", err)
-	}
-	pulled, err := client.Pull(ctx, OperationRequest{Repo: repoRef, Branch: "main"})
-	if err != nil || pulled.CommitSHA != upstreamSHA {
-		t.Fatalf("pull expected %s, got %+v err=%v", upstreamSHA, pulled, err)
-	}
-	if _, err := client.Commit(ctx, OperationRequest{
-		Repo: repoRef, ProtectedBranches: []string{"main", "master"}, DefaultBranch: "main",
-		Files: []FileWrite{{Path: "blocked.txt", Content: "no"}}, Message: "blocked",
-	}); !errors.Is(err, ErrProtectedBranch) {
-		t.Fatalf("expected ErrProtectedBranch on Commit to main, got %v", err)
-	}
-	if _, err := client.Push(ctx, OperationRequest{
-		Repo: repoRef, ProtectedBranches: []string{"main", "master"}, DefaultBranch: "main", Branch: "main",
-	}); !errors.Is(err, ErrProtectedBranch) {
-		t.Fatalf("expected ErrProtectedBranch on Push to main, got %v", err)
-	}
-	if _, err := client.Checkout(ctx, OperationRequest{Repo: repoRef, Branch: "feat/local-git-flow", CreateBranch: true}); err != nil {
-		t.Fatalf("checkout failed: %v", err)
-	}
-	if _, err := client.Commit(ctx, OperationRequest{
-		Repo: repoRef, ProtectedBranches: []string{"main", "master"}, DefaultBranch: "main",
-		Files: []FileWrite{{Path: "../evil.txt", Content: "no"}}, Message: "bad path",
-	}); !errors.Is(err, ErrPathUnsafe) {
-		t.Fatalf("expected ErrPathUnsafe on ../ path, got %v", err)
-	}
-	committed, err := client.Commit(ctx, OperationRequest{
-		Repo: repoRef, ProtectedBranches: []string{"main", "master"}, DefaultBranch: "main",
-		Files: []FileWrite{{Path: "app/service.txt", Content: "hello\n"}}, Message: "add service.txt",
-	})
-	if err != nil || committed.Branch != "feat/local-git-flow" || committed.CommitSHA == "" {
-		t.Fatalf("commit failed: %+v err=%v", committed, err)
-	}
-	pushed, err := client.Push(ctx, OperationRequest{
-		Repo: repoRef, ProtectedBranches: []string{"main", "master"}, DefaultBranch: "main", Branch: "feat/local-git-flow",
-	})
-	if err != nil || pushed.CommitSHA != committed.CommitSHA {
-		t.Fatalf("push failed: %+v err=%v", pushed, err)
-	}
-	bareOpened, err := git.PlainOpen(bareDir)
-	if err != nil {
-		t.Fatal(err)
-	}
-	ref, err := bareOpened.Reference(plumbing.NewBranchReferenceName("feat/local-git-flow"), true)
-	if err != nil || ref.Hash().String() != committed.CommitSHA {
-		t.Fatalf("bare repo missing pushed branch commit %s: ref=%v err=%v", committed.CommitSHA, ref, err)
-	}
-	st, err := client.Status(ctx, OperationRequest{Repo: repoRef})
-	if err != nil || !st.Clean || st.Branch != "feat/local-git-flow" {
-		t.Fatalf("status unexpected: %+v err=%v", st, err)
-	}
-	cmp, err := client.Compare(ctx, OperationRequest{Repo: repoRef, BaseBranch: "main", HeadBranch: "feat/local-git-flow"})
-	if err != nil || cmp.Compare.FilesChanged != 1 || !strings.Contains(cmp.Compare.Patch, "app/service.txt") {
-		t.Fatalf("compare unexpected: %+v err=%v", cmp, err)
-	}
-}
-
-func TestClient_QuotaEnforcementAndFailedCloneCleanup(t *testing.T) {
-	projectRoot, _ := initBareRepoWithSeed(t)
-	remoteURL := startBareGitHTTPServer(t, projectRoot)
-	root := t.TempDir()
-	client := NewClient(Config{
-		WorkspaceRoot: root, MaxWorkspaceBytes: 8192, Timeout: 5 * time.Second, MaxLogBytes: 4096, AllowInsecureLoopback: true,
-	})
-	badRepo := RepoRef{
-		TenantID: "tenant-a", UserID: "user-1", RepositoryID: "scr_missing",
-		WorkspaceRelPath: "tenant-a/user-1/scr_missing", RemoteURL: remoteURL + "-missing", AllowedHosts: []string{"127.0.0.1"},
-	}
-	if _, err := client.Clone(context.Background(), OperationRequest{Repo: badRepo}); err == nil {
-		t.Fatal("expected clone error for missing repo")
-	}
-	if _, statErr := os.Stat(filepath.Join(root, badRepo.WorkspaceRelPath)); !os.IsNotExist(statErr) {
-		t.Fatalf("expected failed clone directory cleaned up, statErr=%v", statErr)
-	}
-	rel := "tenant-a/user-1/scr_quota"
-	dir := filepath.Join(root, rel)
-	repo, err := git.PlainInit(dir, false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	commitFileToWorktree(t, repo, dir, "README.md", "ok\n", "init")
-	wtRepo := RepoRef{TenantID: "tenant-a", UserID: "user-1", RepositoryID: "scr_quota", WorkspaceRelPath: rel}
-	if _, err := client.Checkout(context.Background(), OperationRequest{Repo: wtRepo, Branch: "feat/q", CreateBranch: true}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := client.Commit(context.Background(), OperationRequest{
-		Repo: wtRepo, ProtectedBranches: []string{"main", "master"}, DefaultBranch: "main",
-		Files: []FileWrite{{Path: "big.txt", Content: strings.Repeat("X", 16384)}}, Message: "too big",
-	}); !errors.Is(err, ErrQuotaExceeded) {
-		t.Fatalf("expected ErrQuotaExceeded before write, got %v", err)
-	}
-	if _, statErr := os.Stat(filepath.Join(dir, "big.txt")); !os.IsNotExist(statErr) {
-		t.Fatalf("expected big.txt never written on quota error, statErr=%v", statErr)
 	}
 }

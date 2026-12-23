@@ -354,6 +354,13 @@ func (s *CloudCostService) DeleteBudget(ctx context.Context, tenantID, budgetID 
 	if !rules.ValidateBudgetID(budgetID) {
 		return errors.NewValidationError("invalid budgetId")
 	}
+	cur, err := s.repo.GetCloudBudget(ctx, tenantID, budgetID)
+	if err != nil {
+		return mapCloudPortErr(err)
+	}
+	if cur.Version != expectedVersion {
+		return errors.NewPreconditionFailedError("If-Match version does not match current budget version")
+	}
 	return mapCloudPortErr(s.repo.DeleteCloudBudget(ctx, tenantID, budgetID, expectedVersion))
 }
 

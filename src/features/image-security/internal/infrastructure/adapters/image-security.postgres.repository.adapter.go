@@ -250,6 +250,25 @@ func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, te
 	})
 }
 
+func (a *PostgresRepositoryAdapter) ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	return instrument.ClientSpanResult(ctx, "db.select runtime_digest_inventory all", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "image_security", Role: "svc_platform_worker", Platform: true})
+		if err != nil {
+			return nil, sharedErrors.NewInternalError(err.Error())
+		}
+		defer func() { _ = tx.Rollback() }()
+		rows, err := tx.QueryContext(ctx, queries.ListAllRuntimeDigestInventory)
+		if err != nil {
+			return nil, mapPGError(err)
+		}
+		entries := make([]contracts.RuntimeDigestInventoryEntry, 0)
+		if err := scanInventoryRows(rows, &entries); err != nil {
+			return nil, err
+		}
+		return entries, tx.Commit()
+	})
+}
+
 func (a *PostgresRepositoryAdapter) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	return a.queryInventoryEntries(ctx, "db.select runtime_digest_inventory by_digest", tenantID, func(tx *sql.Tx) (*sql.Rows, error) {
 		return tx.QueryContext(ctx, queries.FindRuntimeDigestInventoryByDigest, tenantID, digest)

@@ -85,6 +85,9 @@ func (a *PostgresSLORepositoryAdapter) UpsertTenantRef(ctx context.Context, tena
 func (a *PostgresSLORepositoryAdapter) CreateSLODefinitionWithOutbox(ctx context.Context, slo contracts.SLODefinition, evt contracts.OutboxEvent) error {
 	return instrument.ClientSpan(ctx, "db.slo_management.create_slo", func(c context.Context) error {
 		return a.withTenantTx(c, slo.TenantID, func(tx *sql.Tx) error {
+			if _, err := tx.ExecContext(c, queries.FlowEnsureTenantRef, slo.TenantID); err != nil {
+				return mapPGError("ensure tenant ref", err)
+			}
 			if err := execInsertSLO(c, tx, slo); err != nil {
 				return mapPGError("insert slo definition", err)
 			}

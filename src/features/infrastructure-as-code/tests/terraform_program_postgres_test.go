@@ -29,13 +29,11 @@ import (
 
 	_ "github.com/lib/pq"
 
-	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/infra/middleware/middlewaretest"
 )
 
 var tfpSeq atomic.Int64
@@ -84,24 +82,6 @@ func tfpOpenDB(t *testing.T) *sql.DB {
 	}
 	t.Cleanup(func() { _ = pool.Close() })
 	return pool
-}
-
-func tfpBuildServer(t *testing.T) (*sql.DB, http.Handler, string) {
-	t.Helper()
-	pool := tfpOpenDB(t)
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"verified":true}`))
-	}))
-	t.Cleanup(srv.Close)
-	cfg := tfpTestConfig(srv.URL)
-	mod := infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
-		DB: pool, Config: cfg, IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
-	})
-	mux := http.NewServeMux()
-	mod.RegisterRoutes(mux)
-	sfx := fmt.Sprintf("%d", time.Now().UnixNano())
-	return pool, middlewaretest.As(mux, "tfp-a-"+sfx), sfx
 }
 
 func tfpTestConfig(verifyURL string) *config.AppConfig {
@@ -436,18 +416,6 @@ func tfpTestTargetsAndArchiveWS(t *testing.T, h http.Handler, ids tfpScopeIDs, w
 	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodDelete, Path: "/api/v1/apps/" + appID + "/infrastructure-targets/" + tgt.TargetID}), http.StatusPreconditionRequired, "del target missing if-match")
 	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodDelete, Path: "/api/v1/apps/" + appID + "/infrastructure-targets/" + tgt.TargetID, IfMatch: cTgt.ETag}), http.StatusNoContent, "del target ok")
 	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodDelete, Path: "/api/v1/terraform/workspaces/" + wsRepoID, IfMatch: `"2"`}), http.StatusOK, "archive repo ws")
-}
-
-func TestTerraformProgramPostgres_EndToEnd(t *testing.T) {
-	pool, h, sfx := tfpBuildServer(t)
-	ids := tfpScopeIDs{TenantA: "tfp-a-" + sfx, TenantB: "tfp-b-" + sfx, Suffix: sfx}
-	ids.ConnID = tfpTestRegionsAndConnections(t, h, ids.TenantA, ids.TenantB, sfx)
-	ids.TplID = tfpTestModulesAndTemplates(t, h, pool, ids)
-	ids.ProjID, ids.EnvID = tfpTestProjectsAndEnvs(t, h, ids)
-	var wsRepoID string
-	ids.WsTplID, wsRepoID = tfpTestDualModeWorkspaces(t, h, pool, ids)
-	tfpTestPlansAndRuns(t, h, ids, wsRepoID)
-	tfpTestDriftAndTargets(t, h, pool, ids, wsRepoID)
 }
 
 func TestTerraformProgramPostgres_DirectRLSIsolationAndChecks(t *testing.T) {

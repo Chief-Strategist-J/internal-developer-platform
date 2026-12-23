@@ -49,7 +49,7 @@ func writeRegistryErr(w http.ResponseWriter, r *http.Request, err error, fallbac
 		errors.Is(err, rules.ErrCrossEnvHardcoding), errors.Is(err, rules.ErrFlowExpiryRequired), errors.Is(err, rules.ErrFlowScopeRequired),
 		errors.Is(err, rules.ErrDataClassRegionDeny), errors.Is(err, rules.ErrTerraformStateBucketMissing),
 		errors.Is(err, rules.ErrRetentionRequired), errors.Is(err, rules.ErrBillingAccountRequired),
-		errors.Is(err, rules.ErrAccessSelfApproval), errors.Is(err, rules.ErrPromotionAttestFail):
+		errors.Is(err, rules.ErrAccessSelfApproval), errors.Is(err, rules.ErrAccessNotPending), errors.Is(err, rules.ErrPromotionAttestFail):
 		status, code = http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	}
 	writeProblem(w, r, status, code, safeDetail(status, code, err))

@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/domain/machines"
 	"internal-developer-platform/src/features/identity-integration/internal/domain/rules"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -117,7 +118,7 @@ type auditRecordInput struct {
 }
 
 func (s *IdentityService) audit(ctx context.Context, in auditRecordInput) {
-	_ = s.repo.RecordAuditEvent(ctx, contracts.IdentityAuditEvent{
+	err := s.repo.RecordAuditEvent(ctx, contracts.IdentityAuditEvent{
 		ID:        newID("aud"),
 		PublicID:  newID("iaud"),
 		TenantID:  in.tenantID,
@@ -127,6 +128,10 @@ func (s *IdentityService) audit(ctx context.Context, in auditRecordInput) {
 		Detail:    in.detail,
 		CreatedAt: s.currentTime().UTC(),
 	})
+	if err != nil {
+		observability.GetLogger().Warn(ctx, "identity audit event not recorded", observability.String("event", in.evType),
+			observability.String("tenant.id", in.tenantID), observability.String("error", err.Error()))
+	}
 }
 
 func (s *IdentityService) RegisterIssuer(ctx context.Context, issuer contracts.IdentityIssuer) (contracts.IdentityIssuer, error) {
@@ -439,11 +444,8 @@ func (s *IdentityService) SuspendUser(ctx context.Context, req contracts.Suspend
 	if err := s.repo.SaveUser(ctx, *u, ver, "identity.user.suspended.v1", u.ID); err != nil {
 		return err
 	}
-	_ = s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
-		TenantID: req.TenantID, Issuer: u.Issuer, Subject: u.Subject, Reason: req.Reason, RevokedAt: s.currentTime().UTC(),
-	})
-	if s.revoker != nil {
-		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, req.TenantID, u.Subject, "", req.Reason)
+	if err := s.revokeAccess(ctx, req.TenantID, u.Issuer, u.Subject, req.Reason); err != nil {
+		return err
 	}
 	s.audit(ctx, auditRecordInput{tenantID: req.TenantID, actor: req.Actor, evType: "user.suspended", target: u.ID, detail: req.Reason})
 	s.audit(ctx, auditRecordInput{tenantID: req.TenantID, actor: req.Actor, evType: "session.revoked_with_pam_and_streams", target: u.Subject, detail: req.Reason})
@@ -583,13 +585,26 @@ func (s *IdentityService) IngestSecuritySignal(ctx context.Context, tenantID str
 	return s.revokeSignalSubject(ctx, tenantID, verified, verified.IssuedAt, now)
 }
 
+// revokeAccess ends the subject's sessions and grants; any failure is returned so the caller retries.
+func (s *IdentityService) revokeAccess(ctx context.Context, tenantID, issuer, subject, reason string) error {
+	if err := s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
+		TenantID: tenantID, Issuer: issuer, Subject: subject, Reason: reason, RevokedAt: s.currentTime().UTC(),
+	}); err != nil {
+		return err
+	}
+	if s.revoker == nil {
+		return nil
+	}
+	return s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, subject, "", reason)
+}
+
 func (s *IdentityService) updateExistingSCIMUser(ctx context.Context, existing *contracts.IdentityUser, incoming contracts.IdentityUser, desiredRoles []string) (contracts.IdentityUser, error) {
 	if incoming.Status == contracts.UserStatusSuspended {
 		existing.Status = contracts.UserStatusSuspended
 		existing.Roles = nil
-		_ = s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
-			TenantID: incoming.TenantID, Issuer: incoming.Issuer, Subject: incoming.Subject, Reason: "scim_deactivate", RevokedAt: s.currentTime().UTC(),
-		})
+		if err := s.revokeAccess(ctx, incoming.TenantID, incoming.Issuer, incoming.Subject, "scim_deactivate"); err != nil {
+			return *existing, err
+		}
 		return *existing, s.repo.SaveUser(ctx, *existing, existing.Version, "identity.user.suspended.v1", existing.ID)
 	}
 	existing.Email = incoming.Email
@@ -687,6 +702,15 @@ func (s *IdentityService) ApproveGroupMapping(ctx context.Context, tenantID, id,
 	mp, err := s.repo.GetGroupMapping(ctx, tenantID, id)
 	if err != nil || mp == nil {
 		return contracts.GroupRoleMapping{}, errors.NewNotFoundError("group mapping not found")
+	}
+	if mp.Status != "PENDING_APPROVAL" {
+		return contracts.GroupRoleMapping{}, errors.NewConflictError("only a mapping waiting for approval can be approved")
+	}
+	if mp.CreatedBy == "" {
+		return contracts.GroupRoleMapping{}, errors.NewForbiddenError("this mapping has no recorded creator; create it again")
+	}
+	if mp.CreatedBy == approver {
+		return contracts.GroupRoleMapping{}, errors.NewForbiddenError("the creator of a mapping cannot approve it")
 	}
 	mp.Status = "APPROVED"
 	mp.ApprovedBy = approver
@@ -913,8 +937,7 @@ func (s *IdentityService) ActivateBreakglass(ctx context.Context, tenantID, hold
 	if holderOne == "" || holderTwo == "" || holderOne == holderTwo {
 		return errors.NewForbiddenError("D-ID-BREAKGLASS violation: two distinct hardware-key holders required")
 	}
-	s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: holderOne + "+" + holderTwo, evType: "breakglass.activated", target: tenantID, detail: reason})
-	return nil
+	return errors.NewDownstreamUnavailableError("emergency access is not available: no access grant is implemented")
 }
 
 func (s *IdentityService) ListAuditEvents(ctx context.Context, tenantID string) ([]contracts.IdentityAuditEvent, error) {
@@ -944,10 +967,13 @@ func (s *IdentityService) ListUserSessionsPage(ctx context.Context, tenantID, us
 }
 
 func (s *IdentityService) RevokeSession(ctx context.Context, tenantID, sessionID, reason string) error {
-	if s.revoker != nil {
-		_ = s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, "", sessionID, reason)
+	if err := s.repo.RevokeSession(ctx, tenantID, sessionID, reason, s.currentTime().UTC()); err != nil {
+		return err
 	}
-	return s.repo.RevokeSession(ctx, tenantID, sessionID, reason, s.currentTime().UTC())
+	if s.revoker == nil {
+		return nil
+	}
+	return s.revoker.RevokeSessionAndPAMGrants(ctx, tenantID, "", sessionID, reason)
 }
 
 func (s *IdentityService) GetUserByID(ctx context.Context, tenantID, userID string) (*contracts.IdentityUser, error) {
@@ -1057,14 +1083,5 @@ func (s *IdentityService) SyncSCIMGroup(ctx context.Context, tenantID, groupID, 
 	if tenantID == "" || groupID == "" {
 		return contracts.GroupRoleMapping{}, errors.NewValidationError("tenantId and groupId are required")
 	}
-	s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: "scim-provisioning", evType: "scim.group_synced", target: groupID, detail: displayName})
-	return contracts.GroupRoleMapping{
-		ID:       newID("grp"),
-		PublicID: newID("igrp"),
-		TenantID: tenantID,
-		GroupID:  groupID,
-		RoleName: displayName,
-		Scope:    "scim-group",
-		Status:   "SYNCED",
-	}, nil
+	return contracts.GroupRoleMapping{}, errors.NewDownstreamUnavailableError("SCIM group sync is not available: groups are not stored")
 }

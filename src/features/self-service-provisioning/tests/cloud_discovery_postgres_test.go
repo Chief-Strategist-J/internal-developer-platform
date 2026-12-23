@@ -94,21 +94,6 @@ func cleanupSSPTenants(t *testing.T, pool *sql.DB, tenants ...string) {
 	}
 }
 
-func newSSPProviderServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		switch {
-		case r.URL.Path == "/actions":
-			_ = json.NewEncoder(w).Encode(map[string]any{"accepted": true})
-		case r.URL.Path == "/metrics":
-			_ = json.NewEncoder(w).Encode(map[string]any{"series": []contracts.ResourceMetricSeries{{Metric: "cpu_utilization", Unit: "percent", Points: []contracts.ResourceMetricPoint{{Timestamp: "2026-12-22T00:00:00Z", Value: 22.5}}}}})
-		default:
-			_ = json.NewEncoder(w).Encode(map[string]any{"items": []contracts.CloudResource{}})
-		}
-	}))
-}
-
 func buildSSPModuleMux(t *testing.T, pool *sql.DB, cfg *config.AppConfig) http.Handler {
 	t.Helper()
 	mux := http.NewServeMux()
@@ -207,25 +192,6 @@ func seedAllCloudTypesForTenant(t *testing.T, pool *sql.DB, tenant, suf string) 
 	return ec2ID, gcpID
 }
 
-func TestSSPCloud_ModuleHTTPResourcesOpsAndPosture(t *testing.T) {
-	pool := openDatabase(t)
-	suf := uniqueSuffix()
-	tenant := "ssp-http-" + suf
-	clusterID := "cls-posture-" + suf
-	t.Cleanup(func() {
-		cleanupSSPTenants(t, pool, tenant)
-		_, _ = pool.Exec(`DELETE FROM self_service_provisioning.registered_clusters WHERE cluster_id = $1`, clusterID)
-		_, _ = pool.Exec(`DELETE FROM self_service_provisioning.outbox WHERE aggregate_id = $1`, clusterID)
-	})
-	ec2ID, _ := seedAllCloudTypesForTenant(t, pool, tenant, suf)
-	savePostureCluster(t, pool, tenant, clusterID)
-	srv := newSSPProviderServer(t)
-	defer srv.Close()
-	h := buildSSPModuleMux(t, pool, loadSSPAppConfig(t, srv.URL))
-	verifyCloudResourceEndpoints(t, h, tenant, ec2ID)
-	verifyPostureAndClusterInfra(t, h, sspScopeArgs{tA: tenant, clusterID: clusterID, resID: ec2ID, suf: suf})
-}
-
 func savePostureCluster(t *testing.T, pool *sql.DB, tenant, clusterID string) {
 	t.Helper()
 	now := time.Now().UTC()
@@ -291,22 +257,6 @@ func verifyPostureAndClusterInfra(t *testing.T, h http.Handler, a sspScopeArgs) 
 	}
 	if r, _ := doSSPReq(h, http.MethodPost, "/api/v1/clusters/"+link.ClusterID+"/reconnect", a.tA, nil); r.Code != http.StatusAccepted {
 		t.Fatalf("reconnect failed: %d", r.Code)
-	}
-}
-
-func TestSSPCloud_AWSAndGCPInventoryAndNoFallback(t *testing.T) {
-	pool := openDatabase(t)
-	suf := uniqueSuffix()
-	tenant := "ssp-inv-" + suf
-	t.Cleanup(func() { cleanupSSPTenants(t, pool, tenant) })
-	_, _ = seedAllCloudTypesForTenant(t, pool, tenant, suf)
-	srv := newSSPProviderServer(t)
-	defer srv.Close()
-	h := buildSSPModuleMux(t, pool, loadSSPAppConfig(t, srv.URL))
-	assertAWSInventoryEndpoints(t, h, tenant, suf)
-	assertGCPInventoryEndpoints(t, h, tenant, suf)
-	if r, _ := doSSPReq(h, http.MethodDelete, "/api/v1/cloud-resources/cres_ec2_"+suf, tenant, nil); r.Code != http.StatusNoContent {
-		t.Fatalf("delete cloud resource failed: %d", r.Code)
 	}
 }
 

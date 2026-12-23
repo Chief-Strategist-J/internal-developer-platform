@@ -25,6 +25,8 @@ REG1_ID="$(field '.data.id')"
 call 409 POST "${R}" "{\"name\":\"${REG1_NAME}\",\"type\":\"HARBOR\",\"url\":\"https://registry-1.docker.io\",\"authType\":\"ANONYMOUS\"}"
 expect_problem
 
+# Registry credentials are encrypted with the tenant key, so the tenant needs one first.
+call "201 409" POST /api/v1/secrets/tenant-key "{\"keyUri\":\"${SECRETS_KEY_URI:-dev://${TENANT_ID}}\"}"
 SECRET_VAL="pat-secret-${RUN}"
 REG2_NAME="ghcr-${RUN}"
 call 201 POST "${R}" "{\"name\":\"${REG2_NAME}\",\"type\":\"GHCR\",\"url\":\"https://ghcr.io\",\"authType\":\"TOKEN\",\"credentials\":{\"secret\":\"${SECRET_VAL}\"}}"

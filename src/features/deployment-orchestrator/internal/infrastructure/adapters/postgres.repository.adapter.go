@@ -254,6 +254,20 @@ func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID 
 	})
 }
 
+func (r *PostgresOrchestratorRepository) HasReadyPlatformBuild(ctx context.Context, tenantID, serviceName, repository, digest string) (bool, error) {
+	return instrument.ClientSpanResult(ctx, "db.select deployment_runs platform build", func(ctx context.Context) (bool, error) {
+		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", tenantID)
+		var found bool
+		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			if scanErr := tx.QueryRowContext(ctx, queries.SelectReadyPlatformBuild, tenantID, serviceName, repository, digest).Scan(&found); scanErr != nil {
+				return mapOrchestratorDBError(scanErr)
+			}
+			return nil
+		})
+		return found, err
+	})
+}
+
 func (r *PostgresOrchestratorRepository) ListRunsAwaitingOutcome(ctx context.Context, olderThan time.Time, limit int) ([]contracts.DeploymentRun, error) {
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs awaiting outcome", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
 		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", "")

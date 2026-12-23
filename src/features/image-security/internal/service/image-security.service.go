@@ -378,6 +378,13 @@ func (s *ImageSecurityService) ListRuntimeInventory(ctx context.Context, tenantI
 	})
 }
 
+func (s *ImageSecurityService) ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	if s.inventory == nil {
+		return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
+	}
+	return s.inventory.ListAllRuntimeInventory(ctx)
+}
+
 func (s *ImageSecurityService) FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	return instrument.SpanResult(ctx, "image-security.service.find_by_digest", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
 		instrument.SetAttrs(ctx,

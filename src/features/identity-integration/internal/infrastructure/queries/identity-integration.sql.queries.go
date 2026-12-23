@@ -99,8 +99,8 @@ const (
 
 	InsertGroupMapping = `
 		INSERT INTO identity_integration.identity_group_mappings (
-			tenant_id, id, public_id, group_id, role_name, scope, status, approved_by
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`
+			tenant_id, id, public_id, group_id, role_name, scope, status, approved_by, created_by
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`
 
 	UpdateGroupMappingOptimistic = `
 		UPDATE identity_integration.identity_group_mappings
@@ -108,12 +108,12 @@ const (
 		WHERE tenant_id = $1 AND id = $2 AND version = $5`
 
 	SelectGroupMapping = `
-		SELECT tenant_id, id, public_id, group_id, role_name, scope, status, approved_by, version
+		SELECT tenant_id, id, public_id, group_id, role_name, scope, status, approved_by, created_by, version
 		FROM identity_integration.identity_group_mappings
 		WHERE tenant_id = $1 AND id = $2`
 
 	ListGroupMappings = `
-		SELECT tenant_id, id, public_id, group_id, role_name, scope, status, approved_by, version
+		SELECT tenant_id, id, public_id, group_id, role_name, scope, status, approved_by, created_by, version
 		FROM identity_integration.identity_group_mappings
 		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
 		ORDER BY id ASC

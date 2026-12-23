@@ -243,7 +243,7 @@ func parseComposeImageRef(raw string) *contracts.ImageRef {
 func RedactComposeContent(content string) (string, []string) {
 	var doc map[string]any
 	if err := yaml.Unmarshal([]byte(content), &doc); err != nil {
-		return content, []string{}
+		return "", []string{}
 	}
 	redacted := []string{}
 	if svcs, ok := doc["services"].(map[string]any); ok {
@@ -252,9 +252,16 @@ func RedactComposeContent(content string) (string, []string) {
 	sort.Strings(redacted)
 	out, err := yaml.Marshal(doc)
 	if err != nil {
-		return content, redacted
+		return "", redacted
 	}
 	return string(out), redacted
+}
+
+func RedactComposeProject(proj contracts.ComposeProject) contracts.ComposeProject {
+	if proj.File.Content != "" {
+		proj.File.Content, _ = RedactComposeContent(proj.File.Content)
+	}
+	return proj
 }
 
 func redactServicesEnv(svcs map[string]any, redacted *[]string) {
@@ -263,14 +270,21 @@ func redactServicesEnv(svcs map[string]any, redacted *[]string) {
 		if !ok {
 			continue
 		}
-		envMap, ok := m["environment"].(map[string]any)
-		if !ok {
-			continue
-		}
-		for k := range envMap {
-			if isSensitiveEnvKey(k) {
-				envMap[k] = "[REDACTED]"
-				*redacted = append(*redacted, svcName+"."+k)
+		switch env := m["environment"].(type) {
+		case map[string]any:
+			for k := range env {
+				if isSensitiveEnvKey(k) {
+					env[k] = "[REDACTED]"
+					*redacted = append(*redacted, svcName+"."+k)
+				}
+			}
+		case []any:
+			for i, item := range env {
+				key, _, hasValue := strings.Cut(fmt.Sprint(item), "=")
+				if hasValue && isSensitiveEnvKey(key) {
+					env[i] = key + "=[REDACTED]"
+					*redacted = append(*redacted, svcName+"."+key)
+				}
 			}
 		}
 	}

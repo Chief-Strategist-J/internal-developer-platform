@@ -1,6 +1,8 @@
 package contracts
 
 import (
+	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 
@@ -95,9 +97,54 @@ type PolicyRecord struct {
 	CreatedAt        time.Time
 	UpdatedAt        time.Time
 	DeletedAt        *time.Time
+
+	AppliesToProviders []string
+	AppliesToTiers     []string
+	Rule               json.RawMessage
+}
+
+var (
+	allowedProviders = []string{"AWS", "GCP"}
+	allowedTiers     = []string{"DEV", "STAGING", "PROD", "SANDBOX"}
+)
+
+func repeats(values []string) bool {
+	return len(slices.Compact(slices.Sorted(slices.Values(values)))) != len(values)
+}
+
+func (p PolicyRecord) validateScope() error {
+	if p.EnforcementPoint != EnforcementPointTFP && len(p.AppliesToProviders)+len(p.AppliesToTiers) > 0 {
+		return errors.NewValidationError("appliesToProviders and appliesToTiers are only supported for TFP policies")
+	}
+	for _, v := range p.AppliesToProviders {
+		if !slices.Contains(allowedProviders, v) {
+			return errors.NewValidationError("appliesToProviders accepts AWS and GCP")
+		}
+	}
+	for _, v := range p.AppliesToTiers {
+		if !slices.Contains(allowedTiers, v) {
+			return errors.NewValidationError("appliesToTiers accepts DEV, STAGING, PROD and SANDBOX")
+		}
+	}
+	if repeats(p.AppliesToProviders) || repeats(p.AppliesToTiers) {
+		return errors.NewValidationError("appliesToProviders and appliesToTiers must not repeat values")
+	}
+	if len(p.Rule) == 0 || string(p.Rule) == "null" {
+		return nil
+	}
+	var rule struct {
+		Kind string `json:"kind"`
+	}
+	if err := json.Unmarshal(p.Rule, &rule); err != nil || rule.Kind == "" {
+		return errors.NewValidationError("rule must be an object with a kind")
+	}
+	return nil
 }
 
 func (p PolicyRecord) Validate() error {
+	if err := p.validateScope(); err != nil {
+		return err
+	}
 	if err := p.validateRequiredFields(); err != nil {
 		return err
 	}

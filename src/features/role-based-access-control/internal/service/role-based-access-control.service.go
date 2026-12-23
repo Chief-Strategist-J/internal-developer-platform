@@ -208,6 +208,8 @@ type RBACService struct {
 }
 
 type activeStreamingSession struct {
+	subjectID string
+	jti       string
 	conn      io.Closer
 	expiresAt time.Time
 	startedAt time.Time
@@ -571,7 +573,9 @@ func (s *RBACService) ForceRevokeIdentitySession(ctx context.Context, tenantID, 
 			return err
 		}
 		if sessionID != "" {
-			_ = s.RevokeJTI(ctx, sessionID)
+			if err := s.RevokeJTI(ctx, sessionID); err != nil {
+				return err
+			}
 		}
 		s.closeMatchingStreams(subjectID, sessionID)
 		_ = s.dispatchLifecycleAudit(ctx, lifecycleAuditSpec{
@@ -594,10 +598,12 @@ func (s *RBACService) revokeSubjectAndGrants(ctx context.Context, tenantID, subj
 	}
 	grants, gErr := s.grantRepo.ListActiveGrants(ctx, tenantID, subjectID)
 	if gErr != nil {
-		return nil
+		return gErr
 	}
 	for _, g := range grants {
-		_ = s.persistRevokeGrant(ctx, tenantID, g.ID)
+		if err := s.persistRevokeGrant(ctx, tenantID, g.ID); err != nil {
+			return err
+		}
 	}
 	return nil
 }
@@ -609,7 +615,7 @@ func (s *RBACService) closeMatchingStreams(subjectID, sessionID string) {
 		if !okKey || !okVal {
 			return true
 		}
-		if (sessionID != "" && sid == sessionID) || (subjectID != "" && strings.Contains(sid, subjectID)) {
+		if (sessionID != "" && (sid == sessionID || sess.jti == sessionID)) || (subjectID != "" && sess.subjectID == subjectID) {
 			_ = sess.conn.Close()
 			s.streamingSessions.Delete(sid)
 		}
@@ -1155,11 +1161,13 @@ func (s *RBACService) ClaimExclusiveRoleBinding(ctx context.Context, tenantID st
 	}, attribute.String("tenant_id", tenantID), attribute.String("subject_id", subjectID), attribute.String("role", string(role)))
 }
 
-func (s *RBACService) TrackStreamingSession(sessionID string, conn io.Closer, expiresAt time.Time) {
+func (s *RBACService) TrackStreamingSession(sessionID, subjectID, jti string, conn io.Closer, expiresAt time.Time) {
 	if sessionID == "" || conn == nil {
 		return
 	}
 	s.streamingSessions.Store(sessionID, activeStreamingSession{
+		subjectID: subjectID,
+		jti:       jti,
 		conn:      conn,
 		expiresAt: expiresAt,
 		startedAt: time.Now().UTC(),
@@ -1173,7 +1181,7 @@ func (s *RBACService) ReapExpiredStreamingSessions(ctx context.Context) int {
 		sessionID := key.(string)
 		sess := value.(activeStreamingSession)
 		res := rules.EvaluateStreamingSessionHeartbeat(sess.expiresAt, sess.startedAt, now)
-		if res.Terminate {
+		if res.Terminate || s.streamRevoked(ctx, sess) {
 			_ = sess.conn.Close()
 			s.streamingSessions.Delete(sessionID)
 			reaped++
@@ -1185,6 +1193,16 @@ func (s *RBACService) ReapExpiredStreamingSessions(ctx context.Context) int {
 		return true
 	})
 	return reaped
+}
+
+// streamRevoked reads the shared store so a revocation made on another replica also closes the stream.
+// An unreadable store counts as revoked (fail closed).
+func (s *RBACService) streamRevoked(ctx context.Context, sess activeStreamingSession) bool {
+	if s.revocationStore == nil {
+		return false
+	}
+	revoked, err := s.revocationStore.IsRevoked(ctx, sess.subjectID, sess.jti)
+	return revoked || err != nil
 }
 
 func (s *RBACService) emitBreakGlassSIEMAlert(ctx context.Context, req rbacContracts.EvaluationRequest, decision rbacContracts.EvaluationResult) {

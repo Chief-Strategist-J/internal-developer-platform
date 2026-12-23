@@ -215,6 +215,9 @@ func (h *SLOManagementHandler) EnforceBudgetGate(w http.ResponseWriter, r *http.
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
 		}
+		if strings.TrimSpace(dto.DeploymentID) == "" {
+			return writeMappedErr(ctx, w, r, contracts.NewDomainError(contracts.DomainErrValidation, "SLO-GATE-DEPLOYMENT", "deploymentId is required to enforce the gate"))
+		}
 		return h.executeEnforceGate(ctx, w, r, contracts.BudgetGateCheckCommand{
 			TenantID: tenantID, ServiceName: strings.TrimSpace(dto.ServiceName), DeploymentType: depType,
 			DeploymentID: strings.TrimSpace(dto.DeploymentID), OverrideToken: strings.TrimSpace(dto.OverrideToken), Enforce: true,

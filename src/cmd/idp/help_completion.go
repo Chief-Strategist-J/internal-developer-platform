@@ -42,13 +42,11 @@ Options:
   -h, --help         Show this help text
 `
 
-const helpStartText = `Usage: idp start [stack | local [api|frontend|all]]
+const helpStartText = `Usage: idp start
 
 Modes:
-  stack (default)    Start Kind cluster, wait for platform pods, and ensure port-forwards
-  local [target]     Run local Go server and/or Next.js frontend with hot/rapid testing
-                     Targets: all (default), api, frontend
-                     Skips components that are already running and healthy
+  In the source folder it runs scripts/run/dev.sh, which asks what to run and how (Ctrl+C stops it).
+  Without the source it starts the installed cluster and its port-forwards.
 `
 
 const helpStopText = `Usage: idp stop [stack | local [api|frontend|all]]

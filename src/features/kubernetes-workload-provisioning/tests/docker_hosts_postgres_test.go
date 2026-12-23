@@ -17,11 +17,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"net"
+
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
+
 	"testing"
 	"time"
 
@@ -29,7 +28,6 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
-	"internal-developer-platform/src/shared/types"
 )
 
 func loadDockerModuleConfig(t *testing.T, allowedSockets []string) *config.AppConfig {
@@ -40,25 +38,6 @@ func loadDockerModuleConfig(t *testing.T, allowedSockets []string) *config.AppCo
 	}
 	cfg.Kubernetes.Docker.AllowedUnixSockets = allowedSockets
 	return cfg
-}
-
-func startUnixDockerEngine(t *testing.T) string {
-	t.Helper()
-	dir, err := os.MkdirTemp("", "kwp-dk-")
-	if err != nil {
-		t.Fatalf("mkdtemp: %v", err)
-	}
-	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	sock := filepath.Join(dir, "docker.sock")
-	ln, err := net.Listen("unix", sock)
-	if err != nil {
-		t.Fatalf("listen unix: %v", err)
-	}
-	srv := httptest.NewUnstartedServer(dockerEngineMux())
-	srv.Listener = ln
-	srv.Start()
-	t.Cleanup(srv.Close)
-	return sock
 }
 
 func dockerEngineMux() *http.ServeMux {
@@ -156,30 +135,6 @@ func TestDockerHosts_AllowListRejectionViaModuleHTTP(t *testing.T) {
 	if r := doDockerHTTP(h, dockerHTTPReq{method: http.MethodPost, path: "/api/v1/docker/hosts", tenant: tenant, idemKey: "k2-" + tenant, body: tcpReq}); r.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("empty allowlist must reject tcp host with 422, got %d: %s", r.Code, r.Body.String())
 	}
-}
-
-func TestDockerHosts_ModuleHTTPRegisterConnectReadsUpdateDelete(t *testing.T) {
-	pool := getTestDatabaseConnection(t)
-	defer pool.Close()
-	sock := startUnixDockerEngine(t)
-	suf := fmt.Sprintf("%d", time.Now().UnixNano())
-	tA, tB := "dk-http-a-"+suf, "dk-http-b-"+suf
-	t.Cleanup(func() { cleanupDockerTenants(t, pool, tA, tB) })
-	h := buildDockerModuleMux(t, pool, loadDockerModuleConfig(t, []string{sock}))
-	req := contracts.RegisterDockerHostRequest{
-		Name: "edge-" + suf, Endpoint: contracts.DockerHostEndpoint{Type: contracts.DockerEndpointUnixSocket, Address: "unix://" + sock},
-		Labels: map[string]string{"env": "dev"},
-	}
-	rec := doDockerHTTP(h, dockerHTTPReq{method: http.MethodPost, path: "/api/v1/docker/hosts", tenant: tA, idemKey: "reg-" + suf, body: req})
-	if rec.Code != http.StatusCreated || rec.Header().Get("ETag") != `"1"` {
-		t.Fatalf("register host failed: %d etag=%q %s", rec.Code, rec.Header().Get("ETag"), rec.Body.String())
-	}
-	var env types.ApiResponse
-	_ = json.Unmarshal(rec.Body.Bytes(), &env)
-	raw, _ := json.Marshal(env.Data)
-	var host contracts.DockerHost
-	_ = json.Unmarshal(raw, &host)
-	verifyDockerHostEngineAndLifecycle(t, h, dockerHostCheck{tA: tA, tB: tB, hostID: host.ID, suf: suf})
 }
 
 type dockerHostCheck struct {

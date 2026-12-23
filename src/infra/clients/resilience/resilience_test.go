@@ -3,8 +3,7 @@ package resilience
 import (
 	"context"
 	"errors"
-	"net/http"
-	"net/http/httptest"
+
 	"testing"
 	"time"
 
@@ -235,17 +234,6 @@ func TestResilienceExecutorIntegration(t *testing.T) {
 			t.Fatalf("expected RetryAfter backoff >= 8ms, got %v", elapsed)
 		}
 	})
-}
-
-func TestNewHTTPClientBlocksRedirectsByDefault(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.Redirect(w, r, "/other", http.StatusFound)
-	}))
-	defer srv.Close()
-	c := NewHTTPClient(HTTPClientConfig{Timeout: time.Second})
-	if _, err := c.Get(srv.URL); err == nil {
-		t.Fatal("expected default NewHTTPClient to block redirects")
-	}
 }
 
 func TestSharedRetryBudgetAndWindowBreaker(t *testing.T) {

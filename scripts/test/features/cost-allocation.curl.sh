@@ -7,12 +7,14 @@ set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
 source "${SCRIPT_DIR}/../lib/contract_curl.sh"
+# Allocation runs are operator-only (cost_allocation.operator_tenant_id in config/default.yaml).
+TENANT_ID="${COST_ALLOCATION_OPERATOR_TENANT_ID:-system-admin}"
 cc_init cost-allocation
 
 C=/api/v1/cost-allocation/runs
 MONTH="$(date -u -d "$(date -u +%Y-%m-01) -1 month" +%Y-%m)"
-CLIENT_HDR="X-Client-Id: finops-exporter-${FEATURE}"
-idem() { printf 'X-Idempotency-Key: %s\n%s' "$1" "${CLIENT_HDR}"; }
+# No X-Client-Id: the server takes the client from the token and refuses a header that differs.
+idem() { printf 'X-Idempotency-Key: %s' "$1"; }
 run_body() {
   local run_id="$1" net="$2" compute="${3:-1240000}"
   cat <<JSON
@@ -44,9 +46,9 @@ unauth POST "${C}" "$(run_body "${RID}" ${NET})"
 call 403 POST "${C}" "$(run_body "${RID}" ${NET})" "" developer "" "$(idem "dev-${RUN}")"
 call 400 POST "${C}" '{"runId":"x","unexpected":true}' "" auth "" "$(idem "bad-${RUN}")"
 expect_problem
-call 422 POST "${C}" "$(run_body "run-${MONTH}-bad-money-${RUN}" ${NET} "12.50")" "" auth "" "$(idem "money-${RUN}")"
+call 400 POST "${C}" "$(run_body "run-${MONTH}-bad-money-${RUN}" ${NET} "12.50")" "" auth "" "$(idem "money-${RUN}")"
 expect_problem
-call 400 POST "${C}" "$(run_body "run-${MONTH}-nokey-${RUN}" ${NET})" "" auth none "${CLIENT_HDR}"
+call 400 POST "${C}" "$(run_body "run-${MONTH}-nokey-${RUN}" ${NET})" "" auth none
 call 404 GET "${C}/run-${MONTH}-missing-${RUN}"
 expect_problem
 call 404 POST "${C}/run-${MONTH}-missing-${RUN}:replay" "" "" auth "" "$(idem "rp-missing-${RUN}")"
@@ -57,6 +59,7 @@ KEY="run-${RUN}"
 call 201 POST "${C}" "$(run_body "${RID}" ${NET})" "" auth "" "$(idem "${KEY}")"
 expect_envelope
 expect '(.data.state // .state) == "RECONCILED"' "run reconciles against the invoice"
+[[ "$(field '.data.state')" == "BLOCKED" ]] && note "blocked by: $(jq -c '[.data.violations[]? | {code: (.code // .ruleId), message}]' "${WORK}/body")"
 first="$(jq -cS '.data' "${WORK}/body")"
 call "200 201" POST "${C}" "$(run_body "${RID}" ${NET})" "" auth "" "$(idem "${KEY}")"
 [[ "$(jq -cS '.data' "${WORK}/body")" == "${first}" ]] && ok "same X-Idempotency-Key returned the same run" || fail "replayed run differs"

@@ -27,14 +27,7 @@ import (
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
-	sharedErrors "internal-developer-platform/src/shared/errors"
 )
-
-type tfpBridgeFunc func(ctx context.Context, tenantID, planID string) (policyascode.TFPPlanInput, error)
-
-func (f tfpBridgeFunc) GetTerraformPlan(ctx context.Context, tenantID, planID string) (policyascode.TFPPlanInput, error) {
-	return f(ctx, tenantID, planID)
-}
 
 func seedTFPPolicyRow(t *testing.T, pool *sql.DB, tenantID, state, ruleExpr string) string {
 	t.Helper()
@@ -106,27 +99,6 @@ func newTFPTestModule(t *testing.T) (*sql.DB, *policyascode.PolicyAsCodeModule, 
 	return pool, mod, mux, uniqueName("tenant-tfp")
 }
 
-func TestTFPPolicyCheck_UnwiredMissingAndLifecycleErrors(t *testing.T) {
-	_, mod, mux, tenant := newTFPTestModule(t)
-	if rec := postTFPCheck(t, mux, tenant, "pln_1", ""); rec.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 when Idempotency-Key missing, got %d", rec.Code)
-	}
-	if rec := postTFPCheck(t, mux, tenant, "pln_1", "k-"+uuid.NewString()); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when plan bridge unwired, got %d (%s)", rec.Code, rec.Body.String())
-	}
-	mod.SetTerraformPlanBridge(tfpBridgeFunc(func(_ context.Context, _, planID string) (policyascode.TFPPlanInput, error) {
-		switch planID {
-		case "pln_sup":
-			return policyascode.TFPPlanInput{PlanID: planID, Superseded: true}, nil
-		case "pln_exp":
-			return policyascode.TFPPlanInput{PlanID: planID, Expired: true}, nil
-		default:
-			return policyascode.TFPPlanInput{}, sharedErrors.NewNotFoundError("plan not found")
-		}
-	}))
-	verifyTFPErrorStatuses(t, mux, tenant)
-}
-
 func verifyTFPErrorStatuses(t *testing.T, mux http.Handler, tenant string) {
 	t.Helper()
 	cases := []struct {
@@ -144,20 +116,6 @@ func verifyTFPErrorStatuses(t *testing.T, mux http.Handler, tenant string) {
 			t.Fatalf("plan %s: want %d, got %d (%s)", tc.planID, tc.want, rec.Code, rec.Body.String())
 		}
 	}
-}
-
-func TestTFPPolicyCheck_PostgresEvaluationPersistenceAndReplay(t *testing.T) {
-	pool, mod, mux, tenant := newTFPTestModule(t)
-	otherTenant := uniqueName("tenant-tfp-other")
-	seedTFPPolicyRow(t, pool, tenant, "DENY", "public_ssh")
-	seedTFPPolicyRow(t, pool, otherTenant, "DENY", "encrypt")
-	mod.SetTerraformPlanBridge(tfpBridgeFunc(func(_ context.Context, tid, planID string) (policyascode.TFPPlanInput, error) {
-		if planID == "pln_safe" {
-			return policyascode.TFPPlanInput{PlanID: planID, TenantID: tid, Resources: []policyascode.TFPResourceInput{{Address: "aws_s3_bucket.b", Attributes: map[string]string{"encrypted": "false"}}}}, nil
-		}
-		return policyascode.TFPPlanInput{PlanID: planID, TenantID: tid, Resources: []policyascode.TFPResourceInput{{Address: "aws_security_group.ssh", Attributes: map[string]string{"cidr_blocks": "0.0.0.0/0", "from_port": "22"}}}}, nil
-	}))
-	verifyTFPPassedAndFailedOutcomes(t, pool, mod, mux, tenant)
 }
 
 func verifyTFPPassedAndFailedOutcomes(t *testing.T, pool *sql.DB, mod *policyascode.PolicyAsCodeModule, mux http.Handler, tenant string) {

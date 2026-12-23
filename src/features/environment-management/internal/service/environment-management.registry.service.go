@@ -1481,6 +1481,9 @@ func (s *EnvironmentRegistryService) ApproveAccessRequest(ctx context.Context, i
 	if strings.EqualFold(strings.TrimSpace(grant.Requester), strings.TrimSpace(req.Approver)) || strings.TrimSpace(req.Approver) == "" {
 		return contracts.AccessRequest{}, rules.ErrAccessSelfApproval
 	}
+	if grant.State != contracts.AccessGrantStatePendingApproval {
+		return contracts.AccessRequest{}, rules.ErrAccessNotPending
+	}
 	if s.controlPlane != nil {
 		if err := s.controlPlane.RequestPAMGrant(ctx, grant.EnvUID, contracts.CreateAccessRequest{
 			Requester: grant.Requester, Role: grant.Role, Justification: grant.Justification,

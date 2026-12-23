@@ -198,6 +198,9 @@ type LimitRangeInfo struct {
 }
 
 type NamespaceInfo struct {
+	// ResourceVersion is sent only as the ETag that If-Match is checked against.
+	ResourceVersion string `json:"-"`
+
 	Name        string            `json:"name"`
 	Status      string            `json:"status"`
 	Labels      map[string]string `json:"labels"`

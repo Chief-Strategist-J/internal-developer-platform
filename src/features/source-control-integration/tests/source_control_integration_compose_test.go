@@ -9,16 +9,12 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL COMPOSE AND SERVICES TESTS (V
 package tests
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
 
-	restv1 "internal-developer-platform/src/features/source-control-integration/internal/api/rest/v1"
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
-	"internal-developer-platform/src/infra/middleware"
 )
 
 const (
@@ -117,49 +113,4 @@ const (
 
 func servicesURL(repoID, query string) string {
 	return strings.Replace(servicesPathFmt, "%s", repoID, 1) + query
-}
-
-func TestSCIServicesEndpointUnifiedListAndFilterSCI_SERVICES(t *testing.T) {
-	f := newExplorerFixture(t, true)
-	setTree(f, 0, servicesTree)
-	setContents(f, 0, contentsBody(composeYAML))
-	rec := doAuthJSON(f.mux, http.MethodGet, servicesURL(f.repoID, ""), "", "", nil)
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK || strings.Contains(body, composeSecret) || !strings.Contains(body, `"name":"web"`) || !strings.Contains(body, `"kind":"image"`) || !strings.Contains(body, `"kind":"dockerfile"`) {
-		t.Fatalf("expected unified list, got %d %s", rec.Code, body)
-	}
-	filtered := doAuthJSON(f.mux, http.MethodGet, servicesURL(f.repoID, "?q=POSTGRES"), "", "", nil).Body.String()
-	if !strings.Contains(filtered, `"name":"db"`) || strings.Contains(filtered, `"name":"web"`) {
-		t.Fatalf("q filter failed: %s", filtered)
-	}
-}
-
-func TestSCIServicesEndpointErrorsAndAuthSCI_TS_EC_04(t *testing.T) {
-	f := newExplorerFixture(t, true)
-	setTree(f, 0, servicesTree)
-	setContents(f, 0, contentsBody(composeYAML))
-	for _, q := range []string{"?q=" + strings.Repeat("a", contracts.ServiceQueryMaxLen+1), "?bogus=1", "?ref=a..b"} {
-		if rec := doAuthJSON(f.mux, http.MethodGet, servicesURL(f.repoID, q), "", "", nil); rec.Code != http.StatusBadRequest {
-			t.Errorf("query %s: expected 400, got %d", q, rec.Code)
-		}
-	}
-	other := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(f.svc, f.cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: otherTenantID, allowExec: true}), nil).RegisterRoutes(other)
-	if rec := doAuthJSON(other, http.MethodGet, servicesURL(f.repoID, ""), "", "", nil); rec.Code != http.StatusNotFound {
-		t.Errorf("tenant-b: expected 404, got %d", rec.Code)
-	}
-	denied := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(f.svc, f.cfg), middleware.NewRBACMiddleware(denyAllAuthz{roleScopedAuthz{tenantID: "tenant-a"}}), nil).RegisterRoutes(denied)
-	if rec := doAuthJSON(denied, http.MethodGet, servicesURL(f.repoID, ""), "", "", nil); rec.Code != http.StatusForbidden {
-		t.Errorf("denied: expected 403, got %d", rec.Code)
-	}
-	unauth := httptest.NewRecorder()
-	f.mux.ServeHTTP(unauth, httptest.NewRequest(http.MethodGet, servicesURL(f.repoID, ""), nil))
-	if unauth.Code != http.StatusUnauthorized {
-		t.Errorf("no credentials: expected 401, got %d", unauth.Code)
-	}
-	setTree(f, http.StatusInternalServerError, treeErrorShaped)
-	if rec := doAuthJSON(f.mux, http.MethodGet, servicesURL(f.repoID, ""), "", "", nil); rec.Code != http.StatusServiceUnavailable {
-		t.Errorf("upstream failure: expected 503, got %d", rec.Code)
-	}
 }

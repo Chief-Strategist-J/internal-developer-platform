@@ -12,11 +12,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP LOCAL DEV & HEALTH LIFECYCLE
 package main
 
 import (
-	"bufio"
 	"bytes"
-	"crypto/rand"
 	"encoding/base64"
-	"encoding/hex"
 	"fmt"
 	"net/http"
 	"os"
@@ -161,16 +158,6 @@ func localRoleRunning(role, healthURL string) bool {
 	return httpHealthy(healthURL, 700*time.Millisecond)
 }
 
-func checkLocalServiceOrPortConflict(role, port, healthURL string) (bool, error) {
-	if localRoleRunning(role, healthURL) || httpHealthy(healthURL, 700*time.Millisecond) {
-		return true, nil
-	}
-	if portOpen(port) {
-		return false, fmt.Errorf("port 127.0.0.1:%s is occupied by another process (stop it before starting local %s)", port, role)
-	}
-	return false, nil
-}
-
 func readClusterSecretKey(namespace, key string) (string, error) {
 	pathArg := fmt.Sprintf("jsonpath={.data.%s}", key)
 	out, err := kubectlContextCmd("-n", namespace, "get", "secret", "platform-credentials", "-o", pathArg).Output()
@@ -182,92 +169,6 @@ func readClusterSecretKey(namespace, key string) (string, error) {
 		return "", fmt.Errorf("failed decoding %s secret: %w", key, err)
 	}
 	return string(decoded), nil
-}
-
-func ensureLocalKMSKey(repoRoot string) (string, error) {
-	keyFile := filepath.Join(repoRoot, ".env.secrets-dev.local")
-	if raw, err := os.ReadFile(keyFile); err == nil && len(strings.TrimSpace(string(raw))) > 0 {
-		return strings.TrimSpace(string(raw)), nil
-	}
-	buf := make([]byte, 32)
-	if _, err := rand.Read(buf); err != nil {
-		return "", err
-	}
-	keyHex := hex.EncodeToString(buf)
-	if err := os.WriteFile(keyFile, []byte(keyHex+"\n"), 0o600); err != nil {
-		return "", err
-	}
-	return keyHex, nil
-}
-
-type localAPISecrets struct {
-	dbPass       string
-	jwtSecret    string
-	rbacSecret   string
-	cursorSecret string
-	kmsKey       string
-}
-
-func buildLocalAPIEnv(settings config.CLISettings, repoRoot string, deps localDepOverrides) ([]string, error) {
-	dbPass, err := readClusterSecretKey(settings.LocalNamespace, "POSTGRES_PASSWORD")
-	if err != nil && deps.databaseURL == "" {
-		return nil, err
-	}
-	jwtSecret, err := readClusterSecretKey(settings.LocalNamespace, "JWT_SECRET")
-	if err != nil {
-		return nil, err
-	}
-	rbacSecret, err := readClusterSecretKey(settings.LocalNamespace, "RBAC_BOOTSTRAP_SECRET")
-	if err != nil {
-		return nil, err
-	}
-	cursorSecret, err := readClusterSecretKey(settings.LocalNamespace, "API_PAGE_CURSOR_SECRET")
-	if err != nil {
-		return nil, err
-	}
-	sec := localAPISecrets{dbPass: dbPass, jwtSecret: jwtSecret, rbacSecret: rbacSecret, cursorSecret: cursorSecret}
-	return assembleAPIEnvSlice(settings, sec, deps), nil
-}
-
-func assembleAPIEnvSlice(settings config.CLISettings, sec localAPISecrets, deps localDepOverrides) []string {
-	dsn := deps.databaseURL
-	if dsn == "" {
-		dsn = fmt.Sprintf("postgres://postgres:%s@127.0.0.1:5432/idp_db?sslmode=disable", sec.dbPass)
-	}
-	redisAddr := deps.redisAddr
-	if redisAddr == "" {
-		redisAddr = "127.0.0.1:6379"
-	}
-	otelEndpoint := deps.otelEndpoint
-	if otelEndpoint == "" {
-		otelEndpoint = "http://" + settings.OTLPEndpoint
-	}
-	env := append(os.Environ(),
-		"APP_ENV=development",
-		"DATABASE_PASSWORD="+sec.dbPass,
-		"DB_PASSWORD="+sec.dbPass,
-		"DATABASE_URL="+dsn,
-		"JWT_SECRET="+sec.jwtSecret,
-		"RBAC_BOOTSTRAP_SECRET="+sec.rbacSecret,
-		"API_PAGE_CURSOR_SECRET="+sec.cursorSecret,
-		"REDIS_ADDR="+redisAddr,
-		"OTEL_EXPORTER_OTLP_ENDPOINT="+otelEndpoint,
-		"PORT="+settings.LocalAPIPort,
-		"ADMIN_PORT="+settings.LocalAdminPort,
-		"METRICS_PORT="+settings.LocalMetricsPort,
-	)
-	return append(env, argoEnv(deps)...)
-}
-
-func argoEnv(deps localDepOverrides) []string {
-	var env []string
-	if deps.argoServerURL != "" {
-		env = append(env, "ARGOCD_SERVER_URL="+deps.argoServerURL)
-	}
-	if deps.argoToken != "" {
-		env = append(env, "ARGOCD_TOKEN="+deps.argoToken)
-	}
-	return env
 }
 
 func buildLocalFrontendEnv(settings config.CLISettings) []string {
@@ -370,81 +271,6 @@ func waitForLocalHTTP(pid int, healthURL, role string, timeout time.Duration) er
 	return fmt.Errorf("local %s failed healthcheck at %s within %s (see %s)", role, healthURL, timeout, logPath)
 }
 
-func ensureLocalInfraForwards(target string, settings config.CLISettings) error {
-	excluded := excludedTargetsForLocal(target, settings)
-	if (target == localRoleFrontend && portOpen("8080") && !portOpen(settings.LocalPortalPort)) || (target == localRoleAPI && portOpen("5432") && portOpen("6379") && len(excluded) == 0) {
-		return nil
-	}
-	if err := ensureDockerAndClusterContainer(clusterName()); err != nil {
-		if target == localRoleFrontend && !portOpen(settings.LocalPortalPort) {
-			fmt.Printf("[WARN] %v; starting local frontend without cluster forwards\n", err)
-			return nil
-		}
-		return err
-	}
-	return startPortForwardsWithExclusions(excluded)
-}
-
-func excludedTargetsForLocal(target string, settings config.CLISettings) map[string]bool {
-	excluded := map[string]bool{}
-	if target == localRoleFrontend || target == localRoleAll {
-		excluded["developer-portal"] = true
-	}
-	if (target == localRoleAPI || target == localRoleAll) && settings.LocalAPIPort == "8080" {
-		excluded["platform-api"] = true
-	}
-	return excluded
-}
-
-func buildLocalAPIBinary(repoRoot string) (string, error) {
-	if _, err := exec.LookPath("go"); err != nil {
-		return "", fmt.Errorf("go toolchain is required for local api")
-	}
-	binPath := filepath.Join(repoRoot, "bin", "idp-dev")
-	if err := os.MkdirAll(filepath.Dir(binPath), 0o755); err != nil {
-		return "", err
-	}
-	fmt.Println("[INFO] Building local Go server (./src)...")
-	cmd := exec.Command("go", "build", "-o", binPath, "./src")
-	cmd.Dir = repoRoot
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return "", err
-	}
-	return binPath, nil
-}
-
-func startLocalAPI(settings config.CLISettings, repoRoot string, deps localDepOverrides) error {
-	healthURL := localAPIBaseURL(settings) + "/healthz"
-	alreadyUp, err := checkLocalServiceOrPortConflict(localRoleAPI, settings.LocalAPIPort, healthURL)
-	if err != nil {
-		return err
-	}
-	if alreadyUp {
-		fmt.Printf("[OK] Local Go API already running and healthy at %s\n", localAPIBaseURL(settings))
-		return nil
-	}
-	env, err := buildLocalAPIEnv(settings, repoRoot, deps)
-	if err != nil {
-		return err
-	}
-	binPath, err := buildLocalAPIBinary(repoRoot)
-	if err != nil {
-		return err
-	}
-	pid, err := startManagedProcess(localRoleAPI, repoRoot, binPath, nil, env)
-	if err != nil {
-		return err
-	}
-	if waitErr := waitForLocalHTTP(pid, healthURL, localRoleAPI, 25*time.Second); waitErr != nil {
-		_ = stopLocalRole(localRoleAPI, settings.StopGrace)
-		return waitErr
-	}
-	fmt.Printf("[SUCCESS] Local Go API ready: %s\n", localAPIBaseURL(settings))
-	return nil
-}
-
 func startLocalFrontend(settings config.CLISettings, repoRoot string) error {
 	healthURL := localFrontendBaseURL(settings) + "/healthcheck"
 	if localRoleRunning(localRoleFrontend, healthURL) {
@@ -469,31 +295,6 @@ func startLocalFrontend(settings config.CLISettings, repoRoot string) error {
 		return waitErr
 	}
 	fmt.Printf("[SUCCESS] Local Developer Portal ready: %s\n", localFrontendBaseURL(settings))
-	return nil
-}
-
-func runStartLocal(args []string) error {
-	target, err := chooseLocalTarget(args, bufio.NewReader(os.Stdin))
-	if err != nil {
-		return err
-	}
-	settings := config.LoadCLISettings()
-	repoRoot, err := resolveRepoRoot(settings.RepoRoot)
-	if err != nil {
-		return err
-	}
-	deps, err := resolveLocalDependencies(target, settings, repoRoot)
-	if err != nil {
-		return err
-	}
-	if target == localRoleAPI || target == localRoleAll {
-		if err := startLocalAPI(settings, repoRoot, deps); err != nil {
-			return err
-		}
-	}
-	if target == localRoleFrontend || target == localRoleAll {
-		return startLocalFrontend(settings, repoRoot)
-	}
 	return nil
 }
 
@@ -543,4 +344,14 @@ func processMatchesAllowedNames(pid int) bool {
 		}
 	}
 	return false
+}
+
+// runStartLocalPortal is the `idp view` fallback when the cluster portal is down.
+func runStartLocalPortal() error {
+	settings := config.LoadCLISettings()
+	repoRoot, err := resolveRepoRoot(settings.RepoRoot)
+	if err != nil {
+		return err
+	}
+	return startLocalFrontend(settings, repoRoot)
 }

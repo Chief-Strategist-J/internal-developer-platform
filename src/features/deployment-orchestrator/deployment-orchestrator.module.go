@@ -33,6 +33,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	infraorch "internal-developer-platform/src/infra/orchestration"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 	kernelorch "internal-developer-platform/src/shared/kernel/orchestration"
 )
@@ -64,6 +65,7 @@ type ModuleDeps struct {
 	AppSource             AppSourceBridge
 	RegistryLookup        RegistryLookupBridge
 	AppAudit              AppAuditBridge
+	AllowImageTags        bool
 }
 
 type DeploymentOrchestratorModule struct {
@@ -91,7 +93,8 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
 		WithActivityPolicy(buildActivityPolicy(tcfg, deps.ResilienceCfg)).
 		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
-		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize)
+		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize).
+		WithImageTags(deps.AllowImageTags)
 	if inventory := resolveInventory(deps); inventory != nil {
 		svc.WithInventory(inventory)
 	}
@@ -439,15 +442,20 @@ func (d *dockerRuntimeAdapter) ExecuteComposeAction(ctx context.Context, tenantI
 	for _, s := range services {
 		allowed[s] = true
 	}
+	matched := 0
 	for _, c := range items {
 		if c.ComposeProjID != proj.ID || (len(allowed) > 0 && !allowed[c.Name]) {
 			continue
 		}
+		matched++
 		if aErr := d.b.ExecuteContainerAction(ctx, DockerContainerActionInput{
 			TenantID: tenantID, HostID: proj.HostID, ContainerID: c.ContainerID, Action: action,
 		}); aErr != nil {
 			return aErr
 		}
+	}
+	if matched == 0 && action != "down" {
+		return sharedErrors.NewRuleViolationError("COMPOSE_NO_CONTAINERS", "the compose project has no containers for this action")
 	}
 	return nil
 }

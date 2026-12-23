@@ -11,12 +11,12 @@ func TestDiscoverScripts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"check/check-all-contracts", "deploy/kind-redeploy", "generate/portal-create-forms"} {
+	for _, name := range []string{"migrate/migrate", "run/dev", "test/test.curl-api"} {
 		if scripts[name] == "" {
 			t.Errorf("missing %s", name)
 		}
 	}
-	for _, name := range []string{"lib/common", "git-hooks/lib", "git-hooks/pre-push"} {
+	for _, name := range []string{"test/lib/curl_helpers", "test/lib/contract_curl"} {
 		if scripts[name] != "" {
 			t.Errorf("%s must not be runnable", name)
 		}

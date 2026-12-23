@@ -14,7 +14,6 @@ on:
       - 'src/api/contracts/openapi/**'
       - 'deploy/k8s/base/observability/prometheus/**'
       - 'scripts/test/test.autoscaling.sh'
-      - 'scripts/lib/autoscaling.curl.sh'
       - '.github/workflows/ci-autoscaling.yml'
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
@@ -30,7 +29,6 @@ on:
       - 'src/api/contracts/openapi/**'
       - 'deploy/k8s/base/observability/prometheus/**'
       - 'scripts/test/test.autoscaling.sh'
-      - 'scripts/lib/autoscaling.curl.sh'
       - '.github/workflows/ci-autoscaling.yml'
 
 concurrency:

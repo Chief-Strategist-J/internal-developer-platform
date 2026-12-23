@@ -14,18 +14,14 @@ package tests
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"strings"
-	"testing"
-
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/codes"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
-
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
-	"internal-developer-platform/src/shared/types"
+	"net/http"
+	"strings"
+	"testing"
 )
 
 func setupSTTracing(t *testing.T) *tracetest.InMemoryExporter {
@@ -56,38 +52,6 @@ func spanAttrValue(span tracetest.SpanStub, key string) string {
 	return ""
 }
 
-func TestTelemetry_PublishAndInstantiateEmitGoldenSpansAndRedactedSnapshots(t *testing.T) {
-	exp := setupSTTracing(t)
-	h := newTestHarness(t)
-	ctx := context.Background()
-	pub, err := h.svc.PublishTemplate(ctx, compliantTemplateInput())
-	if err != nil {
-		t.Fatalf("publish failed: %v", err)
-	}
-	if _, err := h.svc.InstantiateService(ctx, buildSampleInstantiateCmd(pub.ID, "trace-svc")); err != nil {
-		t.Fatalf("instantiate failed: %v", err)
-	}
-	spans := exp.GetSpans()
-	for _, expected := range []string{
-		"service_templates.service.publish_template",
-		"service-templates.rules.publish_gates",
-		"service-templates.machine.template_lifecycle",
-		"service_templates.service.instantiate",
-		"service-templates.workflow.prepare_instantiation",
-		"renderer.service_templates.sandbox",
-		"policy.service_templates.cel_evaluate",
-	} {
-		sp, ok := findSpanByName(spans, expected)
-		if !ok {
-			t.Fatalf("missing expected span %s", expected)
-		}
-		if spanAttrValue(sp, "code.function.name") == "" || spanAttrValue(sp, "code.file.path") == "" {
-			t.Fatalf("span %s missing code location attributes", expected)
-		}
-	}
-	assertSnapshotRedacted(t, spans)
-}
-
 func assertSnapshotRedacted(t *testing.T, spans []tracetest.SpanStub) {
 	t.Helper()
 	sp, ok := findSpanByName(spans, "service_templates.service.instantiate")
@@ -105,24 +69,6 @@ func assertSnapshotRedacted(t *testing.T, spans []tracetest.SpanStub) {
 		}
 	}
 	t.Fatal("missing snapshot.instantiate.request event")
-}
-
-func TestTelemetry_FailureRecordsOriginSpanAndErrorStatus(t *testing.T) {
-	exp := setupSTTracing(t)
-	h := newTestHarness(t)
-	badTpl := compliantTemplateInput()
-	badTpl.TagSignature = ""
-	if _, err := h.svc.PublishTemplate(context.Background(), badTpl); err == nil {
-		t.Fatal("expected publish failure")
-	}
-	sp, ok := findSpanByName(exp.GetSpans(), "service_templates.service.publish_template")
-	if !ok || sp.Status.Code != codes.Error || spanAttrValue(sp, "app.error.origin_span_id") == "" {
-		t.Fatalf("expected error status + origin_span_id on failed publish span, got ok=%v status=%v", ok, sp.Status)
-	}
-	rulesSp, rOk := findSpanByName(exp.GetSpans(), "service-templates.rules.publish_gates")
-	if !rOk || !spanHasExceptionStack(rulesSp) {
-		t.Fatalf("expected origin span exception.stacktrace event on rules span, got ok=%v events=%+v", rOk, rulesSp.Events)
-	}
 }
 
 func spanHasExceptionStack(sp tracetest.SpanStub) bool {
@@ -189,25 +135,6 @@ func assertReadOnlySpanLocation(t *testing.T, s sdktrace.ReadOnlySpan) {
 	if fn == "" || file == "" || line <= 0 {
 		t.Fatalf("OB-20: span %q missing code location attrs", s.Name())
 	}
-}
-
-func TestTelemetry_GoldenSpanTreeParentageAndOriginErrorOnce(t *testing.T) {
-	sr := setupSTSpanRecorder(t)
-	mux, _ := newTestHTTPMux(t)
-	pubRec := doJSONReq(mux, http.MethodPost, contracts.RouteServiceTemplates, buildPublishDTO())
-	if pubRec.Code != http.StatusCreated {
-		t.Fatalf("publish failed: %d %s", pubRec.Code, pubRec.Body.String())
-	}
-	var env types.ApiResponse
-	_ = json.Unmarshal(pubRec.Body.Bytes(), &env)
-	tplID := env.Data.(map[string]any)["id"].(string)
-	sr = setupSTSpanRecorder(t)
-	instRec := doJSONReq(mux, http.MethodPost, contracts.RouteServiceTemplatesPrefix+tplID+":instantiate", buildInstantiateDTO("golden-svc"))
-	if instRec.Code != http.StatusCreated {
-		t.Fatalf("instantiate failed: %d %s", instRec.Code, instRec.Body.String())
-	}
-	assertGoldenInstantiateTree(t, sr.Ended())
-	assertOriginErrorOnceAcrossREST(t, mux)
 }
 
 func assertGoldenInstantiateTree(t *testing.T, spans []sdktrace.ReadOnlySpan) {

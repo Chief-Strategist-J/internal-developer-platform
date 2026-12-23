@@ -20,6 +20,8 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"internal-developer-platform/src/infra/config"
 )
 
 var scriptInterpreters = map[string]string{".sh": "bash", ".py": "python3"}
@@ -46,7 +48,7 @@ func discoverScripts(root string) (map[string]string, error) {
 }
 
 func runScript(ctx context.Context, args []string) error {
-	root, err := resolveRepoRoot("")
+	root, err := resolveRepoRoot(config.LoadCLISettings().RepoRoot)
 	if err != nil {
 		return err
 	}

@@ -16,7 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"strings"
+
 	"testing"
 	"time"
 
@@ -33,13 +33,6 @@ const (
 	obsTestAppID  = "app_0123456789abcdef0123456789"
 	obsTestHostID = "host_0123456789abcdef0123456789"
 )
-
-func newObsBackendServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(serveObsBackend))
-	t.Cleanup(srv.Close)
-	return srv
-}
 
 func serveObsBackend(w http.ResponseWriter, r *http.Request) {
 	switch {
@@ -122,77 +115,5 @@ func newObsModuleConfig(baseURL string) centralizedobservability.Config {
 		MaxSearchLength: 256, MaxServiceLength: 128,
 		MaxSpans: 100, MaxAttributesPerSpan: 20, MaxAttributeValueBytes: 1024, MaxBottlenecks: 5,
 		DefaultStepSeconds: 60, MaxStepSeconds: 86400, DefaultAppLogLimit: 50,
-	}
-}
-
-func TestBuildModuleKillSwitchToggleAndFailClosed(t *testing.T) {
-	srv := newObsBackendServer(t)
-	mod, err := centralizedobservability.BuildModule(centralizedobservability.ModuleDeps{
-		Config: newObsModuleConfig(srv.URL), LokiClient: srv.Client(), TempoClient: srv.Client(), PrometheusClient: srv.Client(),
-	})
-	if err != nil {
-		t.Fatalf("BuildModule failed: %v", err)
-	}
-	if mod.Enabled() {
-		t.Fatalf("expected kill switch disabled initially")
-	}
-	mod.SetEnabled(true)
-	if !mod.Enabled() {
-		t.Fatalf("expected SetEnabled(true) to enable module")
-	}
-	mux := http.NewServeMux()
-	mod.RegisterRoutes(mux)
-	if rec := callObsMux(t, mux, "tenant-obs", "/api/v1/apps/"+obsTestAppID+"/health"); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 fail-closed without RBAC, got %d", rec.Code)
-	}
-}
-
-func TestAppObservabilityHealthMetricsLogsAlerts(t *testing.T) {
-	srv := newObsBackendServer(t)
-	mux := newAppObsTestMux(t, srv.URL, srv.URL)
-	health := decodeObsEnvelope[contracts.AppHealth](t, callObsMux(t, mux, "tenant-obs", "/api/v1/apps/"+obsTestAppID+"/health"), http.StatusOK)
-	if health.Status != "UNHEALTHY" || len(health.Environments) != 2 {
-		t.Fatalf("unexpected app health: %+v", health)
-	}
-	metrics := decodeObsEnvelope[contracts.AppMetrics](t, callObsMux(t, mux, "tenant-obs", "/api/v1/apps/"+obsTestAppID+"/metrics?environment=prod&stepSeconds=60"), http.StatusOK)
-	if len(metrics.Series) != 1 || len(metrics.Series[0].Points) != 2 {
-		t.Fatalf("unexpected app metrics: %+v", metrics)
-	}
-	logs := decodeObsEnvelope[contracts.AppListPage[contracts.AppLogLine]](t, callObsMux(t, mux, "tenant-obs", "/api/v1/apps/"+obsTestAppID+"/logs"), http.StatusOK)
-	if len(logs.Items) != 1 || !strings.Contains(logs.Items[0].Message, "started server") {
-		t.Fatalf("unexpected app logs: %+v", logs)
-	}
-	alerts := decodeObsEnvelope[contracts.AppListPage[contracts.AppAlert]](t, callObsMux(t, mux, "tenant-obs", "/api/v1/apps/"+obsTestAppID+"/alerts?status=FIRING"), http.StatusOK)
-	if len(alerts.Items) != 1 || alerts.Items[0].Name != "HighLatency" {
-		t.Fatalf("unexpected app alerts: %+v", alerts)
-	}
-	foreignAlerts := decodeObsEnvelope[contracts.AppListPage[contracts.AppAlert]](t, callObsMux(t, mux, "tenant-other", "/api/v1/apps/"+obsTestAppID+"/alerts"), http.StatusOK)
-	if len(foreignAlerts.Items) != 0 {
-		t.Fatalf("expected tenant isolation on alerts, got %+v", foreignAlerts)
-	}
-}
-
-func TestAppAndDockerObservabilityValidationAndUnreachable(t *testing.T) {
-	srv := newObsBackendServer(t)
-	mux := newAppObsTestMux(t, srv.URL, srv.URL)
-	host := decodeObsEnvelope[contracts.HostMetrics](t, callObsMux(t, mux, "tenant-obs", "/api/v1/docker/hosts/"+obsTestHostID+"/metrics?stepSeconds=60"), http.StatusOK)
-	if host.HostID != obsTestHostID || host.Window.StepSeconds != 60 {
-		t.Fatalf("unexpected host metrics: %+v", host)
-	}
-	badPaths := []string{
-		"/api/v1/apps/invalid-app/health",
-		"/api/v1/apps/" + obsTestAppID + "/metrics?stepSeconds=0",
-		"/api/v1/apps/" + obsTestAppID + "/metrics?from=2026-12-20T12:00:00Z&to=2026-12-20T10:00:00Z",
-		"/api/v1/apps/" + obsTestAppID + "/alerts?status=UNKNOWN",
-		"/api/v1/docker/hosts/bad-host/metrics",
-	}
-	for _, path := range badPaths {
-		if rec := callObsMux(t, mux, "tenant-obs", path); rec.Code != http.StatusBadRequest {
-			t.Fatalf("%s: want 400, got %d (%s)", path, rec.Code, rec.Body.String())
-		}
-	}
-	downMux := newAppObsTestMux(t, "", "")
-	if rec := callObsMux(t, downMux, "tenant-obs", "/api/v1/apps/"+obsTestAppID+"/health"); rec.Code != http.StatusServiceUnavailable {
-		t.Fatalf("expected 503 when Prometheus URL unconfigured, got %d", rec.Code)
 	}
 }

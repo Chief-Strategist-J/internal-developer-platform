@@ -11,6 +11,7 @@ package rules
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
@@ -31,7 +32,10 @@ func EvaluateTFPPolicies(plan contracts.TerraformPlanInput, policies []contracts
 	hasFail := false
 	hasWarn := false
 	for _, p := range policies {
-		item := evaluateSingleTFPPolicy(plan, p)
+		if !appliesToTier(plan.Environment, p.AppliesToTiers) {
+			continue
+		}
+		item := evaluateSingleTFPPolicy(forProviders(plan, p.AppliesToProviders), p)
 		items = append(items, item)
 		if item.Blocking {
 			hasFail = true
@@ -40,6 +44,36 @@ func EvaluateTFPPolicies(plan contracts.TerraformPlanInput, policies []contracts
 		}
 	}
 	return items, summarizeTFPStatus(hasFail, hasWarn)
+}
+
+var knownTiers = []string{"DEV", "STAGING", "PROD", "SANDBOX"}
+
+// An unrecognised environment name is checked rather than skipped.
+func appliesToTier(environment string, tiers []string) bool {
+	tier := strings.ToUpper(strings.TrimSpace(environment))
+	return len(tiers) == 0 || !slices.Contains(knownTiers, tier) || slices.Contains(tiers, tier)
+}
+
+// forProviders drops resources of a cloud the policy does not cover; other resources are still checked.
+func forProviders(plan contracts.TerraformPlanInput, providers []string) contracts.TerraformPlanInput {
+	if len(providers) == 0 {
+		return plan
+	}
+	kept := make([]contracts.TerraformPlanResourceInput, 0, len(plan.Resources))
+	for _, r := range plan.Resources {
+		cloud := ""
+		switch {
+		case strings.HasPrefix(r.ResourceType, "aws_"):
+			cloud = "AWS"
+		case strings.HasPrefix(r.ResourceType, "google_"):
+			cloud = "GCP"
+		}
+		if cloud == "" || slices.Contains(providers, cloud) {
+			kept = append(kept, r)
+		}
+	}
+	plan.Resources = kept
+	return plan
 }
 
 func summarizeTFPStatus(hasFail, hasWarn bool) string {

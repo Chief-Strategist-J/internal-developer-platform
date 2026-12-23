@@ -56,6 +56,7 @@ type DeploymentOrchestratorService struct {
 	regLookup       ports.RegistryLookupPort
 	appAudit        ports.AppAuditPort
 	appCfg          config.DeploymentOrchestratorConfig
+	allowImageTags  bool
 }
 
 func NewDeploymentOrchestratorService(
@@ -183,15 +184,23 @@ func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contra
 	return *run, err
 }
 
+func (s *DeploymentOrchestratorService) WithImageTags(allowed bool) *DeploymentOrchestratorService {
+	s.allowImageTags = allowed
+	return s
+}
+
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	return s.startDeployment(ctx, rawReq, s.allowImageTags)
+}
+
+func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, rawReq contracts.DeployRequest, tagAllowed bool) (contracts.DeploymentRun, error) {
 	defer s.invalidateInventory(ctx, rawReq.TenantID)
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
 		rawReq, linkErr := s.resolveStrategy(ctx, rawReq)
 		if linkErr != nil {
 			return contracts.DeploymentRun{}, linkErr
 		}
-		mode := strings.ToLower(strings.TrimSpace(rawReq.BuildMode))
-		req, err := rules.NormalizeAndValidateWith(rawReq, s.buildPolicy(ctx, strings.TrimSpace(rawReq.TenantID), mode))
+		req, err := s.validateRequest(ctx, rawReq, tagAllowed)
 		if err != nil {
 			return contracts.DeploymentRun{}, err
 		}
@@ -207,6 +216,25 @@ func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, raw
 		)
 		return s.saveAndDispatch(ctx, run, req)
 	})
+}
+
+func (s *DeploymentOrchestratorService) validateRequest(ctx context.Context, raw contracts.DeployRequest, tagAllowed bool) (contracts.DeployRequest, error) {
+	mode := strings.ToLower(strings.TrimSpace(raw.BuildMode))
+	policy := s.buildPolicy(ctx, strings.TrimSpace(raw.TenantID), mode)
+	allowed, err := s.tagPermitted(ctx, raw, tagAllowed)
+	if err != nil {
+		return contracts.DeployRequest{}, err
+	}
+	policy.TagAllowed = allowed
+	return rules.NormalizeAndValidateWith(raw, policy)
+}
+
+func (s *DeploymentOrchestratorService) tagPermitted(ctx context.Context, req contracts.DeployRequest, allowed bool) (bool, error) {
+	tenant, repository := strings.TrimSpace(req.TenantID), strings.TrimSpace(req.ImageRepository)
+	if allowed || tenant == "" || !contracts.HasImageTag(repository) {
+		return allowed, nil
+	}
+	return s.repo.HasReadyPlatformBuild(ctx, tenant, strings.TrimSpace(req.ServiceName), repository, strings.ToLower(strings.TrimSpace(req.ImageDigest)))
 }
 
 func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {

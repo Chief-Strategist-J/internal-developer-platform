@@ -75,7 +75,7 @@ call 428 POST "${S}:revoke" "{\"publicId\":\"${ID}\"}"
 call 412 POST "${S}:revoke" "{\"publicId\":\"${ID}\"}" '"1"'
 call 404 POST "${S}:revoke" "{\"publicId\":\"sec_missing${RUN}\"}" 1
 call 200 POST "${S}:revoke" "{\"publicId\":\"${ID}\"}" 2
-call "409 422" POST "${S}:put-version" "{\"publicId\":\"${ID}\",\"value\":\"${V1}\"}" 3
+call "409 422" POST "${S}:put-version" "{\"publicId\":\"${ID}\",\"value\":\"${V1}\"}" 2
 
 echo "== database roles and leases (auth, validation, list)"
 unauth POST "${S}/database-roles" "{\"name\":\"role-${RUN}\",\"connectionPath\":\"db/conn-${RUN}\",\"grantRoles\":[\"reader\"]}"

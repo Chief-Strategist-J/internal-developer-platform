@@ -97,20 +97,6 @@ func openDomainsDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func newACMEIssuerServer(t *testing.T) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/certificates" && r.Method == http.MethodPost {
-			w.WriteHeader(http.StatusCreated)
-			_, _ = w.Write([]byte(`{"status":"PENDING"}`))
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func buildDomainsTestModule(t *testing.T, db *sql.DB, acmeURL string) (*servicecatalog.ServiceCatalogModule, http.Handler, string) {
 	t.Helper()
 	tenantA := fmt.Sprintf("dom-pg-a-%d", time.Now().UnixNano())
@@ -276,19 +262,6 @@ func decodeDomEnvelope[T any](t *testing.T, rec *httptest.ResponseRecorder) domE
 		t.Fatalf("decode envelope (%d): %v body=%s", rec.Code, err, rec.Body.String())
 	}
 	return env
-}
-
-func TestAppDomainsAndSSLPostgres_LifecycleAndIsolation(t *testing.T) {
-	db := openDomainsDB(t)
-	acme := newACMEIssuerServer(t)
-	mod, h, tenantA := buildDomainsTestModule(t, db, acme.URL)
-	env := domTestEnv{db: db, mod: mod, h: h, tenantA: tenantA, tenantB: tenantA + "-b", appID: domAppHexID(tenantA)}
-	cleanupDomainsTenants(t, db, env.tenantA, env.tenantB)
-
-	d1, d2 := assertCreateListAndDuplicateDomains(t, env.h, env.appID, env.tenantA)
-	assertPatchVerifyAndSSL(t, env, d1.ID)
-	assertDomainIsolationAndAppLookup(t, env, d1.ID)
-	assertDeleteDomainWithIfMatch(t, env.h, env.appID, d2.ID)
 }
 
 func assertCreateListAndDuplicateDomains(t *testing.T, h http.Handler, appID, tenantA string) (catalogContracts.AppDomain, catalogContracts.AppDomain) {

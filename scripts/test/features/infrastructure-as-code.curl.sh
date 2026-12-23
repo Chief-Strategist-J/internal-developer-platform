@@ -89,7 +89,7 @@ call 200 GET "${I}/settings"
 ET="$(hdr ETag)"
 call 400 PUT "${I}/settings" '{"budgetUsd":"lots"}' "${ET:-1}"
 call 428 PUT "${I}/settings" '{"budgetUsd":8000,"changeThresholdUsd":750}'
-call 412 PUT "${I}/settings" '{"budgetUsd":8000,"changeThresholdUsd":750}' '"0"'
+call 412 PUT "${I}/settings" '{"budgetUsd":8000,"changeThresholdUsd":750}' '"999"'
 call "200 409" PUT "${I}/settings" '{"budgetUsd":8000,"changeThresholdUsd":750}' "${ET:-1}"
 
 echo "== terraform program: regions and cloud connections"
@@ -268,8 +268,9 @@ if [[ -n "${PLAN1_ID}" ]]; then
   call 200 GET "${PL}/${PLAN1_ID}/changes"
   expect_page
   call 428 POST "${PL}/${PLAN1_ID}/approve" '{"comment":"lgtm"}'
-  call 412 POST "${PL}/${PLAN1_ID}/approve" '{"comment":"lgtm"}' '"999"'
-  call 200 POST "${PL}/${PLAN1_ID}/approve" '{"comment":"lgtm"}' "${P1_ETAG}"
+  mint approver "approver-${FEATURE}" '"PlatformAdmin","Admin"'
+  call 412 POST "${PL}/${PLAN1_ID}/approve" '{"comment":"lgtm"}' '"999"' approver
+  call 200 POST "${PL}/${PLAN1_ID}/approve" '{"comment":"lgtm"}' "${P1_ETAG}" approver
   P1_ETAG2="$(hdr ETag)"
   call 428 POST "${PL}/${PLAN1_ID}/apply" '{"reason":"ship"}'
   call 412 POST "${PL}/${PLAN1_ID}/apply" '{"reason":"ship"}' '"999"'
@@ -294,7 +295,8 @@ fi
 if [[ -n "${PLAN3_ID}" ]]; then
   call 200 GET "${PL}/${PLAN3_ID}"
   P3_ETAG="$(hdr ETag)"
-  call 200 POST "${PL}/${PLAN3_ID}/approve" '{"comment":"destroy ok"}' "${P3_ETAG}"
+  mint approver "approver-${FEATURE}" '"PlatformAdmin","Admin"'
+  call 200 POST "${PL}/${PLAN3_ID}/approve" '{"comment":"destroy ok"}' "${P3_ETAG}" approver
   P3_ETAG2="$(hdr ETag)"
   call "202 422 503" POST "${PL}/${PLAN3_ID}/destroy-apply" '{"reason":"cleanup"}' "${P3_ETAG2}"
 else

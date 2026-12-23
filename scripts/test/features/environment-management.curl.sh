@@ -44,12 +44,12 @@ do_curl() {
   LAST_TRACE_ID="${trace_id}"
   local args=(-sS --noproxy "*" -o "${tmp}" -w "%{http_code}" -X "${method}" "${API_BASE}${path}"
     -H "Authorization: Bearer ${TOKEN}"
-    -H "X-Tenant-Id: ${TENANT_ID}"
     -H "Traceparent: 00-${trace_id}-0011223344556677-01"
     -H "Accept: application/json")
   if [[ -n "${idem}" ]]; then
     args+=(-H "Idempotency-Key: ${idem}")
   fi
+  [[ "${extra_hdr}" == X-Tenant-Id:* ]] || args+=(-H "X-Tenant-Id: ${TENANT_ID}")
   if [[ -n "${extra_hdr}" ]]; then
     args+=(-H "${extra_hdr}")
   fi

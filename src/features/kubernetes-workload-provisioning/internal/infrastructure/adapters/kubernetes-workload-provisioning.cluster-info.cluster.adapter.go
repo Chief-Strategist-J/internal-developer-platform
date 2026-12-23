@@ -202,7 +202,8 @@ func tenantSelector(key, tenantID string) (string, error) {
 
 func (a *ClusterInfoAdapter) toNamespaceInfo(ns corev1.Namespace) contracts.NamespaceInfo {
 	return contracts.NamespaceInfo{
-		Name: ns.Name, Status: string(ns.Status.Phase), Labels: a.sanitizeLabels(ns.Labels),
+		ResourceVersion: ns.ResourceVersion,
+		Name:            ns.Name, Status: string(ns.Status.Phase), Labels: a.sanitizeLabels(ns.Labels),
 		Quotas: []contracts.QuotaUsage{}, LimitRanges: []contracts.LimitRangeInfo{}, CreatedAt: ns.CreationTimestamp.Time,
 	}
 }

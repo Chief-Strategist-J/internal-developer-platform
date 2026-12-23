@@ -20,9 +20,14 @@ test:
 	@echo "==> Executing Go unit tests..."
 	go test -v ./...
 
+REGISTRY ?= ghcr.io/scaibu
+TAG ?= latest
+APP_BUILD_REVISION = $(shell git rev-parse HEAD)
+
 docker-build:
-	@echo "==> Building Docker images via build script..."
-	./scripts/build/build-all.sh
+	@echo "==> Building Docker images..."
+	DOCKER_BUILDKIT=1 docker build -f deploy/docker/service/Dockerfile -t $(REGISTRY)/platform-api:$(TAG) --build-arg APP_BUILD_REVISION=$(APP_BUILD_REVISION) .
+	DOCKER_BUILDKIT=1 docker build -f deploy/docker/service/Dockerfile.typescript -t $(REGISTRY)/developer-portal:$(TAG) --build-arg APP_BUILD_REVISION=$(APP_BUILD_REVISION) .
 
 docker-build-all: docker-build
 

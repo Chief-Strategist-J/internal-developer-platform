@@ -197,30 +197,14 @@ func TestBuildsAndAppDeploymentsPostgres(t *testing.T) {
 	mux, tenant := newAppsComposeTestMux(t)
 	app := registerTestApp(t, mux, tenant, "billing-api-"+tenant[len(tenant)-6:])
 	buildReq := contracts.TriggerBuildRequest{RepositoryID: "repo-billing", Ref: "refs/heads/main", Tags: []string{"v1"}}
-	bld := decodeAppsEnvelope[contracts.Build](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodPost, path: "/api/v1/apps/" + app.ID + "/builds", body: buildReq}), http.StatusAccepted)
-	bList := decodeAppsEnvelope[contracts.ListPage[contracts.Build]](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodGet, path: "/api/v1/apps/" + app.ID + "/builds"}), http.StatusOK)
-	if len(bList.Items) != 1 || bList.Items[0].ID != bld.ID {
-		t.Fatalf("unexpected builds list: %+v", bList)
-	}
-	verifyBuildSubroutes(t, mux, tenant, bld.ID)
-	verifyAppDeploymentLifecycle(t, mux, tenant, app.ID, bld.ID)
+	requireUnavailable(t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodPost, path: "/api/v1/apps/" + app.ID + "/builds", body: buildReq}))
+	verifyAppDeploymentLifecycle(t, mux, tenant, app.ID, "")
 }
 
-func verifyBuildSubroutes(t *testing.T, mux http.Handler, tenant, buildID string) {
+func requireUnavailable(t *testing.T, rec *httptest.ResponseRecorder) {
 	t.Helper()
-	got := decodeAppsEnvelope[contracts.Build](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodGet, path: "/api/v1/builds/" + buildID}), http.StatusOK)
-	if got.ID != buildID {
-		t.Fatalf("unexpected build id: %s", got.ID)
-	}
-	decodeAppsEnvelope[contracts.ListPage[contracts.LogLine]](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodGet, path: "/api/v1/builds/" + buildID + "/logs"}), http.StatusOK)
-	decodeAppsEnvelope[contracts.ListPage[contracts.BuildArtifact]](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodGet, path: "/api/v1/builds/" + buildID + "/artifacts"}), http.StatusOK)
-	cancelOp := decodeAppsEnvelope[contracts.AsyncOperation](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodPost, path: "/api/v1/builds/" + buildID + "/cancel"}), http.StatusAccepted)
-	if cancelOp.Kind != "BUILD_CANCEL" {
-		t.Fatalf("unexpected cancel op: %+v", cancelOp)
-	}
-	retry := decodeAppsEnvelope[contracts.Build](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodPost, path: "/api/v1/builds/" + buildID + "/retry"}), http.StatusAccepted)
-	if retry.RetryOfBuildID != buildID {
-		t.Fatalf("expected retryOfBuildId=%s, got %s", buildID, retry.RetryOfBuildID)
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("want 503, got %d: %s", rec.Code, rec.Body.String())
 	}
 }
 
@@ -302,10 +286,7 @@ func verifyComposeLifecycleAndConfig(t *testing.T, mux http.Handler, tenant, pro
 		t.Fatalf("expected valid compose yaml: %+v", val)
 	}
 	for _, action := range []string{"deploy", "up", "restart", "down"} {
-		op := decodeAppsEnvelope[contracts.AsyncOperation](t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodPost, path: "/api/v1/compose/projects/" + projectID + "/" + action}), http.StatusAccepted)
-		if op.Resource.ID != projectID {
-			t.Fatalf("action %s returned wrong resource %+v", action, op)
-		}
+		requireUnavailable(t, sendAppsReq(t, mux, appsReqSpec{tenant: tenant, method: http.MethodPost, path: "/api/v1/compose/projects/" + projectID + "/" + action}))
 	}
 	verifyComposeServicesLogsAndConfig(t, mux, tenant, projectID)
 }

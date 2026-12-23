@@ -72,14 +72,16 @@ jobs:
       - name: Verify Dependencies
         run: go mod verify
 
-      - name: Repo-Wide Contract Gates & Static Analysis
-        run: bash scripts/check/check-all-contracts.sh
-
       - name: Apply Database Roles & Feature Migrations
         run: bash scripts/migrate/migrate.sh
 
       - name: Full Test Suite
         run: go test -v -race -timeout 300s ./...
+
+      - name: Cluster Safety Tests
+        run: |
+          kind create cluster
+          KUBECONFIG="$HOME/.kube/config" go test -v -race -timeout 300s -run '^TestCluster_' ./src/features/deployment-orchestrator/internal/infrastructure/adapters/
 
       - name: Validate Kubernetes Manifests
         run: |

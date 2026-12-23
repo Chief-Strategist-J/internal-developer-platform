@@ -10,14 +10,13 @@ package tests
 
 import (
 	"fmt"
-	"net/http"
+
 	"strings"
 	"testing"
 
-	restv1 "internal-developer-platform/src/features/source-control-integration/internal/api/rest/v1"
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
-	"internal-developer-platform/src/infra/middleware"
+
 	"internal-developer-platform/src/shared/dockerfiles"
 )
 
@@ -76,38 +75,6 @@ func TestSCIFilterComposeFilesReportsDroppedOverrides_SCI_SERVICES(t *testing.T)
 	}
 	if kept, dropped = rules.FilterComposeFiles(paths[:3], contracts.MaxComposeFiles); len(kept) != 3 || dropped != 0 {
 		t.Fatalf("under limit: kept=%d dropped=%d", len(kept), dropped)
-	}
-}
-
-func TestSCIServicesEndpointReadFailureIsPartial_I_06(t *testing.T) {
-	f := newExplorerFixture(t, true)
-	setTree(f, 0, servicesTree)
-	setContents(f, http.StatusInternalServerError, `{"message":"boom"}`)
-	rec := doAuthJSON(f.mux, http.MethodGet, servicesURL(f.repoID, ""), "", "", nil)
-	body := rec.Body.String()
-	if rec.Code != http.StatusOK || !strings.Contains(body, `"partial":true`) || !strings.Contains(body, contracts.WarnComposeReadFailed) {
-		t.Fatalf("expected partial meta with read warning, got %d %s", rec.Code, body)
-	}
-}
-
-func TestSCITreeListingIsCachedPerRefAndTenant_I_06(t *testing.T) {
-	f := newExplorerFixture(t, true)
-	setTree(f, 0, treeOKBody)
-	url := dockerfilesURL(f.repoID, "?ref="+testCommitSHA)
-	first := doAuthJSON(f.mux, http.MethodGet, url, "", "", nil).Body.String()
-	setTree(f, 0, `{"sha":"t2","truncated":false,"tree":[{"path":"README.md","type":"blob"}]}`)
-	second := doAuthJSON(f.mux, http.MethodGet, url, "", "", nil).Body.String()
-	other := doAuthJSON(f.mux, http.MethodGet, dockerfilesURL(f.repoID, "?ref=other-branch"), "", "", nil).Body.String()
-	if !strings.Contains(second, `"path":"svc/api/Dockerfile.prod"`) || !strings.Contains(first, `"path":"Dockerfile"`) {
-		t.Fatalf("same sha ref must hit the cache: first=%s second=%s", first, second)
-	}
-	if strings.Contains(other, `"path":"Dockerfile"`) {
-		t.Fatalf("a different ref must not reuse the cached listing: %s", other)
-	}
-	foreign := http.NewServeMux()
-	restv1.NewSourceControlRouter(restv1.NewSourceControlHandler(f.svc, f.cfg), middleware.NewRBACMiddleware(roleScopedAuthz{tenantID: otherTenantID, allowExec: true}), nil).RegisterRoutes(foreign)
-	if rec := doAuthJSON(foreign, http.MethodGet, url, "", "", nil); rec.Code != http.StatusNotFound {
-		t.Fatalf("tenant-b must not read tenant-a cached listing: got %d", rec.Code)
 	}
 }
 

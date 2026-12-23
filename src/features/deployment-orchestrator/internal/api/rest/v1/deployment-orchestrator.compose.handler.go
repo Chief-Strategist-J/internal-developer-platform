@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -32,7 +33,7 @@ func (h *DeploymentOrchestratorHandler) HandleCreateComposeProject(w http.Respon
 		writeDomainError(w, r, err)
 		return
 	}
-	respondVersionedJSON(w, r, http.StatusCreated, out, out.Version)
+	respondVersionedJSON(w, r, http.StatusCreated, rules.RedactComposeProject(out), out.Version)
 }
 
 func (h *DeploymentOrchestratorHandler) HandleListComposeProjects(w http.ResponseWriter, r *http.Request) {
@@ -54,6 +55,9 @@ func (h *DeploymentOrchestratorHandler) HandleListComposeProjects(w http.Respons
 		writeDomainError(w, r, err)
 		return
 	}
+	for i := range items {
+		items[i] = rules.RedactComposeProject(items[i])
+	}
 	paged, pagedReq := middleware.FinalizeCursorPage(r, pageReq, items, func(x contracts.ComposeProject) string { return x.ID })
 	respondJSON(w, pagedReq, http.StatusOK, contracts.ListPage[contracts.ComposeProject]{Items: paged})
 }
@@ -68,7 +72,7 @@ func (h *DeploymentOrchestratorHandler) HandleGetComposeProject(w http.ResponseW
 		writeDomainError(w, r, err)
 		return
 	}
-	respondVersionedJSON(w, r, http.StatusOK, out, out.Version)
+	respondVersionedJSON(w, r, http.StatusOK, rules.RedactComposeProject(out), out.Version)
 }
 
 func (h *DeploymentOrchestratorHandler) HandleDeployComposeProject(w http.ResponseWriter, r *http.Request) {

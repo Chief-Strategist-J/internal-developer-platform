@@ -46,6 +46,7 @@ var (
 	ErrCrossEnvHardcoding     = errors.New("configuration contains literal referencing another environment without active flow")
 	ErrRetentionRequired      = errors.New("retention decision required before retirement")
 	ErrBillingAccountRequired = errors.New("active tenant billing account required before project provisioning")
+	ErrAccessNotPending       = errors.New("access request is not pending approval")
 	ErrAccessSelfApproval     = errors.New("access request approver cannot be same as requester")
 	ErrDataClassRegionDeny    = errors.New("data classification restricted from requested region")
 )

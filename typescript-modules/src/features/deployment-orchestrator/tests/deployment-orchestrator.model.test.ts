@@ -209,6 +209,17 @@ test("buildPipelineStages: CI build surfaces workflow dispatch, provider, timest
   assert.equal(buildStage.reason, "docker build exited with code 1");
 });
 
+test("buildPipelineStages: a failed source scan leaves later steps not run", () => {
+  const stages = buildPipelineStages(run({
+    build_mode: "server", status: "FAILED", image_digest: "", failure_reason: "secret found",
+    stages: [
+      { stage: "source_fetch", status: "PASSED", duration_ms: 5 },
+      { stage: "source_scan", status: "FAILED", message: "secret found", duration_ms: 5 }
+    ]
+  }));
+  assert.deepEqual(stages.map((s) => s.status), ["FAILED", "PENDING", "PENDING", "PENDING"]);
+});
+
 test("buildPipelineStages: platform build surfaces skipped image gate reason", () => {
   const serverRun = run({
     build_mode: "server",

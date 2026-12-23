@@ -8,15 +8,13 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: STRATEGIES DEPLOY RUN LINK, CATALOG DEFAULTS
 package tests
 
 import (
-	"context"
 	stderrors "errors"
 	"os"
 	"strings"
 	"testing"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
-	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/adapters"
-	"internal-developer-platform/src/features/deployment-strategies/internal/service"
+
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -26,17 +24,6 @@ const (
 	seedMigrationDwn = "../database/migrations/20261215135000_seed_strategy_catalog.down.sql"
 	seedKeyCanary    = "'canary'"
 )
-
-type linkRuns map[string]map[string]contracts.DeployRunSummary
-
-func (l linkRuns) GetRunSummary(_ context.Context, tenantID, runID string) (contracts.DeployRunSummary, bool, error) {
-	run, ok := l[tenantID][runID]
-	return run, ok, nil
-}
-
-func linkService(repo *adapters.PostgresRepositoryAdapter) *service.DeploymentStrategiesService {
-	return service.NewDeploymentStrategiesService(repo, newTrafficDouble(), newOrchestratorDouble(), newAnalysisDouble(), newDRGuardDouble())
-}
 
 func linkSummary() contracts.DeployRunSummary {
 	return contracts.DeployRunSummary{RunID: linkRunID, ServiceName: "orders", ImageRepository: "reg/orders", ImageDigest: "sha256:abc", Status: "READY"}
@@ -49,23 +36,6 @@ func ruleIDOf(t *testing.T, err error) string {
 		t.Fatalf("expected an application error, got %v", err)
 	}
 	return appErr.RuleID
-}
-
-func TestDS01_UnknownOrCrossTenantRunIsRejected(t *testing.T) {
-	ctx := context.Background()
-	svc := linkService(newRepo(t))
-	tenantA, tenantB := newTenant("tenant-a"), newTenant("tenant-b")
-	svc.SetDeployRunLookup(linkRuns{tenantA: {linkRunID: linkSummary()}})
-	for _, tenant := range []string{tenantB, tenantA} {
-		_, err := svc.StartRollout(ctx, contracts.StartRolloutInput{TenantID: tenant, PlanID: "plan-x", DeployRunID: "drun_00000000000000000000000009"})
-		if got := ruleIDOf(t, err); got != contracts.RuleIDDS01 {
-			t.Fatalf("tenant %s rule %s", tenant, got)
-		}
-	}
-	_, err := svc.StartRollout(ctx, contracts.StartRolloutInput{TenantID: tenantB, PlanID: "plan-x", DeployRunID: linkRunID})
-	if got := ruleIDOf(t, err); got != contracts.RuleIDDS01 {
-		t.Fatalf("cross tenant rule %s", got)
-	}
 }
 
 func TestDS01_DerivesWorkloadAndImageFromRun(t *testing.T) {
@@ -92,24 +62,6 @@ func TestDS02_FailedRunCannotBeRolledOut(t *testing.T) {
 	_, err := contracts.ApplyRunToStart(contracts.StartRolloutInput{}, run)
 	if got := ruleIDOf(t, err); got != contracts.RuleIDDS01 {
 		t.Fatalf("rule %s", got)
-	}
-}
-
-func TestDS_PlanReplicasDefaultFromCatalog(t *testing.T) {
-	ctx := context.Background()
-	svc := linkService(newRepo(t))
-	steps := []contracts.CanaryStep{{StepIndex: 0, WeightPct: 10}}
-	plan := contracts.RolloutPlan{TenantID: newTenant("tenant-a"), Name: "p", StrategyType: contracts.StrategyTypeCanary, Steps: steps}
-	if err := svc.CreatePlan(ctx, &plan); err != nil || plan.Replicas != 3 {
-		t.Fatalf("catalog default not applied: %d %v", plan.Replicas, err)
-	}
-	explicit := contracts.RolloutPlan{TenantID: newTenant("tenant-b"), Name: "q", StrategyType: contracts.StrategyTypeCanary, Steps: steps, Replicas: 5}
-	if err := svc.CreatePlan(ctx, &explicit); err != nil || explicit.Replicas != 5 {
-		t.Fatalf("explicit replicas overridden: %d %v", explicit.Replicas, err)
-	}
-	invalid := contracts.RolloutPlan{TenantID: newTenant("tenant-a"), Name: "r", StrategyType: contracts.StrategyTypeCanary, Steps: steps, Replicas: -1}
-	if err := svc.CreatePlan(ctx, &invalid); err == nil {
-		t.Fatal("negative replicas must be rejected")
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -36,13 +37,24 @@ type dockerRoute struct {
 func dockerGet(fn http.HandlerFunc) dockerRoute  { return dockerRoute{method: http.MethodGet, fn: fn} }
 func dockerPost(fn http.HandlerFunc) dockerRoute { return dockerRoute{http.MethodPost, true, true, fn} }
 func dockerPut(fn http.HandlerFunc) dockerRoute {
-	return dockerRoute{http.MethodPut, true, true, fn}
+	return dockerRoute{http.MethodPut, true, true, dockerRequireKey(fn)}
+}
+
+// The contract requires a key on PUT and DELETE; the shared idempotency wrapper only insists on POST and PATCH.
+func dockerRequireKey(fn http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if middleware.ExtractIngressMetadata(req).IdempotencyKey == "" {
+			middleware.WriteDomainError(w, req, sharedErrors.NewIdempotencyKeyMissingError("Idempotency-Key header is required"), http.StatusBadRequest)
+			return
+		}
+		fn(w, req)
+	}
 }
 func dockerPatch(fn http.HandlerFunc) dockerRoute {
 	return dockerRoute{http.MethodPatch, true, true, fn}
 }
 func dockerDel(fn http.HandlerFunc) dockerRoute {
-	return dockerRoute{http.MethodDelete, true, true, fn}
+	return dockerRoute{http.MethodDelete, true, true, dockerRequireKey(fn)}
 }
 
 func (r *DockerRouter) handle(mux *http.ServeMux, path string, routes ...dockerRoute) {

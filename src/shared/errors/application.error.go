@@ -320,6 +320,14 @@ func NewInternalError(message string, cause ...error) *ApplicationError {
 	return &ApplicationError{StatusCode: 500, CanonicalCode: "INTERNAL_ERROR", Message: errMsg}
 }
 
+func IsValidationError(err error) bool {
+	var appErr *ApplicationError
+	if stdErrors.As(err, &appErr) {
+		return appErr.CanonicalCode == "VALIDATION_FAILED"
+	}
+	return false
+}
+
 func IsConflictError(err error) bool {
 	var appErr *ApplicationError
 	if stdErrors.As(err, &appErr) {

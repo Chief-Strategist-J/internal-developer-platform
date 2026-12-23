@@ -317,7 +317,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 	}
 	imageSec := bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider())
 	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
-		DB: db, Config: cfg, ResilienceCfg: mw.resCfg,
+		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, AllowImageTags: strings.TrimSpace(cfg.Environment) != "" && isLocalKubeFallbackAllowed(cfg.Environment),
 		SecurityGate: imageSec, ImageGate: bridges.NewOrchestratorImageGate(imageSec),
 		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
 		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),

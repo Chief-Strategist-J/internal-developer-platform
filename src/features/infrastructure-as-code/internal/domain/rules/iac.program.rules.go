@@ -149,3 +149,26 @@ func ValidateCreateInfraTarget(appID string, req contracts.CreateInfraTargetRequ
 		return sharederrors.NewValidationError("targetType is invalid")
 	}
 }
+
+func CheckPlanDecision(plan contracts.TerraformPlan, actorID string, approve bool) error {
+	if plan.Status != "GENERATED" {
+		return sharederrors.NewRuleViolationError("IAC_PLAN_ALREADY_DECIDED", "only a generated plan can be approved or rejected")
+	}
+	if approve && plan.RequestedBy == actorID {
+		return sharederrors.NewRuleViolationError("IAC_SELF_APPROVAL", "the requester of a plan cannot approve it")
+	}
+	return nil
+}
+
+func CheckPlanApplicable(plan contracts.TerraformPlan) error {
+	if plan.Status == "APPROVED" {
+		return nil
+	}
+	if plan.Status != "GENERATED" {
+		return sharederrors.NewRuleViolationError("IAC_PLAN_NOT_APPLICABLE", "a rejected or applied plan cannot be applied")
+	}
+	if plan.ApprovalRequired {
+		return sharederrors.NewRuleViolationError("IAC_APPROVAL_REQUIRED", "plan must be approved before apply")
+	}
+	return nil
+}

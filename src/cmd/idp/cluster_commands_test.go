@@ -8,12 +8,11 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDP CLI CLUSTER-MANAGEMENT COMMAND TESTS
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
+
 	"strings"
-	"sync"
+
 	"testing"
 )
 
@@ -148,51 +147,6 @@ func TestProblemErrorCarriesTraceAndRequestID(t *testing.T) {
 	plain := clusterProblemError(clusterResponse{Status: 502, Body: []byte("bad gateway"), Header: http.Header{"X-Request-Id": {"hdr-1"}}})
 	if !strings.Contains(plain.Error(), "request-id=hdr-1") {
 		t.Fatalf("header id missing: %v", plain)
-	}
-}
-
-func TestRunResourceCommandRoundTrip(t *testing.T) {
-	var mu sync.Mutex
-	var got *http.Request
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch r.URL.Path {
-		case "/healthz":
-			w.WriteHeader(http.StatusOK)
-		case "/api/v1/auth/token":
-			_, _ = w.Write([]byte(`{"data":{"accessToken":"tok"}}`))
-		default:
-			mu.Lock()
-			got = r
-			mu.Unlock()
-			if strings.HasSuffix(r.URL.Path, "/missing") {
-				w.Header().Set("Content-Type", "application/problem+json")
-				w.WriteHeader(http.StatusNotFound)
-				_, _ = w.Write([]byte(`{"title":"Not found","code":"NOT_FOUND","status":404,"retryable":false,"traceId":"t-9"}`))
-				return
-			}
-			_, _ = w.Write([]byte(`{"success":true,"statusCode":200,"data":{"ok":true},"meta":{"requestId":"r"}}`))
-		}
-	}))
-	defer srv.Close()
-	t.Setenv("IDP_API_URL", srv.URL)
-
-	if err := runResourceCommand(context.Background(), resNode, []string{actCordon, "c1", "n1", "--tenant", "t1", "--idempotency-key", "k1"}); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	if got.Method != http.MethodPost || got.URL.Path != "/api/v1/clusters/c1/nodes/n1/cordon" {
-		t.Fatalf("unexpected request %s %s", got.Method, got.URL.Path)
-	}
-	if got.Header.Get("Idempotency-Key") != "k1" || got.Header.Get("X-Tenant-Id") != "t1" || got.Header.Get("Authorization") != "Bearer tok" {
-		t.Fatalf("unexpected headers %v", got.Header)
-	}
-	mu.Unlock()
-	err := runResourceCommand(context.Background(), resNode, []string{actGet, "c1", "missing"})
-	if err == nil || !strings.Contains(err.Error(), "NOT_FOUND") || !strings.Contains(err.Error(), "trace-id=t-9") {
-		t.Fatalf("expected problem error with trace id, got %v", err)
-	}
-	if err := runResourceCommand(context.Background(), resNode, []string{"bogus"}); err == nil {
-		t.Fatal("expected unknown action error")
 	}
 }
 

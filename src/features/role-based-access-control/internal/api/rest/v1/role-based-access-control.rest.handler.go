@@ -739,7 +739,7 @@ func (h *RBACHandler) runTerminalSSEStream(w http.ResponseWriter, ctx context.Co
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	sessionID := sub.ID + ":" + sub.JTI + ":" + time.Now().UTC().Format(time.RFC3339Nano)
-	h.rbacSvc.TrackStreamingSession(sessionID, &streamingSessionCloser{cancel: cancel}, expiresAt)
+	h.rbacSvc.TrackStreamingSession(sessionID, sub.ID, sub.JTI, &streamingSessionCloser{cancel: cancel}, expiresAt)
 	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")

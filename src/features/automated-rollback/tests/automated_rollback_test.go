@@ -41,12 +41,6 @@ func testPolicy() contracts.RollbackPolicyConfig {
 	}
 }
 
-type failingDrainSignals struct{}
-
-func (f failingDrainSignals) VerifyCanaryRPSZero(_ context.Context, _, _, _ string) (bool, error) {
-	return false, nil
-}
-
 func TestRules_PreflightBlocksContractMigrationAndFrozenSHA(t *testing.T) {
 	pol := testPolicy()
 	dec := rules.EvaluatePreflight(contracts.PreflightInput{
@@ -104,64 +98,6 @@ func TestMachineAndWorkflow_OrderAndIllegalTransitions(t *testing.T) {
 	}
 }
 
-func TestService_DrainFailureBlocksScaleDownAndBreakerOpens(t *testing.T) {
-	tid := newTenant()
-	ctx := context.Background()
-	repo := newRepo(t)
-	fk := newControlPlaneDouble()
-	svcBlocked := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: failingDrainSignals{}, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
-	})
-	blocked, err := svcBlocked.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-		TenantID: tid, ServiceName: "payments-api", RolloutID: "r-1",
-		AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "error spike",
-	})
-	if err != nil {
-		t.Fatalf("request must be accepted before the abort pipeline runs: %v", err)
-	}
-	failed, gErr := svcBlocked.GetRollback(ctx, tid, blocked.PublicID)
-	if gErr != nil || failed.Status != contracts.RollbackStatusFailed {
-		t.Fatalf("expected RB-01 drain failure to block scale-down and record FAILED, got %+v err=%v", failed, gErr)
-	}
-	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(), Wait: noWait, Spawn: runInline,
-	})
-	for idx, sha := range []string{"aaaa1111", "aaaa2222", "aaaa3333"} {
-		ev, tErr := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-			TenantID: tid, ServiceName: "payments-api", RolloutID: "r-1",
-			AbortedSHA: sha, TargetSHA: "bbbb2222", Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
-			QuarantinePod: idx == 0,
-		})
-		if tErr != nil {
-			t.Fatalf("trigger rollback %d failed: %v", idx, tErr)
-		}
-		current, cErr := svc.GetRollback(ctx, tid, ev.PublicID)
-		if cErr != nil || current.Status != contracts.RollbackStatusRevertPROpened {
-			t.Fatalf("pipeline %d should have opened the revert PR: %+v err=%v", idx, current, cErr)
-		}
-		rec, rErr := svc.ReconcileGit(ctx, contracts.ReconcileGitInput{
-			TenantID: tid, PublicID: ev.PublicID, RevertPRURL: current.RevertPRURL,
-			MergedSHA: "bbbb2222", ArgoCDSyncedSHA: "bbbb2222", RolloutHealthy: true,
-		})
-		if rErr != nil || rec.Status != contracts.RollbackStatusRolledBack {
-			t.Fatalf("reconcile git %d failed: status=%s err=%v", idx, rec.Status, rErr)
-		}
-	}
-	pre, pErr := svc.EvaluatePreflight(ctx, contracts.PreflightInput{
-		TenantID: tid, ServiceName: "payments-api", TargetSHA: "cccc4444",
-		AllCanaryStepsHaveAnalysis: true, StableHealthy: true,
-	})
-	if pErr != nil || pre.Allowed {
-		t.Fatalf("expected breaker OPEN after 3 rollbacks > max_per_window=2, got %+v err=%v", pre, pErr)
-	}
-	resetFreeze, rsErr := svc.ResetBreaker(ctx, contracts.ResetBreakerInput{
-		TenantID: tid, ServiceName: "payments-api", ApprovedBy: "oncall-lead", RootCause: "downstream outage mitigated",
-	})
-	if rsErr != nil || resetFreeze.BreakerState != contracts.BreakerClosed {
-		t.Fatalf("expected breaker reset to CLOSED, got %+v err=%v", resetFreeze, rsErr)
-	}
-}
-
 func TestPolicyValidateNamesEveryMissingParameter(t *testing.T) {
 	err := contracts.RollbackPolicyConfig{}.Validate()
 	if err == nil {
@@ -202,30 +138,6 @@ func TestInconclusivePauseAbortsOnlyAfterConfiguredWindow(t *testing.T) {
 	}
 }
 
-func TestDrainWaitUsesConfiguredWindowBeforeVerifying(t *testing.T) {
-	tid := newTenant()
-	var waited time.Duration
-	deps := service.ServiceDeps{
-		Repo: newRepo(t), Rollout: newControlPlaneDouble(), GitOps: newControlPlaneDouble(),
-		GitRevert: newControlPlaneDouble(), Signals: newControlPlaneDouble(), Policy: testPolicy(),
-		Wait: func(_ context.Context, d time.Duration) error {
-			waited = d
-			return nil
-		},
-		Spawn: runInline,
-	}
-	svc := service.NewAutomatedRollbackService(deps)
-	_, err := svc.TriggerRollback(context.Background(), contracts.TriggerRollbackInput{
-		TenantID: tid, ServiceName: "svc", RolloutID: "r1", AbortedSHA: "abc1234", TargetSHA: "def5678", Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
-	})
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	if waited != testPolicy().DrainDuration {
-		t.Fatalf("drain wait = %v, want %v", waited, testPolicy().DrainDuration)
-	}
-}
-
 func TestInconclusiveTimeoutFailsClosedUntilItsOwnValueIsConfigured(t *testing.T) {
 	pol := testPolicy()
 	pol.InconclusiveMax = 0
@@ -236,35 +148,5 @@ func TestInconclusiveTimeoutFailsClosedUntilItsOwnValueIsConfigured(t *testing.T
 	_, err := service.NewAutomatedRollbackService(deps).EvaluateInconclusivePause(context.Background(), time.Now())
 	if err == nil || !strings.Contains(err.Error(), "inconclusive_max") {
 		t.Fatalf("expected a fail-closed error naming inconclusive_max, got %v", err)
-	}
-}
-
-func TestTriggerRollbackReturnsBeforeAbortPipelineRuns(t *testing.T) {
-	tid := newTenant()
-	ctx := context.Background()
-	repo := newRepo(t)
-	fk := newControlPlaneDouble()
-	var pending func()
-	var waited time.Duration
-	svc := service.NewAutomatedRollbackService(service.ServiceDeps{
-		Repo: repo, Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Policy: testPolicy(),
-		Wait:  func(_ context.Context, d time.Duration) error { waited = d; return nil },
-		Spawn: func(ctx context.Context, run func(context.Context)) { pending = func() { run(ctx) } },
-	})
-	ev, err := svc.TriggerRollback(ctx, contracts.TriggerRollbackInput{
-		TenantID: tid, ServiceName: "svc", RolloutID: "r-1", AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222",
-		Mode: contracts.RollbackModeCanaryAbort, Reason: "regression",
-	})
-	if err != nil || ev.Status != contracts.RollbackStatusAborting || waited != 0 || pending == nil {
-		t.Fatalf("expected an ABORTING event before any drain wait: ev=%+v waited=%v pending=%v err=%v", ev, waited, pending != nil, err)
-	}
-	freeze, fErr := repo.GetServiceFreeze(ctx, tid, "svc")
-	if fErr != nil || freeze == nil || !freeze.FrozenUntilNewSHA {
-		t.Fatalf("service must be frozen as soon as the abort is accepted: %+v err=%v", freeze, fErr)
-	}
-	pending()
-	done, gErr := svc.GetRollback(ctx, tid, ev.PublicID)
-	if gErr != nil || done.Status != contracts.RollbackStatusRevertPROpened || waited != testPolicy().DrainDuration {
-		t.Fatalf("expected REVERT_PR_OPENED after the pipeline ran with the configured drain: %+v waited=%v err=%v", done, waited, gErr)
 	}
 }

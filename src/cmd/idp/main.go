@@ -299,13 +299,14 @@ func waitForClusterControlPlane(ctxName string) bool {
 }
 
 func runStartWithArgs(ctx context.Context, args []string) error {
-	if len(args) == 0 || args[0] == "stack" {
+	if len(args) > 0 && (args[0] == "stack" || args[0] == "local") {
+		args = args[1:]
+	}
+	// An installed binary without the source can only start the installed cluster.
+	if _, err := resolveRepoRoot(config.LoadCLISettings().RepoRoot); err != nil {
 		return runStart(ctx)
 	}
-	if args[0] == "local" {
-		return runStartLocal(args[1:])
-	}
-	return fmt.Errorf("unknown start subcommand %q (expected: stack, local)", args[0])
+	return runScript(ctx, append([]string{"run/dev"}, args...))
 }
 
 func runStart(ctx context.Context) error {
@@ -836,7 +837,7 @@ func runViewWithArgs(args []string) error {
 		return openBrowserOrPrint(targetURL)
 	}
 	fmt.Println("[INFO] Cluster portal unavailable or local mode requested; ensuring local frontend...")
-	if err := runStartLocal([]string{localRoleFrontend}); err != nil {
+	if err := runStartLocalPortal(); err != nil {
 		return err
 	}
 	localURL := localFrontendBaseURL(settings)

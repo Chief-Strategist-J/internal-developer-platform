@@ -56,11 +56,11 @@ ID_SCIM_GRP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   -H "Idempotency-Key: idem-curl-scim-grp-$(date +%s%N)" \
   -H "Content-Type: application/json" \
   -d '{"tenantId":"system-admin","groupId":"grp-curl-sre","displayName":"Curl SRE Team"}')
-if echo "${ID_SCIM_GRP_RESP}" | grep -q "201 Created"; then
-    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Groups returned 201 Created"
+if echo "${ID_SCIM_GRP_RESP}" | grep -q "503 Service Unavailable"; then
+    echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/identity/scim/v2/Groups refused: groups are not stored yet (503)"
 else
     echo "${ID_SCIM_GRP_RESP}"
-    echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created from POST /api/v1/identity/scim/v2/Groups"
+    echo -e "\033[1;31m[FAIL]\033[0m Expected 503 from POST /api/v1/identity/scim/v2/Groups"
     exit 1
 fi
 

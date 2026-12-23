@@ -418,7 +418,7 @@ export interface PipelineStageView {
   stages: DeploymentStageResultModel[];
 }
 
-const SOURCE_STAGE_NAMES: readonly string[] = ["source_fetch"];
+const SOURCE_STAGE_NAMES: readonly string[] = ["source_fetch", "source_scan"];
 const SERVER_BUILD_STAGE_NAMES: readonly string[] = ["build", "image_import"];
 const CI_BUILD_STAGE_NAMES: readonly string[] = ["ci_dispatch", "ci_build", "ci_artifact"];
 const GATE_STAGE_NAMES: readonly string[] = ["image_gate", "identity-integration", "image-security", "policy-as-code"];
@@ -500,9 +500,13 @@ export function buildPipelineStages(run: DeploymentRunModel): readonly PipelineS
           ? "FAILED"
           : "PENDING";
   const sourceWin = stageWindow(sourceStages);
+  const sourceStatus = aggregateStageStatus(sourceStages, sourceFallback);
+  // A step after a failed one never ran, so the run's FAILED status must not mark it failed.
+  const sourceFailed = sourceStages.length > 0 && sourceStatus === "FAILED";
 
-  const buildFallback: PipelineStageStatus =
-    run.build_mode === "local"
+  const buildFallback: PipelineStageStatus = sourceFailed
+    ? "PENDING"
+    : run.build_mode === "local"
       ? (run.image_repository && run.image_digest ? "PASSED" : run.status === "FAILED" ? "FAILED" : "PENDING")
       : run.image_digest
         ? "PASSED"
@@ -528,7 +532,7 @@ export function buildPipelineStages(run: DeploymentRunModel): readonly PipelineS
       ? "PASSED"
       : ["PROVISIONING", "DEPLOYING"].includes(run.status.toUpperCase())
         ? "RUNNING"
-        : run.status === "FAILED"
+        : run.status === "FAILED" && !sourceFailed && buildStatus !== "FAILED"
           ? "FAILED"
           : run.status === "BLOCKED"
             ? "BLOCKED"
@@ -542,7 +546,7 @@ export function buildPipelineStages(run: DeploymentRunModel): readonly PipelineS
       step: 1,
       title: "1. Source & Dockerfile",
       subtitle: sourceSubtitle,
-      status: aggregateStageStatus(sourceStages, sourceFallback),
+      status: sourceStatus,
       startedAt: sourceWin.startedAt,
       finishedAt: sourceWin.finishedAt,
       durationMs: sourceWin.durationMs,

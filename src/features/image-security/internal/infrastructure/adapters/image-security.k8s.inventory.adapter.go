@@ -11,6 +11,7 @@ package adapters
 
 import (
 	"context"
+	"internal-developer-platform/src/shared/kernel"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -84,7 +85,7 @@ func (a *K8sRuntimeInventoryAdapter) preflightInventory(ctx context.Context, sta
 }
 
 func (a *K8sRuntimeInventoryAdapter) collectPodEntries(pod corev1.Pod) []contracts.RuntimeDigestInventoryEntry {
-	tenantID := strings.TrimSpace(pod.Labels["idp.tenant"])
+	tenantID := strings.TrimSpace(pod.Labels[kernel.WorkloadTenantLabelKey])
 	if tenantID == "" {
 		return nil
 	}

@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"github.com/lib/pq"
 
 	"github.com/google/uuid"
 
@@ -52,6 +53,7 @@ func scanTFPPolicyRows(rows *sql.Rows) ([]contracts.PolicyRecord, error) {
 			&p.ID, &p.PublicID, &p.TenantID, &p.Source, &p.ExternalID, &p.CorrelationID,
 			&p.Name, &p.Description, &p.EnforcementPoint, &p.Severity, &p.LifecycleState,
 			&p.RuleExpression, &p.Exceptable, &p.DetectionPair, &p.Version, &p.CreatedAt, &p.UpdatedAt, &delAt,
+			(*pq.StringArray)(&p.AppliesToProviders), (*pq.StringArray)(&p.AppliesToTiers), (*[]byte)(&p.Rule),
 		); err != nil {
 			return nil, sharedErrors.NewInternalError(err.Error())
 		}

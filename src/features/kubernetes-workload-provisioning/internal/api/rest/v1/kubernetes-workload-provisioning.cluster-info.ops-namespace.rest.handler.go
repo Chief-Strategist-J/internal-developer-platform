@@ -46,7 +46,7 @@ func (h *ClusterInfoHandler) GetClusterNamespace(w http.ResponseWriter, r *http.
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
-	writeRead(w, r, out)
+	writeTagged(w, r, out, `"`+out.ResourceVersion+`"`)
 }
 
 func (h *ClusterInfoHandler) PatchClusterNamespace(w http.ResponseWriter, r *http.Request) {
@@ -65,6 +65,7 @@ func (h *ClusterInfoHandler) PatchClusterNamespace(w http.ResponseWriter, r *htt
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
+	w.Header().Set(constants.HeaderETag, `"`+out.ResourceVersion+`"`)
 	middleware.WriteSuccessEnvelope(w, r, http.StatusOK, out)
 }
 

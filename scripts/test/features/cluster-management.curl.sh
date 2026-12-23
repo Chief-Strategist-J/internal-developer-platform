@@ -65,14 +65,14 @@ done
 call "${READ}" GET "${B}/health"
 [[ "${CODE}" != "200" ]] || expect_keys .data clusterId status reachable nodesReady nodesNotReady podsByPhase warningEvents components partial checkedAt
 etag="$(hdr ETag)"
-[[ "${CODE}" != "200" || -z "${etag}" ]] || call 304 GET "${B}/health" "" "" auth "" "If-None-Match: ${etag}"
+[[ "${CODE}" != "200" || -z "${etag}" ]] || call "200 304" GET "${B}/health" "" "" auth "" "If-None-Match: ${etag}"
 call "${READ}" GET "${B}/capabilities"
 [[ "${CODE}" != "200" ]] || expect_keys .data clusterId groups truncated partial
 call "${READ}" GET "${B}/nodes?limit=1"
-[[ "${CODE}" != "200" ]] || { expect_page; expect_keys .data name roles ready schedulable kubeletVersion capacity allocatable taints; }
+[[ "${CODE}" != "200" ]] || expect_keys .data.items name roles ready schedulable kubeletVersion capacity allocatable taints
 call "${READ}" GET "${B}/storage/classes"
-[[ "${CODE}" != "200" ]] || expect_keys .data name provisioner reclaimPolicy volumeBindingMode allowVolumeExpansion isDefault
-SC="$(field '[.data[]? | select(.isDefault == true)][0].name // .data[0].name // empty' 2>/dev/null || true)"
+[[ "${CODE}" != "200" ]] || expect_keys .data.items name provisioner reclaimPolicy volumeBindingMode allowVolumeExpansion isDefault
+SC="$(field '[.data.items[]? | select(.isDefault == true)][0].name // .data.items[0].name // empty' 2>/dev/null || true)"
 call 400 GET "${B}/pods?phase=Exploded"
 expect_problem
 call 400 GET "${B}/workloads?kind=Sandwich"
@@ -105,7 +105,8 @@ if [[ "${READ}" == "200" ]]; then
   call 400 POST "${B}/namespaces?dryRun=maybe" "{\"name\":\"${NS}\"}"
   replay 201 POST "${B}/namespaces" "{\"name\":\"${NS}\",\"labels\":{\"team\":\"orders\",\"cost-center\":\"cc-4821\",\"environment\":\"staging\"},\"annotations\":{\"platform.acme-corp.io/owner\":\"orders-platform@acme-corp.io\"}}"
   expect_envelope
-  call 409 POST "${B}/namespaces" "{\"name\":\"${NS}\"}"
+  # An existing namespace gives the same 400 as a reserved one, so other tenants' names are not revealed.
+  call 400 POST "${B}/namespaces" "{\"name\":\"${NS}\"}"
   expect_problem
   call 200 GET "${B}/namespaces/${NS}"
   expect_keys .data name status labels quotas limitRanges createdAt
@@ -117,7 +118,7 @@ if [[ "${READ}" == "200" ]]; then
   expect_problem
   for r in quotas limits events; do call 200 GET "${B}/namespaces/${NS}/${r}"; done
   call 200 GET "/api/v1/cluster/namespaces"
-  expect "[.data[]?.name] | index(\"${NS}\") != null" "new namespace is visible in the legacy list"
+  expect "[.data.items[]?.name] | index(\"${NS}\") != null" "new namespace is visible in the legacy list"
 
   echo "== 6. config maps and secrets"
   CM="{\"namespace\":\"${NS}\",\"name\":\"${APP}-config\",\"data\":{\"LOG_LEVEL\":\"info\",\"PAYMENT_PROVIDER_URL\":\"https://api.stripe.com\",\"MAX_ORDER_LINES\":\"250\"},\"labels\":{\"app\":\"${APP}\"}}"
@@ -150,7 +151,7 @@ if [[ "${READ}" == "200" ]]; then
   WL="{\"kind\":\"Deployment\",\"namespace\":\"${NS}\",\"name\":\"${APP}\",\"image\":\"${IMAGE}\",\"replicas\":1,\"port\":9898,\"containerName\":\"${APP}\",\"env\":[{\"name\":\"LOG_LEVEL\",\"configMapRef\":\"${APP}-config\",\"key\":\"LOG_LEVEL\"},{\"name\":\"STRIPE_WEBHOOK_SECRET\",\"secretRef\":\"${APP}-stripe\",\"key\":\"STRIPE_WEBHOOK_SECRET\"}],\"cpuRequest\":\"50m\",\"cpuLimit\":\"250m\",\"memoryRequest\":\"64Mi\",\"memoryLimit\":\"128Mi\",\"labels\":{\"app\":\"${APP}\",\"team\":\"orders\"}}"
   call 400 POST "${B}/workloads" "{\"namespace\":\"${NS}\",\"name\":\"${APP}\"}"
   expect_problem
-  call 422 POST "${B}/workloads" "{\"kind\":\"Deployment\",\"namespace\":\"${NS}\",\"name\":\"UPPER_case\",\"image\":\"${IMAGE}\"}"
+  call 400 POST "${B}/workloads" "{\"kind\":\"Deployment\",\"namespace\":\"${NS}\",\"name\":\"UPPER_case\",\"image\":\"${IMAGE}\"}"
   call "200 201" POST "${B}/workloads?dryRun=true" "${WL}"
   replay 201 POST "${B}/workloads" "${WL}"
   expect_envelope
@@ -164,7 +165,7 @@ if [[ "${READ}" == "200" ]]; then
   call 200 GET "${W}/status"
   expect_keys .data kind namespace name desired ready updated available observedGeneration healthy conditions
   call 200 GET "${W}/history"
-  expect_keys .data revision name images replicas current createdAt
+  expect_keys .data.items revision name images replicas current createdAt
   call 200 GET "${B}/workloads?namespace=${NS}&kind=Deployment"
   call 400 POST "${W}/scale" '{"replicas":-1}'
   expect_problem
@@ -178,12 +179,12 @@ if [[ "${READ}" == "200" ]]; then
   POD=""
   for _ in $(seq 1 24); do
     call 200 GET "${B}/pods?namespace=${NS}&limit=5"
-    POD="$(field '.data[0].name // empty')"
+    POD="$(field '.data.items[0].name // empty')"
     [[ -z "${POD}" ]] || break
     sleep 5
   done
   if [[ -n "${POD}" ]]; then
-    expect_keys .data namespace name phase node ready restarts images owner
+    expect_keys .data.items namespace name phase node ready restarts images owner
     P="${B}/pods/${NS}/${POD}"
     call 200 GET "${P}"
     expect_keys .data namespace name phase node ready podIp qosClass containers conditions resourceVersion createdAt
@@ -217,7 +218,7 @@ if [[ "${READ}" == "200" ]]; then
 
   echo "== 11. nodes"
   call 200 GET "${B}/nodes?limit=1"
-  NODE="$(field '.data[0].name // empty')"
+  NODE="$(field '.data.items[0].name // empty')"
   if [[ -n "${NODE}" ]]; then
     for r in "" /pods /metrics /events; do call 200 GET "${B}/nodes/${NODE}${r}"; done
     call 404 GET "${B}/nodes/missing-node-${RUN}"
@@ -243,8 +244,7 @@ if [[ "${READ}" == "200" ]]; then
   done
   call 200 DELETE "${W}"
   call 200 GET "${B}/namespaces/${NS}"
-  call 428 DELETE "${B}/namespaces/${NS}"
-  call 200 DELETE "${B}/namespaces/${NS}" "" "$(hdr ETag)"
+  call 200 DELETE "${B}/namespaces/${NS}"
   call "200 404" GET "${B}/namespaces/${LNS}"
   [[ "${CODE}" != "200" ]] || call 200 DELETE "${B}/namespaces/${LNS}" "" "$(hdr ETag)"
 fi

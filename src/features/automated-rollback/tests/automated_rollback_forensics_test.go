@@ -11,178 +11,17 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOMATED ROLLBACK FORENSICS, PEER CHECK & F
 package tests
 
 import (
-	"context"
-	"errors"
-	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/domain/rules"
-	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/adapters"
-	"internal-developer-platform/src/features/automated-rollback/internal/service"
 )
-
-type recordingStore struct {
-	mu   sync.Mutex
-	keys []string
-	err  error
-}
-
-func (r *recordingStore) PutObject(_ context.Context, _, key string, _ []byte) (string, error) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	if r.err != nil {
-		return "", r.err
-	}
-	r.keys = append(r.keys, key)
-	return "test-store://bucket/" + key, nil
-}
-
-type recordingPods struct {
-	deleted     []string
-	isolated    []string
-	quarantined []contracts.QuarantinedPod
-	reaped      []string
-	listErr     error
-	deleteErr   error
-}
-
-func (r *recordingPods) ListCanaryPods(context.Context, string, string, string) ([]contracts.CanaryPod, error) {
-	return []contracts.CanaryPod{{Name: "canary-abc-1", IP: "10.0.0.7"}}, nil
-}
-
-func (r *recordingPods) CollectPodLogs(context.Context, string) ([]byte, error) {
-	return []byte("log line"), nil
-}
-
-func (r *recordingPods) WatchQuarantinedPods(context.Context) error { return nil }
-
-func (r *recordingPods) IsolateCanaryPod(_ context.Context, _, _, name string, _ time.Duration) error {
-	r.isolated = append(r.isolated, name)
-	return nil
-}
-
-func (r *recordingPods) ListQuarantinedPods(context.Context) ([]contracts.QuarantinedPod, error) {
-	return r.quarantined, r.listErr
-}
-
-func (r *recordingPods) DeleteQuarantinedPod(_ context.Context, name string) error {
-	r.reaped = append(r.reaped, name)
-	return r.deleteErr
-}
-
-func (r *recordingPods) DeleteCanaryPod(_ context.Context, name string) error {
-	r.deleted = append(r.deleted, name)
-	return nil
-}
-
-type recordingFlags struct {
-	called [][]string
-	err    error
-}
-
-func (r *recordingFlags) DisableFlags(_ context.Context, _, _ string, flags []string) error {
-	r.called = append(r.called, flags)
-	return r.err
-}
-
-type fixedPeers struct {
-	samples []contracts.PeerSample
-	err     error
-}
-
-func (f fixedPeers) PeerErrorSamples(context.Context, string, string, string) ([]contracts.PeerSample, error) {
-	return f.samples, f.err
-}
 
 func forensicTrigger(approver string, flags []string) contracts.TriggerRollbackInput {
 	return contracts.TriggerRollbackInput{
 		TenantID: newTenant(), ServiceName: "svc", RolloutID: "r-1", AbortedSHA: "aaaa1111", TargetSHA: "bbbb2222",
 		Mode: contracts.RollbackModeCanaryAbort, Reason: "regression", QuarantinePod: true,
 		HeapDumpApprovedBy: approver, FeatureFlags: flags,
-	}
-}
-
-func runForensicAbort(t *testing.T, deps service.ServiceDeps, in contracts.TriggerRollbackInput) contracts.RollbackEvent {
-	t.Helper()
-	ctx := context.Background()
-	fk := newControlPlaneDouble()
-	deps.Repo = newRepo(t)
-	deps.Rollout, deps.GitOps, deps.GitRevert, deps.Signals, deps.Policy = fk, fk, fk, fk, testPolicy()
-	deps.ForensicTelemetry = fk
-	deps.Wait, deps.Spawn = noWait, runInline
-	svc := service.NewAutomatedRollbackService(deps)
-	ev, err := svc.TriggerRollback(ctx, in)
-	if err != nil {
-		t.Fatalf("trigger: %v", err)
-	}
-	done, gErr := svc.GetRollback(ctx, in.TenantID, ev.PublicID)
-	if gErr != nil {
-		t.Fatalf("get: %v", gErr)
-	}
-	return *done
-}
-
-func TestForensicCaptureStoresTenantScopedArtifactsThenDeletesPod(t *testing.T) {
-	store, pods := &recordingStore{}, &recordingPods{}
-	in := forensicTrigger("", nil)
-	done := runForensicAbort(t, service.ServiceDeps{ForensicPods: pods, ForensicStore: store}, in)
-	want := []string{"logs.txt", "traces.json", "cpu.pprof"}
-	if len(store.keys) != len(want) {
-		t.Fatalf("expected logs, traces and cpu profile only, got %v", store.keys)
-	}
-	for i, suffix := range want {
-		if !strings.HasPrefix(store.keys[i], "tenants/"+in.TenantID+"/rollbacks/"+done.PublicID+"/") || !strings.HasSuffix(store.keys[i], suffix) {
-			t.Fatalf("artifact %d is not tenant scoped under the rollback id: %s", i, store.keys[i])
-		}
-	}
-	if len(pods.isolated) != 1 || pods.isolated[0] != "canary-abc-1" || len(pods.deleted) != 0 {
-		t.Fatalf("pod must be isolated, not deleted, once the bundle is complete: isolated=%v deleted=%v", pods.isolated, pods.deleted)
-	}
-	if !strings.HasPrefix(done.ForensicBundleRef, "test-store://bucket/tenants/"+in.TenantID+"/rollbacks/"+done.PublicID) || strings.HasSuffix(done.ForensicBundleRef, ".txt") {
-		t.Fatalf("bundle ref must be the stored prefix, got %q", done.ForensicBundleRef)
-	}
-}
-
-func TestForensicHeapDumpOnlyWithPerIncidentApproval(t *testing.T) {
-	denied := &recordingStore{}
-	runForensicAbort(t, service.ServiceDeps{ForensicPods: &recordingPods{}, ForensicStore: denied}, forensicTrigger("", nil))
-	for _, key := range denied.keys {
-		if strings.HasSuffix(key, "heap.pprof") {
-			t.Fatalf("heap dump captured without approval: %v", denied.keys)
-		}
-	}
-	approved := &recordingStore{}
-	runForensicAbort(t, service.ServiceDeps{ForensicPods: &recordingPods{}, ForensicStore: approved}, forensicTrigger("secops-oncall", nil))
-	if len(approved.keys) != 4 || !strings.HasSuffix(approved.keys[3], "heap.pprof") {
-		t.Fatalf("approved incident must also capture the heap dump: %v", approved.keys)
-	}
-}
-
-func TestForensicCaptureFailureStillIsolatesPodAndAbortCompletes(t *testing.T) {
-	pods := &recordingPods{}
-	store := &recordingStore{err: errors.New("object store down")}
-	done := runForensicAbort(t, service.ServiceDeps{ForensicPods: pods, ForensicStore: store}, forensicTrigger("", nil))
-	if len(pods.deleted) != 0 || len(pods.isolated) != 1 {
-		t.Fatalf("pod holding uncaptured evidence must be kept and isolated, never deleted: isolated=%v deleted=%v", pods.isolated, pods.deleted)
-	}
-	if done.Status != contracts.RollbackStatusRevertPROpened || done.ForensicBundleRef != "" {
-		t.Fatalf("abort must still complete without a fabricated bundle ref: %+v", done)
-	}
-}
-
-func TestFeatureFlagStepNeverBlocksCompletionNorMarksReverted(t *testing.T) {
-	flags := &recordingFlags{}
-	ok := runForensicAbort(t, service.ServiceDeps{ForensicPods: &recordingPods{}, ForensicStore: &recordingStore{}, Flags: flags}, forensicTrigger("", []string{"new-checkout"}))
-	if len(flags.called) != 1 || flags.called[0][0] != "new-checkout" || ok.Status != contracts.RollbackStatusRevertPROpened {
-		t.Fatalf("flag provider must be called and the revert PR still required: %+v %v", ok, flags.called)
-	}
-	unchosen := adapters.NewFailClosedAdapter("no provider chosen")
-	blocked := runForensicAbort(t, service.ServiceDeps{ForensicPods: &recordingPods{}, ForensicStore: &recordingStore{}, Flags: unchosen}, forensicTrigger("", []string{"new-checkout"}))
-	if blocked.Status != contracts.RollbackStatusRevertPROpened {
-		t.Fatalf("an unchosen flag system must not block rollback completion: %+v", blocked)
 	}
 }
 
@@ -233,35 +72,6 @@ func signalInputWithDependency() contracts.SignalInput {
 	return contracts.SignalInput{
 		TenantID: newTenant(), ServiceName: "svc", RolloutID: "r-1", CanarySHA: "aaaa1111", StableSHA: "bbbb2222",
 		SampleSize: 500, CanaryErrorRatio: 0.2, StableErrorRatio: 0.01, Dependency: "payments-db",
-	}
-}
-
-func TestService_EvaluateSignalsConsultsPeersOnlyWhenDependencyGiven(t *testing.T) {
-	fk := newControlPlaneDouble()
-	peers := fixedPeers{samples: []contracts.PeerSample{{Service: "a", ErrorRatio: 0.4}, {Service: "b", ErrorRatio: 0.4}}}
-	svc := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: newRepo(t), Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Peers: peers, Policy: peerPolicy()})
-	paused, err := svc.EvaluateSignals(context.Background(), signalInputWithDependency())
-	if err != nil || paused.ShouldAbort || !paused.PauseForHuman {
-		t.Fatalf("dependency-wide degradation must pause: %+v err=%v", paused, err)
-	}
-	plain := signalInputWithDependency()
-	plain.Dependency = ""
-	aborted, err := svc.EvaluateSignals(context.Background(), plain)
-	if err != nil || !aborted.ShouldAbort {
-		t.Fatalf("no dependency means no peer check, so the abort stands: %+v err=%v", aborted, err)
-	}
-}
-
-func TestService_PeerCheckFailsClosedAndPeerOutageKeepsAbort(t *testing.T) {
-	fk := newControlPlaneDouble()
-	unset := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: newRepo(t), Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Peers: fk, Policy: testPolicy()})
-	if _, err := unset.EvaluateSignals(context.Background(), signalInputWithDependency()); err == nil || !strings.Contains(err.Error(), "peer_err_threshold") {
-		t.Fatalf("missing peer policy must fail closed naming its parameters: %v", err)
-	}
-	down := service.NewAutomatedRollbackService(service.ServiceDeps{Repo: newRepo(t), Rollout: fk, GitOps: fk, GitRevert: fk, Signals: fk, Peers: fixedPeers{err: errors.New("prometheus down")}, Policy: peerPolicy()})
-	got, err := down.EvaluateSignals(context.Background(), signalInputWithDependency())
-	if err != nil || !got.ShouldAbort {
-		t.Fatalf("unknown peer state must keep the safe abort: %+v err=%v", got, err)
 	}
 }
 

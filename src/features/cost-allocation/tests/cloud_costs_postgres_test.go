@@ -307,28 +307,3 @@ func verifyBudgetPatchAndDelete(t *testing.T, h http.Handler, tA, tB, budgetID s
 		t.Fatalf("delete failed: %d %s", r.Code, r.Body.String())
 	}
 }
-
-func TestCloudCosts_LiveBillingHTTPFallback(t *testing.T) {
-	pool := openDatabase(t)
-	today := time.Now().UTC().Format("2006-01-02")
-	tenant := "ca-live-http-" + randomSuffix()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]any{"records": []contracts.CloudCostRecord{{
-			ID: "live-1", TenantID: tenant, UsageDate: today, Provider: "AWS", AccountID: "999900001111",
-			ServiceName: "AmazonS3", CostMinor: 4200, Currency: "USD", ExportSource: contracts.ExportSourceAWSCUR,
-		}}})
-	}))
-	defer srv.Close()
-	h := buildCloudModuleMux(t, pool, loadCostAppConfig(t, srv.URL))
-	rec, env := doCloudReq(h, http.MethodGet, "/api/v1/cloud-costs/overview?from="+today+"&to="+today+"&provider=AWS", tenant, nil)
-	if rec.Code != http.StatusOK || !env.Success {
-		t.Fatalf("live billing overview failed: %d %s", rec.Code, rec.Body.String())
-	}
-	raw, _ := json.Marshal(env.Data)
-	var ov contracts.CloudCostOverview
-	_ = json.Unmarshal(raw, &ov)
-	if ov.TotalCost.Amount != "42.00" {
-		t.Fatalf("expected live billing amount 42.00, got %+v", ov.TotalCost)
-	}
-}

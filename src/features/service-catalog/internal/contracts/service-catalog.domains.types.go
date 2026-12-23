@@ -47,7 +47,7 @@ type AppDomain struct {
 	Verification    *DomainVerification `json:"verification,omitempty"`
 	SSL             *Certificate        `json:"ssl,omitempty"`
 	Primary         bool                `json:"primary"`
-	RedirectToHTTPS bool                `json:"redirectToHttps,omitempty"`
+	RedirectToHTTPS bool                `json:"redirectToHttps"`
 	Version         int64               `json:"version"`
 	CreatedAt       time.Time           `json:"createdAt"`
 	UpdatedAt       *time.Time          `json:"updatedAt,omitempty"`

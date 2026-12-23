@@ -62,7 +62,25 @@ func (r *PolicyAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
 		r.handler.CheckTerraformPlan(w, req)
 	}))
 	r.registerSplitRoute(mux, constants.EndpointPolicies, r.handler.ListPolicies, r.handler.CreatePolicy)
-	r.registerSplitRoute(mux, constants.EndpointPoliciesPrefix, r.buildSubresourceGetHandler(), r.buildSubresourcePostHandler())
+	r.registerSubresourceRoute(mux)
+}
+
+func (r *PolicyAsCodeRouter) registerSubresourceRoute(mux *http.ServeMux) {
+	read := r.guard(authz.ActionRead, r.buildSubresourceGetHandler())
+	create := r.guard(authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesPrefix, r.buildSubresourcePostHandler()))
+	update := r.guard(authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesPrefix, r.handler.UpdatePolicy))
+	mux.HandleFunc(constants.EndpointPoliciesPrefix, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			read(w, req)
+		case http.MethodPost:
+			create(w, req)
+		case http.MethodPatch:
+			update(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost, http.MethodPatch)
+		}
+	})
 }
 
 func (r *PolicyAsCodeRouter) KernelRoutes() []kernel.Route {

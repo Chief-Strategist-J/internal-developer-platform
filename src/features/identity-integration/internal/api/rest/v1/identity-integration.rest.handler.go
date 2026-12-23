@@ -28,6 +28,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -377,6 +378,10 @@ func (h *IdentityHandler) HandleSessionsLogout(w http.ResponseWriter, r *http.Re
 		if reason == "" {
 			reason = "user_logout"
 		}
+		sess, err := h.svc.GetSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID)
+		if err != nil || !maySignOut(r, sess) {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("session not found"))
+		}
 		if err := h.svc.RevokeSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, reason); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
@@ -584,6 +589,23 @@ func (h *IdentityHandler) HandleSCIMGroupByID(w http.ResponseWriter, r *http.Req
 	})
 }
 
+// maySignOut lets anyone end their own session; ending someone else's needs auth write.
+func maySignOut(r *http.Request, sess *contracts.IdentitySession) bool {
+	sub := middleware.GetSubjectFromContext(r.Context())
+	if sub == nil || sess == nil {
+		return false
+	}
+	if sess.UserID == sub.ID || sess.Subject == sub.ID || middleware.IsPlatformPrincipal(r) {
+		return true
+	}
+	for _, p := range sub.Permissions {
+		if p.Resource == authz.ResourceAuth && p.Action == authz.ActionWrite {
+			return true
+		}
+	}
+	return false
+}
+
 func (h *IdentityHandler) HandleReconcileTrigger(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.reconcile.trigger.handler", func(ctx context.Context) error {
@@ -617,6 +639,7 @@ func (h *IdentityHandler) HandleGroupMappings(w http.ResponseWriter, r *http.Req
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		mp.TenantID = effectiveTenant(meta, mp.TenantID)
+		mp.CreatedBy = effectiveActor(meta, "")
 		created, err := h.svc.CreateGroupMapping(ctx, mp)
 		if err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)

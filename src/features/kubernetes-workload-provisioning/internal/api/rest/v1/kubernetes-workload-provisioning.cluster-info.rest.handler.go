@@ -48,7 +48,10 @@ func writeRead(w http.ResponseWriter, r *http.Request, data any) {
 		return
 	}
 	sum := sha256.Sum256(raw)
-	etag := `"` + hex.EncodeToString(sum[:])[:contracts.ETagHexLen] + `"`
+	writeTagged(w, r, data, `"`+hex.EncodeToString(sum[:])[:contracts.ETagHexLen]+`"`)
+}
+
+func writeTagged(w http.ResponseWriter, r *http.Request, data any, etag string) {
 	w.Header().Set(constants.HeaderETag, etag)
 	if r.Header.Get(contracts.HeaderIfNoneMatch) == etag {
 		w.WriteHeader(http.StatusNotModified)

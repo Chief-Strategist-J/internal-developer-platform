@@ -199,7 +199,7 @@ func (h *DeploymentStepsHandler) CompensateWorkload(ctx context.Context, task or
 	if compErr := h.deps.Lifecycle.CompensateWorkload(ctx, req); compErr != nil {
 		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(compErr), AttemptsExhausted: true, Reason: compErr.Error()}, nil
 	}
-	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "compensate-workload", Status: contracts.StageStatusPassed, Message: "workload resources compensated"}), nil
+	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "compensate-workload", Status: contracts.StageStatusPassed, Message: "workload resources created by this run compensated; pre-existing resources kept"}), nil
 }
 
 func (h *DeploymentStepsHandler) LookupWorkload(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {

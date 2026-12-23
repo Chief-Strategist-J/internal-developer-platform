@@ -20,7 +20,7 @@ unauth POST "${I}:acknowledge" '{"incidentId":"inc_x"}'
 call 401 POST /webhooks/alertmanager/v1 "${HOOK}" "" none none
 expect_problem
 call 401 POST /webhooks/alertmanager/v1 "${HOOK}" "" auth none
-call 400 POST "${I}:acknowledge" '{}'
+call 400 POST "${I}:acknowledge" '{}' 1
 expect_problem
 call 404 POST "${I}:acknowledge" '{"incidentId":"inc_missing"}' 1
 call 404 POST "${I}:resolve" '{"incidentId":"inc_missing"}' 1

@@ -15,6 +15,7 @@ import (
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 func (s *ClusterInfoService) CreateClusterNamespace(ctx context.Context, who CreateActor, clusterID string, req contracts.CreateNamespaceRequest) (contracts.CreateResult, error) {
@@ -49,6 +50,9 @@ func (s *ClusterInfoService) UpdateClusterNamespace(ctx context.Context, who Cre
 		}
 		if _, err := s.scope(ctx, who.TenantID, ref.Namespace); err != nil {
 			return contracts.NamespaceInfo{}, err
+		}
+		if ifMatch == "" {
+			return contracts.NamespaceInfo{}, sharedErrors.NewPreconditionRequiredError("If-Match header is required")
 		}
 		updated, err := s.ops.UpdateNamespace(ctx, ref.Namespace, req, ifMatch)
 		if err == nil {

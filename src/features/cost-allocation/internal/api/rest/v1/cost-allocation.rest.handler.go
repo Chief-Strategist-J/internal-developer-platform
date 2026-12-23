@@ -151,8 +151,12 @@ func writeFailure(ctx context.Context, w http.ResponseWriter, r *http.Request, s
 	if code == "" {
 		code = appErr.CanonicalCode
 	}
+	message := appErr.Message
+	if spec.status != 0 {
+		message = spec.err.Error()
+	}
 	observability.AnnotateSpan(ctx, attribute.String("cost.outcome", "rejected"), attribute.Int("http.response.status_code", status),
-		attribute.String("cost.reject_reason", appErr.Message))
-	middleware.WriteProblem(w, r, status, code, appErr.Message)
+		attribute.String("cost.reject_reason", message))
+	middleware.WriteProblem(w, r, status, code, message)
 	return spec.err
 }

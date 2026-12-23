@@ -72,7 +72,7 @@ SOCK_PATH="${DOCKER_ALLOWED_UNIX_SOCKET:-/var/run/docker.sock}"
 REG_PAYLOAD="{\"name\":\"edge-${RUN}\",\"endpoint\":{\"type\":\"UNIX_SOCKET\",\"address\":\"unix://${SOCK_PATH}\"},\"labels\":{\"env\":\"dev\"}}"
 call "201 422" POST /api/v1/docker/hosts "${REG_PAYLOAD}"
 if [[ "${CODE}" == "422" ]]; then
-  expect '.code == "DOCKER_ENDPOINT_NOT_ALLOWED"' "empty server allowlist rejects unix socket with 422"
+  expect 'any(.errors[]?; .rule == "DOCKER_ENDPOINT_NOT_ALLOWED")' "empty server allowlist rejects unix socket with 422"
   note "kubernetes.docker.allowed_unix_sockets is empty; host registration rejected by SSRF guard as documented"
 else
   expect_envelope

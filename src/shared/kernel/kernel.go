@@ -16,6 +16,9 @@ import (
 	"time"
 )
 
+// WorkloadTenantLabelKey marks which tenant owns a deployed workload; writers and readers must agree.
+const WorkloadTenantLabelKey = "idp.platform/tenant"
+
 type PortErrorKind string
 
 const (

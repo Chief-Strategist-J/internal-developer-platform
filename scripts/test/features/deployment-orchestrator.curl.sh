@@ -89,9 +89,9 @@ DO_BLD_RESP="$(curl --noproxy "*" -s -i -X POST "${DO_BASE}/api/v1/apps/${DO_APP
   -H "X-Tenant-Id: fintech-team" \
   -H "Content-Type: application/json" \
   -d '{"repositoryId":"payments/repo","ref":"refs/heads/main","tags":["v1"]}')"
-DO_BLD_ID="$(echo "${DO_BLD_RESP}" | sed -n 's/.*"id":"\(bld_[0-9a-f]\{26\}\)".*/\1/p' | head -n 1)"
-if echo "${DO_BLD_RESP}" | grep -q "202 Accepted" && [ -n "${DO_BLD_ID}" ]; then
-  echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/apps/${DO_APP_ID}/builds queued ${DO_BLD_ID}"
+DO_BLD_ID="bld_00000000000000000000000000"
+if echo "${DO_BLD_RESP}" | grep -q "503 Service Unavailable"; then
+  echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/apps/${DO_APP_ID}/builds fails closed without a build runner"
 else
   echo "${DO_BLD_RESP}"
   echo -e "\033[1;31m[FAIL]\033[0m POST /api/v1/apps/${DO_APP_ID}/builds failed"
@@ -99,17 +99,17 @@ else
 fi
 
 probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/${DO_APP_ID}/builds" "200"
-probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/builds/${DO_BLD_ID}" "200"
-probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/builds/${DO_BLD_ID}/logs" "200"
-probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/builds/${DO_BLD_ID}/artifacts" "200"
-probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/builds/${DO_BLD_ID}/cancel" "202"
-probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/builds/${DO_BLD_ID}/retry" "202"
+probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/builds/${DO_BLD_ID}" "404"
+probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/builds/${DO_BLD_ID}/logs" "404"
+probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/builds/${DO_BLD_ID}/artifacts" "404"
+probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/builds/${DO_BLD_ID}/cancel" "404"
+probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/builds/${DO_BLD_ID}/retry" "404"
 
 DO_APP_DEP_RESP="$(curl --noproxy "*" -s -i -X POST "${DO_BASE}/api/v1/apps/${DO_APP_ID}/deployments" \
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: fintech-team" \
   -H "Content-Type: application/json" \
-  -d "{\"environment\":\"staging\",\"image\":{\"repository\":\"ghcr.io/scaibu/platform-api\",\"tag\":\"v1\"},\"runtime\":{\"replicas\":1},\"strategy\":{\"type\":\"ROLLING\"},\"buildId\":\"${DO_BLD_ID}\"}")"
+  -d "{\"environment\":\"staging\",\"image\":{\"repository\":\"ghcr.io/scaibu/platform-api\",\"tag\":\"v1\"},\"runtime\":{\"replicas\":1},\"strategy\":{\"type\":\"ROLLING\"}}")"
 DO_APP_DEP_ID="$(echo "${DO_APP_DEP_RESP}" | sed -n 's/.*"resource":{"type":"DEPLOYMENT","id":"\(drun_[0-9a-f]\{26\}\)".*/\1/p' | head -n 1)"
 if echo "${DO_APP_DEP_RESP}" | grep -q "202 Accepted" && [ -n "${DO_APP_DEP_ID}" ]; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/apps/${DO_APP_ID}/deployments accepted ${DO_APP_DEP_ID}"
@@ -141,9 +141,9 @@ if [ -n "${DO_CMP_HOST}" ]; then
     probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/compose/projects/${DO_CMP_ID}/services" "200"
     probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/compose/projects/${DO_CMP_ID}/logs" "200"
     probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/compose/projects/${DO_CMP_ID}/config" "200"
-    probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/deploy" "202|503"
-    probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/up" "202|503"
-    probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/restart" "202|503"
+    probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/deploy" "422|503"
+    probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/up" "422|503"
+    probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/restart" "422|503"
     probe_traced_route "${DO_BASE}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/compose/projects/${DO_CMP_ID}/down" "202|503"
   fi
 else

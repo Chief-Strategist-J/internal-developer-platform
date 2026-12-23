@@ -13,6 +13,7 @@ package imagesecurity
 import (
 	"context"
 	"database/sql"
+	infradb "internal-developer-platform/src/infra/db"
 	"net/http"
 	"sync/atomic"
 	"time"
@@ -75,7 +76,8 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	if deps.K8sClient != nil {
 		k8sInv = adapters.NewK8sRuntimeInventoryAdapter(deps.K8sClient, "idp-cluster")
 	}
-	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: resolveScanMaxAge(deps)}
+	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: resolveScanMaxAge(deps),
+		exclusive: infradb.NewExclusive(deps.DB, "image-security.runtime-inventory-rescan")}
 	return &ImageSecurityModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc}}
 }
 
@@ -152,12 +154,13 @@ func (m *ImageSecurityModule) Lifecycles() []kernel.Lifecycle       { return m.l
 func (m *ImageSecurityModule) Provides() []string                   { return []string{"image-security"} }
 
 type runtimeInventoryLifecycle struct {
-	svc      *service.ImageSecurityService
-	k8sInv   *adapters.K8sRuntimeInventoryAdapter
-	interval time.Duration
-	maxAge   time.Duration
-	cancel   context.CancelFunc
-	ready    atomic.Bool
+	svc       *service.ImageSecurityService
+	k8sInv    *adapters.K8sRuntimeInventoryAdapter
+	interval  time.Duration
+	maxAge    time.Duration
+	cancel    context.CancelFunc
+	ready     atomic.Bool
+	exclusive infradb.Exclusive
 }
 
 func (l *runtimeInventoryLifecycle) Name() string {
@@ -185,7 +188,9 @@ func (l *runtimeInventoryLifecycle) Start(ctx context.Context) error {
 
 func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
 	_ = instrument.Span(runCtx, "image-security.lifecycle.runtime_inventory.tick", func(iterCtx context.Context) error {
-		return l.executeRescanTick(iterCtx)
+		var err error
+		l.exclusive.Run(iterCtx, func(lockedCtx context.Context) { err = l.executeRescanTick(lockedCtx) })
+		return err
 	}, attribute.String("app.feature", "image-security"), attribute.String("app.role", "lifecycle"))
 }
 
@@ -193,11 +198,13 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 	if l.k8sInv != nil {
 		if podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx); kErr == nil {
 			for _, pe := range podEntries {
-				_ = l.svc.RecordRuntimeInventory(runCtx, pe)
+				if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
+					warnRescan(runCtx, "record", pe.TenantID, err)
+				}
 			}
 		}
 	}
-	entries, err := l.svc.ListRuntimeInventory(runCtx, "default")
+	entries, err := l.svc.ListAllRuntimeInventory(runCtx)
 	if err != nil {
 		return err
 	}
@@ -206,14 +213,21 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 	for _, entry := range entries {
 		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
 			staleCount++
-			_, _ = l.svc.AssessImageAdmission(runCtx, contracts.ImageScanCommand{
+			if _, err := l.svc.AssessImageAdmission(runCtx, contracts.ImageScanCommand{
 				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName,
 				TenantID: entry.TenantID, Namespace: entry.Namespace,
-			})
+			}); err != nil {
+				warnRescan(runCtx, "scan", entry.TenantID, err)
+			}
 		}
 	}
 	observability.SetImageSecurityStaleDigests(staleCount)
 	return nil
+}
+
+func warnRescan(ctx context.Context, step, tenantID string, err error) {
+	observability.GetLogger().Warn(ctx, "runtime inventory rescan failed", observability.String("step", step),
+		observability.String("tenant.id", tenantID), observability.String("error", err.Error()))
 }
 
 func (l *runtimeInventoryLifecycle) Stop(_ context.Context) error {

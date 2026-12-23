@@ -79,22 +79,14 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 	policy := policyFromConfig(cfg.IaC)
 	out := resolveOutbound(cfg, deps.SCMTargets, deps.ResilienceCfg)
 	pgRepo := adapters.NewPostgresRepositoryAdapter(deps.DB)
-	connVerifier := resolveConnVerifier(cfg, deps.Config)
 	svc := service.NewInfrastructureAsCodeService(service.ServiceDeps{
-		Repo: pgRepo, ProgRepo: pgRepo, ConnVerifier: connVerifier, Engine: out.engine, Pricing: out.pricing,
+		Repo: pgRepo, ProgRepo: pgRepo, Engine: out.engine, Pricing: out.pricing,
 		SCM: out.scm, State: out.state, Publish: out.publisher,
 		Policy: policy, Now: time.Now, NewID: newID,
 	})
 	handler := restv1.NewInfrastructureAsCodeHandler(svc, seconds(cfg.IaC.Runtime.SSEPollSeconds))
 	router := restv1.NewInfrastructureAsCodeRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &InfrastructureAsCodeModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, cfg.IaC, out.publisher)}
-}
-
-func resolveConnVerifier(cfg, orig *config.AppConfig) ports.CloudConnectionVerifierPort {
-	if orig == nil {
-		return nil
-	}
-	return adapters.NewCloudConnectionHTTPAdapter(cfg.AWS.STSEndpoint, cfg.EnvironmentManagement.ResourceManagerBaseURL, seconds(cfg.AWS.RequestTimeoutSecond))
 }
 
 func (m *InfrastructureAsCodeModule) PlanBridge() TerraformPlanBridgeProvider {

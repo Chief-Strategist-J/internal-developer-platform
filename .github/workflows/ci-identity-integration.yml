@@ -68,8 +68,8 @@ jobs:
         run: bash scripts/migrate/migrate.sh
 
       - name: Run Contract Checks
-        run: bash scripts/check/check-identity-integration.sh
+        run: go test -v -race -timeout 120s ./src/features/identity-integration/... ./src/app/bridges/...
 
-      # The check script above already ran the identity and bridges tests on this database; their fixtures are not rerunnable.
+      # The step above already ran the identity and bridges tests on this database; their fixtures are not rerunnable.
       - name: Run Orchestrator & Workload Provisioning Tests
         run: go test -v -race -timeout 180s ./src/features/deployment-orchestrator/... ./src/features/kubernetes-workload-provisioning/...

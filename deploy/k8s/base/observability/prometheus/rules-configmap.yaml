@@ -213,4 +213,4 @@ data:
             annotations:
               summary: Events were moved to the dead-letter subject
               description: A consumer could not apply an event. Fix the cause, then replay.
-              runbook_url: scripts/run/replay-dead-letters.sh
+              runbook_url: scripts/run/dev.sh replay-dead-letters

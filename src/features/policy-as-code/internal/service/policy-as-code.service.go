@@ -12,6 +12,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -102,6 +103,55 @@ func (s *PolicyAsCodeService) GetPolicy(ctx context.Context, tenantID string, id
 	return observability.RunTraced(ctx, "policy.service.get_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
 		if tenantID == "" || id == "" {
 			return nil, errors.NewValidationError("tenantId and id are required")
+		}
+		return s.repo.GetPolicyByID(ctx, tenantID, id)
+	}, attribute.String("tenant.id", tenantID), attribute.String("policy.id", id))
+}
+
+// PolicyPatch holds the fields PATCH may change; nil leaves a field as it is.
+type PolicyPatch struct {
+	Name        *string                   `json:"name"`
+	Description *string                   `json:"description"`
+	Severity    *contracts.PolicySeverity `json:"severity"`
+
+	AppliesToProviders *[]string        `json:"appliesToProviders"`
+	AppliesToTiers     *[]string        `json:"appliesToTiers"`
+	Rule               *json.RawMessage `json:"rule"`
+}
+
+func (patch PolicyPatch) apply(current *contracts.PolicyRecord) {
+	if patch.Name != nil {
+		current.Name = *patch.Name
+	}
+	if patch.Description != nil {
+		current.Description = *patch.Description
+	}
+	if patch.Severity != nil {
+		current.Severity = *patch.Severity
+	}
+	if patch.AppliesToProviders != nil {
+		current.AppliesToProviders = *patch.AppliesToProviders
+	}
+	if patch.AppliesToTiers != nil {
+		current.AppliesToTiers = *patch.AppliesToTiers
+	}
+	if patch.Rule != nil {
+		current.Rule = *patch.Rule
+	}
+}
+
+func (s *PolicyAsCodeService) UpdatePolicy(ctx context.Context, tenantID, id string, expectedVersion int64, patch PolicyPatch) (*contracts.PolicyRecord, error) {
+	return observability.RunTraced(ctx, "policy.service.update_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
+		current, err := s.GetPolicy(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		if int64(current.Version) != expectedVersion {
+			return nil, errors.NewPreconditionFailedError("policy changed since it was read")
+		}
+		patch.apply(current)
+		if err := s.repo.UpdatePolicy(ctx, *current, expectedVersion); err != nil {
+			return nil, err
 		}
 		return s.repo.GetPolicyByID(ctx, tenantID, id)
 	}, attribute.String("tenant.id", tenantID), attribute.String("policy.id", id))

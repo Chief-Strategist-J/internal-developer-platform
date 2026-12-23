@@ -73,6 +73,7 @@ type GroupRoleMapping struct {
 	Scope      string `json:"scope"`
 	Status     string `json:"status"`
 	ApprovedBy string `json:"approvedBy,omitempty"`
+	CreatedBy  string `json:"createdBy,omitempty"`
 	Version    int64  `json:"version"`
 }
 

@@ -360,6 +360,9 @@ func (s *InfrastructureAsCodeService) ApproveOrRejectPlan(ctx context.Context, w
 	if err != nil {
 		return contracts.TerraformPlan{}, err
 	}
+	if err := rules.CheckPlanDecision(cur, who.ID, dec.Approve); err != nil {
+		return contracts.TerraformPlan{}, err
+	}
 	nextStatus := "REJECTED"
 	if dec.Approve {
 		nextStatus = "APPROVED"
@@ -380,31 +383,16 @@ func (s *InfrastructureAsCodeService) ApplyPlan(ctx context.Context, who contrac
 	if err != nil {
 		return contracts.TerraformProgramRun{}, err
 	}
-	if plan.ApprovalRequired && plan.Status != "APPROVED" {
-		return contracts.TerraformProgramRun{}, sharederrors.NewRuleViolationError("IAC_APPROVAL_REQUIRED", "plan must be approved before apply")
+	if plan.Version != want {
+		return contracts.TerraformProgramRun{}, sharederrors.NewPreconditionFailedError("If-Match version mismatch")
+	}
+	if err := rules.CheckPlanApplicable(plan); err != nil {
+		return contracts.TerraformProgramRun{}, err
 	}
 	if pErr := s.enforceApplyPolicyGate(ctx, who.TenantID, &plan); pErr != nil {
 		return contracts.TerraformProgramRun{}, pErr
 	}
-	return s.persistAppliedPlanRun(ctx, who, plan, want, destroy)
-}
-
-func (s *InfrastructureAsCodeService) persistAppliedPlanRun(ctx context.Context, who contracts.Principal, plan contracts.TerraformPlan, want int64, destroy bool) (contracts.TerraformProgramRun, error) {
-	now, runType := s.deps.Now().UTC(), "APPLY"
-	if destroy {
-		runType = "DESTROY"
-	}
-	run := contracts.TerraformProgramRun{
-		TenantID: who.TenantID, RunID: s.deps.NewID("run_"), WorkspaceID: plan.WorkspaceID, ProjectID: plan.ProjectID,
-		Type: runType, Status: "QUEUED", PlanID: plan.PlanID, Trigger: "API", InitiatedBy: who.ID, Attempt: 1, QueuedAt: now, Version: 1,
-	}
-	repo, _ := s.progRepo()
-	plan.Status, plan.AppliedRunID, plan.UpdatedAt = "APPLIED", run.RunID, now
-	if _, err := repo.UpdatePlan(ctx, plan, want, ports.ProgramOutboxEvent{}); err != nil {
-		return contracts.TerraformProgramRun{}, err
-	}
-	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: run.RunID, EventType: "iac.run.applied", Payload: map[string]any{"runId": run.RunID, "planId": plan.PlanID}}
-	return repo.CreateProgramRun(ctx, run, evt)
+	return contracts.TerraformProgramRun{}, sharederrors.NewDownstreamUnavailableError("terraform apply runner is not available")
 }
 
 func (s *InfrastructureAsCodeService) enforceApplyPolicyGate(ctx context.Context, tenantID string, plan *contracts.TerraformPlan) error {

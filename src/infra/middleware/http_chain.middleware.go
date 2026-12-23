@@ -92,6 +92,7 @@ func AllowPrincipalRequest(subjectID, tenantID, subjectType string) bool {
 	return limiter.allow(tenantID + "|" + subjectID)
 }
 
+// shortcut: buckets live in this process, so N API replicas allow N times the limit; share them in Redis if the limit must be exact.
 func newRateLimiter(rps, burst int) *rateLimiter {
 	return &rateLimiter{
 		buckets: make(map[string]*tokenBucket),

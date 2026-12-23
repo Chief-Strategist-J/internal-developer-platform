@@ -376,7 +376,7 @@ func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m cont
 	return a.withTenantTx(ctx, m.TenantID, func(tx *sql.Tx) error {
 		if expectedVersion == 0 {
 			_, err := tx.ExecContext(ctx, queries.InsertGroupMapping,
-				m.TenantID, m.ID, m.PublicID, m.GroupID, m.RoleName, m.Scope, m.Status, m.ApprovedBy,
+				m.TenantID, m.ID, m.PublicID, m.GroupID, m.RoleName, m.Scope, m.Status, m.ApprovedBy, m.CreatedBy,
 			)
 			if err != nil {
 				return mapPGError(err)
@@ -400,7 +400,7 @@ func (a *PostgresRepositoryAdapter) GetGroupMapping(ctx context.Context, tenantI
 	var found bool
 	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectGroupMapping, tenantID, id).Scan(
-			&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.Version,
+			&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.CreatedBy, &m.Version,
 		)
 		if qErr == sql.ErrNoRows {
 			return nil
@@ -434,7 +434,7 @@ func (a *PostgresRepositoryAdapter) ListGroupMappingsPage(ctx context.Context, t
 		defer func() { _ = rows.Close() }()
 		for rows.Next() {
 			var m contracts.GroupRoleMapping
-			if sErr := rows.Scan(&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.Version); sErr != nil {
+			if sErr := rows.Scan(&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.CreatedBy, &m.Version); sErr != nil {
 				return mapPGError(sErr)
 			}
 			out = append(out, m)

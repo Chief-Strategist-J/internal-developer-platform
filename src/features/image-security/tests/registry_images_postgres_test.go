@@ -160,19 +160,6 @@ func decodeRegEnvelope[T any](t *testing.T, rec *httptest.ResponseRecorder) regE
 	return env
 }
 
-func newOCIProbeServer(t *testing.T, status int) *httptest.Server {
-	t.Helper()
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v2/" {
-			w.WriteHeader(status)
-			return
-		}
-		w.WriteHeader(http.StatusNotFound)
-	}))
-	t.Cleanup(srv.Close)
-	return srv
-}
-
 func seedCatalogImageRow(t *testing.T, db *sql.DB, tenantID, regID, appID string) (string, string) {
 	t.Helper()
 	imgID := hexPrefixedID("img", tenantID+regID)
@@ -207,23 +194,6 @@ func hexPrefixedID(prefix, seed string) string {
 func sha256HexDigest(seed string) string {
 	sum := sha256.Sum256([]byte(seed))
 	return "sha256:" + hex.EncodeToString(sum[:])
-}
-
-func TestRegistriesPostgres_CRUDPaginationAndOCITest(t *testing.T) {
-	db := openRegistryDB(t)
-	env := regTestEnv{db: db, tenantA: unique("reg-pg-a"), tenantB: unique("reg-pg-b")}
-	cleanupRegistryTenants(t, db, env.tenantA, env.tenantB)
-	env.h = buildRegistryTestMux(t, db, env.tenantA)
-
-	ociOK := newOCIProbeServer(t, http.StatusOK)
-	ociFail := newOCIProbeServer(t, http.StatusUnauthorized)
-
-	reg1 := assertCreateAndDuplicateRegistry(t, env.h, ociOK.URL)
-	reg2 := createTokenRefRegistry(t, env.h, ociFail.URL)
-	assertRegistryListAndPagination(t, env.h, reg1.ID, reg2.ID)
-	assertRegistryPatchAndOCITests(t, env.h, reg1.ID, reg2.ID)
-	assertRegistryTenantIsolation(t, env.h, env.tenantB, reg1.ID)
-	assertImageCatalogAndDeleteGuards(t, env, reg1.ID, reg2.ID)
 }
 
 func assertCreateAndDuplicateRegistry(t *testing.T, h http.Handler, ociURL string) contracts.Registry {

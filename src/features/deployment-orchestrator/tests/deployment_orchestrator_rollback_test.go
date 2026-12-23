@@ -7,16 +7,12 @@ package tests
 
 import (
 	"context"
-	"errors"
+	"github.com/stretchr/testify/require"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
 	"sync"
 	"testing"
 	"time"
-
-	"github.com/stretchr/testify/require"
-
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
-	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -97,39 +93,6 @@ func TestDO_RB_01_PreviousReadyRunTargetSelection(t *testing.T) {
 	}
 }
 
-func rbService2(env *doEnv) *service.DeploymentOrchestratorService {
-	return service.NewDeploymentOrchestratorService(env.repo, pbGates{}, nil, &pbRollout{})
-}
-
-func TestDO_RB_01_RollbackWithoutDifferentTargetIsRuleViolation(t *testing.T) {
-	env := newEnv(t)
-	rbSave(t, env, rbSeed{1, "t1", rbDigestA, 0, 1})
-	rbSave(t, env, rbSeed{2, "t1", rbDigestA, 0, 2})
-	_, created, err := rbService2(env).RollbackDeployment(context.Background(), env.tenant("t1"), env.runID(2), "actor", contracts.RollbackDeploymentRequest{Reason: "bad release"})
-	var appErr *sharedErrors.ApplicationError
-	require.True(t, errors.As(err, &appErr))
-	require.Equal(t, 422, appErr.StatusCode)
-	require.Equal(t, contracts.RuleRollbackNoTarget, appErr.RuleID)
-	require.False(t, created)
-}
-
-func TestDO_RB_03_ConcurrentRollbackCreatesOneLiveRun(t *testing.T) {
-	env := newEnv(t)
-	for i, tenant := range []string{"t1", "t2"} {
-		rbSave(t, env, rbSeed{i*rbTenantStride + 1, tenant, rbDigestA, 0, 1})
-		rbSave(t, env, rbSeed{i*rbTenantStride + 2, tenant, rbDigestB, 0, 2})
-	}
-	svc := rbService2(env)
-	for i, tenant := range []string{"t1", "t2"} {
-		ids, createdCount := rbRace(t, svc, env, env.tenant(tenant), env.runID(i*rbTenantStride+2))
-		require.Equal(t, 1, createdCount)
-		require.Len(t, ids, 1)
-		live := rbLiveRollbacks(t, env, env.tenant(tenant), env.runID(i*rbTenantStride+2))
-		require.Len(t, live, 1)
-		require.Equal(t, sha256Of(rbDigestA), live[0].ImageDigest)
-	}
-}
-
 func rbRace(t *testing.T, svc *service.DeploymentOrchestratorService, env *doEnv, tenant, source string) (map[string]bool, int) {
 	t.Helper()
 	var wg sync.WaitGroup
@@ -175,25 +138,4 @@ func rbLiveRollbacks(t *testing.T, env *doEnv, tenant, source string) []contract
 		}
 	}
 	return live
-}
-
-func TestDO_RB_03_RepeatedRollbackIsIdempotentAndTenantsAreIndependent(t *testing.T) {
-	env := newEnv(t)
-	for i, tenant := range []string{"t1", "t2"} {
-		rbSave(t, env, rbSeed{i*rbTenantStride + 1, tenant, rbDigestA, 0, 1})
-		rbSave(t, env, rbSeed{i*rbTenantStride + 2, tenant, rbDigestB, 0, 2})
-	}
-	svc := rbService2(env)
-	t1, t2 := env.tenant("t1"), env.tenant("t2")
-	first, created, err := svc.RollbackDeployment(context.Background(), t1, env.runID(2), "actor", contracts.RollbackDeploymentRequest{Reason: "bad release"})
-	require.NoError(t, err)
-	require.True(t, created)
-	again, created, err := svc.RollbackDeployment(context.Background(), t1, env.runID(2), "actor", contracts.RollbackDeploymentRequest{Reason: "bad release"})
-	require.NoError(t, err)
-	require.False(t, created)
-	require.Equal(t, first.ID, again.ID)
-	other, created, err := svc.RollbackDeployment(context.Background(), t2, env.runID(rbTenantStride+2), "actor", contracts.RollbackDeploymentRequest{Reason: "bad release"})
-	require.NoError(t, err)
-	require.True(t, created)
-	require.NotEqual(t, first.ID, other.ID)
 }

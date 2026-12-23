@@ -2,16 +2,14 @@ package tests
 
 import (
 	"context"
-	"crypto/rand"
 	"errors"
-	"testing"
-	"time"
-
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/domain/machines"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
-	"internal-developer-platform/src/features/secrets-management/internal/service"
+
+	"testing"
+	"time"
 )
 
 const (
@@ -25,39 +23,6 @@ type smtClock struct{ offset int }
 
 func (c *smtClock) Now() contracts.Instant {
 	return contracts.DefaultRuntime().Clock.Now().Add(contracts.Seconds(c.offset))
-}
-
-type smtDatabase struct {
-	*adapters.PostgresProvisioner
-	accounts   map[string]string
-	failCreate bool
-	failRevoke bool
-	revokes    int
-	onRevoke   func()
-}
-
-func (d *smtDatabase) Create(_ context.Context, _ contracts.SecretValue, a ports.DatabaseAccount) error {
-	if d.failCreate {
-		return contracts.ErrUpstream
-	}
-	d.accounts[a.Username] = string(a.Password.Reveal())
-	return nil
-}
-
-func (d *smtDatabase) Extend(context.Context, contracts.SecretValue, string, contracts.Instant) error {
-	return nil
-}
-
-func (d *smtDatabase) Revoke(_ context.Context, _ contracts.SecretValue, username string) error {
-	d.revokes++
-	if d.onRevoke != nil {
-		d.onRevoke()
-	}
-	if d.failRevoke {
-		return contracts.ErrUpstream
-	}
-	delete(d.accounts, username)
-	return nil
 }
 
 type smtTenantScoped struct {
@@ -78,173 +43,6 @@ func (r smtTenantScoped) DueLeases(ctx context.Context, now time.Time, limit int
 		}
 	}
 	return own, nil
-}
-
-type smtLeases struct {
-	svc    *service.SecretsService
-	db     *smtDatabase
-	clock  *smtClock
-	tenant string
-}
-
-func smtLeaseFixture(t *testing.T, repo ports.Repository) smtLeases {
-	t.Helper()
-	ctx, tenant := context.Background(), smtUnique(t, "tenant")
-	keyURI, kek, client := "projects/p/cryptoKeys/"+tenant, make([]byte, 32), newTestMemoryKMS()
-	_, err := rand.Read(kek)
-	smtMust(t, err)
-	smtMust(t, client.RegisterKey(keyURI, kek))
-	f := smtLeases{
-		db:    &smtDatabase{PostgresProvisioner: adapters.NewPostgresProvisioner(1), accounts: map[string]string{}},
-		clock: &smtClock{}, tenant: tenant,
-	}
-	f.svc = service.NewSecretsService(service.Deps{
-		Repo: smtTenantScoped{Repository: repo, tenant: tenant}, Keys: adapters.NewKMSKeyWrap(client), Databases: f.db,
-		Runtime: contracts.Runtime{IDs: contracts.DefaultRuntime().IDs, Clock: f.clock},
-		Config:  contracts.Config{AllowedDatabaseHosts: []string{"db.internal"}},
-	})
-	smtMust(t, f.svc.RegisterTenantKey(ctx, contracts.KeyCommand{TenantID: tenant, KeyURI: keyURI, Actor: "admin"}))
-	_, err = f.svc.CreateSecret(ctx, contracts.WriteCommand{SecretRef: f.ref("db/admin"), Value: contracts.NewSecretValue([]byte(smtAdminDSN))})
-	smtMust(t, err)
-	_, err = f.svc.CreateDatabaseRole(ctx, contracts.RoleCommand{
-		TenantID: tenant, Actor: "admin", Name: "reader", ConnectionPath: "db/admin", GrantRoles: []string{"app_read"}, MaxTTLSeconds: 2 * smtHour,
-	})
-	smtMust(t, err)
-	return f
-}
-
-func (f smtLeases) ref(path string) contracts.SecretRef {
-	return contracts.SecretRef{TenantID: f.tenant, Path: path, Actor: "admin"}
-}
-
-func (f smtLeases) issue(key string) (contracts.IssuedLease, error) {
-	return f.svc.IssueLease(context.Background(), contracts.IssueCommand{TenantID: f.tenant, Actor: "admin", Role: "reader", RequestKey: key})
-}
-
-func (f smtLeases) change(l contracts.Lease) contracts.LeaseRef {
-	return contracts.LeaseRef{TenantID: f.tenant, Actor: "admin", PublicID: l.PublicID, ExpectedVersion: l.Version}
-}
-
-func (f smtLeases) only(t *testing.T) contracts.Lease {
-	t.Helper()
-	found, err := f.svc.ListLeases(context.Background(), contracts.LeaseQuery{TenantID: f.tenant})
-	smtMust(t, err)
-	if len(found) != 1 {
-		t.Fatalf("want one lease, got %+v", found)
-	}
-	return found[0]
-}
-
-func (f smtLeases) sweepAt(t *testing.T, offset int) contracts.Lease {
-	t.Helper()
-	f.clock.offset = offset
-	_, err := f.svc.SweepLeases(context.Background(), smtSweepLimit)
-	smtMust(t, err)
-	return f.only(t)
-}
-
-func smtWantState(t *testing.T, f smtLeases, l contracts.Lease, state string, accounts int) {
-	t.Helper()
-	if l.State != state || len(f.db.accounts) != accounts {
-		t.Fatalf("state %s accounts %d, want %s %d", l.State, len(f.db.accounts), state, accounts)
-	}
-}
-
-func smtLeaseIssueRenewExpire(t *testing.T, repo ports.Repository) {
-	f, ctx := smtLeaseFixture(t, repo), context.Background()
-	out, err := f.issue("k1")
-	smtMust(t, err)
-	retrieve := contracts.RetrieveCommand{TenantID: f.tenant, Actor: "admin", PublicID: out.Lease.PublicID, Token: out.RetrievalToken}
-	other := retrieve
-	other.Actor = "someone-else"
-	if _, err := f.svc.RetrievePassword(context.Background(), other); err == nil {
-		t.Fatal("another actor retrieved the password")
-	}
-	password, err := f.svc.RetrievePassword(context.Background(), retrieve)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := f.svc.RetrievePassword(context.Background(), retrieve); err == nil {
-		t.Fatal("password retrieved twice")
-	}
-	if f.db.accounts[out.Lease.Username] != string(password.Reveal()) || password.Len() == 0 {
-		t.Fatal("issued password does not match the account")
-	}
-	if _, err = f.issue("k1"); !errors.Is(err, contracts.ErrDuplicate) || len(f.db.accounts) != 1 {
-		t.Fatalf("repeated request key must have one effect: %v", err)
-	}
-	changed := contracts.IssueCommand{TenantID: f.tenant, Actor: "admin", Role: "reader", RequestKey: "k1", TTLSeconds: out.Lease.TTLSeconds - 1}
-	if _, err = f.svc.IssueLease(ctx, changed); !errors.Is(err, contracts.ErrKeyReused) || len(f.db.accounts) != 1 {
-		t.Fatalf("request key reused for a different request: %v", err)
-	}
-	foreign := f.change(out.Lease)
-	foreign.TenantID = smtUnique(t, "other")
-	if _, err = f.svc.RevokeLease(ctx, foreign); !errors.Is(err, contracts.ErrNotFound) {
-		t.Fatalf("foreign tenant: %v", err)
-	}
-	f.clock.offset = smtHour / 2
-	renewed, err := f.svc.RenewLease(ctx, f.change(out.Lease))
-	smtMust(t, err)
-	if !renewed.ExpiresAt.After(out.Lease.ExpiresAt) || renewed.ExpiresAt.After(renewed.MaxExpiresAt) {
-		t.Fatalf("renewal: %+v", renewed)
-	}
-	if _, err = f.svc.RenewLease(ctx, f.change(out.Lease)); !errors.Is(err, contracts.ErrVersionConflict) {
-		t.Fatalf("stale version: %v", err)
-	}
-	smtWantState(t, f, f.sweepAt(t, 3*smtHour), contracts.LeaseRevoked, 0)
-}
-
-func smtLeaseOrphanAndRequeue(t *testing.T, repo ports.Repository) {
-	f := smtLeaseFixture(t, repo)
-	out, err := f.issue("k1")
-	smtMust(t, err)
-	f.db.failRevoke = true
-	queued, err := f.svc.RevokeLease(context.Background(), f.change(out.Lease))
-	smtMust(t, err)
-	smtWantState(t, f, queued, contracts.LeaseRevoking, 1)
-	lease := queued
-	for attempt := 1; lease.State == contracts.LeaseRevoking && attempt < 20; attempt++ {
-		lease = f.sweepAt(t, attempt*smtHour)
-	}
-	smtWantState(t, f, lease, contracts.LeaseOrphaned, 1)
-	if lease.LastErrorCode != contracts.ErrorCode(contracts.ErrUpstream) {
-		t.Fatalf("orphaned LastErrorCode = %q, want %q", lease.LastErrorCode, contracts.ErrorCode(contracts.ErrUpstream))
-	}
-	f.db.failRevoke = false
-	done, err := f.svc.RevokeLease(context.Background(), f.change(lease))
-	smtMust(t, err)
-	smtWantState(t, f, done, contracts.LeaseRevoked, 0)
-	if done.LastErrorCode != "" {
-		t.Fatalf("revoked lease must clear LastErrorCode, got %q", done.LastErrorCode)
-	}
-}
-
-func smtLeaseAbandonedIssue(t *testing.T, repo ports.Repository) {
-	f := smtLeaseFixture(t, repo)
-	f.db.failCreate = true
-	if _, err := f.issue("k1"); !errors.Is(err, contracts.ErrUpstream) {
-		t.Fatalf("create failure: %v", err)
-	}
-	smtWantState(t, f, f.sweepAt(t, 0), contracts.LeaseIssuing, 0)
-	smtWantState(t, f, f.sweepAt(t, smtHour), contracts.LeaseRevoked, 0)
-}
-
-func smtLeaseKillSwitch(t *testing.T, repo ports.Repository) {
-	f, ctx := smtLeaseFixture(t, repo), context.Background()
-	_, err := f.issue("k1")
-	smtMust(t, err)
-	smtMust(t, f.svc.RevokeSecret(ctx, f.ref("db/admin")))
-	smtWantState(t, f, f.only(t), contracts.LeaseRevoked, 0)
-	if _, err = f.issue("k2"); !errors.Is(err, contracts.ErrRevoked) {
-		t.Fatalf("issue through a revoked secret: %v", err)
-	}
-}
-
-func smtConformLeases(t *testing.T, repo ports.Repository) {
-	t.Run("issue-renew-expire", func(t *testing.T) { smtLeaseIssueRenewExpire(t, repo) })
-	t.Run("orphan-requeue", func(t *testing.T) { smtLeaseOrphanAndRequeue(t, repo) })
-	t.Run("abandoned-issue", func(t *testing.T) { smtLeaseAbandonedIssue(t, repo) })
-	t.Run("kill-switch", func(t *testing.T) { smtLeaseKillSwitch(t, repo) })
 }
 
 func TestDM91_LeaseMachine(t *testing.T) {

@@ -287,20 +287,7 @@ func (s *DeploymentOrchestratorService) TriggerAppBuild(ctx context.Context, ten
 	if err := rules.ValidateTriggerBuild(req, s.appCfg.MaxBuildArgs, s.appCfg.MaxBuildTags); err != nil {
 		return contracts.Build{}, err
 	}
-	now := time.Now().UTC()
-	sha := strings.TrimSpace(req.CommitSHA)
-	if sha == "" {
-		sha = "HEAD"
-	}
-	build := contracts.Build{
-		TenantID: tenantID, ID: newAppHexID("bld"), AppID: appID, Status: "QUEUED",
-		Trigger:        map[string]any{"type": "MANUAL", "actorId": actorID},
-		Source:         contracts.BuildSource{RepositoryID: req.RepositoryID, Ref: req.Ref, CommitSHA: sha},
-		DockerfilePath: req.DockerfilePath, ContextDir: req.ContextDir, RegistryID: req.RegistryID,
-		Stages: []contracts.BuildStage{{Name: "CHECKOUT", Status: "PENDING"}}, Version: 1, CreatedAt: now,
-	}
-	evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: build.ID, EventType: "deployment_orchestrator.build.queued", Payload: map[string]any{"buildId": build.ID, "appId": appID}}
-	return s.appRepo.CreateBuild(ctx, build, evt)
+	return contracts.Build{}, sharedErrors.NewDownstreamUnavailableError("application build runner is not available")
 }
 
 func (s *DeploymentOrchestratorService) ListAppBuilds(ctx context.Context, f contracts.BuildListFilter) ([]contracts.Build, error) {
@@ -342,20 +329,10 @@ func (s *DeploymentOrchestratorService) CancelBuild(ctx context.Context, tenantI
 }
 
 func (s *DeploymentOrchestratorService) RetryBuild(ctx context.Context, tenantID, buildID, actorID string) (contracts.Build, error) {
-	prev, err := s.GetBuild(ctx, tenantID, buildID)
-	if err != nil {
+	if _, err := s.GetBuild(ctx, tenantID, buildID); err != nil {
 		return contracts.Build{}, err
 	}
-	now := time.Now().UTC()
-	next := contracts.Build{
-		TenantID: tenantID, ID: newAppHexID("bld"), AppID: prev.AppID, Status: "QUEUED",
-		Trigger: map[string]any{"type": "RETRY", "actorId": actorID},
-		Source:  prev.Source, DockerfilePath: prev.DockerfilePath, ContextDir: prev.ContextDir,
-		RegistryID: prev.RegistryID, RetryOfBuildID: prev.ID,
-		Stages: []contracts.BuildStage{{Name: "CHECKOUT", Status: "PENDING"}}, Version: 1, CreatedAt: now,
-	}
-	evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: next.ID, EventType: "deployment_orchestrator.build.queued", Payload: map[string]any{"buildId": next.ID, "retryOfBuildId": prev.ID}}
-	return s.appRepo.CreateBuild(ctx, next, evt)
+	return contracts.Build{}, sharedErrors.NewDownstreamUnavailableError("application build runner is not available")
 }
 
 func (s *DeploymentOrchestratorService) ListBuildArtifacts(ctx context.Context, tenantID, buildID, lastID string, limit int) ([]contracts.BuildArtifact, error) {

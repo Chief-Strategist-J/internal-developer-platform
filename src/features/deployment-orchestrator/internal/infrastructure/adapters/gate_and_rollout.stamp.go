@@ -4,6 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: KUBERNETES RUN STAMP AND NAMESPACE VISIBILIT
  1. Role:
     - Sanitizes values stamped on cluster objects (labels and the deploy run annotation) to the Kubernetes alphabet, bounded to 63 characters.
     - Adds app.kubernetes.io/part-of=<tenant> to a namespace only when this rollout creates it, so cluster pages can list it.
+    - Marks a Deployment or Service with the run that created it, so compensation deletes only that run's objects.
  2. Invariants:
     - An existing namespace is never relabelled by this code path; empty values are omitted.
     - Zero inline comments below this header.
@@ -22,6 +23,7 @@ import (
 
 const (
 	annotationDeployRunID = "idp.platform/deploy-run-id"
+	annotationCreatorRun  = "idp.platform/created-by-run-id"
 	labelPartOf           = "app.kubernetes.io/part-of"
 	maxLabelValueLen      = 63
 )
@@ -41,6 +43,17 @@ func labelSafe(value string) string {
 	return strings.Trim(out, "-_.")
 }
 
+func withCreatorRun(annotations map[string]string, runID string) map[string]string {
+	if runID != "" {
+		annotations[annotationCreatorRun] = runID
+	}
+	return annotations
+}
+
+func createdByRun(annotations map[string]string, runID string) bool {
+	return runID != "" && annotations[annotationCreatorRun] == runID
+}
+
 func (a *LiveKubernetesRolloutAdapter) namespaceLabels(ctx context.Context, req contracts.DeployRequest, labels map[string]string) (map[string]string, error) {
 	missing := false
 	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
@@ -52,7 +65,7 @@ func (a *LiveKubernetesRolloutAdapter) namespaceLabels(ctx context.Context, req 
 		return getErr
 	})
 	if err != nil || !missing {
-		return labels, err
+		return nil, err
 	}
 	out := make(map[string]string, len(labels)+1)
 	for k, v := range labels {
