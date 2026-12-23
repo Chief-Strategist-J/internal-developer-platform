@@ -48,6 +48,7 @@ import (
 	secretsmanagement "internal-developer-platform/src/features/secrets-management"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
+	servicetemplates "internal-developer-platform/src/features/service-templates"
 	slomanagement "internal-developer-platform/src/features/slo-management"
 	sourcecontrolintegration "internal-developer-platform/src/features/source-control-integration"
 	"internal-developer-platform/src/infra/clients/kms"
@@ -89,6 +90,7 @@ type PlatformServices struct {
 	SLOManagementModule        *slomanagement.SLOManagementModule
 	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
 	SourceControlModule        *sourcecontrolintegration.SourceControlModule
+	TemplatesModule            *servicetemplates.ServiceTemplatesModule
 }
 
 type sharedMiddleware struct {
@@ -252,8 +254,43 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 		DB: db, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
+	out.TemplatesModule = buildServiceTemplatesModule(db, cfg, mw)
 	out.HealthModule = healthchecks.BuildModule(db, cfg.Redis.Address, time.Duration(cfg.Redis.TimeoutSeconds)*time.Second)
 	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+}
+
+func buildServiceTemplatesModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware) *servicetemplates.ServiceTemplatesModule {
+	c := cfg.ServiceTemplates
+	timeout := time.Duration(c.RequestTimeoutSeconds) * time.Second
+	mod, err := servicetemplates.BuildModule(servicetemplates.ModuleDeps{
+		DB: db, Broker: mw.broker, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		SCMConfig: servicetemplates.SCMConfig{
+			BaseURL: c.SCMURL, BearerToken: c.SCMToken, BotAuthor: c.SCMBotAuthor, BotEmail: c.SCMBotEmail,
+			SigningSecret: []byte(c.SCMSigningSecret), RequestTimeout: timeout, AllowedHosts: c.AllowedHosts,
+		},
+		CIConfig:          servicetemplates.CIConfig{BaseURL: c.CIURL, BearerToken: c.CIToken, RequestTimeout: timeout, AllowedHosts: c.AllowedHosts},
+		WorkloadAPIConfig: servicetemplates.WorkloadAPIConfig{BaseURL: c.WorkloadAPIURL, BearerToken: c.WorkloadAPIToken, RequestTimeout: timeout, AllowedHosts: c.AllowedHosts},
+		PolicyConfig:      serviceTemplatesPolicy(c),
+	})
+	if err != nil {
+		panic(fmt.Sprintf("service-templates wiring: %v", err))
+	}
+	return mod
+}
+
+func serviceTemplatesPolicy(c config.ServiceTemplatesConfig) servicetemplates.PolicyConfig {
+	return servicetemplates.PolicyConfig{
+		RoutineUpgradeSLADays: c.RoutineUpgradeSLADays, SecurityUpgradeSLADays: c.SecurityUpgradeSLADays,
+		MaxServiceNameLength: c.MaxServiceNameLength, MaxParametersCount: c.MaxParametersCount,
+		MaxRenderedFiles: c.MaxRenderedFiles, MaxRenderedTotalBytes: c.MaxRenderedTotalBytes,
+		MaxConflictStreakForOffPath: c.MaxConflictStreakForOffPath, DefaultGeneratorVersion: c.DefaultGeneratorVersion,
+		RequiredPolicySHA: c.RequiredPolicySHA, AllowedSigningKeyIDs: c.AllowedSigningKeyIDs,
+		AllowedUnsafeFeatures: c.AllowedUnsafeFeatures, AllowedRuntimes: c.AllowedRuntimes,
+		DefaultPageLimit: c.DefaultPageLimit, MaxPageLimit: c.MaxPageLimit,
+		DefaultTier: c.DefaultTier, DefaultReplicas: c.DefaultReplicas,
+		DefaultCPURequest: c.DefaultCPURequest, DefaultCPULimit: c.DefaultCPULimit,
+		DefaultMemoryRequest: c.DefaultMemoryRequest, DefaultMemoryLimit: c.DefaultMemoryLimit,
+	}
 }
 
 func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -402,7 +439,7 @@ func clusterCatalogProvider(out *PlatformServices) func() selfserviceprovisionin
 
 func buildModuleRegistry(s *PlatformServices) *Registry {
 	return NewRegistry(
-		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule,
+		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule, s.TemplatesModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
 		s.InfrastructureAsCodeModule, s.SourceControlModule,
@@ -445,6 +482,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.OrchestratorModule.RegisterRoutes(mux)
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.SourceControlModule.RegisterRoutes(mux)
+	s.TemplatesModule.RegisterRoutes(mux)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }
 

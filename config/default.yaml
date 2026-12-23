@@ -1001,3 +1001,34 @@ aws:
     - "https://budgets.amazonaws.com"
   cost_explorer_endpoint: "https://ce.us-east-1.amazonaws.com"
   budgets_endpoint: "https://budgets.amazonaws.com"
+
+service_templates:
+  # needs-owner-input: no sourced value exists for the empty keys. Until all are set, every service-templates route answers 503.
+  # URLs, tokens and the signing secret come from env SERVICE_TEMPLATES_*.
+  scm_url: ""
+  scm_bot_author: ""
+  scm_bot_email: ""
+  ci_url: ""
+  workload_api_url: ""
+  allowed_hosts: []
+  request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request (15s)
+  routine_upgrade_sla_days: 0
+  security_upgrade_sla_days: 0
+  max_service_name_length: 0
+  max_parameters_count: 0
+  max_rendered_files: 0
+  max_rendered_total_bytes: 0
+  max_conflict_streak_for_off_path: 0
+  default_generator_version: ""
+  required_policy_sha: ""
+  allowed_signing_key_ids: []
+  allowed_unsafe_features: []
+  allowed_runtimes: []
+  default_page_limit: 0
+  max_page_limit: 200 # source: OpenAPI listServiceTemplates limit maximum
+  default_tier: ""
+  default_replicas: 0
+  default_cpu_request: ""
+  default_cpu_limit: ""
+  default_memory_request: ""
+  default_memory_limit: ""

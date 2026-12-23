@@ -29,6 +29,12 @@ import (
 
 type PolicyConfig = contracts.ServiceTemplatesPolicyConfig
 
+type SCMConfig = adapters.SCMConfig
+
+type CIConfig = adapters.CIConfig
+
+type WorkloadAPIConfig = adapters.WorkloadAPIConfig
+
 type ModuleDeps struct {
 	DB                    *sql.DB
 	Broker                *messaging.Publisher
@@ -68,6 +74,9 @@ func BuildModule(deps ModuleDeps) (*ServiceTemplatesModule, error) {
 	if deps.DB == nil {
 		return nil, instrument.NewError("ConfigError", "postgres DB is required for service-templates production wiring")
 	}
+	if err := deps.PolicyConfig.Validate(); err != nil {
+		return notConfiguredModule(deps, err), nil
+	}
 	celAdapter, err := adapters.NewCELAdmissionPolicyAdapter()
 	if err != nil {
 		return nil, err
@@ -82,6 +91,12 @@ func BuildModule(deps ModuleDeps) (*ServiceTemplatesModule, error) {
 		svc: svc, bridge: &lineageBridgeAdapter{svc: svc}, handler: handler, router: router,
 		lifecycles: serviceTemplatesRelayLifecycles(deps.DB, deps.Broker),
 	}, nil
+}
+
+func notConfiguredModule(deps ModuleDeps, reason error) *ServiceTemplatesModule {
+	router := restv1.NewServiceTemplatesRouter(restv1.NewServiceTemplatesHandler(nil), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	router.NotConfigured("service templates are not configured: " + reason.Error())
+	return &ServiceTemplatesModule{router: router}
 }
 
 func buildCoreService(deps ModuleDeps, celAdapter *adapters.CELAdmissionPolicyAdapter) (*service.ServiceTemplatesService, error) {

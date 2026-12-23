@@ -15,13 +15,15 @@ import (
 
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 type ServiceTemplatesRouter struct {
-	handler     *ServiceTemplatesHandler
-	rbacMiddle  *middleware.RBACMiddleware
-	idempMiddle *middleware.IdempotencyMiddleware
+	handler       *ServiceTemplatesHandler
+	rbacMiddle    *middleware.RBACMiddleware
+	idempMiddle   *middleware.IdempotencyMiddleware
+	notConfigured string
 }
 
 func NewServiceTemplatesRouter(
@@ -30,6 +32,10 @@ func NewServiceTemplatesRouter(
 	idempMW *middleware.IdempotencyMiddleware,
 ) *ServiceTemplatesRouter {
 	return &ServiceTemplatesRouter{handler: h, rbacMiddle: rbacMW, idempMiddle: idempMW}
+}
+
+func (r *ServiceTemplatesRouter) NotConfigured(reason string) {
+	r.notConfigured = reason
 }
 
 func (r *ServiceTemplatesRouter) RegisterRoutes(mux *http.ServeMux) {
@@ -52,6 +58,12 @@ func (r *ServiceTemplatesRouter) registerRoute(mux *http.ServeMux, pattern strin
 }
 
 func (r *ServiceTemplatesRouter) withRBAC(action authz.Action, h http.HandlerFunc) http.HandlerFunc {
+	if r.notConfigured != "" {
+		reason := r.notConfigured
+		h = func(w http.ResponseWriter, req *http.Request) {
+			middleware.WriteProblem(w, req, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, reason)
+		}
+	}
 	if r.rbacMiddle != nil {
 		return r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h)
 	}

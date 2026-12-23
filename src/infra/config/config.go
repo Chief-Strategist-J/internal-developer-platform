@@ -723,6 +723,40 @@ type IncidentManagementConfig struct {
 	PagerTargets  string `yaml:"pager_targets"`
 }
 
+type ServiceTemplatesConfig struct {
+	SCMURL                      string   `yaml:"scm_url"`
+	SCMToken                    string   `yaml:"scm_token"`
+	SCMBotAuthor                string   `yaml:"scm_bot_author"`
+	SCMBotEmail                 string   `yaml:"scm_bot_email"`
+	SCMSigningSecret            string   `yaml:"scm_signing_secret"`
+	CIURL                       string   `yaml:"ci_url"`
+	CIToken                     string   `yaml:"ci_token"`
+	WorkloadAPIURL              string   `yaml:"workload_api_url"`
+	WorkloadAPIToken            string   `yaml:"workload_api_token"`
+	AllowedHosts                []string `yaml:"allowed_hosts"`
+	RequestTimeoutSeconds       int      `yaml:"request_timeout_seconds"`
+	RoutineUpgradeSLADays       int      `yaml:"routine_upgrade_sla_days"`
+	SecurityUpgradeSLADays      int      `yaml:"security_upgrade_sla_days"`
+	MaxServiceNameLength        int      `yaml:"max_service_name_length"`
+	MaxParametersCount          int      `yaml:"max_parameters_count"`
+	MaxRenderedFiles            int      `yaml:"max_rendered_files"`
+	MaxRenderedTotalBytes       int      `yaml:"max_rendered_total_bytes"`
+	MaxConflictStreakForOffPath int      `yaml:"max_conflict_streak_for_off_path"`
+	DefaultGeneratorVersion     string   `yaml:"default_generator_version"`
+	RequiredPolicySHA           string   `yaml:"required_policy_sha"`
+	AllowedSigningKeyIDs        []string `yaml:"allowed_signing_key_ids"`
+	AllowedUnsafeFeatures       []string `yaml:"allowed_unsafe_features"`
+	AllowedRuntimes             []string `yaml:"allowed_runtimes"`
+	DefaultPageLimit            int      `yaml:"default_page_limit"`
+	MaxPageLimit                int      `yaml:"max_page_limit"`
+	DefaultTier                 string   `yaml:"default_tier"`
+	DefaultReplicas             int      `yaml:"default_replicas"`
+	DefaultCPURequest           string   `yaml:"default_cpu_request"`
+	DefaultCPULimit             string   `yaml:"default_cpu_limit"`
+	DefaultMemoryRequest        string   `yaml:"default_memory_request"`
+	DefaultMemoryLimit          string   `yaml:"default_memory_limit"`
+}
+
 type CentralizedObservabilityConfig struct {
 	Enabled                *bool  `yaml:"enable_centralized_observability"`
 	LokiURL                string `yaml:"loki_url"`
@@ -785,6 +819,7 @@ type AppConfig struct {
 	SecretsManagement        SecretsManagementConfig        `yaml:"secrets_management"`
 	IncidentManagement       IncidentManagementConfig       `yaml:"incident_management"`
 	CentralizedObservability CentralizedObservabilityConfig `yaml:"centralized_observability"`
+	ServiceTemplates         ServiceTemplatesConfig         `yaml:"service_templates"`
 	SourceControl            SourceControlIntegrationConfig `yaml:"source_control_integration"`
 	Build                    BuildConfig                    `yaml:"build"`
 	DeploymentOrchestrator   DeploymentOrchestratorConfig   `yaml:"deployment_orchestrator"`
@@ -967,6 +1002,13 @@ func applySecurityEnvOverrides(cfg *AppConfig) {
 		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
 		{"INCIDENT_PAGER_TARGETS", &cfg.IncidentManagement.PagerTargets},
 		{"LOKI_URL", &cfg.CentralizedObservability.LokiURL},
+		{"SERVICE_TEMPLATES_SCM_URL", &cfg.ServiceTemplates.SCMURL},
+		{"SERVICE_TEMPLATES_SCM_TOKEN", &cfg.ServiceTemplates.SCMToken},
+		{"SERVICE_TEMPLATES_SCM_SIGNING_SECRET", &cfg.ServiceTemplates.SCMSigningSecret},
+		{"SERVICE_TEMPLATES_CI_URL", &cfg.ServiceTemplates.CIURL},
+		{"SERVICE_TEMPLATES_CI_TOKEN", &cfg.ServiceTemplates.CIToken},
+		{"SERVICE_TEMPLATES_WORKLOAD_API_URL", &cfg.ServiceTemplates.WorkloadAPIURL},
+		{"SERVICE_TEMPLATES_WORKLOAD_API_TOKEN", &cfg.ServiceTemplates.WorkloadAPIToken},
 		{"TEMPO_URL", &cfg.CentralizedObservability.TempoURL},
 		{"SOURCE_CONTROL_TENANT_ALLOWED_HOSTS", &cfg.SourceControl.TenantAllowedHosts},
 		{"SOURCE_CONTROL_LEGACY_TENANT_ID", &cfg.SourceControl.LegacyImportTenantID},
