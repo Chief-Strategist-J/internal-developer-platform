@@ -53,6 +53,6 @@ jobs:
           build-mode: ${{ matrix.build-mode }}
 
       - name: Perform CodeQL Analysis
-        uses: github/codeql-action/analyze@89716f1c7b395d312f59b6b513cd0a36c87abca5
+        uses: github/codeql-action/analyze@ae92842b0e1a71cb1096410484456aebdbfe6541
         with:
           category: "/language:${{ matrix.language }}"
