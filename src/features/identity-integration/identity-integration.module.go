@@ -108,6 +108,7 @@ func toIdentityServiceConfig(cfg config.IdentityConfig) contracts.ServiceConfig 
 		JWKSMinRefreshSeconds: cfg.JWKSMinRefreshSeconds,
 		ReconMinRatio:         cfg.ReconMinRatio,
 		IdentityProjectID:     cfg.IdentityProjectID,
+		AllowDeployWithoutID:  cfg.AllowDeployWithoutID,
 	}
 }
 

@@ -224,6 +224,7 @@ data:
       recon_interval_seconds: 300
       recon_min_ratio: 0.85
       delegation_max_hops: 1
+      allow_deploy_without_identity: true # owner decision 2026-12-23: nothing blocks a deploy; false needs a login session, CI repository or agent delegation
       directory_base_url: ""
       wif_base_url: "https://iamcredentials.googleapis.com"
       git_host_base_url: ""

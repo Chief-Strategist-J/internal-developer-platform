@@ -260,4 +260,5 @@ type ServiceConfig struct {
 	JWKSMinRefreshSeconds int
 	ReconMinRatio         float64
 	IdentityProjectID     string
+	AllowDeployWithoutID  bool
 }

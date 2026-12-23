@@ -325,6 +325,7 @@ type IdentityConfig struct {
 	BreakglassHolders     []string `yaml:"breakglass_holders"`
 	DelegationMaxHops     int      `yaml:"delegation_max_hops"`
 	IdentityProjectID     string   `yaml:"identity_project_id"`
+	AllowDeployWithoutID  bool     `yaml:"allow_deploy_without_identity"`
 	DirectoryBaseURL      string   `yaml:"directory_base_url"`
 	WIFBaseURL            string   `yaml:"wif_base_url"`
 	GitHostBaseURL        string   `yaml:"git_host_base_url"`

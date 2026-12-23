@@ -14,6 +14,7 @@ import (
 	"crypto"
 	"crypto/rand"
 	"encoding/hex"
+	"log/slog"
 	"strings"
 	"sync"
 	"time"
@@ -929,6 +930,10 @@ func (s *IdentityService) VerifyCallerForOrchestrator(ctx context.Context, req c
 	}
 	if req.AgentID != "" && req.DelegatingSubject != "" {
 		return s.verifyOrchestratorAgent(ctx, req)
+	}
+	if s.cfg.AllowDeployWithoutID {
+		slog.WarnContext(ctx, "deploy allowed without a caller identity", "tenant.id", req.TenantID, "service.name", req.ServiceName, "environment", req.Environment)
+		return true, "", nil
 	}
 	return false, "ID-05 violation: caller identity required (sessionId, ci repositoryId, or agent delegation)", nil
 }
