@@ -870,8 +870,8 @@ source_control_integration:
 
 centralized_observability:
   enable_centralized_observability: true # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
-  loki_url: "" # env LOKI_URL, required when enabled
-  tempo_url: "" # env TEMPO_URL, required when enabled
+  loki_url: "http://127.0.0.1:3100" # local default, env LOKI_URL overrides
+  tempo_url: "http://127.0.0.1:3200" # local default, env TEMPO_URL overrides
   prometheus_url: "" # env PROMETHEUS_URL, optional unless prometheus metrics/alerts queried
   default_step_seconds: 60 # source: OpenAPI getAppMetrics stepSeconds default
   max_step_seconds: 86400 # source: OpenAPI getAppMetrics stepSeconds maximum
