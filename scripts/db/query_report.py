@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """Index, join and query report from PostgreSQL's own views and EXPLAIN. Read only.
 
-Usage: scripts/db/query_report.py NAMESPACE POD DATABASE USER > report.md
+Usage: scripts/db/query_report.py NAMESPACE POD DATABASE USER > report.html
 EXPLAIN runs with GENERIC_PLAN (PostgreSQL 16+) and sequential scans disabled, so a
 Seq Scan in a plan means no index can serve that query, however small the table is now.
 """
-import collections, json, pathlib, re, subprocess, sys
+import collections, html, json, pathlib, re, subprocess, sys
 
 NS, POD, DB, USER = sys.argv[1:5]
 
@@ -15,14 +15,19 @@ def psql(sql):
     return subprocess.run(cmd, input=sql, capture_output=True, text=True, check=True)
 
 
-def table(title, header, sql, limit=25):
-    rows = [r.split("\t") for r in psql(sql).stdout.splitlines() if r]
-    print(f"\n## {title} ({len(rows)})\n")
-    if rows:
-        print("| " + " | ".join(header) + " |\n|" + "---|" * len(header))
-        for row in rows[:limit]:
-            print("| " + " | ".join(row) + " |")
-    return rows
+def section(title, header, rows, limit=200):
+    print(f"<h2>{html.escape(title)} <span>{len(rows)}</span></h2>")
+    if not rows:
+        print("<p>None.</p>")
+        return
+    print("<div class=scroll><table><tr>" + "".join(f"<th>{h}</th>" for h in header) + "</tr>")
+    for row in rows[:limit]:
+        print("<tr>" + "".join(f"<td>{html.escape(str(c))}</td>" for c in row) + "</tr>")
+    print("</table></div>" + (f"<p>Showing {limit} of {len(rows)}.</p>" if len(rows) > limit else ""))
+
+
+def table(title, header, sql):
+    section(title, header, [r.split("\t") for r in psql(sql).stdout.splitlines() if r])
 
 
 def queries():
@@ -63,18 +68,17 @@ for i, plan in plans.items():
         elif kind.startswith("Index") and node.get("Filter"):
             filtered.append((feature, name, node.get("Index Name", ""), node["Filter"][:90]))
 
-print(f"# Database report: {DB}\n\nQueries found in code: {len(found)}. Explained: {len(plans)}. "
-      f"Not explained: {len(found) - len(plans)} (built at run time or rejected without real parameters).")
+print(f"""<!doctype html><meta charset=utf-8><title>Database report: {DB}</title>
+<style>body{{font:14px system-ui;margin:2rem;max-width:90rem}}table{{border-collapse:collapse}}td,th{{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}}
+th{{background:#f3f3f3}}h2 span{{color:#777;font-weight:400}}.scroll{{overflow-x:auto}}</style><h1>Database report: {DB}</h1>
+<p>Queries found in code: {len(found)}. Explained: {len(plans)}. Not explained: {len(found) - len(plans)} (built at run time or rejected without real parameters).</p>
+<p>Plans ignore tenant security rules when run as a superuser. Scan counts include test traffic.</p>""")
 for title, header, rows in (
     ("Filtered queries no index can serve", ["feature", "query", "table", "filter"], scans),
     ("Index used, rows still filtered afterwards", ["feature", "query", "index", "filter"], filtered),
-    ("Joins", ["feature", "query", "join", "count"], [(*k, str(v)) for k, v in joins.items()]),
+    ("Joins", ["feature", "query", "join", "count"], [(*k, v) for k, v in joins.items()]),
 ):
-    print(f"\n## {title} ({len(rows)})\n")
-    if rows:
-        print("| " + " | ".join(header) + " |\n|" + "---|" * len(header))
-        for row in sorted(rows)[:60]:
-            print("| " + " | ".join(str(c).replace("|", "\\|") for c in row) + " |")
+    section(title, header, sorted(rows))
 
 table("Foreign keys without a supporting index", ["table", "constraint"], """
 SELECT c.conrelid::regclass, c.conname FROM pg_constraint c WHERE c.contype='f' AND NOT EXISTS (
@@ -92,4 +96,4 @@ if psql("SELECT 1 FROM pg_extension WHERE extname='pg_stat_statements';").stdout
 SELECT round(mean_exec_time::numeric,2), calls, left(regexp_replace(query,'\\s+',' ','g'),120)
 FROM pg_stat_statements ORDER BY mean_exec_time DESC LIMIT 15;""")
 else:
-    print("\n## Slowest statements\n\nNot available: the pg_stat_statements extension is not installed.")
+    print("<h2>Slowest statements</h2><p>Not available: the pg_stat_statements extension is not installed.</p>")

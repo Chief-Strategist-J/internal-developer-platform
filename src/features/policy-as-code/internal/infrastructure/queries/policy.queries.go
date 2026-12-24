@@ -182,7 +182,7 @@ const (
 	FROM policy_as_code.outbox
 	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_policy_as_code', true), set_config('app.current_tenant_id', $1, true)`
-	RelayMark        = `UPDATE policy_as_code.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+	RelayMark        = `UPDATE policy_as_code.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2::uuid`
 
-	RelayFail = `UPDATE policy_as_code.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2`
+	RelayFail = `UPDATE policy_as_code.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid`
 )

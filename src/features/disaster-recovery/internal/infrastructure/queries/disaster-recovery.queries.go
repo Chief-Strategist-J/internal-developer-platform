@@ -31,7 +31,7 @@ const (
 			last_drill_at, last_drill_result, idempotency_key, version,
 			created_at, updated_at
 		FROM disaster_recovery.dr_plans
-		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+		WHERE tenant_id = $1 AND (id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END OR public_id = $2);`
 
 	FlowSelectDRPlanByIdempotencyKey = `
 		SELECT
@@ -53,7 +53,7 @@ const (
 			last_drill_at, last_drill_result, idempotency_key, version,
 			created_at, updated_at
 		FROM disaster_recovery.dr_plans
-		WHERE tenant_id::text = $1
+		WHERE tenant_id = CASE WHEN $1 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $1::uuid END
 		ORDER BY created_at DESC, id;`
 
 	FlowPageDRPlansByTenant = `
@@ -65,8 +65,8 @@ const (
 			last_drill_at, last_drill_result, idempotency_key, version,
 			created_at, updated_at
 		FROM disaster_recovery.dr_plans
-		WHERE tenant_id::text = $1
-		AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM disaster_recovery.dr_plans WHERE id::text = $2))
+		WHERE tenant_id = CASE WHEN $1 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $1::uuid END
+		AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM disaster_recovery.dr_plans WHERE id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END))
 		ORDER BY created_at DESC, id DESC
 		LIMIT $3;`
 
@@ -106,12 +106,12 @@ const (
 	FlowSelectIncidentByID = `
 		SELECT id, public_id, tenant_id, plan_id, scope, declared_by, approved_by, evidence_links, state, created_at
 		FROM disaster_recovery.dr_incidents
-		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+		WHERE tenant_id = $1 AND (id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END OR public_id = $2);`
 
 	FlowUpdateIncidentState = `
 		UPDATE disaster_recovery.dr_incidents
 		SET state = $1, approved_by = $2
-		WHERE tenant_id = $3 AND (id::text = $4 OR public_id = $4);`
+		WHERE tenant_id = $3 AND (id = CASE WHEN $4 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $4::uuid END OR public_id = $4);`
 
 	FlowInsertFailoverOp = `
 		INSERT INTO disaster_recovery.dr_failover_operations (
@@ -123,7 +123,7 @@ const (
 		SELECT id, public_id, tenant_id, plan_id, incident_id, mode, initiator, approver,
 			state, projected_rpo_seconds, measured_rto_seconds, step_results, created_at, updated_at
 		FROM disaster_recovery.dr_failover_operations
-		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+		WHERE tenant_id = $1 AND (id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END OR public_id = $2);`
 
 	FlowInsertDrillRun = `
 		INSERT INTO disaster_recovery.dr_drill_runs (
@@ -135,7 +135,7 @@ const (
 		SELECT id, public_id, tenant_id, plan_id, scope, measured_rto_seconds,
 			measured_rpo_seconds, target_rto_seconds, target_rpo_seconds, passed, evidence_bundle_id, executed_at
 		FROM disaster_recovery.dr_drill_runs
-		WHERE id::text = $1 OR public_id = $1;`
+		WHERE id = CASE WHEN $1 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $1::uuid END OR public_id = $1;`
 
 	FlowInsertDrillEvidence = `
 		INSERT INTO disaster_recovery.dr_drill_evidence (
@@ -161,7 +161,7 @@ const (
 		SELECT id, public_id, tenant_id, plan_id, backup_id, target_cluster, namespace,
 			state, data_validated, validation_note, created_at, updated_at
 		FROM disaster_recovery.dr_restore_operations
-		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+		WHERE tenant_id = $1 AND (id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END OR public_id = $2);`
 
 	FlowInsertBreakglassGrant = `
 		INSERT INTO disaster_recovery.dr_breakglass_grants (
@@ -171,7 +171,7 @@ const (
 	FlowSelectBreakglassGrantByID = `
 		SELECT id, public_id, tenant_id, requester, approver, role, expires_at, justification, active, created_at
 		FROM disaster_recovery.dr_breakglass_grants
-		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+		WHERE tenant_id = $1 AND (id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END OR public_id = $2);`
 
 	FlowUpdateFailoverOp = `
 		UPDATE disaster_recovery.dr_failover_operations
@@ -193,7 +193,7 @@ const (
 	FlowSelectFailbackOpByID = `
 		SELECT id, public_id, tenant_id, plan_id, initiator, approver, state, step_results, created_at, updated_at
 		FROM disaster_recovery.dr_failback_operations
-		WHERE tenant_id = $1 AND (id::text = $2 OR public_id = $2);`
+		WHERE tenant_id = $1 AND (id = CASE WHEN $2 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $2::uuid END OR public_id = $2);`
 
 	FlowUpdateFailbackOp = `
 		UPDATE disaster_recovery.dr_failback_operations

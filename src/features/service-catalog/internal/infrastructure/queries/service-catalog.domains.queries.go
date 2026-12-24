@@ -114,7 +114,7 @@ const (
 	FROM service_catalog.outbox
 	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_service_catalog', true), set_config('app.current_tenant_id', $1, true)`
-	RelayMark        = `UPDATE service_catalog.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+	RelayMark        = `UPDATE service_catalog.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2::uuid`
 
-	RelayFail = `UPDATE service_catalog.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2`
+	RelayFail = `UPDATE service_catalog.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid`
 )
