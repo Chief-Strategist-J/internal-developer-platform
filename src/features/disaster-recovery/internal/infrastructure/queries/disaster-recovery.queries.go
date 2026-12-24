@@ -111,7 +111,7 @@ const (
 	FlowUpdateIncidentState = `
 		UPDATE disaster_recovery.dr_incidents
 		SET state = $1, approved_by = $2
-		WHERE tenant_id = $3 AND (id = CASE WHEN $4 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $4::uuid END OR public_id = $4);`
+		WHERE tenant_id = $3 AND (id = CASE WHEN $4 ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN $4::uuid END OR public_id = $4) AND approved_by IS NULL;`
 
 	FlowInsertFailoverOp = `
 		INSERT INTO disaster_recovery.dr_failover_operations (

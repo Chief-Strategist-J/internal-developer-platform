@@ -654,6 +654,15 @@ if [[ "${MODE}" == "cluster" ]]; then
   update_cluster
 elif [[ "${MODE}" == "deps" ]]; then
   prepare_local_dependencies
+  # A caller that starts its own server reads these from the file.
+  if [[ -n "${DEV_ENV_FILE:-}" ]]; then
+    (
+      umask 077
+      for name in IMAGE_SECURITY_TRIVY_BINARY IMAGE_SECURITY_SCANNER_URL ARGOCD_SERVER_URL ARGOCD_TOKEN SSL_CERT_FILE; do
+        [[ -z "${!name:-}" ]] || printf 'export %s=%q\n' "${name}" "${!name}"
+      done >"${DEV_ENV_FILE}"
+    )
+  fi
   trap - EXIT INT TERM # leave the port forwards running for the caller
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend

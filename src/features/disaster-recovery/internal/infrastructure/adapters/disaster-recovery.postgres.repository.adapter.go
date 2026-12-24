@@ -329,7 +329,7 @@ func (a *PostgresDRRepositoryAdapter) GetIncidentByID(ctx context.Context, tenan
 }
 
 func (a *PostgresDRRepositoryAdapter) UpdateIncident(ctx context.Context, inc contracts.DRIncidentRecord) error {
-	return a.execOne(ctx, infradb.FeatureTxScope{TenantID: inc.TenantID}, "incident not found", queries.FlowUpdateIncidentState,
+	return a.changeOp(ctx, inc.TenantID, "incident is already approved", queries.FlowUpdateIncidentState,
 		inc.State, nullableText(inc.SecondApprover), inc.TenantID, inc.ID)
 }
 

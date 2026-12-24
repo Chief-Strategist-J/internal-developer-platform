@@ -31,3 +31,17 @@ func TestFailoverOperationIsClaimedOnce(t *testing.T) {
 	op.State = contracts.StatusFailedOver
 	require.Error(t, repo.UpdateFailoverOp(ctx, op))
 }
+
+// An incident is approved once: a second approval cannot overwrite the first approver.
+func TestIncidentIsApprovedOnce(t *testing.T) {
+	repo, ctx := adapters.NewPostgresDRRepositoryAdapter(openDatabase(t)), context.Background()
+	id := uuid.NewString()
+	incident := contracts.DRIncidentRecord{
+		ID: id, PublicID: "din_" + id[:26], TenantID: uniqueTenant(), PlanID: uuid.NewString(),
+		DeclaredBy: "first", Scope: "ZONE", State: "PENDING_APPROVAL", CreatedAt: time.Now().UTC(),
+	}
+	require.NoError(t, repo.SaveIncident(ctx, incident))
+	incident.SecondApprover, incident.State = "second", "DECLARED"
+	require.NoError(t, repo.UpdateIncident(ctx, incident))
+	require.Error(t, repo.UpdateIncident(ctx, incident))
+}

@@ -16,7 +16,11 @@ cd "${PROJECT_ROOT}"
 
 # dev.sh owns the cluster and its port-forwards; skipped when the caller brings their own database.
 if [ -z "${DATABASE_URL:-}" ]; then
-  DEV_TOOLS=none bash "${SCRIPT_DIR}/../run/dev.sh" deps
+  dev_env="$(mktemp)"
+  DEV_TOOLS=none DEV_ENV_FILE="${dev_env}" bash "${SCRIPT_DIR}/../run/dev.sh" deps
+  # shellcheck disable=SC1090
+  source "${dev_env}"
+  rm -f "${dev_env}"
 fi
 
 CLI_PORT="${CLI_PORT:-38081}"

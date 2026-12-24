@@ -333,7 +333,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
                   <Text size="xs">
                     {argoStatus === "connected"
                       ? "GitOps reconciliations are answering from your configured ArgoCD instance."
-                      : "Self-hosted ArgoCD is managed via scripts/run/backend-dev.sh (port-forwarded from the cluster). To connect an external ArgoCD server, provide ARGOCD_SERVER_URL and ARGOCD_TOKEN when starting the backend."}
+                      : "Self-hosted ArgoCD is managed via scripts/run/dev.sh backend (port-forwarded from the cluster). To connect an external ArgoCD server, provide ARGOCD_SERVER_URL and ARGOCD_TOKEN when starting the backend."}
                   </Text>
                 </Alert>
               </Stack>
