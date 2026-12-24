@@ -54,7 +54,7 @@ const (
 			created_at, updated_at
 		FROM disaster_recovery.dr_plans
 		WHERE tenant_id::text = $1
-		ORDER BY created_at DESC;`
+		ORDER BY created_at DESC, id;`
 
 	FlowPageDRPlansByTenant = `
 		SELECT
@@ -79,7 +79,7 @@ const (
 			last_drill_at, last_drill_result, idempotency_key, version,
 			created_at, updated_at
 		FROM disaster_recovery.dr_plans
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id
 		LIMIT 200;`
 
 	FlowUpdateDRPlanStatus = `

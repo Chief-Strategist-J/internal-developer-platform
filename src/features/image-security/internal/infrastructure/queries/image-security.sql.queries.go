@@ -69,7 +69,7 @@ const (
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
 		FROM image_security.runtime_digest_inventory
 		WHERE tenant_id = $1
-		ORDER BY updated_at DESC`
+		ORDER BY updated_at DESC, id`
 
 	PageRuntimeDigestInventory = `
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
@@ -82,7 +82,7 @@ const (
 	ListAllRuntimeDigestInventory = `
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
 		FROM image_security.runtime_digest_inventory
-		ORDER BY updated_at DESC`
+		ORDER BY updated_at DESC, id`
 
 	FindRuntimeDigestInventoryByDigest = `
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at

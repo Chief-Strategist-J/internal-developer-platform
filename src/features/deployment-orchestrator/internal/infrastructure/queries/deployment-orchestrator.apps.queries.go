@@ -84,14 +84,14 @@ const (
 		SELECT tenant_id, app_id, name, target_json, status, COALESCE(current_deployment_id,''), requires_approval, version, created_at
 		FROM deployment_orchestrator.app_environments
 		WHERE tenant_id = $1 AND app_id = $2 AND ($3 = '' OR name > $3)
-		ORDER BY name ASC
+		ORDER BY name ASC, app_id
 		LIMIT $4`
 
 	ListAppStorageVolumes = `
 		SELECT id, environment, name, volume_type, mount_path, size_bytes, created_at
 		FROM deployment_orchestrator.app_storage_volumes
 		WHERE tenant_id = $1 AND app_id = $2
-		ORDER BY created_at DESC`
+		ORDER BY created_at DESC, id`
 
 	InsertBuild = `
 		INSERT INTO deployment_orchestrator.builds (
@@ -127,7 +127,7 @@ const (
 	ListExecutionLogsTail = `SELECT * FROM (
 		SELECT sequence, logged_at, stream, source, message FROM deployment_orchestrator.execution_logs
 		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3 AND ($4 = '' OR stage = $4)
-		ORDER BY sequence DESC LIMIT $5) recent ORDER BY sequence ASC`
+		ORDER BY sequence DESC, resource_kind, resource_id LIMIT $5) recent ORDER BY sequence ASC`
 
 	ListExecutionLogs = `
 		SELECT sequence, logged_at, stream, source, message
@@ -135,7 +135,7 @@ const (
 		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3
 		  AND ($4 = '' OR stage = $4)
 		  AND sequence > $5
-		ORDER BY sequence ASC
+		ORDER BY sequence ASC, resource_kind, resource_id
 		LIMIT $6`
 
 	ListBuildArtifactsCursor = `
@@ -191,7 +191,7 @@ const (
 		SELECT id, sequence, phase, severity, message, occurred_at
 		FROM deployment_orchestrator.deployment_events
 		WHERE tenant_id = $1 AND deployment_id = $2 AND sequence > $3
-		ORDER BY sequence ASC
+		ORDER BY sequence ASC, deployment_id
 		LIMIT $4`
 
 	InsertComposeProject = `

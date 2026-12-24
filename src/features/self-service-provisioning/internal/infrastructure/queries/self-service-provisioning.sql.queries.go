@@ -30,7 +30,7 @@ const (
 		SELECT id, public_id, tenant_id, resource_kind, target_id, attempt, status, outcome_id, error_message
 		FROM self_service_provisioning.provisioning_intents
 		WHERE tenant_id = $1
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id
 		LIMIT $2
 	`
 

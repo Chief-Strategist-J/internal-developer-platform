@@ -135,7 +135,7 @@ SELECT id, public_id, tenant_id, policy_id, source, external_id,
        status, message, detection_pair, version, created_at, updated_at
 FROM policy_as_code.policy_violations
 WHERE tenant_id = $1 AND policy_id = $2 AND status = 'ACTIVE'
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 `
 
 	FLOW_COUNT_ACTIVE_VIOLATIONS_BY_POLICY = `

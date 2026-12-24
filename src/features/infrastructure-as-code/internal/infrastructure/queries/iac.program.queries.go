@@ -158,7 +158,7 @@ const (
 		SELECT tenant_id, var_key, value_type, sensitive, COALESCE(plain_value,''), secret_ref, description, updated_at, updated_by
 		FROM infrastructure_as_code.workspace_variables
 		WHERE tenant_id = $1 AND workspace_id = $2
-		ORDER BY var_key ASC`
+		ORDER BY var_key ASC, workspace_id`
 
 	DeleteWorkspaceVarsSQL = `
 		DELETE FROM infrastructure_as_code.workspace_variables
@@ -214,7 +214,7 @@ const (
 		       retry_of_run_id, failure_json, applied_count, failed_count, queued_at, started_at, finished_at, cancel_requested_at, version
 		FROM infrastructure_as_code.terraform_program_runs
 		WHERE tenant_id = $1 AND project_id = $2
-		ORDER BY queued_at DESC LIMIT 200`
+		ORDER BY queued_at DESC, id LIMIT 200`
 
 	UpdateProgRunSQL = `
 		UPDATE infrastructure_as_code.terraform_program_runs
