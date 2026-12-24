@@ -32,7 +32,7 @@ call 400 GET "/api/v1/cloud-resources/bad!id"
 expect_problem
 call 404 GET "/api/v1/cloud-resources/${MISSING_RES}"
 expect_problem
-call 404 DELETE "/api/v1/cloud-resources/${MISSING_RES}"
+call 404 DELETE "/api/v1/cloud-resources/${MISSING_RES}" "" '"1"'
 expect_problem
 for sub in relationships history tags terraform; do
   call 404 GET "/api/v1/cloud-resources/${MISSING_RES}/${sub}"

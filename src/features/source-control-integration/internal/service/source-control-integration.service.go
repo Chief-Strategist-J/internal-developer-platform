@@ -22,6 +22,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
+	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
 type Deps struct {
@@ -116,7 +117,11 @@ func originateSecret(err error) error {
 	if err == nil {
 		return nil
 	}
-	return instrument.Originate(contracts.ErrorType(contracts.ErrSecretUnresolved), fmt.Errorf("%w: %w", contracts.ErrSecretUnresolved, err))
+	cause := fmt.Errorf("%w: %w", contracts.ErrSecretUnresolved, err)
+	if sharederrors.IsNotFoundError(err) {
+		cause = fmt.Errorf("%w: %v", contracts.ErrSecretUnresolved, err)
+	}
+	return instrument.Originate(contracts.ErrorType(contracts.ErrSecretUnresolved), cause)
 }
 
 type auditRecord struct {

@@ -57,7 +57,7 @@ RB_PUB_ID=$(echo "${RB_CREATE_RESP}" | grep -o 'rbevt_[0-9a-f]\{24,32\}' | head 
 if curl --noproxy "*" -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:3200/ready" 2>/dev/null | grep -qE "200|404"; then
   RB_TEMPO_RESP=""
   RB_TEMPO_FOUND=0
-  for delay in 1 1 2 3; do
+  for delay in 1 2 3 5 8; do
     RB_TEMPO_RESP="$(curl --noproxy "*" -s "http://127.0.0.1:3200/api/traces/${RB_TRACE_ID}" || true)"
     if [[ "${RB_TEMPO_RESP}" == *"automated-rollback"* ]]; then
       RB_TEMPO_FOUND=1
