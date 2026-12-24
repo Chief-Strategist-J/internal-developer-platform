@@ -344,16 +344,17 @@ func (h *DisasterRecoveryHandler) listPlans(w http.ResponseWriter, r *http.Reque
 		h.writeError(ctx, w, r, meta, err)
 		return
 	}
-	plans, err := h.service.ListPlans(ctx, meta.TenantID)
-	if err != nil {
-		h.writeError(ctx, w, r, meta, err)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), plans, func(p contracts.DRPlanRecord) string { return p.ID }, middleware.BuildFilterHash("plans"))
+	page, pErr := middleware.ParsePageRequest(r.WithContext(ctx), middleware.BuildFilterHash("plans"))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	plans, err := h.service.PagePlans(ctx, meta.TenantID, page.LastID, page.Limit+1)
+	if err != nil {
+		h.writeError(ctx, w, r, meta, err)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, plans, func(p contracts.DRPlanRecord) string { return p.ID })
 	h.writeSuccess(w, pageReq, meta, http.StatusOK, paged)
 }
 

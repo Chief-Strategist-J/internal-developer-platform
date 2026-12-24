@@ -261,14 +261,10 @@ func (s *InfrastructureAsCodeService) ListProgramModuleVersions(ctx context.Cont
 }
 
 func (s *InfrastructureAsCodeService) listProgramModuleVersions(ctx context.Context, who contracts.Principal, modID string) ([]contracts.TerraformModuleVersionRecord, error) {
-	if err := requirePrincipal(who); err != nil {
+	if _, err := s.GetProgramModule(ctx, who, modID); err != nil {
 		return nil, err
 	}
-	repo, err := s.progRepo()
-	if err != nil {
-		return nil, err
-	}
-	return repo.ListModuleVersions(ctx, who.TenantID, modID)
+	return nil, sharederrors.NewDownstreamUnavailableError(contracts.MsgVersionHistoryNotStored)
 }
 
 func (s *InfrastructureAsCodeService) CreateTemplate(ctx context.Context, who contracts.Principal, req contracts.CreateTemplateRequest) (contracts.InfrastructureTemplate, error) {
@@ -382,14 +378,10 @@ func (s *InfrastructureAsCodeService) ListTemplateVersions(ctx context.Context, 
 }
 
 func (s *InfrastructureAsCodeService) listTemplateVersions(ctx context.Context, who contracts.Principal, tplID string) ([]contracts.TemplateVersionRecord, error) {
-	if err := requirePrincipal(who); err != nil {
+	if _, err := s.GetTemplate(ctx, who, tplID); err != nil {
 		return nil, err
 	}
-	repo, err := s.progRepo()
-	if err != nil {
-		return nil, err
-	}
-	return repo.ListTemplateVersions(ctx, who.TenantID, tplID)
+	return nil, sharederrors.NewDownstreamUnavailableError(contracts.MsgVersionHistoryNotStored)
 }
 
 func (s *InfrastructureAsCodeService) GetTemplateSchema(ctx context.Context, who contracts.Principal, tplID, version string) (contracts.TemplateVersionRecord, error) {
@@ -399,19 +391,8 @@ func (s *InfrastructureAsCodeService) GetTemplateSchema(ctx context.Context, who
 }
 
 func (s *InfrastructureAsCodeService) getTemplateSchema(ctx context.Context, who contracts.Principal, tplID, version string) (contracts.TemplateVersionRecord, error) {
-	vers, err := s.ListTemplateVersions(ctx, who, tplID)
-	if err != nil || len(vers) == 0 {
-		return contracts.TemplateVersionRecord{}, err
-	}
-	if version != "" {
-		for _, v := range vers {
-			if v.Version == version {
-				return v, nil
-			}
-		}
-		return contracts.TemplateVersionRecord{}, sharederrors.NewNotFoundError("template version not found")
-	}
-	return vers[0], nil
+	_, err := s.ListTemplateVersions(ctx, who, tplID)
+	return contracts.TemplateVersionRecord{}, err
 }
 
 func (s *InfrastructureAsCodeService) ValidateTemplateInputs(ctx context.Context, who contracts.Principal, tplID string, req contracts.ValidateTemplateRequest) (contracts.TemplateValidationResult, error) {
@@ -421,10 +402,8 @@ func (s *InfrastructureAsCodeService) ValidateTemplateInputs(ctx context.Context
 }
 
 func (s *InfrastructureAsCodeService) validateTemplateInputs(ctx context.Context, who contracts.Principal, tplID string, req contracts.ValidateTemplateRequest) (contracts.TemplateValidationResult, error) {
-	if _, err := s.GetTemplateSchema(ctx, who, tplID, req.Version); err != nil {
-		return contracts.TemplateValidationResult{}, err
-	}
-	return contracts.TemplateValidationResult{Valid: true, Errors: []string{}}, nil
+	_, err := s.GetTemplateSchema(ctx, who, tplID, req.Version)
+	return contracts.TemplateValidationResult{}, err
 }
 
 func (s *InfrastructureAsCodeService) ListProjectHistory(ctx context.Context, who contracts.Principal, projID string) ([]contracts.TerraformProgramRun, error) {

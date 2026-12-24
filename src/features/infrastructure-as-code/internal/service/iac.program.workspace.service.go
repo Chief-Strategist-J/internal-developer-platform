@@ -748,7 +748,7 @@ func (s *InfrastructureAsCodeService) getWorkspaceStateMetadata(ctx context.Cont
 	}
 	return contracts.WorkspaceStateMetadata{
 		TenantID: ws.TenantID, WorkspaceID: ws.WorkspaceID, StateVersion: ws.StateVersion,
-		Serial: ws.StateVersion, TerraformVersion: ws.TerraformVersion, Encrypted: true,
+		Serial: ws.StateVersion, TerraformVersion: ws.TerraformVersion,
 		StoredAt: ws.UpdatedAt, LastRunID: ws.ActiveRunID,
 	}, nil
 }
@@ -763,7 +763,7 @@ func (s *InfrastructureAsCodeService) listRunLogs(ctx context.Context, who contr
 	if _, err := s.GetProgramRun(ctx, who, runID); err != nil {
 		return nil, err
 	}
-	return []contracts.TerraformRunLogLine{}, nil
+	return nil, sharederrors.NewDownstreamUnavailableError(contracts.MsgRunOutputNotStored)
 }
 
 func (s *InfrastructureAsCodeService) ListRunEvents(ctx context.Context, who contracts.Principal, runID string) ([]contracts.TerraformRunEvent, error) {
@@ -773,14 +773,10 @@ func (s *InfrastructureAsCodeService) ListRunEvents(ctx context.Context, who con
 }
 
 func (s *InfrastructureAsCodeService) listRunEvents(ctx context.Context, who contracts.Principal, runID string) ([]contracts.TerraformRunEvent, error) {
-	run, err := s.GetProgramRun(ctx, who, runID)
-	if err != nil {
+	if _, err := s.GetProgramRun(ctx, who, runID); err != nil {
 		return nil, err
 	}
-	return []contracts.TerraformRunEvent{{
-		TenantID: run.TenantID, EventID: s.deps.NewID("rev_"), RunID: run.RunID,
-		Sequence: 1, OccurredAt: run.QueuedAt, Type: "RUN_" + run.Status, Message: "run status is " + run.Status,
-	}}, nil
+	return nil, sharederrors.NewDownstreamUnavailableError(contracts.MsgRunOutputNotStored)
 }
 
 func (s *InfrastructureAsCodeService) ReconcileDriftReport(ctx context.Context, who contracts.Principal, reportID string, req contracts.ReconcileDriftBody) (contracts.TerraformPlan, error) {

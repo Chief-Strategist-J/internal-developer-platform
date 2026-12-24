@@ -330,7 +330,6 @@ type WorkspaceStateMetadata struct {
 	OutputCount      int       `json:"outputCount"`
 	SizeBytes        int64     `json:"sizeBytes"`
 	ChecksumSHA256   string    `json:"checksumSha256"`
-	Encrypted        bool      `json:"encrypted"`
 	StoredAt         time.Time `json:"storedAt"`
 	LastRunID        string    `json:"lastRunId,omitempty"`
 	Locked           bool      `json:"locked"`
@@ -493,3 +492,9 @@ type CreateInfraTargetRequest struct {
 	Namespace     string `json:"namespace,omitempty"`
 	IsDefault     bool   `json:"isDefault,omitempty"`
 }
+
+// Nothing records these yet, so their endpoints say so instead of answering.
+const (
+	MsgVersionHistoryNotStored = "version history and input schemas are not stored yet"
+	MsgRunOutputNotStored      = "run logs and events are not stored yet"
+)

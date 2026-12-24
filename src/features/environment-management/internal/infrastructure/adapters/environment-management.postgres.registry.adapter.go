@@ -178,10 +178,18 @@ func (p *PostgresRegistryAdapter) GetEnvClass(ctx context.Context, idOrName stri
 }
 
 func (p *PostgresRegistryAdapter) ListEnvClasses(ctx context.Context) ([]contracts.EnvironmentClass, error) {
+	return p.queryEnvClasses(ctx, queries.QueryListEnvClasses)
+}
+
+func (p *PostgresRegistryAdapter) PageEnvClasses(ctx context.Context, lastID string, limit int) ([]contracts.EnvironmentClass, error) {
+	return p.queryEnvClasses(ctx, queries.QueryPageEnvClasses, lastID, limit)
+}
+
+func (p *PostgresRegistryAdapter) queryEnvClasses(ctx context.Context, query string, args ...any) ([]contracts.EnvironmentClass, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.env_classes", func(ctx context.Context) ([]contracts.EnvironmentClass, error) {
 		var out []contracts.EnvironmentClass
 		err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, queries.QueryListEnvClasses)
+			rows, err := tx.QueryContext(ctx, query, args...)
 			if err != nil {
 				return err
 			}
@@ -236,10 +244,18 @@ func (p *PostgresRegistryAdapter) GetEnvType(ctx context.Context, idOrName strin
 }
 
 func (p *PostgresRegistryAdapter) ListEnvTypes(ctx context.Context) ([]contracts.EnvironmentType, error) {
+	return p.queryEnvTypes(ctx, queries.QueryListEnvTypes)
+}
+
+func (p *PostgresRegistryAdapter) PageEnvTypes(ctx context.Context, lastID string, limit int) ([]contracts.EnvironmentType, error) {
+	return p.queryEnvTypes(ctx, queries.QueryPageEnvTypes, lastID, limit)
+}
+
+func (p *PostgresRegistryAdapter) queryEnvTypes(ctx context.Context, query string, args ...any) ([]contracts.EnvironmentType, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.env_types", func(ctx context.Context) ([]contracts.EnvironmentType, error) {
 		var out []contracts.EnvironmentType
 		err := p.withCatalogTx(ctx, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, queries.QueryListEnvTypes)
+			rows, err := tx.QueryContext(ctx, query, args...)
 			if err != nil {
 				return err
 			}
@@ -356,13 +372,30 @@ func (p *PostgresRegistryAdapter) GetEnvironment(ctx context.Context, envUID str
 }
 
 func (p *PostgresRegistryAdapter) ListEnvironments(ctx context.Context, tenantRef string) ([]contracts.Environment, error) {
+	return p.queryEnvironments(ctx, tenantRef, "", 0)
+}
+
+func (p *PostgresRegistryAdapter) PageEnvironments(ctx context.Context, tenantRef string, lastID string, limit int) ([]contracts.Environment, error) {
+	return p.queryEnvironments(ctx, tenantRef, lastID, limit)
+}
+
+func environmentsQuery(tenant, lastID string, limit int) (string, []any) {
+	switch {
+	case limit == 0 && tenant == "":
+		return queries.QueryListAllEnvironments, nil
+	case limit == 0:
+		return queries.QueryListEnvironments, []any{tenant}
+	case tenant == "":
+		return queries.QueryPageAllEnvironments, []any{lastID, limit}
+	}
+	return queries.QueryPageEnvironments, []any{tenant, lastID, limit}
+}
+
+func (p *PostgresRegistryAdapter) queryEnvironments(ctx context.Context, tenantRef, lastID string, limit int) ([]contracts.Environment, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.environments", func(ctx context.Context) ([]contracts.Environment, error) {
 		var out []contracts.Environment
 		err := p.scoped(ctx, tenantRef, func(tx *sql.Tx, tenant string) error {
-			query, args := queries.QueryListEnvironments, []any{tenant}
-			if tenant == "" {
-				query, args = queries.QueryListAllEnvironments, nil
-			}
+			query, args := environmentsQuery(tenant, lastID, limit)
 			rows, err := tx.QueryContext(ctx, query, args...)
 			if err != nil {
 				return err
@@ -515,6 +548,10 @@ func (p *PostgresRegistryAdapter) GetFlow(ctx context.Context, id string) (contr
 
 func (p *PostgresRegistryAdapter) ListFlowsByEnv(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error) {
 	return p.queryFlows(ctx, true, queries.QueryListFlowsByEnv, envUID)
+}
+
+func (p *PostgresRegistryAdapter) PageFlowsByEnv(ctx context.Context, envUID, lastID string, limit int) ([]contracts.CrossEnvFlow, error) {
+	return p.queryFlows(ctx, true, queries.QueryPageFlowsByEnv, envUID, lastID, limit)
 }
 
 func (p *PostgresRegistryAdapter) ListExpiringFlows(ctx context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error) {
@@ -704,10 +741,18 @@ func (p *PostgresRegistryAdapter) GetAccessRequest(ctx context.Context, id strin
 }
 
 func (p *PostgresRegistryAdapter) ListAccessRequestsByEnv(ctx context.Context, envUID string) ([]contracts.AccessRequest, error) {
+	return p.queryAccessRequests(ctx, queries.QueryListAccessRequestsByEnv, envUID)
+}
+
+func (p *PostgresRegistryAdapter) PageAccessRequestsByEnv(ctx context.Context, envUID string, lastID string, limit int) ([]contracts.AccessRequest, error) {
+	return p.queryAccessRequests(ctx, queries.QueryPageAccessRequestsByEnv, envUID, lastID, limit)
+}
+
+func (p *PostgresRegistryAdapter) queryAccessRequests(ctx context.Context, query, envUID string, extra ...any) ([]contracts.AccessRequest, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.access_requests", func(ctx context.Context) ([]contracts.AccessRequest, error) {
 		var out []contracts.AccessRequest
 		err := p.scoped(ctx, "", func(tx *sql.Tx, tenant string) error {
-			rows, err := tx.QueryContext(ctx, queries.QueryListAccessRequestsByEnv, envUID, tenant)
+			rows, err := tx.QueryContext(ctx, query, append([]any{envUID, tenant}, extra...)...)
 			if err != nil {
 				return err
 			}

@@ -141,10 +141,18 @@ func (a *PostgresRepositoryAdapter) GetProject(ctx context.Context, tenantID str
 }
 
 func (a *PostgresRepositoryAdapter) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
+	return a.queryProjects(ctx, queries.QueryListTenantProjects, tenantID)
+}
+
+func (a *PostgresRepositoryAdapter) PageProjects(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.TenantProjectRecord, error) {
+	return a.queryProjects(ctx, queries.QueryPageTenantProjects, tenantID, lastID, limit)
+}
+
+func (a *PostgresRepositoryAdapter) queryProjects(ctx context.Context, query, tenantID string, extra ...any) ([]contracts.TenantProjectRecord, error) {
 	return instrument.ClientSpanResult(ctx, "db.select environment_management.tenant_projects", func(ctx context.Context) ([]contracts.TenantProjectRecord, error) {
 		out := make([]contracts.TenantProjectRecord, 0)
 		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			rows, queryErr := tx.QueryContext(ctx, queries.QueryListTenantProjects, tenantID)
+			rows, queryErr := tx.QueryContext(ctx, query, append([]any{tenantID}, extra...)...)
 			if queryErr != nil {
 				return mapPGError(queryErr)
 			}

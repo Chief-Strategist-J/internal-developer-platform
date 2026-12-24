@@ -529,3 +529,15 @@ func (s *ImageSecurityService) rescanExpiredEntries(ctx context.Context, entries
 	}
 	return rescanned
 }
+
+func (s *ImageSecurityService) PageRuntimeInventory(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	if s.inventory == nil {
+		return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
+	}
+	if tenantID == "" {
+		return nil, errors.NewValidationError("tenantId is required")
+	}
+	return instrument.SpanResult(ctx, "image-security.service.page_inventory", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
+		return s.inventory.PageRuntimeInventory(ctx, tenantID, lastID, limit)
+	})
+}

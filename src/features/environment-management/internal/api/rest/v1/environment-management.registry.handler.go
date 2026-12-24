@@ -75,16 +75,17 @@ func (h *EnvironmentRegistryHandler) HandleEnvClasses(w http.ResponseWriter, r *
 }
 
 func (h *EnvironmentRegistryHandler) handleListEnvClasses(w http.ResponseWriter, r *http.Request) {
-	classes, err := h.svc.ListEnvClasses(r.Context())
-	if err != nil {
-		writeRegistryErr(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r, classes, func(c contracts.EnvironmentClass) string { return c.ID }, middleware.BuildFilterHash("env-classes"))
+	page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("env-classes"))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	classes, err := h.svc.PageEnvClasses(r.Context(), page.LastID, page.Limit+1)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r, page, classes, func(c contracts.EnvironmentClass) string { return c.ID })
 	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
@@ -110,16 +111,17 @@ func (h *EnvironmentRegistryHandler) HandleEnvTypes(w http.ResponseWriter, r *ht
 }
 
 func (h *EnvironmentRegistryHandler) handleListEnvTypes(w http.ResponseWriter, r *http.Request) {
-	types, err := h.svc.ListEnvTypes(r.Context())
-	if err != nil {
-		writeRegistryErr(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r, types, func(t contracts.EnvironmentType) string { return t.ID }, middleware.BuildFilterHash("env-types"))
+	page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("env-types"))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	types, err := h.svc.PageEnvTypes(r.Context(), page.LastID, page.Limit+1)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r, page, types, func(t contracts.EnvironmentType) string { return t.ID })
 	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
@@ -162,16 +164,17 @@ func (h *EnvironmentRegistryHandler) handleListEnvironments(w http.ResponseWrite
 		writeProblem(w, r, http.StatusForbidden, "TENANT_MISMATCH", err.Error())
 		return
 	}
-	envs, err := h.svc.ListEnvironments(r.Context(), tenant)
-	if err != nil {
-		writeRegistryErr(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r, envs, func(e contracts.Environment) string { return e.EnvUID }, middleware.BuildFilterHash("tenant="+tenant))
+	page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenant="+tenant))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	envs, err := h.svc.PageEnvironments(r.Context(), tenant, page.LastID, page.Limit+1)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r, page, envs, func(e contracts.Environment) string { return e.EnvUID })
 	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
@@ -501,16 +504,17 @@ func (h *EnvironmentRegistryHandler) handleApproveAccess(w http.ResponseWriter, 
 }
 
 func (h *EnvironmentRegistryHandler) handleListAccess(w http.ResponseWriter, r *http.Request, envUID string) {
-	grants, err := h.svc.ListAccessGrants(r.Context(), envUID)
-	if err != nil {
-		writeRegistryErr(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r, grants, func(g contracts.AccessRequest) string { return g.ID }, middleware.BuildFilterHash("env_uid="+envUID))
+	page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("env_uid="+envUID))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	grants, err := h.svc.PageAccessRequestsByEnv(r.Context(), envUID, page.LastID, page.Limit+1)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r, page, grants, func(g contracts.AccessRequest) string { return g.ID })
 	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
@@ -652,16 +656,17 @@ func (h *EnvironmentRegistryHandler) HandleFlows(w http.ResponseWriter, r *http.
 
 func (h *EnvironmentRegistryHandler) handleListFlows(w http.ResponseWriter, r *http.Request) {
 	env := r.URL.Query().Get("env")
-	flows, err := h.svc.ListFlows(r.Context(), env)
-	if err != nil {
-		writeRegistryErr(w, r, err, http.StatusInternalServerError)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r, flows, func(f contracts.CrossEnvFlow) string { return f.ID }, middleware.BuildFilterHash("env="+env))
+	page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("env="+env))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	flows, err := h.svc.PageFlowsByEnv(r.Context(), env, page.LastID, page.Limit+1)
+	if err != nil {
+		writeRegistryErr(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r, page, flows, func(f contracts.CrossEnvFlow) string { return f.ID })
 	writeEnvelope(w, pageReq, http.StatusOK, paged)
 }
 

@@ -42,6 +42,16 @@ const (
 			version, effective_from, created_at, updated_at
 		FROM environment_management.env_classes ORDER BY name ASC`
 
+	QueryPageEnvClasses = `
+		SELECT id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
+			approver_roles, freeze_calendar_ref, freeze_windows, ttl_max_seconds, data_policy,
+			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
+			version, effective_from, created_at, updated_at
+		FROM environment_management.env_classes
+		WHERE ($1 = '' OR (name, id) > (SELECT name, id FROM environment_management.env_classes WHERE id::text = $1))
+		ORDER BY name ASC, id ASC
+		LIMIT $2;`
+
 	QueryUpsertEnvType = `
 		INSERT INTO environment_management.env_types (
 			id, name, class_ref, promotion_from, gates, required_apis, allow_emergency, version, effective_from, created_at, updated_at
@@ -58,6 +68,13 @@ const (
 	QueryListEnvTypes = `
 		SELECT id, name, class_ref, promotion_from, gates, required_apis, allow_emergency, version, effective_from, created_at, updated_at
 		FROM environment_management.env_types ORDER BY name ASC`
+
+	QueryPageEnvTypes = `
+		SELECT id, name, class_ref, promotion_from, gates, required_apis, allow_emergency, version, effective_from, created_at, updated_at
+		FROM environment_management.env_types
+		WHERE ($1 = '' OR (name, id) > (SELECT name, id FROM environment_management.env_types WHERE id::text = $1))
+		ORDER BY name ASC, id ASC
+		LIMIT $2;`
 
 	QuerySaveEnvironment = `
 		INSERT INTO environment_management.environments (
@@ -99,12 +116,32 @@ const (
 			version, created_at, updated_at
 		FROM environment_management.environments WHERE tenant_ref = $1 ORDER BY created_at DESC`
 
+	QueryPageEnvironments = `
+		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
+			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
+			version, created_at, updated_at
+		FROM environment_management.environments WHERE tenant_ref = $1
+		AND ($2 = '' OR (created_at, env_uid) < (SELECT created_at, env_uid FROM environment_management.environments WHERE env_uid::text = $2))
+		ORDER BY created_at DESC, env_uid DESC
+		LIMIT $3;`
+
 	QueryListAllEnvironments = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
 		FROM environment_management.environments ORDER BY created_at DESC`
+
+	QueryPageAllEnvironments = `
+		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
+			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
+			version, created_at, updated_at
+		FROM environment_management.environments
+		WHERE ($1 = '' OR (created_at, env_uid) < (SELECT created_at, env_uid FROM environment_management.environments WHERE env_uid::text = $1))
+		ORDER BY created_at DESC, env_uid DESC
+		LIMIT $2;`
 
 	QueryCountActiveEnvsByTenantClass = `
 		SELECT COUNT(*) FROM environment_management.environments
@@ -159,6 +196,14 @@ const (
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
 		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
+
+	QueryPageFlowsByEnv = `
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
+		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($4 = '' OR tenant_ref = $4)
+		AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM environment_management.cross_env_flows WHERE id::text = $2))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3;`
 
 	QueryListExpiringFlows = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
@@ -217,6 +262,13 @@ const (
 		SELECT id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
 		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
 
+	QueryPageAccessRequestsByEnv = `
+		SELECT id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2)
+		AND ($3 = '' OR (created_at, id) < (SELECT created_at, id FROM environment_management.access_requests WHERE id::text = $3))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $4;`
+
 	QuerySaveOperation = `
 		INSERT INTO environment_management.operation_ledger (
 			id, env_uid, tenant_ref, idempotency_key, operation_type, external_op_name, step, plan_hash, status, error_message, request_id, created_at, updated_at
@@ -269,6 +321,14 @@ const (
 		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
 		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
 		FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC`
+
+	QueryPageTenantProjects = `
+		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
+		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
+		FROM environment_management.tenant_projects WHERE tenant_id = $1
+		AND ($2 = '' OR (updated_at, id) < (SELECT updated_at, id FROM environment_management.tenant_projects WHERE id::text = $2))
+		ORDER BY updated_at DESC, id DESC
+		LIMIT $3;`
 )
 
 const (

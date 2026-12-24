@@ -2056,3 +2056,33 @@ func recovered(ctx context.Context, kind string, err error) {
 	instrument.AddEvent(ctx, contracts.EventErrorRecovered, attrs...)
 	instrument.Log(ctx, observability.LogLevelWarn, "environment-management recovered error", observability.String("kind", kind), observability.String("error", err.Error()))
 }
+
+func (s *EnvironmentRegistryService) PageEnvClasses(ctx context.Context, lastID string, limit int) ([]contracts.EnvironmentClass, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_env_classes", func(ctx context.Context) ([]contracts.EnvironmentClass, error) {
+		return s.repo.PageEnvClasses(ctx, lastID, limit)
+	})
+}
+
+func (s *EnvironmentRegistryService) PageEnvTypes(ctx context.Context, lastID string, limit int) ([]contracts.EnvironmentType, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_env_types", func(ctx context.Context) ([]contracts.EnvironmentType, error) {
+		return s.repo.PageEnvTypes(ctx, lastID, limit)
+	})
+}
+
+func (s *EnvironmentRegistryService) PageEnvironments(ctx context.Context, tenantRef string, lastID string, limit int) ([]contracts.Environment, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_environments", func(ctx context.Context) ([]contracts.Environment, error) {
+		return s.repo.PageEnvironments(ctx, tenantRef, lastID, limit)
+	})
+}
+
+func (s *EnvironmentRegistryService) PageFlowsByEnv(ctx context.Context, envUID string, lastID string, limit int) ([]contracts.CrossEnvFlow, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_flows", func(ctx context.Context) ([]contracts.CrossEnvFlow, error) {
+		return s.repo.PageFlowsByEnv(ctx, envUID, lastID, limit)
+	})
+}
+
+func (s *EnvironmentRegistryService) PageAccessRequestsByEnv(ctx context.Context, envUID string, lastID string, limit int) ([]contracts.AccessRequest, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_access_grants", func(ctx context.Context) ([]contracts.AccessRequest, error) {
+		return s.repo.PageAccessRequestsByEnv(ctx, envUID, lastID, limit)
+	})
+}

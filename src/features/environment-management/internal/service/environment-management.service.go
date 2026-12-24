@@ -154,3 +154,15 @@ func (s *EnvironmentManagementService) listProjects(ctx context.Context, tenantI
 	}
 	return s.repo.ListProjects(ctx, tenantID)
 }
+
+func (s *EnvironmentManagementService) PageProjects(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.TenantProjectRecord, error) {
+	if s.repo == nil {
+		return nil, errors.NewDownstreamUnavailableError("repository unavailable")
+	}
+	if tenantID == "" {
+		return nil, errors.NewValidationError("tenantId is required")
+	}
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_projects", func(ctx context.Context) ([]contracts.TenantProjectRecord, error) {
+		return s.repo.PageProjects(ctx, tenantID, lastID, limit)
+	})
+}

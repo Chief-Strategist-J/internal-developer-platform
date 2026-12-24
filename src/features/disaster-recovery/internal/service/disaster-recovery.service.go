@@ -873,3 +873,9 @@ func boolToStatus(ok bool) string {
 	}
 	return "FAIL"
 }
+
+func (s *DisasterRecoveryService) PagePlans(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.DRPlanRecord, error) {
+	return instrument.SpanResult(ctx, "disaster_recovery.service.page_plans", func(ctx context.Context) ([]contracts.DRPlanRecord, error) {
+		return s.storePort.PagePlans(ctx, tenantID, lastID, limit)
+	})
+}

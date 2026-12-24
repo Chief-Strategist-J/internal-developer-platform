@@ -15,7 +15,6 @@
     "outputCount",
     "sizeBytes",
     "checksumSha256",
-    "encrypted",
     "storedAt",
     "locked"
   ],
@@ -64,10 +63,6 @@
     "checksumSha256": {
       "type": "string",
       "pattern": "^[a-f0-9]{64}$"
-    },
-    "encrypted": {
-      "type": "boolean",
-      "const": true
     },
     "storedAt": {
       "$ref": "common.json#/$defs/Timestamp"

@@ -29,16 +29,19 @@ type EnvironmentRegistryRepositoryPort interface {
 	UpsertEnvClass(ctx context.Context, c contracts.EnvironmentClass) error
 	GetEnvClass(ctx context.Context, idOrName string) (contracts.EnvironmentClass, error)
 	ListEnvClasses(ctx context.Context) ([]contracts.EnvironmentClass, error)
+	PageEnvClasses(ctx context.Context, lastID string, limit int) ([]contracts.EnvironmentClass, error)
 
 	UpsertEnvType(ctx context.Context, t contracts.EnvironmentType) error
 	GetEnvType(ctx context.Context, idOrName string) (contracts.EnvironmentType, error)
 	ListEnvTypes(ctx context.Context) ([]contracts.EnvironmentType, error)
+	PageEnvTypes(ctx context.Context, lastID string, limit int) ([]contracts.EnvironmentType, error)
 
 	SaveEnvironment(ctx context.Context, env contracts.Environment) error
 	CreateEnvironmentWithQuota(ctx context.Context, env contracts.Environment, maxQuota int) error
 	UpdateEnvironmentVersioned(ctx context.Context, env contracts.Environment, expectedVersion int) error
 	GetEnvironment(ctx context.Context, envUID string) (contracts.Environment, error)
 	ListEnvironments(ctx context.Context, tenantRef string) ([]contracts.Environment, error)
+	PageEnvironments(ctx context.Context, tenantRef string, lastID string, limit int) ([]contracts.Environment, error)
 	CountActiveEnvironmentsByTenantClass(ctx context.Context, tenantRef, classRef string) (int, error)
 
 	IsProjectIDRetired(ctx context.Context, projectID string) (bool, error)
@@ -53,6 +56,7 @@ type EnvironmentRegistryRepositoryPort interface {
 	SaveFlow(ctx context.Context, f contracts.CrossEnvFlow) error
 	GetFlow(ctx context.Context, id string) (contracts.CrossEnvFlow, error)
 	ListFlowsByEnv(ctx context.Context, envUID string) ([]contracts.CrossEnvFlow, error)
+	PageFlowsByEnv(ctx context.Context, envUID string, lastID string, limit int) ([]contracts.CrossEnvFlow, error)
 	ListExpiringFlows(ctx context.Context, warnBefore time.Time) ([]contracts.CrossEnvFlow, error)
 	ListDryRunFlowsReadyToPromote(ctx context.Context, now time.Time) ([]contracts.CrossEnvFlow, error)
 	ListActiveFlows(ctx context.Context) ([]contracts.CrossEnvFlow, error)
@@ -65,6 +69,7 @@ type EnvironmentRegistryRepositoryPort interface {
 	SaveAccessRequest(ctx context.Context, a contracts.AccessRequest) error
 	GetAccessRequest(ctx context.Context, id string) (contracts.AccessRequest, error)
 	ListAccessRequestsByEnv(ctx context.Context, envUID string) ([]contracts.AccessRequest, error)
+	PageAccessRequestsByEnv(ctx context.Context, envUID string, lastID string, limit int) ([]contracts.AccessRequest, error)
 
 	SaveOperation(ctx context.Context, op contracts.OperationLedgerEntry) error
 	GetOperationByKey(ctx context.Context, idempotencyKey string) (contracts.OperationLedgerEntry, error)

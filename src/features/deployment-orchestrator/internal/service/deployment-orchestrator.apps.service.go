@@ -434,7 +434,7 @@ func (s *DeploymentOrchestratorService) GetDeploymentStatus(ctx context.Context,
 		}
 		return contracts.DeploymentStatusView{
 			DeploymentID: dep.ID, Status: dep.Status, Phases: dep.Phases, Failure: dep.Failure,
-			Replicas: map[string]any{"desired": dep.Runtime.Replicas}, Health: "HEALTHY", ObservedAt: time.Now().UTC(),
+			Replicas: map[string]any{"desired": dep.Runtime.Replicas}, ObservedAt: time.Now().UTC(),
 		}, nil
 	})
 }

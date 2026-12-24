@@ -181,16 +181,6 @@ func (a *PostgresRepositoryAdapter) GetModule(ctx context.Context, tenantID, mod
 	return out, err
 }
 
-func (a *PostgresRepositoryAdapter) ListModuleVersions(ctx context.Context, tenantID, modID string) ([]contracts.TerraformModuleVersionRecord, error) {
-	mod, err := a.GetModule(ctx, tenantID, modID)
-	if err != nil {
-		return nil, err
-	}
-	return []contracts.TerraformModuleVersionRecord{{
-		ModuleID: mod.ModuleID, Version: mod.LatestVersion, Status: mod.Status, CreatedAt: mod.CreatedAt,
-	}}, nil
-}
-
 func (a *PostgresRepositoryAdapter) CreateTemplate(ctx context.Context, tpl contracts.InfrastructureTemplate, ver contracts.TemplateVersionRecord, evt ports.ProgramOutboxEvent) (contracts.InfrastructureTemplate, error) {
 	err := a.inTx(ctx, contracts.SpanDBInsertInfrastructureTemplates, tpl.TenantID, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.InsertTemplateSQL,
@@ -253,19 +243,6 @@ func (a *PostgresRepositoryAdapter) UpdateTemplate(ctx context.Context, tpl cont
 		return insertProgOutbox(ctx, tx, tpl.TenantID, evt, tpl.UpdatedAt)
 	})
 	return tpl, err
-}
-
-func (a *PostgresRepositoryAdapter) ListTemplateVersions(ctx context.Context, tenantID, tplID string) ([]contracts.TemplateVersionRecord, error) {
-	tpl, err := a.GetTemplate(ctx, tenantID, tplID)
-	if err != nil {
-		return nil, err
-	}
-	return []contracts.TemplateVersionRecord{{
-		TenantID: tpl.TenantID, TemplateID: tpl.TemplateID, Version: tpl.DefaultVersion,
-		Status: "PUBLISHED", ModuleID: tpl.ModuleID, ModuleVersion: tpl.DefaultVersion,
-		TerraformRequiredVersion: ">= 1.5.0", ProviderRequirements: map[string]any{},
-		Inputs: []any{}, Outputs: []any{}, CreatedAt: tpl.CreatedAt,
-	}}, nil
 }
 
 func (a *PostgresRepositoryAdapter) CreateProject(ctx context.Context, p contracts.InfrastructureProject, evt ports.ProgramOutboxEvent) (contracts.InfrastructureProject, error) {

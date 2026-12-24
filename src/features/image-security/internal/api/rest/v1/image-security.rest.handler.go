@@ -216,14 +216,15 @@ func (h *ImageSecurityHandler) getInventory(w http.ResponseWriter, reqCtx *http.
 		return writeDomainError(w, reqCtx, err)
 	}
 	instrument.SetAttrs(ctx, attribute.String("tenant.id", tenantID), attribute.String("http.method", "GET"))
-	items, err := h.svc.ListRuntimeInventory(ctx, tenantID)
-	if err != nil {
-		return writeDomainError(w, reqCtx, err)
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(reqCtx, items, func(e contracts.RuntimeDigestInventoryEntry) string { return e.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
+	page, pErr := middleware.ParsePageRequest(reqCtx, middleware.BuildFilterHash("tenantId="+tenantID))
 	if pErr != nil {
 		return writeDomainError(w, reqCtx, pErr)
 	}
+	items, err := h.svc.PageRuntimeInventory(ctx, tenantID, page.LastID, page.Limit+1)
+	if err != nil {
+		return writeDomainError(w, reqCtx, err)
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(reqCtx, page, items, func(e contracts.RuntimeDigestInventoryEntry) string { return e.ID })
 	instrument.SetAttrs(ctx, attribute.Int("result.count", len(paged)))
 	setSpanHeader(w, pageReq)
 	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, inventoryItemsPayload{Items: paged})

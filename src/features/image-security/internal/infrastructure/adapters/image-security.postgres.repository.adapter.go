@@ -251,6 +251,12 @@ func (a *PostgresRepositoryAdapter) ListRuntimeInventory(ctx context.Context, te
 	})
 }
 
+func (a *PostgresRepositoryAdapter) PageRuntimeInventory(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.RuntimeDigestInventoryEntry, error) {
+	return a.queryInventoryEntries(ctx, "db.select runtime_digest_inventory", tenantID, func(tx *sql.Tx) (*sql.Rows, error) {
+		return tx.QueryContext(ctx, queries.PageRuntimeDigestInventory, tenantID, lastID, limit)
+	})
+}
+
 func (a *PostgresRepositoryAdapter) ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	return instrument.ClientSpanResult(ctx, "db.select runtime_digest_inventory all", func(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "image_security", Role: "svc_platform_worker", Platform: true})

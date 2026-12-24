@@ -17,6 +17,7 @@ type DRPlanStorePort interface {
 	GetPlanByID(ctx context.Context, tenantID string, id string) (*contracts.DRPlanRecord, error)
 	GetPlanByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.DRPlanRecord, error)
 	ListPlans(ctx context.Context, tenantID string) ([]contracts.DRPlanRecord, error)
+	PagePlans(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.DRPlanRecord, error)
 	UpdatePlan(ctx context.Context, plan contracts.DRPlanRecord) error
 
 	SaveIncident(ctx context.Context, inc contracts.DRIncidentRecord) error

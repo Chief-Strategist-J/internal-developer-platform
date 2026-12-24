@@ -56,6 +56,20 @@ const (
 		WHERE tenant_id::text = $1
 		ORDER BY created_at DESC;`
 
+	FlowPageDRPlansByTenant = `
+		SELECT
+			id, public_id, tenant_id, source, external_id, correlation_id,
+			plan_name, incident_tier, primary_region, dr_region, topology,
+			target_rto_seconds, target_rpo_seconds, status, data_store_type,
+			secret_sync_source, primary_cluster_id, dr_cluster_id,
+			last_drill_at, last_drill_result, idempotency_key, version,
+			created_at, updated_at
+		FROM disaster_recovery.dr_plans
+		WHERE tenant_id::text = $1
+		AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM disaster_recovery.dr_plans WHERE id::text = $2))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3;`
+
 	FlowListAllDRPlans = `
 		SELECT
 			id, public_id, tenant_id, source, external_id, correlation_id,

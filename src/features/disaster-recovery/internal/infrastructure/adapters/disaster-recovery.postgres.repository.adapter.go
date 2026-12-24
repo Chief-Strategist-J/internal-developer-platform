@@ -125,10 +125,17 @@ func (a *PostgresDRRepositoryAdapter) getPlan(ctx context.Context, query, tenant
 }
 
 func (a *PostgresDRRepositoryAdapter) ListPlans(ctx context.Context, tenantID string) ([]contracts.DRPlanRecord, error) {
-	scope, query, args := infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowListDRPlansByTenant, []any{tenantID}
 	if tenantID == "" {
-		scope, query, args = infradb.FeatureTxScope{Platform: true}, queries.FlowListAllDRPlans, nil
+		return a.queryPlans(ctx, infradb.FeatureTxScope{Platform: true}, queries.FlowListAllDRPlans)
 	}
+	return a.queryPlans(ctx, infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowListDRPlansByTenant, tenantID)
+}
+
+func (a *PostgresDRRepositoryAdapter) PagePlans(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.DRPlanRecord, error) {
+	return a.queryPlans(ctx, infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowPageDRPlansByTenant, tenantID, lastID, limit)
+}
+
+func (a *PostgresDRRepositoryAdapter) queryPlans(ctx context.Context, scope infradb.FeatureTxScope, query string, args ...any) ([]contracts.DRPlanRecord, error) {
 	result := make([]contracts.DRPlanRecord, 0)
 	err := a.inTx(ctx, query, scope, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, query, args...)
