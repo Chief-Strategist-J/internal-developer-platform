@@ -6,7 +6,6 @@ import { fetchAllPages } from "../../../shared/utils.pages";
 
 export interface ServiceCatalogApiPort {
   listServices(token: string, traceId?: string): Promise<Result<ServiceDescriptorModel[], Error>>;
-  getServiceById(id: string, token: string, traceId?: string): Promise<Result<ServiceDescriptorModel, Error>>;
   registerService(input: RegisterServiceInputModel, token: string, traceId?: string): Promise<Result<ServiceDescriptorModel, Error>>;
 }
 
@@ -31,25 +30,6 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
       }
       const envelope = body as { data: ServiceDescriptorModel[] };
       return ok(envelope.data ?? []);
-    } catch (e) {
-      return err(e instanceof Error ? e : new Error(String(e)));
-    }
-  }
-
-  public async getServiceById(id: string, token: string, traceId?: string): Promise<Result<ServiceDescriptorModel, Error>> {
-    try {
-      const response = await fetch(`${this.baseUrl}/api/v1/services/${encodeURIComponent(id)}`, {
-        method: "GET",
-        headers: {
-          ...authHeaders(token),
-          ...(traceId ? { "X-Trace-Id": traceId } : {})
-        }
-      });
-      if (!response.ok) {
-        return err(new Error(`Service not found: HTTP ${response.status}`));
-      }
-      const envelope = await response.json() as { data: ServiceDescriptorModel };
-      return ok(envelope.data);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
