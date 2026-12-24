@@ -3,7 +3,7 @@ package restv1
 import (
 	"net/http"
 
-	"internal-developer-platform/src/features/service-catalog/internal/contracts"
+	contracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"

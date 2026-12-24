@@ -297,7 +297,6 @@ type Run struct {
 	Automated         bool              `json:"automated"`
 	SourceRef         string            `json:"sourceRef,omitempty"`
 	Transitions       []Transition      `json:"transitions"`
-	TraceContext      map[string]string `json:"traceContext,omitempty"`
 	PlannedAt         time.Time         `json:"plannedAt"`
 	CreatedAt         time.Time         `json:"createdAt"`
 	UpdatedAt         time.Time         `json:"updatedAt"`

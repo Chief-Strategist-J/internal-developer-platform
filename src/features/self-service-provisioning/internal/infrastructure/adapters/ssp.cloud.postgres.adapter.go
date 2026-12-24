@@ -291,9 +291,9 @@ func (a *PostgresCloudDiscoveryAdapter) getCloudOperation(ctx context.Context, t
 	return op, mapSSPPortError(instrument.FromExternal(tx.Commit()))
 }
 
-func (a *PostgresCloudDiscoveryAdapter) UpsertClusterInfraLink(ctx context.Context, link contracts.ClusterInfrastructureLink, _ string) (contracts.ClusterInfrastructureLink, error) {
+func (a *PostgresCloudDiscoveryAdapter) UpsertClusterInfraLink(ctx context.Context, link contracts.ClusterInfrastructureLink, actor string) (contracts.ClusterInfrastructureLink, error) {
 	return instrument.ClientSpanResult(ctx, spanDBUpsertClusterInfraLink, func(ctx context.Context) (contracts.ClusterInfrastructureLink, error) {
-		return a.upsertClusterInfraLink(ctx, link, _)
+		return a.upsertClusterInfraLink(ctx, link, actor)
 	})
 }
 
