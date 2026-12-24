@@ -5,7 +5,7 @@
  */
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge } from "@mantine/core";
 import { DataSource } from "../shared/ui/live-data";
 import { StatusItem, StatusTimeline } from "../shared/ui/status-timeline";

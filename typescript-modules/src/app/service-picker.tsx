@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Badge, Box, Divider, Group, Paper, SimpleGrid, Stack, Table, Text, ThemeIcon } from "@mantine/core";
 import {
   SEARCH_DEBOUNCE_MS, SERVICE_KIND_LABELS, dockerfileDetailEntries, filterServices, isComposeProblem, serviceCountNote, serviceKey,

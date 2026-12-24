@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { ActionIcon, Group, Popover, Text } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 

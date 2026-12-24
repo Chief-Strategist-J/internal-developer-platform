@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Anchor, CopyButton, Group, Popover, Stack, Text } from "@mantine/core";
 import { IconEye, IconEyeOff, IconTools } from "@tabler/icons-react";
 import { AppButton } from "./action-button";

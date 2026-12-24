@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Alert, Anchor, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { AppButton } from "../shared/ui/action-button";
 import { SourceControlHttpAdapter, type BuildWorkflowProposal } from "../features/source-control-integration/index";

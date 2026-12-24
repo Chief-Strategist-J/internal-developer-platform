@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Badge, Box, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Alert, Badge, Group, Paper, Stack, Text } from "@mantine/core";
 import { IconRotate } from "@tabler/icons-react";
 import { MasterKey, useMasterData } from "../master-data";

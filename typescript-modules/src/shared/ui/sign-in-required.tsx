@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Alert, Group, Text } from "@mantine/core";
 import { IconLock } from "@tabler/icons-react";
 import { AppButton } from "./action-button";

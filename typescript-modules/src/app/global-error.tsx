@@ -2,7 +2,6 @@
 
 import "@mantine/core/styles.css";
 import "../shared/theme/globals.css";
-import React from "react";
 import { mantineHtmlProps } from "@mantine/core";
 import { fontClassNames } from "../shared/theme/fonts";
 import { ThemeProvider } from "../shared/theme/provider";

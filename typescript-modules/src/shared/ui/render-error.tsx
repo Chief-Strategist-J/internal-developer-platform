@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { AppButton } from "./action-button";
 import { ProblemAlert } from "./problem-alert";
 
