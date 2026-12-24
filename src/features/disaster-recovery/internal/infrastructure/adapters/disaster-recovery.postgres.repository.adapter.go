@@ -363,12 +363,34 @@ func (a *PostgresDRRepositoryAdapter) GetFailoverOpByID(ctx context.Context, ten
 	return &op, nil
 }
 
+func (a *PostgresDRRepositoryAdapter) ClaimFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error {
+	return a.changeOp(ctx, op.TenantID, "failover is already approved or no longer declared", queries.FlowClaimFailoverOp,
+		op.Approver, op.UpdatedAt, op.TenantID, op.ID)
+}
+
+func (a *PostgresDRRepositoryAdapter) AbortFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error {
+	steps, err := marshalJSON(op.StepResults)
+	if err != nil {
+		return err
+	}
+	return a.changeOp(ctx, op.TenantID, "failover can no longer be aborted", queries.FlowAbortFailoverOp,
+		string(op.State), steps, op.UpdatedAt, op.TenantID, op.ID)
+}
+
+func (a *PostgresDRRepositoryAdapter) changeOp(ctx context.Context, tenantID, conflict, query string, args ...any) error {
+	affected, err := a.exec(ctx, infradb.FeatureTxScope{TenantID: tenantID}, query, args...)
+	if err != nil || affected > 0 {
+		return err
+	}
+	return errors.NewConflictError(conflict)
+}
+
 func (a *PostgresDRRepositoryAdapter) UpdateFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error {
 	steps, err := marshalJSON(op.StepResults)
 	if err != nil {
 		return err
 	}
-	return a.execOne(ctx, infradb.FeatureTxScope{TenantID: op.TenantID}, "failover op not found", queries.FlowUpdateFailoverOp,
+	return a.execOne(ctx, infradb.FeatureTxScope{TenantID: op.TenantID}, "failover op not found or already finished", queries.FlowUpdateFailoverOp,
 		nullableText(op.Approver), string(op.State), op.ProjectedRPO, op.MeasuredRTO, steps, op.UpdatedAt, op.TenantID, op.ID)
 }
 

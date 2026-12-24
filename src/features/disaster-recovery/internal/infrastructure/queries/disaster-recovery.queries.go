@@ -176,7 +176,14 @@ const (
 	FlowUpdateFailoverOp = `
 		UPDATE disaster_recovery.dr_failover_operations
 		SET approver = $1, state = $2, projected_rpo_seconds = $3, measured_rto_seconds = $4, step_results = $5, updated_at = $6
-		WHERE tenant_id = $7 AND id = $8;`
+		WHERE tenant_id = $7 AND id = $8
+  AND state NOT IN ('ABORTED', 'FAILED_OVER');`
+
+	FlowClaimFailoverOp = `UPDATE disaster_recovery.dr_failover_operations SET approver = $1, updated_at = $2
+  WHERE tenant_id = $3 AND id = $4 AND state = 'DECLARED' AND approver IS NULL;`
+
+	FlowAbortFailoverOp = `UPDATE disaster_recovery.dr_failover_operations SET state = $1, step_results = $2, updated_at = $3
+  WHERE tenant_id = $4 AND id = $5 AND state IN ('DECLARED', 'FENCING');`
 
 	FlowInsertFailbackOp = `
 		INSERT INTO disaster_recovery.dr_failback_operations (

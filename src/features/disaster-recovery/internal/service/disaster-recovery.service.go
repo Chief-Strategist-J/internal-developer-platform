@@ -468,6 +468,15 @@ func buildFailoverOp(cmd contracts.InitiateFailoverCommand, planID, incID string
 	}
 }
 
+func (s *DisasterRecoveryService) claimFailover(ctx context.Context, op *contracts.DRFailoverOperationRecord, planName, approver string) error {
+	op.Approver = approver
+	if err := s.storePort.ClaimFailoverOp(ctx, *op); err != nil {
+		return err
+	}
+	_, err := s.storePort.IncrementFencingEpoch(ctx, planName, "DR_REPLICA")
+	return err
+}
+
 func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context, cmd contracts.ApproveFailoverCommand) (*contracts.DRFailoverOperationRecord, error) {
 	var completedOp *contracts.DRFailoverOperationRecord
 	err := instrument.Span(ctx, "disaster_recovery.service.execute_failover", func(spanCtx context.Context) error {
@@ -485,8 +494,7 @@ func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context,
 			return err
 		}
 
-		op.Approver = cmd.Approver
-		if _, err := s.storePort.IncrementFencingEpoch(spanCtx, plan.PlanName, "DR_REPLICA"); err != nil {
+		if err := s.claimFailover(spanCtx, op, plan.PlanName, cmd.Approver); err != nil {
 			return err
 		}
 
@@ -531,7 +539,7 @@ func (s *DisasterRecoveryService) abort(ctx context.Context, op *contracts.DRFai
 	}
 	op.State = contracts.StatusAborted
 	op.StepResults["abort"] = fmt.Sprintf("Aborted by %s: %s", cmd.Actor, cmd.Reason)
-	if err := s.storePort.UpdateFailoverOp(ctx, *op); err != nil {
+	if err := s.storePort.AbortFailoverOp(ctx, *op); err != nil {
 		return err
 	}
 	plan, err := s.storePort.GetPlanByID(ctx, cmd.TenantID, op.PlanID)

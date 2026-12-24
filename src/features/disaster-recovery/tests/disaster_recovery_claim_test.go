@@ -1,0 +1,32 @@
+package tests
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+
+	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
+	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/adapters"
+)
+
+// A failover is approved once: a second approval, or an approval after abort, is a conflict.
+func TestFailoverOperationIsClaimedOnce(t *testing.T) {
+	repo, ctx := adapters.NewPostgresDRRepositoryAdapter(openDatabase(t)), context.Background()
+	now := time.Now().UTC()
+	id := uuid.NewString()
+	op := contracts.DRFailoverOperationRecord{
+		ID: id, PublicID: "dfo_" + id[:26], TenantID: uniqueTenant(), PlanID: uuid.NewString(), IncidentID: uuid.NewString(),
+		Mode: "SWITCHOVER", Initiator: "first", State: contracts.StatusDeclared, StepResults: map[string]string{}, CreatedAt: now, UpdatedAt: now,
+	}
+	require.NoError(t, repo.SaveFailoverOp(ctx, op))
+	op.Approver = "second"
+	require.NoError(t, repo.ClaimFailoverOp(ctx, op))
+	require.Error(t, repo.ClaimFailoverOp(ctx, op))
+	op.State = contracts.StatusAborted
+	require.NoError(t, repo.AbortFailoverOp(ctx, op))
+	op.State = contracts.StatusFailedOver
+	require.Error(t, repo.UpdateFailoverOp(ctx, op))
+}
