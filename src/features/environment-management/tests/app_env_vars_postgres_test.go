@@ -27,6 +27,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"internal-developer-platform/src/app/apptest"
 	environmentmanagement "internal-developer-platform/src/features/environment-management"
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
@@ -113,7 +114,7 @@ func buildAppEnvTestModule(t *testing.T, db *sql.DB) (*environmentmanagement.Env
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
-	return mod, middlewaretest.As(mux, tenantA), tenantA
+	return mod, apptest.As(mux, tenantA), tenantA
 }
 
 func cleanupAppEnvTenants(t *testing.T, db *sql.DB, tenants ...string) {

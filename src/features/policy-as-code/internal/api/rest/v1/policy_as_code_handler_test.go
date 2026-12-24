@@ -13,7 +13,7 @@ import (
 	"bytes"
 	"database/sql"
 	"encoding/json"
-	"internal-developer-platform/src/infra/middleware/middlewaretest"
+	"internal-developer-platform/src/app/apptest"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -86,7 +86,7 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 	req.Header.Set(constants.HeaderXTenantID, tenantID)
 
 	rec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(rec, req)
+	apptest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("expected HTTP 201 Created, got %d. Body: %s", rec.Code, rec.Body.String())
@@ -106,7 +106,7 @@ func TestPolicyHttpCreateAndGet(t *testing.T) {
 
 	getReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/"+policyID+"?tenantId="+tenantID, nil)
 	getRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.GetPolicy)).ServeHTTP(getRec, getReq)
+	apptest.As(http.HandlerFunc(handler.GetPolicy)).ServeHTTP(getRec, getReq)
 
 	if getRec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK, got %d. Body: %s", getRec.Code, getRec.Body.String())
@@ -133,7 +133,7 @@ func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(constants.HeaderXTenantID, tenantID)
 	rec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(rec, req)
+	apptest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(rec, req)
 	var createdResp struct {
 		Data contracts.PolicyRecord `json:"data"`
 	}
@@ -148,7 +148,7 @@ func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 	tReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/"+policyID+"/lifecycle?tenantId="+tenantID, bytes.NewReader(tBody))
 	tReq.Header.Set("Content-Type", "application/json")
 	tRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.TransitionLifecycle)).ServeHTTP(tRec, tReq)
+	apptest.As(http.HandlerFunc(handler.TransitionLifecycle)).ServeHTTP(tRec, tReq)
 
 	if tRec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK, got %d. Body: %s", tRec.Code, tRec.Body.String())
@@ -183,7 +183,7 @@ func TestPolicyHttpAdmissionEvaluation(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/policies/admission/evaluate", bytes.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.EvaluateAdmission)).ServeHTTP(rec, req)
+	apptest.As(http.HandlerFunc(handler.EvaluateAdmission)).ServeHTTP(rec, req)
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK for DENY verdict (policy decision in body), got %d", rec.Code)
@@ -220,7 +220,7 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 	pReq.Header.Set("Content-Type", "application/json")
 	pReq.Header.Set(constants.HeaderXTenantID, tenantID)
 	pRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(pRec, pReq)
+	apptest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(pRec, pReq)
 	if pRec.Code != http.StatusCreated {
 		t.Fatalf("failed to create policy: %d", pRec.Code)
 	}
@@ -248,7 +248,7 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 	scanReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/audit-scan", bytes.NewReader(scanBody))
 	scanReq.Header.Set("Content-Type", "application/json")
 	scanRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.ExecuteAuditScan)).ServeHTTP(scanRec, scanReq)
+	apptest.As(http.HandlerFunc(handler.ExecuteAuditScan)).ServeHTTP(scanRec, scanReq)
 
 	if scanRec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK for audit scan, got: %d", scanRec.Code)
@@ -256,7 +256,7 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 
 	listReq := httptest.NewRequest(http.MethodGet, "/api/v1/policies/"+policyID+"/violations?tenantId="+tenantID, nil)
 	listRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.ListViolations)).ServeHTTP(listRec, listReq)
+	apptest.As(http.HandlerFunc(handler.ListViolations)).ServeHTTP(listRec, listReq)
 
 	if listRec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK for list violations, got: %d", listRec.Code)
@@ -279,14 +279,14 @@ func TestPolicyHttpViolationsAndAuditScan(t *testing.T) {
 	resolveReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies/"+policyID+"/violations/"+viol.ID+"/resolve?tenantId="+tenantID, bytes.NewReader(rBody))
 	resolveReq.Header.Set("Content-Type", "application/json")
 	resolveRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.ResolveViolation)).ServeHTTP(resolveRec, resolveReq)
+	apptest.As(http.HandlerFunc(handler.ResolveViolation)).ServeHTTP(resolveRec, resolveReq)
 
 	if resolveRec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK for resolve violation, got: %d. Body: %s", resolveRec.Code, resolveRec.Body.String())
 	}
 
 	afterRec := httptest.NewRecorder()
-	middlewaretest.As(http.HandlerFunc(handler.ListViolations)).ServeHTTP(afterRec, listReq)
+	apptest.As(http.HandlerFunc(handler.ListViolations)).ServeHTTP(afterRec, listReq)
 	var afterResp struct {
 		Success bool                              `json:"success"`
 		Data    []contracts.PolicyViolationRecord `json:"data"`

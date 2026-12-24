@@ -20,12 +20,12 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/app/apptest"
 	centralizedobservability "internal-developer-platform/src/features/centralized-observability"
 	restv1 "internal-developer-platform/src/features/centralized-observability/internal/api/rest/v1"
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
-	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -88,7 +88,7 @@ func callObsMux(t *testing.T, mux http.Handler, tenant, path string) *httptest.R
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.Header.Set(constants.HeaderXTenantID, tenant)
 	rec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rec, req)
+	apptest.As(mux).ServeHTTP(rec, req)
 	return rec
 }
 

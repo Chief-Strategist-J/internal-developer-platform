@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/app/apptest"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/adapters"
@@ -103,7 +104,7 @@ func buildSSPModuleMux(t *testing.T, pool *sql.DB, cfg *config.AppConfig) http.H
 		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mod.RegisterRoutes(mux)
-	return middlewaretest.As(mux)
+	return apptest.As(mux)
 }
 
 func doSSPReq(h http.Handler, method, path, tenant string, body any) (*httptest.ResponseRecorder, types.ApiResponse) {

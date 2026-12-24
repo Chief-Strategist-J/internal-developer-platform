@@ -25,6 +25,19 @@ jobs:
     if: github.event.pull_request.draft != true
     name: Service Catalog Tests
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      postgres:
+        image: postgres:16
+        env:
+      DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
+      REDIS_ADDR: 127.0.0.1:6379
+      DB_PASSWORD: ci_password
     steps:
       - name: Checkout Code
         uses: actions/checkout@v7
@@ -37,6 +50,9 @@ jobs:
 
       - name: Go Vet
         run: go vet ./src/features/service-catalog/...
+
+      - name: Apply Database Roles And Per-Feature Migrations
+        run: bash scripts/migrate/migrate.sh
 
       - name: Run Feature Tests
         run: go test -v -race -timeout 120s ./src/features/service-catalog/...
