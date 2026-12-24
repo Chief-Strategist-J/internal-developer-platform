@@ -14,7 +14,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -24,6 +23,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 )
 
 type SelfServiceProvisioningService struct {
@@ -272,7 +272,7 @@ func (s *SelfServiceProvisioningService) recordIntentBeforeEffect(ctx context.Co
 	if tenantID == "" {
 		return "", attempt, errors.NewValidationError("tenant scope is required")
 	}
-	intentID := fmt.Sprintf("ssp-%s-%d", resourceKind, time.Now().UnixNano())
+	intentID := fmt.Sprintf("ssp-%s-%s", resourceKind, ids.Hex(13))
 	sum := sha256.Sum256([]byte(intentID + ":" + tenantID + ":" + targetID))
 	publicID := "sspi_" + hex.EncodeToString(sum[:13])
 	err := s.ledgerPort.RecordIntent(ctx, contracts.ProvisioningIntent{

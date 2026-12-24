@@ -26,6 +26,7 @@ import (
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -260,7 +261,7 @@ func decodeAndBindSyncCmd(r *http.Request, start time.Time, meta utils.IngressMe
 		return cmd, &herr
 	}
 	if cmd.ID == "" {
-		cmd.ID = fmt.Sprintf("rec-%d", time.Now().UnixNano())
+		cmd.ID = fmt.Sprintf("rec-%s", ids.Hex(13))
 	}
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID

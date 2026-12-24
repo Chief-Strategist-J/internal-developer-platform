@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 )
 
 type DeploymentStrategiesService struct {
@@ -118,10 +119,10 @@ func (s *DeploymentStrategiesService) createPlan(ctx context.Context, plan *cont
 		return err
 	}
 	if plan.ID == "" {
-		plan.ID = fmt.Sprintf("plan-%d", time.Now().UnixNano())
+		plan.ID = fmt.Sprintf("plan-%s", ids.Hex(13))
 	}
 	if plan.PublicID == "" {
-		plan.PublicID = fmt.Sprintf("dplan_%026x", time.Now().UnixNano())
+		plan.PublicID = fmt.Sprintf("dplan_%s", ids.Hex(13))
 	}
 	if plan.Version == 0 {
 		plan.Version = 1
@@ -218,8 +219,8 @@ func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context
 func buildNewExecution(input contracts.StartRolloutInput, planID string) contracts.RolloutExecution {
 	now := time.Now().UTC()
 	return contracts.RolloutExecution{
-		ID:            fmt.Sprintf("exec-%d", time.Now().UnixNano()),
-		PublicID:      fmt.Sprintf("dexec_%026x", time.Now().UnixNano()),
+		ID:            fmt.Sprintf("exec-%s", ids.Hex(13)),
+		PublicID:      fmt.Sprintf("dexec_%s", ids.Hex(13)),
 		TenantID:      input.TenantID,
 		PlanID:        planID,
 		DeployRunID:   input.DeployRunID,

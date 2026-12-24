@@ -28,6 +28,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 )
 
 const (
@@ -176,7 +177,7 @@ func normalizeReservationReq(req contracts.ReservationRequest) (contracts.Reserv
 }
 
 func buildReservationRecord(req contracts.ReservationRequest, now time.Time) contracts.ReservationRecord {
-	resID := fmt.Sprintf("ssp-res-%d", now.UnixNano())
+	resID := fmt.Sprintf("ssp-res-%s", ids.Hex(13))
 	sum := sha256.Sum256([]byte(resID + ":" + req.TenantID + ":" + req.NormalizedName))
 	publicID := "sspr_" + hex.EncodeToString(sum[:13])
 	return contracts.ReservationRecord{

@@ -69,6 +69,7 @@ import (
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 )
 
 const (
@@ -1335,7 +1336,7 @@ func (s *RBACService) emitBreakGlassSIEMAlert(ctx context.Context, req rbacContr
 		return
 	}
 	recovery.Note(ctx, "siem_alert_skipped", s.siemAlertEmitter.EmitSecurityAlert(ctx, rbacContracts.RBACAuditEvent{
-		ID:            fmt.Sprintf("rbac-siem-%d", time.Now().UnixNano()),
+		ID:            fmt.Sprintf("rbac-siem-%s", ids.Hex(13)),
 		TenantID:      req.TargetTenantID,
 		SubjectID:     req.Subject.ID,
 		Resource:      req.Resource,
@@ -1413,7 +1414,7 @@ func (s *RBACService) dispatchAuditDecision(ctx context.Context, req rbacContrac
 	}
 	return instrument.Span(ctx, rbacSpanPrefix+".dispatch_audit_decision", func(ctx context.Context) error {
 		return s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
-			ID:            fmt.Sprintf("rbac-aud-%d", time.Now().UnixNano()),
+			ID:            fmt.Sprintf("rbac-aud-%s", ids.Hex(13)),
 			TenantID:      tenantID,
 			SubjectID:     subjectID,
 			Resource:      req.Resource,
@@ -1440,7 +1441,7 @@ func (s *RBACService) dispatchLifecycleAudit(ctx context.Context, spec lifecycle
 		return nil
 	}
 	return s.auditOutbox.EnqueueAuditEvent(ctx, rbacContracts.RBACAuditEvent{
-		ID: fmt.Sprintf("rbac-aud-%d", time.Now().UnixNano()), TenantID: spec.tenantID, SubjectID: spec.subjectID,
+		ID: fmt.Sprintf("rbac-aud-%s", ids.Hex(13)), TenantID: spec.tenantID, SubjectID: spec.subjectID,
 		Resource: spec.resource, Action: spec.action, Decision: spec.decision, Reason: spec.reason, OccurredAt: time.Now().UTC(),
 	})
 }
@@ -1451,7 +1452,7 @@ func (s *RBACService) writeDenyFailoverLog(ctx context.Context, req rbacContract
 		observability.String("error", outboxErr.Error()),
 	)
 	event := rbacContracts.RBACAuditEvent{
-		ID:            fmt.Sprintf("rbac-failover-%d", time.Now().UnixNano()),
+		ID:            fmt.Sprintf("rbac-failover-%s", ids.Hex(13)),
 		TenantID:      req.TargetTenantID,
 		SubjectID:     req.Subject.ID,
 		Resource:      req.Resource,

@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 )
 
 const (
@@ -167,7 +168,7 @@ func (s *GitOpsReconciliationService) persistWebhookInbox(ctx context.Context, i
 		Body: in.Body, ReceivedAt: now, ExpiresAt: now.Add(retention),
 	}
 	ev := contracts.OutboxEvent{
-		ID: fmt.Sprintf("evt-wh-%d", now.UnixNano()), TenantID: in.TenantID, AggregateID: in.DeliveryKey,
+		ID: fmt.Sprintf("evt-wh-%s", ids.Hex(13)), TenantID: in.TenantID, AggregateID: in.DeliveryKey,
 		EventType: contracts.OutboxEventWebhookReceived, AppName: in.Payload.Branch,
 		Revision: in.Payload.CommitSHA, OccurredAt: now,
 	}
@@ -486,7 +487,7 @@ type atomicGitOpsOutboxStore interface {
 
 func buildGitOpsOutboxEvent(eventType contracts.OutboxEventType, record contracts.ReconciliationRecord) contracts.OutboxEvent {
 	return contracts.OutboxEvent{
-		ID: fmt.Sprintf("evt-%s-%d", record.ID, time.Now().UnixNano()), TenantID: record.TenantID,
+		ID: fmt.Sprintf("evt-%s-%s", record.ID, ids.Hex(13)), TenantID: record.TenantID,
 		AggregateID: record.ID, EventType: eventType, AppName: record.AppName,
 		Revision: record.CurrentRevision, OccurredAt: time.Now().UTC(),
 	}
