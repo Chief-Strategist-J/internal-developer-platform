@@ -214,7 +214,7 @@ func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec Service
 	if spec.RegisterApiRoutes != nil {
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
-	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, observability.Routed(publicMux))))
+	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, middleware.ProblemUnmatched(publicMux, observability.Routed(publicMux)))))
 	adminWrapped := middleware.Recover(observability.IngressTelemetryMiddleware(adminMux))
 	ht := time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second
 	it := time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second

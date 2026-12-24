@@ -53,7 +53,7 @@ func mapStatusAndCode(err error, fallback int) (int, string) {
 	case errors.IsDownstreamUnavailableError(err), strings.Contains(err.Error(), "unavailable"), strings.Contains(err.Error(), "rate limited"):
 		return http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable
 	case fallback == http.StatusInternalServerError && errors.IsValidationError(err):
-		return http.StatusUnprocessableEntity, "VALIDATION_FAILED"
+		return http.StatusBadRequest, "VALIDATION_FAILED"
 	case fallback == http.StatusUnprocessableEntity:
 		return http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	default:
