@@ -440,7 +440,7 @@ func mapErrToFailureClass(err error) orchestration.FailureClass {
 		return orchestration.PortErrorToFailureClass(portErr.Kind)
 	}
 	var appErr *sharedErrors.ApplicationError
-	if errors.As(err, &appErr) && appErr.StatusCode == http.StatusTooManyRequests {
+	if errors.As(err, &appErr) && appErr.CanonicalCode == "OVERLOADED" {
 		return orchestration.ClassThrottled
 	}
 	if errors.Is(err, context.DeadlineExceeded) || (appErr != nil && appErr.StatusCode == http.StatusGatewayTimeout) {

@@ -321,7 +321,7 @@ func NewOverloadedError(message string) *ApplicationError {
 }
 
 func NewDownstreamRateLimitedError(message string) *ApplicationError {
-	return stacked(&ApplicationError{StatusCode: 429, CanonicalCode: "RATE_LIMITED", Message: message, Retryable: true})
+	return stacked(&ApplicationError{StatusCode: 503, CanonicalCode: "OVERLOADED", Message: message, Retryable: true})
 }
 
 func NewDeadlineExceededError(message string) *ApplicationError {
