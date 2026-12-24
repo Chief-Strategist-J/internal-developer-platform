@@ -42,10 +42,10 @@ WHERE tenant_id = $5 AND id = $6 AND version = $7
 SELECT id, tenant_id, service_id, app_name, target_revision, current_revision,
        sync_phase, health_status, idempotency_key, version, created_at, updated_at
 FROM gitops_reconciliation.gitops_reconciliations
-WHERE tenant_id = $1
-ORDER BY created_at DESC
-LIMIT $2 OFFSET $3
-`
+WHERE tenant_id = $1 AND ($2 = '' OR service_id = $2) AND ($3 = '' OR sync_phase = $3)
+		  AND ($4 = '' OR (created_at, id) < (SELECT created_at, id FROM gitops_reconciliation.gitops_reconciliations WHERE tenant_id = $1 AND id = $4))
+		ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6
+	`
 
 	FLOW_INSERT_OUTBOX_EVENT = `
 INSERT INTO gitops_reconciliation.gitops_outbox_events (id, tenant_id, aggregate_id, event_type, app_name, revision, occurred_at)

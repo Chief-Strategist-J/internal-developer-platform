@@ -273,25 +273,21 @@ func (h *GitOpsReconciliationHandler) ListReconciliations(w http.ResponseWriter,
 
 	q := r.URL.Query()
 	filterHash := middleware.BuildFilterHash("serviceId="+q.Get("serviceId"), "syncPhase="+q.Get("syncPhase"))
-	if _, pErr := middleware.ParsePageRequest(r, filterHash); pErr != nil {
+	pageRequest, pErr := middleware.ParsePageRequest(r, filterHash)
+	if pErr != nil {
 		status, code := resolveErrorStatus(pErr)
 		h.writeError(ctx, w, r, newHandlerErr(status, code, pErr.Error(), start, meta).because(pErr))
 		return
 	}
 	records, err := h.service.ListReconciliations(ctx, contracts.FilterCriteria{
-		TenantID: meta.TenantID, ServiceID: q.Get("serviceId"), SyncPhase: contracts.SyncPhase(q.Get("syncPhase")), Limit: 200,
+		TenantID: meta.TenantID, ServiceID: q.Get("serviceId"), SyncPhase: contracts.SyncPhase(q.Get("syncPhase")), LastID: pageRequest.LastID, Limit: pageRequest.Limit,
 	})
 	if err != nil {
 		status, code := resolveErrorStatus(err)
 		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
-	paged, pageReq, err := middleware.PaginateSlice(r.WithContext(ctx), records, func(rec contracts.ReconciliationRecord) string { return rec.ID }, filterHash)
-	if err != nil {
-		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
-		return
-	}
+	paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageRequest, records, func(rec contracts.ReconciliationRecord) string { return rec.ID })
 	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 }
 

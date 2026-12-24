@@ -89,15 +89,16 @@ func (h *ServiceTemplatesHandler) ListTemplates(w http.ResponseWriter, r *http.R
 			return writeMappedErr(w, r, err)
 		}
 		statusFilter := contracts.TemplateVersionStatus(strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status"))))
-		items, err := h.svc.ListTemplateVersions(ctx, contracts.TemplateFilter{TenantID: tenantID, Status: statusFilter, Limit: 200})
+		page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID, "status="+string(statusFilter)))
+		if err != nil {
+			return writeMappedErr(w, r, err)
+		}
+		items, err := h.svc.ListTemplateVersions(ctx, contracts.TemplateFilter{TenantID: tenantID, Status: statusFilter, Cursor: page.LastID, Limit: page.Limit + 1})
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
 		dtos := mapTemplatesToDTO(items)
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), dtos, func(d contracts.TemplateVersionResponseDTO) string { return d.ID }, middleware.BuildFilterHash("tenantId="+tenantID, "status="+string(statusFilter)))
-		if pErr != nil {
-			return writeMappedErr(w, r, instrument.FromExternal(pErr))
-		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, dtos, func(d contracts.TemplateVersionResponseDTO) string { return d.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
@@ -224,15 +225,16 @@ func (h *ServiceTemplatesHandler) ListLineage(w http.ResponseWriter, r *http.Req
 			return writeMappedErr(w, r, err)
 		}
 		templateID := strings.TrimSpace(r.URL.Query().Get("templateId"))
-		items, err := h.svc.ListLineage(ctx, contracts.LineageFilter{TenantID: tenantID, TemplateID: templateID, Limit: 200})
+		page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID, "templateId="+templateID))
+		if err != nil {
+			return writeMappedErr(w, r, err)
+		}
+		items, err := h.svc.ListLineage(ctx, contracts.LineageFilter{TenantID: tenantID, TemplateID: templateID, Cursor: page.LastID, Limit: page.Limit + 1})
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
 		dtos := mapLineageToDTO(items)
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), dtos, func(d contracts.ServiceLineageResponseDTO) string { return d.ID }, middleware.BuildFilterHash("tenantId="+tenantID, "templateId="+templateID))
-		if pErr != nil {
-			return writeMappedErr(w, r, instrument.FromExternal(pErr))
-		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, dtos, func(d contracts.ServiceLineageResponseDTO) string { return d.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})

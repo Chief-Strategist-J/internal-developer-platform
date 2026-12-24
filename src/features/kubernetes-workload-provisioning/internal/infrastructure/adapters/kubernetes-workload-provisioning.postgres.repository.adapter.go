@@ -288,8 +288,10 @@ func resolveCorrelationID(correlationID string) string {
 	return uuid.New().String()
 }
 
+const maxFetchRows = 101
+
 func sanitizePagination(limit, offset int) (int, int) {
-	if limit <= 0 || limit > 100 {
+	if limit <= 0 || limit > maxFetchRows {
 		limit = 20
 	}
 	if offset < 0 {

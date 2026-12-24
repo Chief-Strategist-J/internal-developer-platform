@@ -123,7 +123,7 @@ func (a *PostgresGitOpsRepositoryAdapter) List(ctx context.Context, filter contr
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_RECONCILIATIONS, filter.TenantID, limit, filter.Offset)
+		rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_RECONCILIATIONS, filter.TenantID, filter.ServiceID, string(filter.SyncPhase), filter.LastID, limit+1, filter.Offset)
 		if err != nil {
 			return nil, err
 		}

@@ -91,15 +91,16 @@ func (h *SLOManagementHandler) ListSLOs(w http.ResponseWriter, r *http.Request) 
 		}
 		svcFilter := strings.TrimSpace(r.URL.Query().Get("serviceName"))
 		statusFilter := contracts.SLOStatus(strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status"))))
-		items, err := h.svc.ListSLODefinitions(ctx, contracts.SLOFilter{TenantID: tenantID, ServiceName: svcFilter, Status: statusFilter, Limit: 200})
+		page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID, "serviceName="+svcFilter, "status="+string(statusFilter)))
+		if err != nil {
+			return writeMappedErr(ctx, w, r, err)
+		}
+		items, err := h.svc.ListSLODefinitions(ctx, contracts.SLOFilter{TenantID: tenantID, ServiceName: svcFilter, Status: statusFilter, Cursor: page.LastID, Limit: page.Limit + 1})
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
 		}
 		dtos := mapSLOsToDTO(items)
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), dtos, func(d contracts.SLODefinitionResponseDTO) string { return d.ID }, middleware.BuildFilterHash("tenantId="+tenantID, "serviceName="+svcFilter, "status="+string(statusFilter)))
-		if pErr != nil {
-			return writeMappedErr(ctx, w, r, pErr)
-		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, dtos, func(d contracts.SLODefinitionResponseDTO) string { return d.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
@@ -341,15 +342,16 @@ func (h *SLOManagementHandler) ListScorecards(w http.ResponseWriter, r *http.Req
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
 		}
-		items, err := h.svc.ListMonthlyScorecards(ctx, contracts.ScorecardFilter{TenantID: tenantID, Limit: 200})
+		page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID))
+		if err != nil {
+			return writeMappedErr(ctx, w, r, err)
+		}
+		items, err := h.svc.ListMonthlyScorecards(ctx, contracts.ScorecardFilter{TenantID: tenantID, Cursor: page.LastID, Limit: page.Limit + 1})
 		if err != nil {
 			return writeMappedErr(ctx, w, r, err)
 		}
 		dtos := mapScorecardsToDTO(items)
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), dtos, func(d contracts.MonthlyScorecardResponseDTO) string { return d.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
-		if pErr != nil {
-			return writeMappedErr(ctx, w, r, pErr)
-		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, dtos, func(d contracts.MonthlyScorecardResponseDTO) string { return d.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})

@@ -99,6 +99,7 @@ type FilterCriteria struct {
 	SyncPhase SyncPhase
 	Limit     int
 	Offset    int
+	LastID    string
 }
 
 type GitOpsWebhookPayload struct {
