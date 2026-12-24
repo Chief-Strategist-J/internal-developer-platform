@@ -652,6 +652,9 @@ func (s *AutomatedRollbackService) ReconcileGit(ctx context.Context, in contract
 		if gErr != nil {
 			return gErr
 		}
+		if err := requireVersion(clean.ExpectedVersion, ev.Version); err != nil {
+			return err
+		}
 		if ev.Status.IsTerminal() {
 			return instrument.Originate("conflict", contracts.ErrRollbackTerminal)
 		}
@@ -762,6 +765,9 @@ func (s *AutomatedRollbackService) ResetBreaker(ctx context.Context, in contract
 		}
 		if freeze == nil {
 			return instrument.Originate("not_found", sharederrors.NewNotFoundError("service freeze record not found"))
+		}
+		if err := requireVersion(clean.ExpectedVersion, freeze.Version); err != nil {
+			return err
 		}
 		return s.commitBreakerReset(ctx, freeze, clean, &out)
 	})
@@ -1005,4 +1011,12 @@ func stableOrCreated(ev *contracts.RollbackEvent) time.Time {
 		return *ev.StableAt
 	}
 	return ev.CreatedAt
+}
+
+// requireVersion rejects a write whose If-Match version is no longer the stored one; zero means no precondition.
+func requireVersion(expected, current int64) error {
+	if expected != 0 && expected != current {
+		return instrument.Originate("conflict", sharederrors.NewPreconditionFailedError("If-Match does not match the current version"))
+	}
+	return nil
 }

@@ -255,6 +255,7 @@ func (h *AutomatedRollbackHandler) HandleReconcileGit(w http.ResponseWriter, r *
 		if !middleware.RequireIfMatch(w, r, cur.Version) {
 			return rejected(errKindConflict, "If-Match precondition failed")
 		}
+		in.ExpectedVersion = cur.Version
 		ev, err := h.svc.ReconcileGit(ctx, in)
 		if err != nil {
 			return failHandler(ctx, w, r, err, http.StatusConflict)
@@ -286,6 +287,7 @@ func (h *AutomatedRollbackHandler) HandleResetBreaker(w http.ResponseWriter, r *
 		if !middleware.RequireIfMatch(w, r, cur.Version) {
 			return rejected(errKindConflict, "If-Match precondition failed")
 		}
+		in.ExpectedVersion = cur.Version
 		freeze, err := h.svc.ResetBreaker(ctx, in)
 		if err != nil {
 			return failHandler(ctx, w, r, err, http.StatusNotFound)
