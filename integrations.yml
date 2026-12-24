@@ -3954,8 +3954,8 @@ processes:
         policy-as-code: platform-security-oncall
         identity-integration: platform-security-oncall
         kubernetes-workload-provisioning: platform-core-oncall
-    contract: "contracts/processes/deployment-orchestrator/v1/deploy-workload.process.yaml"
-    signals_contract: "contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
+    contract: "src/api/contracts/processes/deployment-orchestrator/v1/deploy-workload.process.yaml"
+    signals_contract: "src/api/contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
     definition: "src/features/deployment-orchestrator/internal/orchestration/deployment-orchestrator.deploy-workload.process.go"
     rules: "src/features/deployment-orchestrator/internal/domain/rules/deployment-orchestrator.deploy-workload.rules.go"
     diagram: "src/features/deployment-orchestrator/generated/deployment-orchestrator.deploy-workload.diagram.md"

@@ -40,7 +40,7 @@ lifecycles:
     lease: false
 
 ingress:
-  rest: contracts/openapi/disaster-recovery/v1/openapi.yaml
+  rest: src/api/contracts/openapi/disaster-recovery/v1/openapi.yaml
 
 tiers: [rules, machine, workflow]
 

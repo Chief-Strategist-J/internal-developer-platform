@@ -6,7 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION REST ROUTER (V.3 role 01, AP
      idempotency middleware when supplied. Reads need infrastructure:read, everything that changes state needs
      infrastructure:write.
 2. Invariants:
-   - Zero business logic; route paths stay in step with contracts/openapi/v1.yaml.
+   - Zero business logic; route paths stay in step with src/api/contracts/openapi/v1.yaml.
    - Zero inline comments below this header.
 */
 

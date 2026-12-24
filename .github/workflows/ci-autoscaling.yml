@@ -10,7 +10,7 @@ on:
       - 'src/shared/constants/**'
       - 'src/infra/**'
       - 'config/endpoints.yaml'
-      - 'contracts/openapi/**'
+      - 'src/api/contracts/openapi/**'
       - 'src/api/contracts/openapi/**'
       - 'deploy/k8s/base/observability/prometheus/**'
       - 'scripts/test/test.autoscaling.sh'
@@ -25,7 +25,7 @@ on:
       - 'src/shared/constants/**'
       - 'src/infra/**'
       - 'config/endpoints.yaml'
-      - 'contracts/openapi/**'
+      - 'src/api/contracts/openapi/**'
       - 'src/api/contracts/openapi/**'
       - 'deploy/k8s/base/observability/prometheus/**'
       - 'scripts/test/test.autoscaling.sh'
@@ -64,7 +64,7 @@ jobs:
           pip install --quiet pyyaml
           python3 - <<'PY'
           import yaml
-          spec = yaml.safe_load(open('contracts/openapi/v1.yaml'))
+          spec = yaml.safe_load(open('src/api/contracts/openapi/v1.yaml'))
           op = spec['paths']['/api/v1/autoscaling/plans:evaluate']['post']
           assert set(op['responses']) >= {'200', '400', '401', '403', '405', '422'}, op['responses'].keys()
           schemas = spec['components']['schemas']

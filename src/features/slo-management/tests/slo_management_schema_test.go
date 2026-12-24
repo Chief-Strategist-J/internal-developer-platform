@@ -85,7 +85,7 @@ func TestSchema_DTOConversionsAndDeploymentType(t *testing.T) {
 }
 
 func TestSchema_OpenAPIAndAsyncAPIParity(t *testing.T) {
-	openPath := filepath.Join("..", "..", "..", "..", "contracts", "openapi", "slo-management", "v1", "openapi.yaml")
+	openPath := filepath.Join("..", "..", "..", "..", "src", "api", "contracts", "openapi", "slo-management", "v1", "openapi.yaml")
 	raw, err := os.ReadFile(openPath)
 	if err != nil {
 		t.Fatalf("read openapi spec: %v", err)
@@ -117,7 +117,7 @@ func assertAsyncAPISchemasExist(t *testing.T) {
 		"slo.lifecycle", "budget.evaluated", "burn.alert.dispatched",
 		"freeze.updated", "override.created", "override.consumed", "scorecard.generated",
 	}
-	base := filepath.Join("..", "..", "..", "..", "contracts", "asyncapi", "slo-management", "v1")
+	base := filepath.Join("..", "..", "..", "..", "src", "api", "contracts", "asyncapi", "slo-management", "v1")
 	for _, n := range names {
 		raw, err := os.ReadFile(filepath.Join(base, n+".json"))
 		if err != nil {

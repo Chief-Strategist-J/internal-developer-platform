@@ -45,7 +45,7 @@ roles:
   - queries
 lifecycles: [sweeper]
 ingress:
-  rest: contracts/openapi/v1.yaml
+  rest: src/api/contracts/openapi/v1.yaml
 tiers: []
 deviations: []
 waivers: []

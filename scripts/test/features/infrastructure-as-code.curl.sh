@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Infrastructure as code (implemented API): /api/v1/iac/* and the 65-endpoint Terraform / cloud-connection program.
-# Contract: src/api/contracts/openapi/v1.yaml and contracts/openapi/infrastructure-as-code/v1/openapi.yaml.
+# Contract: src/api/contracts/openapi/v1.yaml and src/api/contracts/openapi/infrastructure-as-code/v1/openapi.yaml.
 # Planning and applying need the engine, SCM and state adapters (iac.kill_switch.*); when they are not configured the API
 # fails closed and the checks accept 503/424 and print a NOTE.
 set -Eeuo pipefail

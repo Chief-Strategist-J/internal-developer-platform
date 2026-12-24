@@ -125,7 +125,7 @@ python3 $POLICY_ROOT/policy-orchestrator/src/api/cli/main.py task \
 ### 3.2 Automated Model & CRD Code Generation
 ```bash
 # Generate Go Types and Clients from OpenAPI YAML:
-oapi-codegen -generate types,client -package contracts contracts/openapi/v1.yaml > contracts/openapi_models.go
+oapi-codegen -generate types,client -package contracts src/api/contracts/openapi/v1.yaml > contracts/openapi_models.go
 
 # Kubernetes Controller & CRD Generation:
 controller-gen object:headerFile="hack/boilerplate.go.txt" paths="./..."

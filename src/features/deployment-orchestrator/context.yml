@@ -53,7 +53,7 @@ steps:
       roles: [orchestration-worker]
 
 ingress:
-  rest: contracts/openapi/deployment-orchestrator/v1/openapi.yaml
+  rest: src/api/contracts/openapi/deployment-orchestrator/v1/openapi.yaml
   webhooks: []
   omit: []
 
@@ -61,27 +61,27 @@ events:
   produces:
     - type: deployment-orchestrator.deploy-workload.completed.v1
       visibility: internal
-      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.completed.json
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.completed.json
       retention: 30d
     - type: deployment-orchestrator.deploy-workload.failed.v1
       visibility: internal
-      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.failed.json
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.failed.json
       retention: 30d
     - type: deployment-orchestrator.deploy-workload.rejected.v1
       visibility: internal
-      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.rejected.json
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.rejected.json
       retention: 30d
     - type: deployment-orchestrator.deploy-workload.compensated.v1
       visibility: internal
-      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.compensated.json
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.compensated.json
       retention: 30d
     - type: deployment-orchestrator.deploy-workload.cancelled.v1
       visibility: internal
-      schema: contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.cancelled.json
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.cancelled.json
       retention: 30d
     - type: deployment.build.completed
       visibility: internal
-      schema: contracts/asyncapi/deployment-orchestrator/v1/build.completed.json
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/build.completed.json
       retention: 400d
   consumes: []
 

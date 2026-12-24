@@ -61,7 +61,7 @@ lifecycles:
   - automated-rollback-outbox-relay
   - automated-rollback-quarantine-reaper
 ingress:
-  rest: contracts/openapi/automated-rollback/v1/openapi.yaml
+  rest: src/api/contracts/openapi/automated-rollback/v1/openapi.yaml
 tiers: [rules, machine, workflow]
 deviations: []
 waivers: []

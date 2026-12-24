@@ -21,7 +21,7 @@ ports:
 lifecycles: []
 
 ingress:
-  rest: contracts/openapi/health-checks/v1/openapi.yaml
+  rest: src/api/contracts/openapi/health-checks/v1/openapi.yaml
 
 tiers: []
 

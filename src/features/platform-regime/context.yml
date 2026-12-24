@@ -35,7 +35,7 @@ ports:
 lifecycles: []
 
 ingress:
-  rest: contracts/openapi/platform-regime/v1/openapi.yaml
+  rest: src/api/contracts/openapi/platform-regime/v1/openapi.yaml
 
 tiers: [rules]
 

@@ -53,7 +53,7 @@ kubernetes:
       small: { cpu: "2", memory: "4Gi", pods: "20", persistentvolumeclaims: "5", requests_storage: "50Gi", services_loadbalancers: "1", ephemeral_storage: "10Gi" }
       medium: { cpu: "8", memory: "16Gi", pods: "60", persistentvolumeclaims: "20", requests_storage: "200Gi", services_loadbalancers: "2", ephemeral_storage: "40Gi" }
       large: { cpu: "32", memory: "64Gi", pods: "200", persistentvolumeclaims: "60", requests_storage: "1000Gi", services_loadbalancers: "5", ephemeral_storage: "100Gi" }
-  docker: # source: contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (Docker host API); the six tenant-editable keys are defaults that docker_settings rows override within the *_max / *_ceiling bounds
+  docker: # source: src/api/contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (Docker host API); the six tenant-editable keys are defaults that docker_settings rows override within the *_max / *_ceiling bounds
     enabled: true # decision: kill switch for the whole Docker host API
     engine_api_version: "1.44" # source: Docker Engine API is backward compatible; 1.44 is served by engines 25 to 29 (server-only)
     request_timeout_seconds: 30 # decision: budget of one engine call (tenant-editable)

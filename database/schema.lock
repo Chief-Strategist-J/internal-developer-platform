@@ -322,7 +322,7 @@
         "platform/20261224120000_create_idp_shared_outbox_attempts.check.sql": "24888bf5ea39aa3d717ab282897fba67a8578b57575a5548010673648ce35623",
         "platform/20261224120000_create_idp_shared_outbox_attempts.down.sql": "1f8d0e37dbe628202e5cd32a910fca9dae16aa2a06209a31dd79c363d1c28919",
         "platform/20261224120000_create_idp_shared_outbox_attempts.meta.yaml": "4e515c67345eb5356c7da895973bb759dc79618d967bbc5e5fc0a4e7e7513e6f",
-        "platform/20261224120000_create_idp_shared_outbox_attempts.up.sql": "799e7ab2046675793bfe7cb9bfef2e26f27180f27e26d576cb9c0803fad249d7",
+        "platform/20261224120000_create_idp_shared_outbox_attempts.up.sql": "61a4162cdebaf7c672d9979c6d0cc686ea8580d91ebcc4be4ce3719bcf927436",
         "platform/20261224130000_create_idp_shared_gitops_reconciliations_page_index.check.sql": "0de747e5c6a685037a03dc0ac9cd7d76c3d21da0281015098a6487dcd514a060",
         "platform/20261224130000_create_idp_shared_gitops_reconciliations_page_index.down.sql": "f0c2bb0db37155425dac83a2b510242f2adee7be122801980000573cb377558d",
         "platform/20261224130000_create_idp_shared_gitops_reconciliations_page_index.meta.yaml": "1bf3e0b2768b64a2a4e203a20e6bd0f215900ea6417bedbca725f36ff01857ef",

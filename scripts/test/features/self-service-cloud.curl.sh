@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-service provisioning cloud discovery, operations, posture (GET+POST), and cluster-from-infrastructure.
-# Contract: contracts/openapi/self-service-provisioning/v1/openapi.yaml (43+ cloud & cluster-infra operations).
+# Contract: src/api/contracts/openapi/self-service-provisioning/v1/openapi.yaml (43+ cloud & cluster-infra operations).
 set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091

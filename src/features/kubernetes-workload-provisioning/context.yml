@@ -60,7 +60,7 @@ ports:
 lifecycles: []
 
 ingress:
-  rest: contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml
+  rest: src/api/contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml
 
 tiers: [rules, machine, workflow]
 

@@ -12,10 +12,10 @@ duplicate_start: join
 
 input:
   tenant: required
-  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowInput
+  schema: src/api/contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowInput
 
 output:
-  schema: contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowOutput
+  schema: src/api/contracts/openapi/deployment-orchestrator/v1/openapi.yaml#/components/schemas/DeployWorkflowOutput
 
 outcomes:
   completed:
@@ -45,8 +45,8 @@ status_model:
     - id: outcome
       label: "Persisting terminal process_outcome and emitting outbox event"
 
-signals: "contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
-queries: "contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
+signals: "src/api/contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
+queries: "src/api/contracts/processes/deployment-orchestrator/v1/deploy-workload.signals.yaml"
 
 events_emitted:
   - type: deployment-orchestrator.deploy-workload.completed.v1

@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DOCKER HOST API CONTRACTS (V.3 role 04)
 
  1. Role:
     - Typed request, response and event DTOs of the 34 /api/v1/docker/hosts operations plus the constants they share.
-    - Field names and limits mirror contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml and docker-runtime.schema.json.
+    - Field names and limits mirror src/api/contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml and docker-runtime.schema.json.
  2. Invariants:
     - Secret values never appear in a response type; credentials travel only as SecretRef.
     - Zero inline comments below this header.

@@ -50,7 +50,7 @@ roles:
   - queries
 lifecycles: []
 ingress:
-  rest: contracts/openapi/v1.yaml
+  rest: src/api/contracts/openapi/v1.yaml
 tiers: [rules, machine, workflow]
 deviations: []
 waivers: []

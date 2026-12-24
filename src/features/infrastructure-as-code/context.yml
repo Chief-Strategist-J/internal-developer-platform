@@ -56,7 +56,7 @@ lifecycles:
   - name: outbox-relay
     roles: [api, worker]
 ingress:
-  rest: contracts/openapi/infrastructure-as-code/v1/openapi.yaml
+  rest: src/api/contracts/openapi/infrastructure-as-code/v1/openapi.yaml
 tiers: [rules, machine, workflow]
 deviations:
   - rule: F-04
