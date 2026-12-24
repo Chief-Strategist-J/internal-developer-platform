@@ -8,6 +8,13 @@ DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-postgres}"
 DB_NAME="${DB_NAME:-idp_db}"
+
+TARGET="${DB_HOST}:${DB_PORT}/${DB_NAME}"
+if [[ "${ROLLBACK_TARGET:-}" != "${TARGET}" ]]; then
+    echo "Refusing: this drops data in ${TARGET}. Never run it on production." >&2
+    echo "To confirm, set ROLLBACK_TARGET=${TARGET}" >&2
+    exit 1
+fi
 export PGPASSWORD="${DB_PASSWORD:-postgres_dev_password_123}"
 
 mapfile -t ROLLBACK_FILES < <(
@@ -20,5 +27,5 @@ mapfile -t ROLLBACK_FILES < <(
 for sql_file in "${ROLLBACK_FILES[@]}"; do
     rel_path="${sql_file#"${REPO_ROOT}/"}"
     echo -e "\033[1;34m[ROLLBACK]\033[0m Reverting ${rel_path}..."
-    psql -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -f "${sql_file}" > /dev/null
+    psql -v ON_ERROR_STOP=1 -h "${DB_HOST}" -p "${DB_PORT}" -U "${DB_USER}" -d "${DB_NAME}" -f "${sql_file}" > /dev/null
 done
