@@ -80,8 +80,9 @@ const (
 		SELECT id, tenant_id, workload_id, event_type, description, actor, metadata, created_at
 		FROM kubernetes_workload_provisioning.incident_timeline_events
 		WHERE tenant_id = $1 AND ($2 = '' OR workload_id = $2)
-		ORDER BY created_at DESC
-		LIMIT $3 OFFSET $4
+		  AND ($4 = '' OR (created_at, id) < (SELECT created_at, id FROM kubernetes_workload_provisioning.incident_timeline_events WHERE tenant_id = $1 AND id = $4))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3
 	`
 
 	FLOW_SELECT_CLUSTER_METADATA = `

@@ -24,7 +24,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
@@ -161,7 +160,6 @@ func (h *KubernetesWorkloadHandler) RecordTimelineEvent(w http.ResponseWriter, r
 	})
 }
 
-// shortcut: the cursor is an offset, so new events can repeat a row across pages; switch to a keyset if that matters.
 func (h *KubernetesWorkloadHandler) ListTimelineEvents(w http.ResponseWriter, r *http.Request) {
 	meta := middleware.ExtractIngressMetadata(r)
 	_ = instrument.Span(r.Context(), "kubernetes_workload.handler.list_timeline", func(ctx context.Context) error {
@@ -172,13 +170,12 @@ func (h *KubernetesWorkloadHandler) ListTimelineEvents(w http.ResponseWriter, r 
 			middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 			return pErr
 		}
-		offset, _ := strconv.Atoi(page.LastID)
-		events, err := h.service.ListIncidentTimelineEvents(ctx, meta.TenantID, workloadID, page.Limit+1, offset)
+		events, err := h.service.ListIncidentTimelineEvents(ctx, meta.TenantID, workloadID, page.Limit+1, page.LastID)
 		if err != nil {
 			middleware.WriteDomainError(w, r, appErrors.NewValidationError(err.Error()), http.StatusBadRequest)
 			return err
 		}
-		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, events, func(contracts.IncidentTimelineEvent) string { return strconv.Itoa(offset + page.Limit) })
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, events, func(event contracts.IncidentTimelineEvent) string { return event.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})

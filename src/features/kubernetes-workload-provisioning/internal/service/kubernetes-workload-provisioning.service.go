@@ -763,11 +763,11 @@ func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Co
 	}, attribute.String("tenant.id", event.TenantID), attribute.String("workload.id", event.WorkloadID), attribute.String("event.type", event.EventType))
 }
 
-func (s *WorkloadProvisioningService) ListIncidentTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
+func (s *WorkloadProvisioningService) ListIncidentTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, afterID string) ([]contracts.IncidentTimelineEvent, error) {
 	return instrument.SpanResult(ctx, "workload.service.list_timeline", func(ctx context.Context) ([]contracts.IncidentTimelineEvent, error) {
 		if tenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
-		return s.store.ListTimelineEvents(ctx, tenantID, workloadID, limit, offset)
+		return s.store.ListTimelineEvents(ctx, tenantID, workloadID, limit, afterID)
 	}, attribute.String("tenant.id", tenantID), attribute.String("workload.id", workloadID))
 }

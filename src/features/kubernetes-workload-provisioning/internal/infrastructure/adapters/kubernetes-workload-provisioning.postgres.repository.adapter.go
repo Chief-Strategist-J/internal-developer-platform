@@ -327,20 +327,20 @@ func (a *PostgresWorkloadRepositoryAdapter) recordTimelineEvent(ctx context.Cont
 	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
-func (a *PostgresWorkloadRepositoryAdapter) ListTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
+func (a *PostgresWorkloadRepositoryAdapter) ListTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, afterID string) ([]contracts.IncidentTimelineEvent, error) {
 	return instrument.ClientSpanResult(ctx, contracts.SpanDBTimelineSelect, func(ctx context.Context) ([]contracts.IncidentTimelineEvent, error) {
-		return a.listTimelineEvents(ctx, tenantID, workloadID, limit, offset)
+		return a.listTimelineEvents(ctx, tenantID, workloadID, limit, afterID)
 	}, workloadDBAttrs(contracts.DBOpSelect, tenantID, workloadID)...)
 }
 
-func (a *PostgresWorkloadRepositoryAdapter) listTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
-	limit, offset = sanitizePagination(limit, offset)
+func (a *PostgresWorkloadRepositoryAdapter) listTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, afterID string) ([]contracts.IncidentTimelineEvent, error) {
+	limit, _ = sanitizePagination(limit, 0)
 	tx, err := beginWorkloadFeatureTx(ctx, a.db, tenantID)
 	if err != nil {
 		return nil, instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_INCIDENT_TIMELINE_EVENTS, tenantID, workloadID, limit, offset)
+	rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_INCIDENT_TIMELINE_EVENTS, tenantID, workloadID, limit, afterID)
 	if err != nil {
 		return nil, instrument.FromExternal(err)
 	}
