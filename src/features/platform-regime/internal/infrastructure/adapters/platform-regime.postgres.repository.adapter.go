@@ -55,9 +55,16 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) GetActive(ctx context.Context,
 		if err := p.ensureReady(ctx, "SELECT", tenantID); err != nil {
 			return nil, err
 		}
-		return p.queryOneInTx(ctx, tenantID, queries.FlowSelectActiveRegime, tenantID)
+		rec, err := p.queryOneInTx(ctx, tenantID, queries.FlowSelectActiveRegime, tenantID)
+		if errors.IsNotFoundError(err) {
+			return nil, nil
+		}
+		return rec, err
 	})
 	recordDBTelemetry("get_active", start, err)
+	if rec == nil && err == nil {
+		return nil, mapRegimeScanError(sql.ErrNoRows)
+	}
 	return rec, err
 }
 
