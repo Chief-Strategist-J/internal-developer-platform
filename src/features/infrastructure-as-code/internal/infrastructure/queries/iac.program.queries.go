@@ -219,7 +219,8 @@ const (
 	UpdateProgRunSQL = `
 		UPDATE infrastructure_as_code.terraform_program_runs
 		SET status = $3, cancel_requested_at = $4, finished_at = $5, version = version + 1
-		WHERE tenant_id = $1 AND id = $2`
+		WHERE tenant_id = $1 AND id = $2
+  AND status NOT IN ('SUCCEEDED', 'PARTIAL', 'FAILED', 'BLOCKED', 'CANCELLED')`
 
 	InsertDriftReportSQL = `
 		INSERT INTO infrastructure_as_code.drift_reports (

@@ -248,9 +248,20 @@ func (a *PostgresRepositoryAdapter) ListProjectRuns(ctx context.Context, tenantI
 	return items, err
 }
 
+func execUnfinished(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return sharederrors.NewConflictError("run is already finished")
+}
+
 func (a *PostgresRepositoryAdapter) UpdateProgramRun(ctx context.Context, r contracts.TerraformProgramRun, evt ports.ProgramOutboxEvent) (contracts.TerraformProgramRun, error) {
 	err := a.inTx(ctx, contracts.SpanDBUpdateTerraformProgramRuns, r.TenantID, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, queries.UpdateProgRunSQL, r.TenantID, r.RunID, r.Status, r.CancelRequestedAt, r.FinishedAt); err != nil {
+		if err := execUnfinished(ctx, tx, queries.UpdateProgRunSQL, r.TenantID, r.RunID, r.Status, r.CancelRequestedAt, r.FinishedAt); err != nil {
 			return mapProgSQLError(err)
 		}
 		return insertProgOutbox(ctx, tx, r.TenantID, evt, r.QueuedAt)

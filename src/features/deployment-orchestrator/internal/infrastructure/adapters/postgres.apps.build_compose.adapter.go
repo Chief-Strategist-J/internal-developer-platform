@@ -79,10 +79,21 @@ func (r *PostgresOrchestratorRepository) ListBuildsByApp(ctx context.Context, f 
 	})
 }
 
+func execCancellable(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return sharedErrors.NewConflictError("build is already in terminal state")
+}
+
 func (r *PostgresOrchestratorRepository) CancelBuild(ctx context.Context, tenantID, buildID string, op contracts.AsyncOperation, evt ports.OutboxEvent) (contracts.AsyncOperation, error) {
 	return instrument.ClientSpanResult(ctx, "db.update builds", func(ctx context.Context) (contracts.AsyncOperation, error) {
 		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, queries.UpdateBuildCancel, tenantID, buildID, op.CreatedAt); err != nil {
+			if err := execCancellable(ctx, tx, queries.UpdateBuildCancel, tenantID, buildID, op.CreatedAt); err != nil {
 				return mapAppsDBError(err)
 			}
 			if err := insertAsyncOpInTx(ctx, tx, tenantID, op); err != nil {
