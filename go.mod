@@ -3,7 +3,7 @@ module internal-developer-platform
 go 1.26.0
 
 require (
-	cel.dev/cel-go v0.33.4
+	cel.dev/cel-go v0.33.5
 	github.com/XSAM/otelsql v0.29.0
 	github.com/go-git/go-git/v5 v5.19.4
 	github.com/golang-jwt/jwt/v5 v5.3.1
