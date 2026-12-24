@@ -104,14 +104,18 @@ func (r *PostgresOrchestratorRepository) ListDeploymentLogs(ctx context.Context,
 }
 
 func (r *PostgresOrchestratorRepository) ListComposeLogs(ctx context.Context, tenantID, projectID, serviceName string, tail int) ([]contracts.LogLine, error) {
-	return r.listResourceLogs(ctx, contracts.ResourceLogFilter{TenantID: tenantID, Kind: "COMPOSE", ResID: projectID, Stage: serviceName, Limit: tail})
+	return r.listResourceLogs(ctx, contracts.ResourceLogFilter{TenantID: tenantID, Kind: "COMPOSE", ResID: projectID, Stage: serviceName, Limit: tail, Newest: true})
 }
 
 func (r *PostgresOrchestratorRepository) listResourceLogs(ctx context.Context, f contracts.ResourceLogFilter) ([]contracts.LogLine, error) {
 	return instrument.ClientSpanResult(ctx, "db.select execution_logs", func(ctx context.Context) ([]contracts.LogLine, error) {
 		lines := []contracts.LogLine{}
 		err := r.withTenantTx(ctx, f.TenantID, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, queries.ListExecutionLogs, f.TenantID, f.Kind, f.ResID, f.Stage, f.AfterSeq, f.Limit)
+			query, args := queries.ListExecutionLogs, []any{f.TenantID, f.Kind, f.ResID, f.Stage, f.AfterSeq, f.Limit}
+			if f.Newest {
+				query, args = queries.ListExecutionLogsTail, []any{f.TenantID, f.Kind, f.ResID, f.Stage, f.Limit}
+			}
+			rows, err := tx.QueryContext(ctx, query, args...)
 			if err != nil {
 				return mapAppsDBError(err)
 			}

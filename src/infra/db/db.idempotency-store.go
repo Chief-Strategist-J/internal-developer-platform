@@ -215,3 +215,12 @@ func (s *PostgresIdempotencyStore) Release(ctx context.Context, scope types.Idem
 		return instrument.FromExternal(err)
 	})
 }
+
+func (s *PostgresIdempotencyStore) FindOperation(ctx context.Context, principalID, opID string) (string, int, error) {
+	var state string
+	var status int
+	err := instrument.Span(ctx, "db.idempotency.find_operation", func(sCtx context.Context) error {
+		return s.db.QueryRowContext(sCtx, queries.SelectOperationSQL, principalID, opID).Scan(&state, &status)
+	}, attribute.String("idempotency.operation_id", opID))
+	return state, status, err
+}

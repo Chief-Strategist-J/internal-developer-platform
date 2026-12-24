@@ -513,6 +513,7 @@ type AppActivityFilter struct {
 	ActType  string
 	Env      string
 	Limit    int
+	LastID   string
 }
 
 type BuildListFilter struct {
@@ -530,4 +531,5 @@ type ResourceLogFilter struct {
 	Stage    string
 	AfterSeq int64
 	Limit    int
+	Newest   bool
 }

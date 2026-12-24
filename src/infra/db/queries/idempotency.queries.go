@@ -44,6 +44,9 @@ const (
 		 SET state = 'pending_confirmation', operation_public_id = $5
 		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND fence = $4`
 
+	SelectOperationSQL = `SELECT state, COALESCE(response_status, 0) FROM platform.idempotency_record
+		 WHERE principal_id = $1 AND operation_public_id = $2 LIMIT 1`
+
 	ReleaseIdempotencyRecordSQL = `DELETE FROM platform.idempotency_record
 		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND fence = $4`
 )

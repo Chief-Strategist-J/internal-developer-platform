@@ -124,6 +124,11 @@ const (
 		SET status = 'CANCELLED', completed_at = $3, version = version + 1
 		WHERE tenant_id = $1 AND id = $2`
 
+	ListExecutionLogsTail = `SELECT * FROM (
+		SELECT sequence, logged_at, stream, source, message FROM deployment_orchestrator.execution_logs
+		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3 AND ($4 = '' OR stage = $4)
+		ORDER BY sequence DESC LIMIT $5) recent ORDER BY sequence ASC`
+
 	ListExecutionLogs = `
 		SELECT sequence, logged_at, stream, source, message
 		FROM deployment_orchestrator.execution_logs

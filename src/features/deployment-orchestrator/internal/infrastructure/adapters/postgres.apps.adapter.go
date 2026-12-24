@@ -328,7 +328,7 @@ func scanAppEnvRow(row appRowScanner) (contracts.AppEnvironment, error) {
 
 func (r *PostgresOrchestratorRepository) ListAppActivity(ctx context.Context, f contracts.AppActivityFilter) ([]contracts.ApplicationActivityEntry, error) {
 	return instrument.ClientSpanResult(ctx, "db.select application_deployments", func(ctx context.Context) ([]contracts.ApplicationActivityEntry, error) {
-		deps, err := r.ListAppDeployments(ctx, contracts.AppDeployFilter{TenantID: f.TenantID, AppID: f.AppID, Environment: f.Env, Limit: f.Limit})
+		deps, err := r.ListAppDeployments(ctx, contracts.AppDeployFilter{TenantID: f.TenantID, AppID: f.AppID, Environment: f.Env, Limit: f.Limit, LastID: f.LastID})
 		if err != nil {
 			return nil, err
 		}

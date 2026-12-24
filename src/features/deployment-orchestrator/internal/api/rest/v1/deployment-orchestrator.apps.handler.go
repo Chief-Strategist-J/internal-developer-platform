@@ -161,17 +161,13 @@ func (h *DeploymentOrchestratorHandler) HandleListApplicationActivity(w http.Res
 		return
 	}
 	items, err := h.svc.ListApplicationActivity(r.Context(), contracts.AppActivityFilter{
-		TenantID: tenantID, AppID: r.PathValue("appId"), ActType: actType, Env: env, Limit: pageReq.Limit,
+		TenantID: tenantID, AppID: r.PathValue("appId"), ActType: actType, Env: env, Limit: pageReq.Limit, LastID: pageReq.LastID,
 	})
 	if err != nil {
 		writeDomainError(w, r, err)
 		return
 	}
-	paged, pagedReq, pErr := middleware.PaginateSlice(r, items, func(x contracts.ApplicationActivityEntry) string { return x.ID }, pageReq.FilterHash)
-	if pErr != nil {
-		writeDomainError(w, r, pErr)
-		return
-	}
+	paged, pagedReq := middleware.FinalizeCursorPage(r, pageReq, items, func(x contracts.ApplicationActivityEntry) string { return x.ID })
 	respondJSON(w, pagedReq, http.StatusOK, contracts.ListPage[contracts.ApplicationActivityEntry]{Items: paged})
 }
 
@@ -306,7 +302,7 @@ func (h *DeploymentOrchestratorHandler) HandleGetBuildLogs(w http.ResponseWriter
 		return
 	}
 	lines, err := h.svc.ListBuildLogs(r.Context(), contracts.ResourceLogFilter{
-		TenantID: tenantID, ResID: r.PathValue("buildId"), Stage: stage, AfterSeq: afterSeq, Limit: pageReq.Limit,
+		TenantID: tenantID, ResID: r.PathValue("buildId"), Stage: stage, AfterSeq: logPosition(pageReq, afterSeq), Limit: pageReq.Limit + 1,
 	})
 	if err != nil {
 		writeDomainError(w, r, err)
@@ -325,6 +321,13 @@ func parseAfterSeq(r *http.Request) (int64, error) {
 		return 0, errors.NewValidationError("afterSequence must be a non-negative integer")
 	}
 	return v, nil
+}
+
+func logPosition(pageReq middleware.PageRequest, afterSeq int64) int64 {
+	if cursor, err := strconv.ParseInt(pageReq.LastID, 10, 64); err == nil && cursor > afterSeq {
+		return cursor
+	}
+	return afterSeq
 }
 
 func respondLogResult(w http.ResponseWriter, r *http.Request, pageReq middleware.PageRequest, lines []contracts.LogLine) {
@@ -445,7 +448,7 @@ func (h *DeploymentOrchestratorHandler) HandleGetDeploymentLogs(w http.ResponseW
 		writeDomainError(w, r, err)
 		return
 	}
-	lines, err := h.svc.ListDeploymentLogs(r.Context(), tenantID, r.PathValue("id"), afterSeq, pageReq.Limit)
+	lines, err := h.svc.ListDeploymentLogs(r.Context(), tenantID, r.PathValue("id"), logPosition(pageReq, afterSeq), pageReq.Limit+1)
 	if err != nil {
 		writeDomainError(w, r, err)
 		return

@@ -16,6 +16,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	infradb "internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/shared/constants"
+	authz "internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"log/slog"
 	"net/http"
 	"os"
@@ -62,6 +65,7 @@ import (
 )
 
 type PlatformServices struct {
+	OperationStatus            http.HandlerFunc
 	Registry                   *Registry
 	Bindings                   CapabilityBindings
 	RetentionLifecycle         kernel.Lifecycle
@@ -120,6 +124,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 		return nil, err
 	}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
+	out.OperationStatus = rbacMW.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, middleware.OperationStatus(infradb.NewPostgresIdempotencyStore(db)))
 	if err := buildSecurityModules(db, cfg, mw, out); err != nil {
 		return nil, err
 	}
@@ -484,6 +489,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.SourceControlModule.RegisterRoutes(mux)
 	s.TemplatesModule.RegisterRoutes(mux)
+	mux.HandleFunc("GET "+constants.EndpointOperationByID, s.OperationStatus)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }
 
