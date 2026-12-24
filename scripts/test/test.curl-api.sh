@@ -66,7 +66,11 @@ export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export API_PAGE_CURSOR_SECRET="${API_PAGE_CURSOR_SECRET:-real-curl-cursor-hmac-secret-32bytes}"
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
-export ARGOCD_TOKEN=""
+# Suites sync applications, so only the local ArgoCD keeps its token.
+case "${ARGOCD_SERVER_URL:-}" in
+  https://localhost:*|https://127.0.0.1:*) ;;
+  *) export ARGOCD_TOKEN="" ;;
+esac
 cleanup_ssp_test_data
 
 echo -e "\033[1;34m[BUILD]\033[0m Compiling platform binary..."
