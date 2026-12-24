@@ -26,7 +26,7 @@ const (
 		     response_status = NULL, response_headers = '{}'::jsonb, response_body = NULL,
 		     operation_public_id = '', lease_until = NOW() + make_interval(secs => $5),
 		     expires_at = NOW() + make_interval(secs => $6)
-		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND expires_at <= NOW()
+		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND expires_at <= NOW() AND state <> 'pending_confirmation'
 		 RETURNING fence`
 
 	TakeoverExpiredLeaseIdempotencySQL = `UPDATE platform.idempotency_record

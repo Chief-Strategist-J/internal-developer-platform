@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -77,7 +78,7 @@ func (p *PostgresRegistryAdapter) catalogTx(ctx context.Context, fn func(tx *sql
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewInternalError("database catalog commit failed", err)
 	}
 	return nil
@@ -110,7 +111,7 @@ func (p *PostgresRegistryAdapter) scopedTx(ctx context.Context, entityTenant str
 	if err := fn(tx, tenant); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewInternalError("database commit failed", err)
 	}
 	return nil
@@ -595,7 +596,7 @@ func (p *PostgresRegistryAdapter) listUsedRegionCIDRs(ctx context.Context, class
 		if err != nil {
 			return nil, err
 		}
-		return used, tx.Commit()
+		return used, effect.Commit(ctx, tx)
 	})
 }
 
@@ -1136,7 +1137,7 @@ func (s *PostgresEdgeSettingsStore) tenantTx(ctx context.Context, tenantRef stri
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (s *PostgresEdgeSettingsStore) LoadEdgeSettings(ctx context.Context, tenantRef string) (contracts.EdgeSettings, error) {

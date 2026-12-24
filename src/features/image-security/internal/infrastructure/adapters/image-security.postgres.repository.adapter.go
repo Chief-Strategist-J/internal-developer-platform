@@ -19,6 +19,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/lib/pq"
@@ -80,7 +81,7 @@ func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID s
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return instrument.FromExternal(sharedErrors.NewInternalError(err.Error()))
 	}
 	return nil
@@ -272,7 +273,7 @@ func (a *PostgresRepositoryAdapter) ListAllRuntimeInventory(ctx context.Context)
 		if err := scanInventoryRows(rows, &entries); err != nil {
 			return nil, err
 		}
-		return entries, instrument.FromExternal(tx.Commit())
+		return entries, instrument.FromExternal(effect.Commit(ctx, tx))
 	})
 }
 
@@ -331,7 +332,7 @@ func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, stal
 			return err
 		}
 		instrument.SetAttrs(ctx, attribute.Int("flow_check.orphan_scans", orphanScans), attribute.Int("flow_check.stale_digests", staleDigests))
-		return instrument.FromExternal(tx.Commit())
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	})
 	return orphanScans, staleDigests, err
 }

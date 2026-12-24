@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -65,7 +66,7 @@ func (a *PostgresGCPConnectionAdapter) SaveConnection(ctx context.Context, conn 
 		if err != nil {
 			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved"), instrument.FromExternal(err))
 		}
-		if err = tx.Commit(); err != nil {
+		if err = effect.Commit(c, tx); err != nil {
 			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved"), instrument.FromExternal(err))
 		}
 		return &out, nil

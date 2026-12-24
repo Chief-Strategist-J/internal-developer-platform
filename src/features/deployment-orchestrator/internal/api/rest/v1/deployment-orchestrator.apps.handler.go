@@ -463,12 +463,13 @@ func (h *DeploymentOrchestratorHandler) HandleListDeploymentEvents(w http.Respon
 		writeDomainError(w, r, err)
 		return
 	}
-	items, err := h.svc.ListDeploymentEvents(r.Context(), tenantID, r.PathValue("id"), 0, pageReq.Limit)
+	after, _ := strconv.ParseInt(pageReq.LastID, 10, 64)
+	items, err := h.svc.ListDeploymentEvents(r.Context(), tenantID, r.PathValue("id"), after, pageReq.Limit)
 	if err != nil {
 		writeDomainError(w, r, err)
 		return
 	}
-	paged, pagedReq := middleware.FinalizeCursorPage(r, pageReq, items, func(e contracts.DeploymentEvent) string { return e.ID })
+	paged, pagedReq := middleware.FinalizeCursorPage(r, pageReq, items, func(e contracts.DeploymentEvent) string { return strconv.FormatInt(e.Sequence, 10) })
 	respondJSON(w, pagedReq, http.StatusOK, contracts.ListPage[contracts.DeploymentEvent]{Items: paged})
 }
 

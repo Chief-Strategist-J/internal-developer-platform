@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 
 	"github.com/lib/pq"
@@ -63,7 +64,7 @@ func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.Feature
 			}
 			return pgOriginate(err)
 		}
-		return pgOriginate(tx.Commit())
+		return pgOriginate(effect.Commit(ctx, tx))
 	})
 }
 

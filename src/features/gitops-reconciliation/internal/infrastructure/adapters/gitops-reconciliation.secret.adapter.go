@@ -3,6 +3,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -71,7 +72,7 @@ func (a *ConfigurableSecretAdapter) execConfigureSecretMechanism(ctx context.Con
 	); err != nil {
 		return contracts.WithCause(errors.NewInternalError(constants.ErrSecretPersistFailed), instrument.FromExternal(err))
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return contracts.WithCause(errors.NewInternalError(constants.ErrSecretPersistFailed), instrument.FromExternal(err))
 	}
 	return nil
@@ -110,7 +111,7 @@ func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, 
 	if err != nil {
 		return nil, contracts.WithCause(errors.NewInternalError(constants.ErrSecretLoadFailed), instrument.FromExternal(err))
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return nil, contracts.WithCause(errors.NewInternalError(constants.ErrSecretLoadFailed), instrument.FromExternal(err))
 	}
 	cfg.Mechanism = contracts.SecretMechanismType(mech)

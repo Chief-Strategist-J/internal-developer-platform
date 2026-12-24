@@ -18,6 +18,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -60,7 +61,7 @@ func (a *PostgresSLORepositoryAdapter) withTenantTx(ctx context.Context, tenantI
 	if err := fn(tx); err != nil {
 		return rollbackOnErr(tx, err)
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return mapPGError("commit transaction", err)
 	}
 	return nil

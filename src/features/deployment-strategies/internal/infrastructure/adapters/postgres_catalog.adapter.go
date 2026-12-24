@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -36,7 +37,7 @@ func (a *PostgresRepositoryAdapter) ListCatalog(ctx context.Context) ([]contract
 			return err
 		}
 		out = rows
-		return instrument.FromExternal(tx.Commit())
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "SELECT"),

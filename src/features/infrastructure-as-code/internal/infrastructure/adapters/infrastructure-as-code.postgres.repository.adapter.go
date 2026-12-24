@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/lib/pq"
@@ -61,7 +62,7 @@ func (a *PostgresRepositoryAdapter) inTxScoped(ctx context.Context, tenantID str
 	if err != nil {
 		return instrument.FromExternal(err)
 	}
-	return finish(tx, fn(tx))
+	return finish(ctx, tx, fn(tx))
 }
 
 func (a *PostgresRepositoryAdapter) inPlatformTx(ctx context.Context, span string, fn func(tx *sql.Tx) error) error {
@@ -79,10 +80,10 @@ func (a *PostgresRepositoryAdapter) inPlatformTxScoped(ctx context.Context, fn f
 		_ = tx.Rollback()
 		return instrument.FromExternal(err)
 	}
-	return finish(tx, fn(tx))
+	return finish(ctx, tx, fn(tx))
 }
 
-func finish(tx *sql.Tx, err error) error {
+func finish(ctx context.Context, tx *sql.Tx, err error) error {
 	if err != nil {
 		_ = tx.Rollback()
 		var pqErr *pq.Error
@@ -91,7 +92,7 @@ func finish(tx *sql.Tx, err error) error {
 		}
 		return err
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.OutboxEvent) error {

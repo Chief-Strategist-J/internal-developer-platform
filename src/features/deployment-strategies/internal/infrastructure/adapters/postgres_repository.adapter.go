@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -82,7 +83,7 @@ func (a *PostgresRepositoryAdapter) execInsertPlan(ctx context.Context, plan con
 	); err != nil {
 		return instrument.FromExternal(fmt.Errorf("failed to insert rollout plan: %w", err))
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresRepositoryAdapter) GetPlan(ctx context.Context, tenantID, planID string) (*contracts.RolloutPlan, error) {
@@ -126,7 +127,7 @@ func (a *PostgresRepositoryAdapter) queryAndScanPlan(
 	if scanErr != nil {
 		return instrument.FromExternal(fmt.Errorf("failed to query rollout plan: %w", scanErr))
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func finalizePlanScan(plan *contracts.RolloutPlan, strategyTypeStr string, stepsJSON []byte) (*contracts.RolloutPlan, error) {
@@ -165,7 +166,7 @@ func (a *PostgresRepositoryAdapter) ListPlansPage(ctx context.Context, tenantID,
 		if out, err = scanPlans(rows); err != nil {
 			return err
 		}
-		return instrument.FromExternal(tx.Commit())
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "SELECT"),
@@ -222,7 +223,7 @@ func (a *PostgresRepositoryAdapter) execInsertExecution(ctx context.Context, e c
 	); err != nil {
 		return instrument.FromExternal(fmt.Errorf("failed to insert rollout execution: %w", err))
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresRepositoryAdapter) GetExecution(ctx context.Context, tenantID, executionID string) (*contracts.RolloutExecution, error) {
@@ -279,7 +280,7 @@ func (a *PostgresRepositoryAdapter) queryExecutionsPageTx(ctx context.Context, t
 	if err != nil {
 		return nil, err
 	}
-	return out, instrument.FromExternal(tx.Commit())
+	return out, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func scanExecutions(rows *sql.Rows) ([]contracts.RolloutExecution, error) {
@@ -342,7 +343,7 @@ func (a *PostgresRepositoryAdapter) queryExecutionRow(
 		return instrument.FromExternal(fmt.Errorf("failed to query rollout execution: %w", scanErr))
 	}
 	exec.Status, exec.DeployRunID = contracts.RolloutStatus(statusStr), runID.String
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresRepositoryAdapter) UpdateExecutionStatus(ctx context.Context, upd contracts.ExecutionStatusUpdate) error {
@@ -380,7 +381,7 @@ func (a *PostgresRepositoryAdapter) execUpdateExecutionStatus(ctx context.Contex
 	if rowsAffected == 0 {
 		return instrument.FromExternal(errors.NewConflictError("optimistic concurrency conflict: execution version mismatch"))
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresRepositoryAdapter) RecordAnalysisRun(ctx context.Context, run contracts.RolloutAnalysisRun) error {
@@ -400,7 +401,7 @@ func (a *PostgresRepositoryAdapter) RecordAnalysisRun(ctx context.Context, run c
 		); err != nil {
 			return instrument.FromExternal(fmt.Errorf("failed to record analysis run: %w", err))
 		}
-		return instrument.FromExternal(tx.Commit())
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	},
 		attribute.String("db.system", "postgresql"),
 		attribute.String("db.operation", "INSERT"),

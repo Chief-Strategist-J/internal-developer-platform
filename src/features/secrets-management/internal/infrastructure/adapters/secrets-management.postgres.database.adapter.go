@@ -24,6 +24,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"net"
 	"net/netip"
 	"net/url"
@@ -305,7 +306,7 @@ func inTx(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
 	if err = fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 const grantRolesOption = "grant_roles"

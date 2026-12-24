@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	stderrors "errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -73,7 +74,7 @@ func (a *PostgresTemplateRepositoryAdapter) withTenantTx(ctx context.Context, te
 		}
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return mapPGError("commit transaction", err)
 	}
 	return nil

@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"net/http"
 	"net/url"
 	"strings"
@@ -101,7 +102,7 @@ func (a *PostgresRBACAuditOutboxAdapter) enqueueAuditInNewTx(ctx context.Context
 	if err := execAuditInsert(ctx, featureTx, spec); err != nil {
 		return err
 	}
-	if err := featureTx.Commit(); err != nil {
+	if err := effect.Commit(ctx, featureTx); err != nil {
 		return instrument.FromExternal(fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err))
 	}
 	return nil
@@ -129,7 +130,7 @@ func (a *PostgresRBACAuditOutboxAdapter) ListPendingAuditEvents(ctx context.Cont
 		if scanErr != nil {
 			return nil, scanErr
 		}
-		return events, instrument.FromExternal(tx.Commit())
+		return events, instrument.FromExternal(effect.Commit(ctx, tx))
 	})
 }
 
@@ -160,7 +161,7 @@ func (a *PostgresRBACAuditOutboxAdapter) MarkAuditEventPublished(ctx context.Con
 		if _, err := tx.ExecContext(ctx, rbacQueries.FLOW_MARK_RBAC_AUDIT_OUTBOX_PUBLISHED, id, time.Now().UTC()); err != nil {
 			return instrument.FromExternal(fmt.Errorf("failed to mark rbac audit outbox event published: %w", err))
 		}
-		return instrument.FromExternal(tx.Commit())
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	}, attribute.String("event.id", id))
 }
 

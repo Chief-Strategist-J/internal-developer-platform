@@ -497,4 +497,5 @@ type CreateInfraTargetRequest struct {
 const (
 	MsgVersionHistoryNotStored = "version history and input schemas are not stored yet"
 	MsgRunOutputNotStored      = "run logs and events are not stored yet"
+	MsgProjectStateNotStored   = "project resources and outputs are not stored yet"
 )

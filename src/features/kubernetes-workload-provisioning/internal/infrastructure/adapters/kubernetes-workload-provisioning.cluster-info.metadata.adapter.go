@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"maps"
 	"time"
 
@@ -101,7 +102,7 @@ func (a *PostgresClusterMetadataAdapter) Save(ctx context.Context, rec contracts
 				return contracts.ClusterMetadataRecord{}, eErr
 			}
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(c, tx); cErr != nil {
 			return contracts.ClusterMetadataRecord{}, sharedErrors.NewDownstreamUnavailableError("cluster metadata store could not be written")
 		}
 		return saved, nil
@@ -163,7 +164,7 @@ func (a *PostgresClusterMetadataAdapter) Emit(ctx context.Context, evt contracts
 		if iErr := insertClusterEvent(c, tx, evt); iErr != nil {
 			return iErr
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(c, tx); cErr != nil {
 			return sharedErrors.NewDownstreamUnavailableError("cluster event could not be stored")
 		}
 		return nil

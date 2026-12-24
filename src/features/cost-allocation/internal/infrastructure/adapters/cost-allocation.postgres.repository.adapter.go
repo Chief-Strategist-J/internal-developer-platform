@@ -22,6 +22,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	stderrors "errors"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/lib/pq"
 
@@ -123,7 +124,7 @@ func (a *PostgresRepositoryAdapter) SaveRun(ctx context.Context, run contracts.R
 		if err := insertCostOutboxTx(ctx, tx, costOutboxEvent{tenantID: costRunTenantID(run), aggregateType: "allocation_run", aggregateID: run.Input.RunID, eventType: "AllocationRunSaved", payload: map[string]string{"run_id": run.Input.RunID, "state": string(run.Result.State)}}); err != nil {
 			return mapToPortError(instrument.FromExternal(err))
 		}
-		return mapToPortError(instrument.FromExternal(tx.Commit()))
+		return mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 
@@ -153,7 +154,7 @@ func (a *PostgresRepositoryAdapter) GetRun(ctx context.Context, runID string) (c
 		if err != nil {
 			return contracts.Run{}, mapToPortError(instrument.FromExternal(err))
 		}
-		return run, mapToPortError(instrument.FromExternal(tx.Commit()))
+		return run, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 
@@ -179,7 +180,7 @@ func (a *PostgresRepositoryAdapter) UpdateState(ctx context.Context, runID strin
 		if err := insertCostOutboxTx(ctx, tx, costOutboxEvent{tenantID: costRunTenantID(run), aggregateType: "allocation_run", aggregateID: run.Input.RunID, eventType: "AllocationRunStateUpdated", payload: map[string]string{"run_id": run.Input.RunID, "from": string(from), "to": string(to)}}); err != nil {
 			return contracts.Run{}, mapToPortError(instrument.FromExternal(err))
 		}
-		return run, mapToPortError(instrument.FromExternal(tx.Commit()))
+		return run, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 
@@ -218,7 +219,7 @@ func (a *PostgresRepositoryAdapter) ListPublishedLinesPage(ctx context.Context, 
 		if err != nil {
 			return nil, mapToPortError(instrument.FromExternal(err))
 		}
-		return lines, mapToPortError(instrument.FromExternal(tx.Commit()))
+		return lines, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 
@@ -227,9 +228,8 @@ func mapPagedRowsToLines(rows *sql.Rows) ([]contracts.StatementLine, error) {
 	for rows.Next() {
 		var line contracts.StatementLine
 		var sources []byte
-		var key string
 		if err := rows.Scan(&line.Kind, &line.TenantID, &line.ServiceID, &line.CostCenter, &line.InvoiceMonth,
-			&line.UsageMonth, &line.CostType, &line.NetMinor, &line.Currency, &sources, &key); err != nil {
+			&line.UsageMonth, &line.CostType, &line.NetMinor, &line.Currency, &sources, &line.Cursor); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(sources, &line.SourceLineIDs); err != nil {
@@ -268,7 +268,7 @@ func (a *PostgresRepositoryAdapter) ResolveTenantBillingAccount(ctx context.Cont
 		if err := tx.QueryRowContext(ctx, queries.FlowSelectTenantBillingAccount, tenantID).Scan(&acct); err != nil {
 			return "", mapToPortError(instrument.FromExternal(err))
 		}
-		return acct, mapToPortError(instrument.FromExternal(tx.Commit()))
+		return acct, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 
@@ -289,7 +289,7 @@ func (a *PostgresRepositoryAdapter) UpsertTenantBillingAccount(ctx context.Conte
 		if err := insertCostOutboxTx(ctx, tx, costOutboxEvent{tenantID: tenantID, aggregateType: "tenant_billing_account", aggregateID: tenantID, eventType: "TenantBillingAccountUpserted", payload: map[string]string{"tenant_id": tenantID, "billing_account_id": billingAccountID}}); err != nil {
 			return mapToPortError(instrument.FromExternal(err))
 		}
-		return mapToPortError(instrument.FromExternal(tx.Commit()))
+		return mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 

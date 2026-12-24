@@ -15,6 +15,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -87,7 +88,7 @@ func (r *PostgresOrchestratorRepository) withTenantTx(ctx context.Context, tenan
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return mapOrchestratorDBError(err)
 	}
 	return nil

@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	stderrors "errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -104,7 +105,7 @@ func scanCloudResourceList(ctx context.Context, tx *sql.Tx, rows *sql.Rows) ([]c
 	if err := rows.Err(); err != nil {
 		return nil, mapSSPPortError(instrument.FromExternal(err))
 	}
-	return out, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return out, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func scanOneResourceListRow(ctx context.Context, rows *sql.Rows) (contracts.CloudResource, error) {
@@ -146,7 +147,7 @@ func (a *PostgresCloudDiscoveryAdapter) getCloudResource(ctx context.Context, te
 	if sErr != nil {
 		return contracts.CloudResource{}, nil, contracts.ResourceTerraformLink{}, mapSSPPortError(instrument.FromExternal(sErr))
 	}
-	return res, rels, tfLink, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return res, rels, tfLink, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func scanFullCloudResource(ctx context.Context, row *sql.Row) (contracts.CloudResource, []contracts.ResourceRelationship, contracts.ResourceTerraformLink, error) {
@@ -192,7 +193,7 @@ func (a *PostgresCloudDiscoveryAdapter) markCloudResourceDeleted(ctx context.Con
 	if n == 0 {
 		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "cloud resource not found"}
 	}
-	return mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudDiscoveryAdapter) ListCloudResourceHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error) {
@@ -228,7 +229,7 @@ func scanHistoryRows(ctx context.Context, tx *sql.Tx, rows *sql.Rows) ([]contrac
 		e.OccurredAt = at.UTC().Format(time.RFC3339)
 		out = append(out, e)
 	}
-	return out, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return out, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudDiscoveryAdapter) CreateCloudOperation(ctx context.Context, op contracts.CloudOperation) (contracts.CloudOperation, error) {
@@ -255,7 +256,7 @@ func (a *PostgresCloudDiscoveryAdapter) createCloudOperation(ctx context.Context
 		return contracts.CloudOperation{}, mapSSPPortError(instrument.FromExternal(err))
 	}
 	op.RequestedAt = reqAt.UTC().Format(time.RFC3339)
-	return op, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return op, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudDiscoveryAdapter) GetCloudOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error) {
@@ -288,7 +289,7 @@ func (a *PostgresCloudDiscoveryAdapter) getCloudOperation(ctx context.Context, t
 		decodeStored(ctx, "fail", failRaw, &f)
 		op.Failure = &f
 	}
-	return op, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return op, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudDiscoveryAdapter) UpsertClusterInfraLink(ctx context.Context, link contracts.ClusterInfrastructureLink, actor string) (contracts.ClusterInfrastructureLink, error) {
@@ -310,7 +311,7 @@ func (a *PostgresCloudDiscoveryAdapter) upsertClusterInfraLink(ctx context.Conte
 		return contracts.ClusterInfrastructureLink{}, mapSSPPortError(instrument.FromExternal(err))
 	}
 	link.RegisteredAt = regAt.UTC().Format(time.RFC3339)
-	return link, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return link, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudDiscoveryAdapter) GetClusterInfraLink(ctx context.Context, tenantID, clusterID string) (contracts.ClusterInfrastructureLink, contracts.ClusterConnectionStatus, error) {
@@ -346,7 +347,7 @@ func scanClusterInfraRow(ctx context.Context, tx *sql.Tx, tenantID, clusterID st
 	link.RegisteredAt = regAt.UTC().Format(time.RFC3339)
 	st.TenantID, st.ClusterID, st.Status, st.ConnectionMode = link.TenantID, link.ClusterID, link.ConnectionStatus, link.ConnectionMode
 	assignOptionalTimes(&st, checked, connected, retry)
-	return link, st, mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return link, st, mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func assignOptionalTimes(st *contracts.ClusterConnectionStatus, checked, connected, retry sql.NullTime) {
@@ -381,5 +382,5 @@ func (a *PostgresCloudDiscoveryAdapter) updateClusterReconnect(ctx context.Conte
 	if n == 0 {
 		return &kernel.PortError{Kind: kernel.PortErrorNotFound, Message: "cluster infrastructure link not found"}
 	}
-	return mapSSPPortError(instrument.FromExternal(tx.Commit()))
+	return mapSSPPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -900,7 +901,7 @@ func (r *Runner) attemptTx(ctx context.Context, conn *sql.Conn, m FeatureMigrati
 	if err := recordTx(ctx, tx, m, r.Opts.Operator, rows); err != nil {
 		return 0, err
 	}
-	return rows, tx.Commit()
+	return rows, effect.Commit(ctx, tx)
 }
 
 type queryer interface {

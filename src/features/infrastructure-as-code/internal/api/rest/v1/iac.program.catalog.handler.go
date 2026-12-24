@@ -11,6 +11,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IAC PROGRAM CATALOG, CONNECTIONS & PROJECTS 
 package restv1
 
 import (
+	sharederrors "internal-developer-platform/src/shared/errors"
 	"net/http"
 	"strings"
 
@@ -378,13 +379,19 @@ func (h *InfrastructureAsCodeHandler) CreateInfraProjectEnvironment() http.Handl
 
 func (h *InfrastructureAsCodeHandler) ListInfraProjectResources() http.HandlerFunc {
 	return h.handle("project_resources.list", func(c call) error {
-		return paginate(c, []any{}, func(any) string { return "" }, "proj_res")
+		if _, err := h.svc.GetProject(c.ctx, c.who, c.r.PathValue("projectId")); err != nil {
+			return err
+		}
+		return sharederrors.NewDownstreamUnavailableError(contracts.MsgProjectStateNotStored)
 	})
 }
 
 func (h *InfrastructureAsCodeHandler) ListInfraProjectOutputs() http.HandlerFunc {
 	return h.handle("project_outputs.list", func(c call) error {
-		return paginate(c, []any{}, func(any) string { return "" }, "proj_out")
+		if _, err := h.svc.GetProject(c.ctx, c.who, c.r.PathValue("projectId")); err != nil {
+			return err
+		}
+		return sharederrors.NewDownstreamUnavailableError(contracts.MsgProjectStateNotStored)
 	})
 }
 

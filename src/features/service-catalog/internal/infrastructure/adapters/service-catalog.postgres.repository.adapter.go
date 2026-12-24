@@ -10,6 +10,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -55,7 +56,7 @@ func (a *PostgresServiceCatalogAdapter) GetServiceByID(ctx context.Context, tena
 			return nil, instrument.FromExternal(fmt.Errorf("database query error: %w", err))
 		}
 		svc.CreatedAt, svc.UpdatedAt = createdAt.UTC().Format(time.RFC3339), updatedAt.UTC().Format(time.RFC3339)
-		return &svc, instrument.FromExternal(tx.Commit())
+		return &svc, instrument.FromExternal(effect.Commit(ctx, tx))
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", tenantID), attribute.String("service_id", id))
 }
 
@@ -82,7 +83,7 @@ func (a *PostgresServiceCatalogAdapter) ListServicesPage(ctx context.Context, te
 		if scanErr != nil {
 			return nil, scanErr
 		}
-		return out, instrument.FromExternal(tx.Commit())
+		return out, instrument.FromExternal(effect.Commit(ctx, tx))
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", tenantID))
 }
 
@@ -118,7 +119,7 @@ func (a *PostgresServiceCatalogAdapter) RegisterService(ctx context.Context, ser
 		if err != nil {
 			return instrument.FromExternal(mapServiceCatalogSQLError(err))
 		}
-		return instrument.FromExternal(tx.Commit())
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	}, attribute.String("db.system", "postgresql"), attribute.String("tenant_id", service.TenantID), attribute.String("service_id", service.ID))
 }
 

@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	stderrors "errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/lib/pq"
@@ -66,7 +67,7 @@ func (a *PostgresProvisioningReservationAdapter) reserveInTx(ctx context.Context
 	if err := insertReservationTx(ctx, tx, rec, time.Now().Add(time.Duration(ttl)*time.Second)); err != nil {
 		return nil, contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return nil, fmt.Errorf("failed to commit reservation: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
 	return &rec, nil
@@ -116,7 +117,7 @@ func (a *PostgresProvisioningReservationAdapter) Commit(ctx context.Context, res
 		if _, err := tx.ExecContext(ctx, queries.CommitProvisioningReservationSQL, reservationID); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -136,7 +137,7 @@ func (a *PostgresProvisioningReservationAdapter) Release(ctx context.Context, re
 		if _, err := tx.ExecContext(ctx, queries.ReleaseProvisioningReservationSQL, reservationID); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -156,7 +157,7 @@ func (a *PostgresProvisioningReservationAdapter) SetTenantCeiling(ctx context.Co
 		if _, err := tx.ExecContext(ctx, queries.UpsertTenantCapacityCeilingSQL, ceiling.TenantID, ceiling.MaxQuotaUnits, ceiling.MaxIPCIDRBlocks, ceiling.MaxClusterIPUtilPct); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil

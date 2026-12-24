@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -94,7 +95,7 @@ func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID st
 	if err := fn(ctx, tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	return nil

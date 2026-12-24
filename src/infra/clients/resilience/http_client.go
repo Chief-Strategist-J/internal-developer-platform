@@ -13,6 +13,7 @@ package resilience
 
 import (
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"net/http"
 	"time"
 
@@ -39,6 +40,7 @@ func returnLastRedirect(_ *http.Request, _ []*http.Request) error {
 type tracedTransport struct{ base http.RoundTripper }
 
 func (t tracedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	effect.MarkRequest(req)
 	if !trace.SpanContextFromContext(req.Context()).IsValid() {
 		return t.base.RoundTrip(req)
 	}

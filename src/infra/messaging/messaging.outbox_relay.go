@@ -18,6 +18,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"internal-developer-platform/src/infra/db"
@@ -147,7 +148,7 @@ func (r *OutboxRelay) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
 	if err = fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (r *OutboxRelay) pending(ctx context.Context) ([]Event, error) {

@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/google/uuid"
@@ -85,7 +86,7 @@ func (a *PostgresRepositoryAdapter) withTenantTxScoped(ctx context.Context, tena
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewInternalError("database commit failed", err)
 	}
 	return nil

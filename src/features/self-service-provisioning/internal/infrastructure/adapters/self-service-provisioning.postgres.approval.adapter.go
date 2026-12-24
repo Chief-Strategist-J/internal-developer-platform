@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	stderrors "errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -72,7 +73,7 @@ func (a *PostgresProvisioningApprovalAdapter) insertApproval(ctx context.Context
 	if _, err := tx.ExecContext(ctx, queries.InsertProvisioningApprovalSQL, approval.ID, approval.PublicID, approval.TenantID, approval.RequesterID, approval.ApproverID, approval.PlanHash, approval.TemplateSHA, approval.PolicySHA, approval.BudgetUnits, approval.Status, approval.ExpiresAt); err != nil {
 		return contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	if cErr := tx.Commit(); cErr != nil {
+	if cErr := effect.Commit(ctx, tx); cErr != nil {
 		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 	}
 	return nil
@@ -109,7 +110,7 @@ func (a *PostgresProvisioningApprovalAdapter) consumeApprovalTx(ctx context.Cont
 	if _, err := tx.ExecContext(ctx, queries.ConsumeProvisioningApprovalSQL, approvalID, rec.TenantID); err != nil {
 		return contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	if cErr := tx.Commit(); cErr != nil {
+	if cErr := effect.Commit(ctx, tx); cErr != nil {
 		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 	}
 	return nil

@@ -4,6 +4,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -62,7 +63,7 @@ func (a *PostgresOutboxAdapter) execEnqueue(ctx context.Context, event contracts
 		logger.Error(ctx, "postgres outbox enqueue query failed", observability.String("db.system", "postgresql"), observability.String("db.operation", "INSERT"), observability.String("error", err.Error()))
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresOutboxAdapter) FetchUnpublished(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
@@ -100,7 +101,7 @@ func (a *PostgresOutboxAdapter) queryUnpublished(ctx context.Context, limit int)
 	events, scanErr := scanOutboxRows(ctx, rows, logger)
 	if scanErr == nil {
 		observability.CurrentSpan(ctx).SetAttributes(attribute.Int("db.rows_returned", len(events)))
-		return events, tx.Commit()
+		return events, effect.Commit(ctx, tx)
 	}
 	return events, scanErr
 }
@@ -153,5 +154,5 @@ func (a *PostgresOutboxAdapter) execMarkPublished(ctx context.Context, eventID s
 		logger.Error(ctx, "postgres outbox mark_published query failed", observability.String("outbox.event_id", eventID), observability.String("error", err.Error()))
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }

@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -40,7 +41,7 @@ func (a *PostgresRepositoryAdapter) GetSettings(ctx context.Context, tenantID st
 				return scanErr
 			}
 			out = rec
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("SELECT", queries.QueryGetTenantSettings)...)
 	})
 	return out, err

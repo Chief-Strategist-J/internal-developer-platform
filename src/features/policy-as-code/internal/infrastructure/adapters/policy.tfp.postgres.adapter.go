@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"github.com/lib/pq"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/google/uuid"
 	"go.opentelemetry.io/otel/attribute"
@@ -41,7 +42,7 @@ func (a *PostgresPolicyRepositoryAdapter) ListActiveTFPPolicies(ctx context.Cont
 		if sErr != nil {
 			return nil, sErr
 		}
-		return items, fromExternal(tx.Commit())
+		return items, fromExternal(effect.Commit(ctx, tx))
 	})
 }
 
@@ -84,7 +85,7 @@ func (a *PostgresPolicyRepositoryAdapter) SaveTFPCheckResult(ctx context.Context
 		if err := appendTFPOutbox(ctx, tx, checkID, res); err != nil {
 			return res, err
 		}
-		return res, fromExternal(tx.Commit())
+		return res, fromExternal(effect.Commit(ctx, tx))
 	})
 }
 

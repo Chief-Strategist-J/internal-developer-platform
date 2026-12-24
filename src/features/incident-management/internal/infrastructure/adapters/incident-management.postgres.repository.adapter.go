@@ -13,6 +13,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -154,7 +155,7 @@ func (a *PostgresAdapter) run(ctx context.Context, name string, scope db.Feature
 			}
 			return originate(err)
 		}
-		return boundary(ctx, tx.Commit())
+		return boundary(ctx, effect.Commit(ctx, tx))
 	})
 }
 

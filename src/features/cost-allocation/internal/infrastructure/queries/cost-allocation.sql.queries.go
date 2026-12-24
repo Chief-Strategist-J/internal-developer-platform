@@ -46,7 +46,7 @@ SELECT l.kind, l.tenant_id, l.service_id, l.cost_center, l.invoice_month, l.usag
 FROM cost_allocation.statement_lines l
 JOIN cost_allocation.allocation_runs r ON r.id = l.run_id
 WHERE l.tenant_id = $1 AND r.state = 'PUBLISHED'
-  AND ($2 = '' OR (l.run_id || ':' || l.line_no::text) > $2)
+  AND ($2 = '' OR (l.run_id::text, l.line_no) > (split_part($2, ':', 1), NULLIF(split_part($2, ':', 2), '')::int))
 ORDER BY l.run_id ASC, l.line_no ASC
 LIMIT $3`
 

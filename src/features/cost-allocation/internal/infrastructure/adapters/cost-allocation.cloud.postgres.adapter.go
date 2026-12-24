@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	stderrors "errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
@@ -141,7 +142,7 @@ func (a *PostgresCloudCostAdapter) GetCloudBudget(ctx context.Context, tenantID,
 		if sErr != nil {
 			return contracts.BudgetRecord{}, mapToPortError(instrument.FromExternal(sErr))
 		}
-		return rec, mapToPortError(instrument.FromExternal(tx.Commit()))
+		return rec, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 
@@ -167,7 +168,7 @@ func insertBudgetInTx(ctx context.Context, tx *sql.Tx, rec contracts.BudgetRecor
 		return contracts.BudgetRecord{}, mapToPortError(instrument.FromExternal(err))
 	}
 	rec.CreatedAt, rec.UpdatedAt = createdAt.UTC().Format(time.RFC3339), updatedAt.UTC().Format(time.RFC3339)
-	return rec, mapToPortError(instrument.FromExternal(tx.Commit()))
+	return rec, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudCostAdapter) UpdateCloudBudget(ctx context.Context, rec contracts.BudgetRecord, expectedVersion int64) (contracts.BudgetRecord, error) {
@@ -195,7 +196,7 @@ func updateBudgetInTx(ctx context.Context, tx *sql.Tx, rec contracts.BudgetRecor
 		return contracts.BudgetRecord{}, mapToPortError(instrument.FromExternal(err))
 	}
 	rec.CreatedAt, rec.UpdatedAt = createdAt.UTC().Format(time.RFC3339), updatedAt.UTC().Format(time.RFC3339)
-	return rec, mapToPortError(instrument.FromExternal(tx.Commit()))
+	return rec, mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 }
 
 func (a *PostgresCloudCostAdapter) DeleteCloudBudget(ctx context.Context, tenantID, budgetID string, expectedVersion int64) error {
@@ -216,7 +217,7 @@ func (a *PostgresCloudCostAdapter) DeleteCloudBudget(ctx context.Context, tenant
 		if n == 0 {
 			return classifyMissingBudget(ctx, tx, tenantID, budgetID)
 		}
-		return mapToPortError(instrument.FromExternal(tx.Commit()))
+		return mapToPortError(instrument.FromExternal(effect.Commit(ctx, tx)))
 	})
 }
 

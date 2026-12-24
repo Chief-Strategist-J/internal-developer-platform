@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/lib/pq"
@@ -118,14 +119,14 @@ func (a *PostgresAdapter) begin(ctx context.Context, scope db.FeatureTxScope) (*
 	return db.BeginFeatureTx(ctx, a.db, scope)
 }
 
-func finishTx(tx *sql.Tx, err error) error {
+func finishTx(ctx context.Context, tx *sql.Tx, err error) error {
 	if err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return errors.Join(err, mapError(rbErr))
 		}
 		return err
 	}
-	return mapError(tx.Commit())
+	return mapError(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -137,7 +138,7 @@ func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) 
 		if err != nil {
 			return fmt.Errorf("begin audit unit of work: %w", mapError(err))
 		}
-		return finishTx(tx, fn(context.WithValue(ctx, txKey{}, tx)))
+		return finishTx(ctx, tx, fn(context.WithValue(ctx, txKey{}, tx)))
 	})
 }
 
@@ -161,7 +162,7 @@ func (a *PostgresAdapter) withTenantTx(ctx context.Context, tenantID string, fn 
 	if err != nil {
 		return mapError(err)
 	}
-	return finishTx(tx, fn(tx))
+	return finishTx(ctx, tx, fn(tx))
 }
 
 func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {

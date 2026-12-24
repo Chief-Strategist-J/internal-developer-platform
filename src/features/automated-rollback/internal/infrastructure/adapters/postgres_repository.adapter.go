@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -77,7 +78,7 @@ func dbAttrs(operation, statement string) []attribute.KeyValue {
 
 func commitTx(ctx context.Context, tx *sql.Tx) error {
 	return instrument.ClientSpan(ctx, "db.commit automated_rollback", func(context.Context) error {
-		return mapPGError(tx.Commit())
+		return mapPGError(effect.Commit(ctx, tx))
 	}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "COMMIT"))
 }
 
@@ -151,7 +152,7 @@ func (a *PostgresRepositoryAdapter) GetServiceFreeze(ctx context.Context, tenant
 				return scanErr
 			}
 			out = rec
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("SELECT", queries.QueryGetServiceFreeze)...)
 	})
 	return out, err
@@ -285,7 +286,7 @@ func (a *PostgresRepositoryAdapter) GetRollbackByPublicID(ctx context.Context, t
 				return scanErr
 			}
 			out = ev
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("SELECT", queries.QueryGetRollbackByPublicID)...)
 	})
 	return out, err
@@ -355,7 +356,7 @@ func (a *PostgresRepositoryAdapter) queryRollbacks(ctx context.Context, tenantID
 				return qErr
 			}
 			instrument.Snapshot(dctx, "repository", instrument.SnapshotField{Key: "rows", Value: len(out), Class: instrument.DataClassInternal})
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("SELECT", query)...)
 	})
 	return out, err

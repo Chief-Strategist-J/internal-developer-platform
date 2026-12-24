@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/google/uuid"
@@ -107,7 +108,7 @@ func (a *PostgresClusterRegistryAdapter) saveInTx(ctx context.Context, rec contr
 	if err = instrument.SpanWithDepth(ctx, spanOutboxAppend, instrument.D3, func(c context.Context) error { return insertClusterRegisteredEvent(c, tx, sc.TenantID, rec) }); err != nil {
 		return err
 	}
-	if err = tx.Commit(); err != nil {
+	if err = effect.Commit(ctx, tx); err != nil {
 		return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written"), instrument.FromExternal(err))
 	}
 	return nil
@@ -192,7 +193,7 @@ func (a *PostgresClusterRegistryAdapter) UnregisterCluster(ctx context.Context, 
 		if n, _ := res.RowsAffected(); n == 0 {
 			return sharedErrors.NewNotFoundError("cluster not found: " + clusterID)
 		}
-		if err = tx.Commit(); err != nil {
+		if err = effect.Commit(ctx, tx); err != nil {
 			return contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("cluster registry could not be written"), instrument.FromExternal(err))
 		}
 		return nil

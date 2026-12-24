@@ -15,6 +15,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
@@ -43,7 +44,7 @@ func (a *PostgresRepositoryAdapter) FetchUnpublishedOutbox(ctx context.Context, 
 			if out, err = collectOutboxRows(rows); err != nil {
 				return err
 			}
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("SELECT", queries.QueryFetchUnpublishedOutbox)...)
 	})
 	return out, err
@@ -72,7 +73,7 @@ func (a *PostgresRepositoryAdapter) MarkOutboxPublished(ctx context.Context, rec
 			if _, err := tx.ExecContext(dctx, queries.QueryMarkOutboxPublished, rec.TenantID, rec.ID); err != nil {
 				return mapPGError(err)
 			}
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("UPDATE", queries.QueryMarkOutboxPublished)...)
 	})
 }
@@ -89,7 +90,7 @@ func (a *PostgresRepositoryAdapter) RecordOutboxFailure(ctx context.Context, rec
 			if err := tx.QueryRowContext(dctx, queries.QueryRecordOutboxFailure, rec.TenantID, rec.ID, errKind, maxAttempts).Scan(&parked); err != nil {
 				return mapPGError(err)
 			}
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("UPDATE", queries.QueryRecordOutboxFailure)...)
 	})
 	return parked, err

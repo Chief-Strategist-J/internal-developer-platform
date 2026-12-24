@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -45,7 +46,7 @@ func (a *PostgresProvisioningGovernanceAdapter) RecordOperationID(ctx context.Co
 		if _, err := tx.ExecContext(ctx, queries.UpdateIntentOperationIDSQL, intentID, operationID); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -65,7 +66,7 @@ func (a *PostgresProvisioningGovernanceAdapter) RecordRetentionDecision(ctx cont
 		if _, err := tx.ExecContext(ctx, queries.InsertRetentionDecisionSQL, d.ID, d.TenantID, d.ResourceID, d.ResourceClass, d.Decision, d.DecidedBy); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -86,7 +87,7 @@ func (a *PostgresProvisioningGovernanceAdapter) HasRetentionDecision(ctx context
 		if err := tx.QueryRowContext(ctx, queries.CountRetentionDecisionSQL, tenantID, resourceID).Scan(&count); err != nil {
 			return false, contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return false, contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return count > 0, nil
@@ -108,7 +109,7 @@ func (a *PostgresProvisioningGovernanceAdapter) EnterDNSCooldown(ctx context.Con
 		if _, err := tx.ExecContext(ctx, queries.UpsertDNSCooldownSQL, norm, tenantID, until); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -130,7 +131,7 @@ func (a *PostgresProvisioningGovernanceAdapter) IsDNSInCooldown(ctx context.Cont
 		if err := tx.QueryRowContext(ctx, queries.CountActiveDNSCooldownSQL, norm).Scan(&count); err != nil {
 			return false, contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return false, contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return count > 0, nil
@@ -154,7 +155,7 @@ func (a *PostgresProvisioningGovernanceAdapter) AcquireSagaLock(ctx context.Cont
 		if rows, _ := res.RowsAffected(); rows == 0 {
 			return errors.NewConflictError(fmt.Sprintf("EC-13: service %s already has an active saga lock", serviceKey))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -174,7 +175,7 @@ func (a *PostgresProvisioningGovernanceAdapter) ReleaseSagaLock(ctx context.Cont
 		if _, err := tx.ExecContext(ctx, queries.ReleaseSagaLockSQL, serviceKey, finalState); err != nil {
 			return contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if cErr := tx.Commit(); cErr != nil {
+		if cErr := effect.Commit(ctx, tx); cErr != nil {
 			return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 		}
 		return nil
@@ -199,7 +200,7 @@ func (a *PostgresProvisioningGovernanceAdapter) RunSweeper(ctx context.Context) 
 		if err != nil {
 			return nil, contracts.WithCause(err, instrument.FromExternal(err))
 		}
-		if err := tx.Commit(); err != nil {
+		if err := effect.Commit(ctx, tx); err != nil {
 			return nil, contracts.WithCause(err, instrument.FromExternal(err))
 		}
 		return &contracts.SweeperReport{UntrackedIntents: untracked, DuplicateTargets: dups}, nil

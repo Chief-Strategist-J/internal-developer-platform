@@ -14,6 +14,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
@@ -83,7 +84,7 @@ func (a *PostgresDockerSettingsAdapter) Create(ctx context.Context, row contract
 		if err != nil {
 			return contracts.DockerSettingsRow{}, dockerSettingsWriteError(err)
 		}
-		return saved, commitDockerSettings(tx)
+		return saved, commitDockerSettings(c, tx)
 	}, dockerSettingsAttrs(contracts.DBOpInsert, row.TenantID)...)
 }
 
@@ -103,7 +104,7 @@ func (a *PostgresDockerSettingsAdapter) Save(ctx context.Context, row contracts.
 		if err != nil {
 			return contracts.DockerSettingsRow{}, dockerSettingsWriteError(err)
 		}
-		return saved, commitDockerSettings(tx)
+		return saved, commitDockerSettings(c, tx)
 	}, dockerSettingsAttrs(contracts.DBOpUpsert, row.TenantID)...)
 }
 
@@ -121,12 +122,12 @@ func (a *PostgresDockerSettingsAdapter) Delete(ctx context.Context, tenantID str
 		if n, _ := res.RowsAffected(); n == 0 {
 			return sharedErrors.NewPreconditionFailedError("docker settings were modified concurrently")
 		}
-		return commitDockerSettings(tx)
+		return commitDockerSettings(c, tx)
 	}, dockerSettingsAttrs(contracts.DBOpDelete, tenantID)...)
 }
 
-func commitDockerSettings(tx *sql.Tx) error {
-	if err := tx.Commit(); err != nil {
+func commitDockerSettings(ctx context.Context, tx *sql.Tx) error {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewDownstreamUnavailableError("docker settings could not be written")
 	}
 	return nil

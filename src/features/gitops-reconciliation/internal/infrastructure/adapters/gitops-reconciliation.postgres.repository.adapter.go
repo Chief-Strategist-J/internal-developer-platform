@@ -11,6 +11,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
@@ -41,7 +42,7 @@ func (a *PostgresGitOpsRepositoryAdapter) Save(ctx context.Context, record contr
 		); err != nil {
 			return contracts.WithCause(errors.NewConflictError(err.Error()), instrument.FromExternal(err))
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
@@ -71,7 +72,7 @@ func (a *PostgresGitOpsRepositoryAdapter) GetByID(ctx context.Context, tenantID 
 		if err != nil {
 			return nil, err
 		}
-		return &rec, tx.Commit()
+		return &rec, effect.Commit(ctx, tx)
 	})
 }
 
@@ -89,7 +90,7 @@ func (a *PostgresGitOpsRepositoryAdapter) GetByIdempotencyKey(ctx context.Contex
 		if err != nil {
 			return nil, err
 		}
-		return &rec, tx.Commit()
+		return &rec, effect.Commit(ctx, tx)
 	})
 }
 
@@ -107,7 +108,7 @@ func (a *PostgresGitOpsRepositoryAdapter) GetLatestSyncedRecord(ctx context.Cont
 		if err != nil {
 			return nil, err
 		}
-		return &rec, tx.Commit()
+		return &rec, effect.Commit(ctx, tx)
 	})
 }
 
@@ -131,7 +132,7 @@ func (a *PostgresGitOpsRepositoryAdapter) List(ctx context.Context, filter contr
 		if err != nil {
 			return nil, err
 		}
-		return out, tx.Commit()
+		return out, effect.Commit(ctx, tx)
 	})
 }
 
@@ -168,7 +169,7 @@ func (a *PostgresGitOpsRepositoryAdapter) Update(ctx context.Context, record con
 		if affected == 0 {
 			return errors.NewConflictError("optimistic concurrency conflict on update")
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
@@ -189,7 +190,7 @@ func (a *PostgresGitOpsRepositoryAdapter) UpdateWithOutbox(
 		); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
@@ -230,7 +231,7 @@ func (a *PostgresGitOpsRepositoryAdapter) SaveWebhookInboxWithOutbox(
 		); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
@@ -270,7 +271,7 @@ func (a *PostgresGitOpsRepositoryAdapter) FetchPendingWebhooks(ctx context.Conte
 		if err != nil {
 			return nil, err
 		}
-		return items, tx.Commit()
+		return items, effect.Commit(ctx, tx)
 	})
 }
 
@@ -304,6 +305,6 @@ func (a *PostgresGitOpsRepositoryAdapter) updateWebhookStatus(ctx context.Contex
 		if _, err := tx.ExecContext(ctx, query, tenantID, id); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }

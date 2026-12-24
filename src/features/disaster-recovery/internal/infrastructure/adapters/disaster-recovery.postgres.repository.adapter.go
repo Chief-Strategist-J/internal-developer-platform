@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -82,7 +83,7 @@ func (a *PostgresDRRepositoryAdapter) runTx(ctx context.Context, scope infradb.F
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresDRRepositoryAdapter) SavePlan(ctx context.Context, plan contracts.DRPlanRecord) error {

@@ -11,6 +11,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -71,7 +72,7 @@ func (a *PostgresRBACAdapter) Run(ctx context.Context, fn func(txCtx context.Con
 			recovery.Note(ctx, "rollback_failed", instrument.FromExternal(tx.Rollback()))
 			return err
 		}
-		if err := tx.Commit(); err != nil {
+		if err := effect.Commit(ctx, tx); err != nil {
 			return instrument.FromExternal(fmt.Errorf("failed to commit transaction: %w", err))
 		}
 		return nil
@@ -99,7 +100,7 @@ func (a *PostgresRBACAdapter) withFeatureTx(ctx context.Context, tenantID string
 		recovery.Note(ctx, "rollback_failed", instrument.FromExternal(tx.Rollback()))
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresRBACAdapter) SaveGrant(ctx context.Context, grant rbacContracts.AccessGrantRecord) error {

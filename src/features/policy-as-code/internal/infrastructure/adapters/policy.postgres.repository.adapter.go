@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	stdErrors "errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -127,7 +128,7 @@ func (a *PostgresPolicyRepositoryAdapter) runTenantTx(ctx context.Context, tenan
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresPolicyRepositoryAdapter) execInsertPolicy(ctx context.Context, policy contracts.PolicyRecord) error {

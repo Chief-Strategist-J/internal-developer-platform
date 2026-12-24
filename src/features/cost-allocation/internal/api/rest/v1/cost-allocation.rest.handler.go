@@ -90,7 +90,7 @@ func (h *CostAllocationHandler) HandleListLines(w http.ResponseWriter, r *http.R
 		if err != nil {
 			return writeFailure(ctx, w, r, failureSpec{err: err})
 		}
-		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, lines, func(l contracts.StatementLine) string { return l.ServiceID + ":" + l.InvoiceMonth })
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageReq, lines, func(l contracts.StatementLine) string { return l.Cursor })
 		writeSuccess(ctx, w, pagedReq, http.StatusOK, paged)
 		return nil
 	})

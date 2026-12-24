@@ -20,6 +20,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -69,7 +70,7 @@ func (a *PostgresWorkloadRepositoryAdapter) save(ctx context.Context, record con
 	if _, err := tx.ExecContext(ctx, queries.FLOW_INSERT_WORKLOAD_PROVISION, args...); err != nil {
 		return errors.NewConflictError(err.Error())
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) GetByID(ctx context.Context, tenantID string, id string) (*contracts.WorkloadProvisionRecord, error) {
@@ -94,7 +95,7 @@ func (a *PostgresWorkloadRepositoryAdapter) getByID(ctx context.Context, tenantI
 	if err != nil {
 		return nil, instrument.FromExternal(err)
 	}
-	return rec, instrument.FromExternal(tx.Commit())
+	return rec, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) GetByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.WorkloadProvisionRecord, error) {
@@ -119,7 +120,7 @@ func (a *PostgresWorkloadRepositoryAdapter) getByIdempotencyKey(ctx context.Cont
 	if err != nil {
 		return nil, instrument.FromExternal(err)
 	}
-	return rec, instrument.FromExternal(tx.Commit())
+	return rec, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) List(ctx context.Context, filter contracts.FilterCriteria) ([]contracts.WorkloadProvisionRecord, error) {
@@ -147,7 +148,7 @@ func (a *PostgresWorkloadRepositoryAdapter) list(ctx context.Context, filter con
 	if scanErr != nil {
 		return nil, instrument.FromExternal(scanErr)
 	}
-	return out, instrument.FromExternal(tx.Commit())
+	return out, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) Update(ctx context.Context, record contracts.WorkloadProvisionRecord) error {
@@ -174,7 +175,7 @@ func (a *PostgresWorkloadRepositoryAdapter) update(ctx context.Context, record c
 	if err := verifyRowsAffected(res); err != nil {
 		return err
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func scanWorkloadRecord(s rowScanner) (*contracts.WorkloadProvisionRecord, error) {
@@ -321,7 +322,7 @@ func (a *PostgresWorkloadRepositoryAdapter) recordTimelineEvent(ctx context.Cont
 	if err != nil {
 		return instrument.FromExternal(err)
 	}
-	return instrument.FromExternal(tx.Commit())
+	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresWorkloadRepositoryAdapter) ListTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
@@ -346,7 +347,7 @@ func (a *PostgresWorkloadRepositoryAdapter) listTimelineEvents(ctx context.Conte
 	if scanErr != nil {
 		return nil, instrument.FromExternal(scanErr)
 	}
-	return events, instrument.FromExternal(tx.Commit())
+	return events, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func scanTimelineRows(rows *sql.Rows) ([]contracts.IncidentTimelineEvent, error) {

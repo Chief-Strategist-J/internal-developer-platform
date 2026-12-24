@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/google/uuid"
 	"github.com/lib/pq"
@@ -35,7 +36,7 @@ func (a *PostgresServiceCatalogAdapter) withDomainTx(ctx context.Context, tenant
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return instrument.FromExternal(errors.Join(sharedErrors.NewInternalError("domain transaction commit failed"), err))
 	}
 	return nil

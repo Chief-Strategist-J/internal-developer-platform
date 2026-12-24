@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -90,7 +91,7 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) queryOneInTx(ctx context.Conte
 	if err != nil {
 		return nil, err
 	}
-	return rec, instrument.FromExternal(tx.Commit())
+	return rec, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) ensureReady(ctx context.Context, op string, tenantID string) error {
@@ -134,7 +135,7 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) saveInTx(ctx context.Context, 
 	if err := supersedePreviousActive(ctx, tx, record); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return instrument.Originate("internal", errors.NewInternalError("failed to commit transaction", err))
 	}
 	return nil

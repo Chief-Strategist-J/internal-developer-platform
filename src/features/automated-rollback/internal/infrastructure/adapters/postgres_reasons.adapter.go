@@ -8,6 +8,7 @@ package adapters
 
 import (
 	"context"
+	"internal-developer-platform/src/infra/effect"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
@@ -38,7 +39,7 @@ func (a *PostgresRepositoryAdapter) ListReasons(ctx context.Context, tenantID st
 			if rErr := rows.Err(); rErr != nil {
 				return mapPGError(rErr)
 			}
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("SELECT", queries.QueryListRollbackReasons)...)
 	})
 	return out, err
@@ -65,7 +66,7 @@ func (a *PostgresRepositoryAdapter) CreateReason(ctx context.Context, tenantID, 
 				return nErr
 			}
 			inserted = n > 0
-			return mapPGError(tx.Commit())
+			return mapPGError(effect.Commit(dctx, tx))
 		}, dbAttrs("INSERT", queries.QueryInsertTenantReason)...)
 	})
 	return inserted, err

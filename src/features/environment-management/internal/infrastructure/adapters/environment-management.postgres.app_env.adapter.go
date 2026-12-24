@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/google/uuid"
@@ -35,7 +36,7 @@ func (a *PostgresRegistryAdapter) withAppEnvTx(ctx context.Context, tenantID str
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	return nil

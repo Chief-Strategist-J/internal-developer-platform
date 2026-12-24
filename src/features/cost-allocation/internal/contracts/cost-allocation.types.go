@@ -145,6 +145,7 @@ type StatementLine struct {
 	NetMinor      int64    `json:"netMinor,string"`
 	Currency      string   `json:"currency"`
 	SourceLineIDs []string `json:"sourceLineIds"`
+	Cursor        string   `json:"-"`
 }
 
 type Violation struct {

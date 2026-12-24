@@ -13,6 +13,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -57,7 +58,7 @@ func (a *PostgresProvisioningLedgerAdapter) execInsertIntent(ctx context.Context
 		)
 		return fmt.Errorf("failed to record provisioning intent: %w", contracts.WithCause(err, instrument.FromExternal(err)))
 	}
-	if cErr := tx.Commit(); cErr != nil {
+	if cErr := effect.Commit(ctx, tx); cErr != nil {
 		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 	}
 	return nil
@@ -90,7 +91,7 @@ func (a *PostgresProvisioningLedgerAdapter) execUpdateOutcome(ctx context.Contex
 		logger.Warn(ctx, "stale attempt rejected on provisioning outcome", observability.String("intent_id", spec.IntentID), observability.Int("attempt", spec.Attempt))
 		return errors.NewConflictError("stale attempt fencing conflict on provisioning intent")
 	}
-	if cErr := tx.Commit(); cErr != nil {
+	if cErr := effect.Commit(ctx, tx); cErr != nil {
 		return contracts.WithCause(cErr, instrument.FromExternal(cErr))
 	}
 	return nil
@@ -131,7 +132,7 @@ func (a *PostgresProvisioningLedgerAdapter) queryIntentRows(ctx context.Context,
 	if err := rows.Err(); err != nil {
 		return nil, contracts.WithCause(err, instrument.FromExternal(err))
 	}
-	if cErr := tx.Commit(); cErr != nil {
+	if cErr := effect.Commit(ctx, tx); cErr != nil {
 		return nil, contracts.WithCause(cErr, instrument.FromExternal(cErr))
 	}
 	return items, nil
