@@ -12,4 +12,7 @@ python3 "$runner" plan.json --apply "$hash" | grep -q 'second_run_edits=0'
 [ "$(cat f.txt)" = "a new b" ]
 python3 "$runner" plan.json --rollback >/dev/null
 [ "$(cat f.txt)" = "a old b" ]
+echo '[{"file":"f.txt","old":"a","new":"a plus"}]' > ins.json
+hash=$(python3 "$runner" ins.json | sed -n 's/.*manifest=//p')
+python3 "$runner" ins.json --apply "$hash" | grep -q 'second_run_edits=0'
 echo ok

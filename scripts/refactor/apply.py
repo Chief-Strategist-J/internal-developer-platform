@@ -35,7 +35,8 @@ def build(plan, root, only):
             sys.exit(f"outside the workspace: {name}")
         before, after = files.get(name) or (path.read_bytes().decode(),) * 2
         found, want = after.count(site["old"]), site.get("count", 1)
-        if found == 0 and after.count(site["new"]) >= want:
+        done = found == 0 or site["old"] in site["new"]
+        if done and after.count(site["new"]) >= want:
             files[name] = (before, after)
             continue
         if found != want:
