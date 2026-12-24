@@ -452,7 +452,6 @@ func webhookReplayKey(body []byte) string {
 func decodeWebhookPayloadBytes(bodyBytes []byte, start time.Time, meta utils.IngressMetadata) (contracts.GitOpsWebhookPayload, *handlerError) {
 	var payload contracts.GitOpsWebhookPayload
 	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&payload); err != nil {
 		herr := newHandlerErr(http.StatusBadRequest, "VALIDATION_FAILED", "invalid json payload", start, meta).because(instrument.FromExternal(err))
 		return payload, &herr
