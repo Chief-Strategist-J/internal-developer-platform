@@ -20,7 +20,7 @@ require (
 	go.opentelemetry.io/otel/trace v1.48.0
 	go.temporal.io/api v1.64.4
 	go.temporal.io/sdk v1.53.0
-	golang.org/x/oauth2 v0.37.0
+	golang.org/x/oauth2 v0.38.0
 	golang.org/x/sync v0.25.0
 	golang.org/x/time v0.16.0
 	gopkg.in/yaml.v3 v3.0.1
