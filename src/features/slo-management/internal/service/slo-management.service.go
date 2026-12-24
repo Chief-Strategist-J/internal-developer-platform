@@ -578,12 +578,7 @@ func (s *SLOManagementService) collectScorecardItems(ctx context.Context, tenant
 	return items, nil
 }
 
-func (s *SLOManagementService) persistMonthlyScorecard(
-	ctx context.Context,
-	tenantID string,
-	periodMonth string,
-	items []workflows.ServiceScorecardInput,
-) (*contracts.MonthlyScorecard, error) {
+func (s *SLOManagementService) persistMonthlyScorecard(ctx context.Context, tenantID, periodMonth string, items []workflows.ServiceScorecardInput) (*contracts.MonthlyScorecard, error) {
 	now := s.deps.Clock.NowUTC()
 	var sc contracts.MonthlyScorecard
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{

@@ -16,6 +16,7 @@ import (
 )
 
 func TestViewerReadsTimelineButCannotWriteIt(t *testing.T) {
+	t.Setenv("JWT_SECRET", coexClusterID+coexClusterID)
 	cfg, err := config.LoadConfig("../../config/default.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -35,11 +36,12 @@ func TestViewerReadsTimelineButCannotWriteIt(t *testing.T) {
 	status := func(method, path string) int {
 		req := httptest.NewRequest(method, path, nil)
 		req.Header.Set(constants.HeaderAuthorization, constants.BearerPrefix+token)
+		req.Header.Set(constants.HeaderXTenantID, id)
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, req)
 		return rec.Code
 	}
-	if got := status(http.MethodGet, constants.EndpointTimelinePrefix); got != http.StatusOK {
+	if got := status(http.MethodGet, constants.EndpointTimelinePrefix+"?workloadId="+id); got != http.StatusOK {
 		t.Errorf("viewer GET timeline: want 200, got %d", got)
 	}
 	if got := status(http.MethodPost, constants.EndpointTimelinePrefix); got != http.StatusForbidden {

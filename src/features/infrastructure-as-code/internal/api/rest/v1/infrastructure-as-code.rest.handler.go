@@ -269,11 +269,7 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 	rc := http.NewResponseController(c.w)
 	for {
 		if run.Version != last {
-			if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
-				logStreamEnd(c.ctx, err)
-				return nil
-			}
-			if err := writeSSE(c.w, run); err != nil {
+			if err := h.writeFrame(c.w, rc, run); err != nil {
 				logStreamEnd(c.ctx, err)
 				return nil
 			}
@@ -295,6 +291,13 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 			run = next
 		}
 	}
+}
+
+func (h *InfrastructureAsCodeHandler) writeFrame(w http.ResponseWriter, rc *http.ResponseController, run contracts.Run) error {
+	if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
+		return err
+	}
+	return writeSSE(w, run)
 }
 
 func (h *InfrastructureAsCodeHandler) ListResources() http.HandlerFunc {

@@ -90,12 +90,7 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	settings := buildSettings(deps.Config)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
-	if deps.BillingBridge != nil {
-		regSvc.SetBillingPort(deps.BillingBridge)
-	}
-	if deps.AttestationBridge != nil {
-		regSvc.SetAttestationPort(deps.AttestationBridge)
-	}
+	wireRegistryBridges(deps, regSvc)
 	configureAppEnvService(deps, regSvc, regRepo)
 	regSvc.SetEdgeSettingsStore(edgeStore)
 	sink := adapters.OutboxSink{Rows: regRepo}
@@ -108,7 +103,15 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	return assembleEnvironmentModule(deps, svc, regSvc, settings, sink), nil
 }
 
-// Without a CI runner URL every alert fails closed, which would leave outbox rows unpublished forever.
+func wireRegistryBridges(deps ModuleDeps, regSvc *service.EnvironmentRegistryService) {
+	if deps.BillingBridge != nil {
+		regSvc.SetBillingPort(deps.BillingBridge)
+	}
+	if deps.AttestationBridge != nil {
+		regSvc.SetAttestationPort(deps.AttestationBridge)
+	}
+}
+
 func hasAlertDestination(deps ModuleDeps) bool {
 	return deps.ControlPlane != nil || (deps.Config != nil && !hasEmptyString(deps.Config.EnvironmentManagement.CIRunnerBaseURL))
 }

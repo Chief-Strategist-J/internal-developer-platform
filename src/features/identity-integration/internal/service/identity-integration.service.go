@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION SERVICE (V.3 role 07, I
 package service
 
 import (
+	"cmp"
 	"context"
 	"crypto"
 	"crypto/rand"
@@ -404,15 +405,7 @@ func (s *IdentityService) upsertOIDCUser(ctx context.Context, tenantID string, c
 		return ""
 	})
 	if user == nil {
-		newUser := contracts.IdentityUser{
-			ID: newID("usr"), PublicID: newID("iusr"), TenantID: tenantID,
-			Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email,
-			Status: contracts.UserStatusPendingApproval, Groups: claims.Groups,
-		}
-		if err := s.repo.SaveUser(ctx, newUser, 0, "identity.user.pending.v1", newUser.ID); err != nil {
-			return nil, err
-		}
-		return &newUser, nil
+		return s.createPendingUser(ctx, tenantID, claims)
 	}
 	if user.Status == contracts.UserStatusSuspended {
 		return nil, errors.NewForbiddenError("ID-06 violation: suspended user cannot sign in")
@@ -423,6 +416,18 @@ func (s *IdentityService) upsertOIDCUser(ctx context.Context, tenantID string, c
 		return nil, err
 	}
 	return user, nil
+}
+
+func (s *IdentityService) createPendingUser(ctx context.Context, tenantID string, claims contracts.OIDCTokenClaims) (*contracts.IdentityUser, error) {
+	newUser := contracts.IdentityUser{
+		ID: newID("usr"), PublicID: newID("iusr"), TenantID: tenantID,
+		Issuer: claims.Issuer, Subject: claims.Subject, Email: claims.Email,
+		Status: contracts.UserStatusPendingApproval, Groups: claims.Groups,
+	}
+	if err := s.repo.SaveUser(ctx, newUser, 0, "identity.user.pending.v1", newUser.ID); err != nil {
+		return nil, err
+	}
+	return &newUser, nil
 }
 
 func (s *IdentityService) createOIDCSession(ctx context.Context, tenantID string, user *contracts.IdentityUser, claims contracts.OIDCTokenClaims, now time.Time) (contracts.IdentitySession, error) {
@@ -519,10 +524,7 @@ func (s *IdentityService) approveUser(ctx context.Context, tenantID, userID, app
 		u.Roles = rules.ComputeDesiredRoles(u.Groups, mappings)
 		return ""
 	})
-	ver := expectedVersion
-	if ver == 0 {
-		ver = u.Version
-	}
+	ver := cmp.Or(expectedVersion, u.Version)
 	if err := s.repo.SaveUser(ctx, *u, ver, "identity.user.approved.v1", u.ID); err != nil {
 		return contracts.IdentityUser{}, err
 	}
@@ -567,7 +569,6 @@ func (s *IdentityService) suspendUser(ctx context.Context, req contracts.Suspend
 
 func (s *IdentityService) revokeSignalSession(ctx context.Context, tenantID string, sig contracts.SignalEvent, markerIssued, now time.Time) error {
 	exp := now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
-	// Every step runs and any failure is returned, so the sender redelivers the signal (all steps are idempotent).
 	markerErr := s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
 		TenantID: tenantID, MarkerKey: "sid:" + sig.SessionID, Issuer: sig.Issuer,
 		Subject: sig.Subject, SessionID: sig.SessionID, Reason: sig.Source,
@@ -695,16 +696,9 @@ func (s *IdentityService) ingestSecuritySignal(ctx context.Context, tenantID str
 	if rawToken == "" {
 		return errors.NewUnauthorizedError("ID-14 violation: signed security signal token required")
 	}
-	unverifiedIssuer, err := parseSignalIssuerUnverified(rawToken)
+	issuer, err := s.signalIssuer(ctx, tenantID, rawToken)
 	if err != nil {
 		return err
-	}
-	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, unverifiedIssuer)
-	if err != nil {
-		return err
-	}
-	if issuer == nil {
-		return errors.NewValidationError("ID-14 violation: unknown signal issuer")
 	}
 	verified, err := s.verifyRawSignalToken(ctx, *issuer, rawToken, sig.Source)
 	if err != nil {
@@ -720,6 +714,21 @@ func (s *IdentityService) ingestSecuritySignal(ctx context.Context, tenantID str
 		return s.revokeSignalSession(ctx, tenantID, verified, verified.IssuedAt, now)
 	}
 	return s.revokeSignalSubject(ctx, tenantID, verified, verified.IssuedAt, now)
+}
+
+func (s *IdentityService) signalIssuer(ctx context.Context, tenantID, rawToken string) (*contracts.IdentityIssuer, error) {
+	unverifiedIssuer, err := parseSignalIssuerUnverified(rawToken)
+	if err != nil {
+		return nil, err
+	}
+	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, unverifiedIssuer)
+	if err != nil {
+		return nil, err
+	}
+	if issuer == nil {
+		return nil, errors.NewValidationError("ID-14 violation: unknown signal issuer")
+	}
+	return issuer, nil
 }
 
 // revokeAccess ends the subject's sessions and grants; any failure is returned so the caller retries.
@@ -972,10 +981,7 @@ func (s *IdentityService) approveCITrust(ctx context.Context, tenantID, id, appr
 	t.PRRef = "pr/ci-trust-" + t.ID
 	t.Status = "APPROVED"
 	t.ApprovedBy = approver
-	ver := expectedVersion
-	if ver == 0 {
-		ver = t.Version
-	}
+	ver := cmp.Or(expectedVersion, t.Version)
 	if err := s.repo.SaveCITrust(ctx, *t, ver); err != nil {
 		return contracts.CITrustPolicy{}, err
 	}
@@ -1034,24 +1040,8 @@ func (s *IdentityService) ExchangeToken(ctx context.Context, req contracts.Token
 }
 
 func (s *IdentityService) exchangeToken(ctx context.Context, req contracts.TokenExchangeRequest) (contracts.TokenExchangeResult, error) {
-	if req.SessionID != "" {
-		sess, err := s.repo.GetSession(ctx, req.TenantID, req.SessionID)
-		if err != nil {
-			return contracts.TokenExchangeResult{}, err
-		}
-		if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
-			return contracts.TokenExchangeResult{}, errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
-		}
-	} else if req.AgentID == "" || req.DelegatingSubject == "" {
-		return contracts.TokenExchangeResult{}, errors.NewValidationError("D-ID-AGENT violation: either valid sessionId or agentId+delegatingSubject required")
-	} else {
-		active, err := s.isActiveDelegatingSubject(ctx, req.TenantID, req.DelegatingSubject)
-		if err != nil {
-			return contracts.TokenExchangeResult{}, err
-		}
-		if !active {
-			return contracts.TokenExchangeResult{}, errors.NewForbiddenError("EC-I15 violation: delegating subject inactive, suspended, or missing")
-		}
+	if err := s.checkExchangeSubject(ctx, req); err != nil {
+		return contracts.TokenExchangeResult{}, err
 	}
 	ttl := req.RequestedTTLSec
 	if ttl <= 0 || ttl > s.cfg.UserTokenTTLSeconds {
@@ -1068,6 +1058,29 @@ func (s *IdentityService) exchangeToken(ctx context.Context, req contracts.Token
 		DelegatingSubject: req.DelegatingSubject,
 		ExpiresAt:         s.currentTime().UTC().Add(time.Duration(ttl) * time.Second),
 	}, nil
+}
+
+func (s *IdentityService) checkExchangeSubject(ctx context.Context, req contracts.TokenExchangeRequest) error {
+	if req.SessionID != "" {
+		sess, err := s.repo.GetSession(ctx, req.TenantID, req.SessionID)
+		if err != nil {
+			return err
+		}
+		if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
+			return errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
+		}
+	} else if req.AgentID == "" || req.DelegatingSubject == "" {
+		return errors.NewValidationError("D-ID-AGENT violation: either valid sessionId or agentId+delegatingSubject required")
+	} else {
+		active, err := s.isActiveDelegatingSubject(ctx, req.TenantID, req.DelegatingSubject)
+		if err != nil {
+			return err
+		}
+		if !active {
+			return errors.NewForbiddenError("EC-I15 violation: delegating subject inactive, suspended, or missing")
+		}
+	}
+	return nil
 }
 
 func (s *IdentityService) RecordMFAStepUp(ctx context.Context, tenantID, sessionID string, amr []string) error {

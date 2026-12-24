@@ -221,7 +221,6 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 	start := time.Now()
 	cleanBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	spec.fullURL = cleanBase + spec.fullURL
-	idempotent := spec.method == http.MethodGet
 	var out []byte
 	err := instrument.ClientSpan(ctx, "environment_management."+spec.op, func(spanCtx context.Context) error {
 		if a.disabled.Load() {
@@ -230,15 +229,12 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 		if cleanBase == "" {
 			return instrument.FromExternal(errors.NewDownstreamUnavailableError(spec.integrationID + " base URL not configured: fail-closed"))
 		}
-		tok, tErr := a.resolveTokenForSpec(spanCtx, spec)
+		tok, tErr := a.callToken(spanCtx, spec)
 		if tErr != nil {
 			return instrument.FromExternal(tErr)
 		}
-		if tok == "skip-static" {
-			tok = ""
-		}
 		attempt := 0
-		execErr := a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
+		execErr := a.executor.Execute(spanCtx, spec.method == http.MethodGet, func(execCtx context.Context) error {
 			attempt++
 			return tracedAttempt(execCtx, attempt, spec, func(attemptCtx context.Context) error {
 				res, innerErr := executeBoundedHTTPJSON(attemptCtx, a.client, tok, spec)
@@ -250,6 +246,14 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "adapter"), attribute.String("integration.id", spec.integrationID))
 	recordControlPlaneMetric(spec, start, err)
 	return out, err
+}
+
+func (a *ControlPlaneHTTPAdapter) callToken(ctx context.Context, spec gcpHTTPCall) (string, error) {
+	tok, err := a.resolveTokenForSpec(ctx, spec)
+	if tok == "skip-static" {
+		tok = ""
+	}
+	return tok, err
 }
 
 func recordControlPlaneMetric(spec gcpHTTPCall, start time.Time, err error) {

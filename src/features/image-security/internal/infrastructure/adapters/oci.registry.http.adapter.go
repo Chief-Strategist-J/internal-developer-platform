@@ -46,9 +46,7 @@ func (a *OCIHTTPRegistryAdapter) ProbeRegistry(ctx context.Context, reg contract
 		endpoint := strings.TrimRight(reg.URL, "/") + "/v2/"
 		req, err := http.NewRequestWithContext(ctx, http.MethodGet, endpoint, nil)
 		if err != nil {
-			res.Error = &contracts.RegistryTestError{Code: "INVALID_URL", Message: err.Error()}
-			instrument.AddEvent(ctx, "error.recovered", attribute.String("error.type", "validation"))
-			return res, nil
+			return failedProbe(ctx, res, contracts.RegistryTestError{Code: "INVALID_URL", Message: err.Error()}, "validation")
 		}
 		applyRegistryAuthHeader(req, reg.AuthType, secret)
 		var doErr error
@@ -61,15 +59,19 @@ func (a *OCIHTTPRegistryAdapter) ProbeRegistry(ctx context.Context, reg contract
 		elapsed := time.Since(start).Milliseconds()
 		res.LatencyMs = &elapsed
 		if err != nil {
-			res.Error = &contracts.RegistryTestError{Code: "UNREACHABLE", Message: doErr.Error()}
-			instrument.AddEvent(ctx, "error.recovered", attribute.String("error.type", "unavailable"))
-			return res, nil
+			return failedProbe(ctx, res, contracts.RegistryTestError{Code: "UNREACHABLE", Message: doErr.Error()}, "unavailable")
 		}
 		defer func() { _ = resp.Body.Close() }()
 		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, a.maxBytes))
 		classifyOCIStatus(&res, resp.StatusCode)
 		return res, nil
 	})
+}
+
+func failedProbe(ctx context.Context, res contracts.RegistryTestResult, fail contracts.RegistryTestError, errType string) (contracts.RegistryTestResult, error) {
+	res.Error = &fail
+	instrument.AddEvent(ctx, "error.recovered", attribute.String("error.type", errType))
+	return res, nil
 }
 
 func applyRegistryAuthHeader(req *http.Request, authType contracts.RegistryAuthType, secret *ports.RegistrySecretPayload) {

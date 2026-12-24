@@ -14,15 +14,21 @@ import (
 	"testing"
 	"time"
 
+	environmentmanagement "internal-developer-platform/src/features/environment-management"
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/adapters"
 	infradb "internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/messaging"
 )
 
+const unreachableCIRunnerURL = "http://127.0.0.1:0"
+
 func TestOutboxRelayKeepsUndeliveredRowQueued(t *testing.T) {
 	db := openAppEnvDB(t)
-	mod, _, tenant := buildAppEnvTestModule(t, db)
+	tenant := fmt.Sprintf("relay-pg-%d", time.Now().UnixNano())
+	cfg := appEnvConfig()
+	cfg.EnvironmentManagement.CIRunnerBaseURL = unreachableCIRunnerURL
+	mod := environmentmanagement.BuildModule(environmentmanagement.ModuleDeps{DB: db, Config: cfg})
 	cleanupAppEnvTenants(t, db, tenant)
 	repo := adapters.NewPostgresRegistryAdapter(db)
 	ctx := infradb.WithPlatformScope(context.Background())

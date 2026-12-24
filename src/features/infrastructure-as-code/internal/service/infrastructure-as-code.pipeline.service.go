@@ -242,13 +242,9 @@ func (s *InfrastructureAsCodeService) checkState(ctx context.Context, run contra
 	if err != nil {
 		return run, err
 	}
-	stack, err := s.deps.Repo.GetStack(ctx, run.TenantID, run.StackKey)
+	st, err := s.stackForRun(ctx, run)
 	if err != nil {
-		return run, translate(err)
-	}
-	st := contracts.Stack{TenantID: run.TenantID, Key: run.StackKey, Cloud: run.Cloud, Status: contracts.StackActive}
-	if stack != nil {
-		st = *stack
+		return run, err
 	}
 	var verdict contracts.StateVerdict
 	if err = ruled(ctx, "state", func() error {
@@ -268,6 +264,18 @@ func (s *InfrastructureAsCodeService) checkState(ctx context.Context, run contra
 		return run, translate(err)
 	}
 	return s.move(ctx, run, contracts.StatusVerifying, "apply succeeded and state sanity passed")
+}
+
+func (s *InfrastructureAsCodeService) stackForRun(ctx context.Context, run contracts.Run) (contracts.Stack, error) {
+	st := contracts.Stack{TenantID: run.TenantID, Key: run.StackKey, Cloud: run.Cloud, Status: contracts.StackActive}
+	stack, err := s.deps.Repo.GetStack(ctx, run.TenantID, run.StackKey)
+	if err != nil {
+		return st, translate(err)
+	}
+	if stack != nil {
+		st = *stack
+	}
+	return st, nil
 }
 
 func (s *InfrastructureAsCodeService) stateFailure(ctx context.Context, run contracts.Run, st contracts.Stack, v contracts.StateVerdict) (contracts.Run, error) {

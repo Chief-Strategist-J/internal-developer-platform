@@ -145,19 +145,30 @@ func (s *InfrastructureAsCodeService) scanStack(ctx context.Context, st contract
 		return err
 	}
 	now := s.deps.Now()
+	pageErr, err := s.recordDrift(ctx, &st, scan.Changes, now)
+	if err != nil {
+		return err
+	}
+	if err = s.recordUnmanaged(ctx, st, scan.Unmanaged, now); err != nil {
+		return err
+	}
+	return pageErr
+}
+
+func (s *InfrastructureAsCodeService) recordDrift(ctx context.Context, st *contracts.Stack, changes []contracts.DriftChange, now time.Time) (error, error) {
 	var pageErr error
-	for _, c := range scan.Changes {
+	for _, c := range changes {
 		var treat string
 		var due time.Time
-		if err = ruled(ctx, "drift_classification", func() error {
+		if err := ruled(ctx, "drift_classification", func() error {
 			treat, due = rules.ClassifyDrift(s.deps.Policy, c, now)
 			return nil
 		}); err != nil {
-			return err
+			return nil, err
 		}
 		f := contracts.DriftFinding{Kind: contracts.DriftDrifted, Address: c.Address, Writer: c.WriterKind, WriterPrincipal: c.WriterPrincipal, Security: c.Security, DataBearing: c.DataBearing, Treatment: treat, DueAt: due}
-		if err = s.recordFinding(ctx, st, f); err != nil {
-			return err
+		if err := s.recordFinding(ctx, *st, f); err != nil {
+			return nil, err
 		}
 		if treat == rules.TreatFreeze {
 			st.Status = contracts.StackFrozen
@@ -166,10 +177,7 @@ func (s *InfrastructureAsCodeService) scanStack(ctx context.Context, st contract
 			}
 		}
 	}
-	if err = s.recordUnmanaged(ctx, st, scan.Unmanaged, now); err != nil {
-		return err
-	}
-	return pageErr
+	return pageErr, nil
 }
 
 func (s *InfrastructureAsCodeService) recordUnmanaged(ctx context.Context, st contracts.Stack, items []contracts.Unmanaged, now time.Time) error {

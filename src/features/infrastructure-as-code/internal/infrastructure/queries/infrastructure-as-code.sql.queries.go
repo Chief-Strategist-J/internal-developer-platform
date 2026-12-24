@@ -57,7 +57,7 @@ const (
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)
 		ON CONFLICT (tenant_id, id) DO UPDATE SET status = EXCLUDED.status, state_hash = EXCLUDED.state_hash, lineage = EXCLUDED.lineage,
 		resource_count = EXCLUDED.resource_count, serial = EXCLUDED.serial, last_drift_at = EXCLUDED.last_drift_at, version = stacks.version + 1`
-	TryLockSQL = `INSERT INTO stacks (tenant_id, id, cloud, lock_run_id, locked_at) VALUES ($1, $2, split_part($2, '/', 1), $3, $4)
+	TryLockSQL = `INSERT INTO stacks (tenant_id, id, cloud, lock_run_id, locked_at) VALUES ($1, $2::text, split_part($2::text, '/', 1), $3, $4)
 		ON CONFLICT (tenant_id, id) DO UPDATE SET lock_run_id = EXCLUDED.lock_run_id, locked_at = EXCLUDED.locked_at
 		WHERE stacks.lock_run_id = '' OR stacks.lock_run_id = EXCLUDED.lock_run_id`
 	UnlockSQL = `UPDATE stacks SET lock_run_id = '' WHERE tenant_id = $1 AND id = $2 AND lock_run_id = $3`

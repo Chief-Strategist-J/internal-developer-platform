@@ -403,17 +403,11 @@ func scanPlanRowWithChanges(row progScanner) (contracts.TerraformPlan, []contrac
 	); err != nil {
 		return p, nil, err
 	}
-	if err := decodeColumn(sumRaw, &p.Summary); err != nil {
-		return p, nil, err
-	}
-	if err := decodeColumn(appRaw, &p.Approval); err != nil {
-		return p, nil, err
-	}
-	if err := decodeColumn(polRaw, &p.PolicyCheck); err != nil {
-		return p, nil, err
-	}
-	if err := decodeColumn(bindRaw, &p.Bindings); err != nil {
-		return p, nil, err
+	raws := [][]byte{sumRaw, appRaw, polRaw, bindRaw}
+	for n, out := range []any{&p.Summary, &p.Approval, &p.PolicyCheck, &p.Bindings} {
+		if err := decodeColumn(raws[n], out); err != nil {
+			return p, nil, err
+		}
 	}
 	if len(costRaw) > 2 && string(costRaw) != "null" {
 		if err := decodeColumn(costRaw, &p.CostEstimate); err != nil {

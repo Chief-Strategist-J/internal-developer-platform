@@ -71,7 +71,7 @@ func (a *PostgresRepositoryAdapter) inPlatformTx(ctx context.Context, span strin
 }
 
 func (a *PostgresRepositoryAdapter) inPlatformTxScoped(ctx context.Context, fn func(tx *sql.Tx) error) error {
-	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: pgSchema, Role: pgRole})
+	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: pgSchema, Role: pgRole, Platform: true})
 	if err != nil {
 		return instrument.FromExternal(err)
 	}
@@ -174,8 +174,7 @@ func (a *PostgresRepositoryAdapter) CreateRun(ctx context.Context, run contracts
 			return instrument.FromExternal(err)
 		}
 		if n == 1 {
-			created = true
-			run.Version = 1
+			created, run.Version = true, 1
 			out = run
 			return insertOutbox(ctx, tx, ev)
 		}

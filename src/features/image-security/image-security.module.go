@@ -204,17 +204,7 @@ func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
 }
 
 func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) error {
-	if l.k8sInv != nil {
-		podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx)
-		if kErr != nil {
-			warnRescan(runCtx, "collect", "", kErr)
-		}
-		for _, pe := range podEntries {
-			if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
-				warnRescan(runCtx, "record", pe.TenantID, err)
-			}
-		}
-	}
+	l.recordRunningPods(runCtx)
 	entries, err := l.svc.ListAllRuntimeInventory(runCtx)
 	if err != nil {
 		return err
@@ -234,6 +224,20 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 	}
 	observability.SetImageSecurityStaleDigests(staleCount)
 	return nil
+}
+
+func (l *runtimeInventoryLifecycle) recordRunningPods(runCtx context.Context) {
+	if l.k8sInv != nil {
+		podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx)
+		if kErr != nil {
+			warnRescan(runCtx, "collect", "", kErr)
+		}
+		for _, pe := range podEntries {
+			if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
+				warnRescan(runCtx, "record", pe.TenantID, err)
+			}
+		}
+	}
 }
 
 func warnRescan(ctx context.Context, step, tenantID string, err error) {

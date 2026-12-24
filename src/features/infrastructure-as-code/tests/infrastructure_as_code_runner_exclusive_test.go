@@ -39,7 +39,7 @@ func seedRequestedRun(t *testing.T, repo *adapters.PostgresRepositoryAdapter) co
 	t.Helper()
 	sfx := fmt.Sprint(time.Now().UnixNano())
 	old := time.Unix(0, 0).UTC()
-	run := contracts.Run{PublicID: "iacrun_" + sfx, TenantID: "tenant-runner-" + sfx, RequesterID: "u1", Cloud: "gcp", StackKey: "stack-" + sfx, Status: contracts.StatusRequested, IdempotencyKey: sfx, RequestHash: sfx, CreatedAt: old, UpdatedAt: old}
+	run := contracts.Run{PublicID: "iacrun_" + sfx, TenantID: "tenant-runner-" + sfx, RequesterID: "u1", Cloud: "gcp", StackKey: "gcp/" + sfx, Status: contracts.StatusRequested, IdempotencyKey: sfx, RequestHash: sfx, CreatedAt: old, UpdatedAt: old}
 	ev := contracts.OutboxEvent{ID: "iacevt_" + sfx, TenantID: run.TenantID, AggregateID: run.PublicID, EventType: contracts.EventRunTransition, Payload: []byte(`{}`), OccurredAt: time.Now()}
 	out, _, err := repo.CreateRun(context.Background(), run, ev)
 	if err != nil {
