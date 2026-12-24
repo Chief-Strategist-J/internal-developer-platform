@@ -23,6 +23,7 @@ export interface GCPConnectionModel {
   credentialRef: string;
   pollIntervalSeconds: number;
   operationTimeoutSeconds: number;
+  version: number;
   createdAt: string;
   updatedAt: string;
 }
@@ -241,8 +242,8 @@ export class SelfServiceProvisioningHttpAdapter {
     }
   }
 
-  public putGcpConnection(token: string, input: GCPConnectionRequest): Promise<Result<GCPConnectionModel, Error>> {
-    return this.call<GCPConnectionModel>(token, "PUT", GCP_CONNECTION_PATH, buildGcpConnectionRequest(input));
+  public putGcpConnection(token: string, input: GCPConnectionRequest, version?: number): Promise<Result<GCPConnectionModel, Error>> {
+    return this.call<GCPConnectionModel>(token, "PUT", GCP_CONNECTION_PATH, buildGcpConnectionRequest(input), version);
   }
 
   public getCluster(token: string, clusterId: string): Promise<Result<GKEClusterRecordModel, Error>> {
@@ -265,7 +266,7 @@ export class SelfServiceProvisioningHttpAdapter {
     return this.call<LedgerReconciliationReportModel>(token, "POST", RECONCILE_PATH, { activeWorkloadIds });
   }
 
-  private async call<T>(token: string, method: string, path: string, body?: unknown): Promise<Result<T, Error>> {
+  private async call<T>(token: string, method: string, path: string, body?: unknown, version?: number): Promise<Result<T, Error>> {
     try {
       const isMutation = method === "POST";
       const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
@@ -273,7 +274,8 @@ export class SelfServiceProvisioningHttpAdapter {
         headers: {
           ...buildAuthHeaders(token),
           ...(isMutation ? { "Idempotency-Key": newIdempotencyKey() } : {}),
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {})
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(version ? { "If-Match": `"${version}"` } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });

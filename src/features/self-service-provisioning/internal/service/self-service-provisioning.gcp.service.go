@@ -64,13 +64,13 @@ func (s *SelfServiceProvisioningService) validateGCPConnection(req *contracts.GC
 	return nil
 }
 
-func (s *SelfServiceProvisioningService) PutGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest) (*contracts.GCPConnection, error) {
+func (s *SelfServiceProvisioningService) PutGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest, version int64) (*contracts.GCPConnection, error) {
 	return instrument.SpanResult(ctx, spanSvcPutGCPConnection, func(ctx context.Context) (*contracts.GCPConnection, error) {
-		return s.putGCPConnection(ctx, tenantID, req)
+		return s.putGCPConnection(ctx, tenantID, req, version)
 	})
 }
 
-func (s *SelfServiceProvisioningService) putGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest) (*contracts.GCPConnection, error) {
+func (s *SelfServiceProvisioningService) putGCPConnection(ctx context.Context, tenantID string, req contracts.GCPConnectionRequest, version int64) (*contracts.GCPConnection, error) {
 	if s.gcpConnections == nil || s.gcpCredentials == nil {
 		return nil, errors.NewDownstreamUnavailableError("gcp connection store is not configured")
 	}
@@ -78,6 +78,9 @@ func (s *SelfServiceProvisioningService) putGCPConnection(ctx context.Context, t
 		return nil, errors.NewUnauthorizedError("tenant scope is required")
 	}
 	if err := ruleSpan(ctx, "self_service.rules.gcp_connection", func() error { return s.validateGCPConnection(&req) }); err != nil {
+		return nil, err
+	}
+	if err := s.requireGCPVersion(ctx, tenantID, version); err != nil {
 		return nil, err
 	}
 	ref, err := instrument.ClientSpanResult(ctx, spanSvcStoreGCPCredential, func(ctx context.Context) (string, error) {
@@ -88,9 +91,24 @@ func (s *SelfServiceProvisioningService) putGCPConnection(ctx context.Context, t
 		return nil, contracts.WithCause(errors.NewDownstreamUnavailableError("gcp credential could not be stored"), err)
 	}
 	return s.gcpConnections.SaveConnection(ctx, contracts.GCPConnection{
-		TenantID: tenantID, ProjectID: req.ProjectID, APIBaseURL: req.APIBaseURL, CredentialRef: ref,
+		TenantID: tenantID, Version: version, ProjectID: req.ProjectID, APIBaseURL: req.APIBaseURL, CredentialRef: ref,
 		PollIntervalSeconds: req.PollIntervalSeconds, OperationTimeoutSeconds: req.OperationTimeoutSeconds,
 	})
+}
+
+func (s *SelfServiceProvisioningService) requireGCPVersion(ctx context.Context, tenantID string, version int64) error {
+	current, err := s.gcpConnections.GetConnection(ctx, tenantID)
+	switch {
+	case errors.IsNotFoundError(err):
+		return nil
+	case err != nil:
+		return err
+	case version == 0:
+		return errors.NewPreconditionRequiredError("If-Match header is required")
+	case current.Version != version:
+		return errors.NewPreconditionFailedError("If-Match does not match the current version")
+	}
+	return nil
 }
 
 func (s *SelfServiceProvisioningService) GetGCPConnection(ctx context.Context, tenantID string) (*contracts.GCPConnection, error) {

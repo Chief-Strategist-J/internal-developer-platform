@@ -26,6 +26,7 @@ type GCPConnection struct {
 	CredentialRef           string    `json:"credentialRef"`
 	PollIntervalSeconds     int       `json:"pollIntervalSeconds"`
 	OperationTimeoutSeconds int       `json:"operationTimeoutSeconds"`
+	Version                 int64     `json:"version"`
 	CreatedAt               time.Time `json:"createdAt"`
 	UpdatedAt               time.Time `json:"updatedAt"`
 }

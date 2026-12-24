@@ -196,12 +196,13 @@ const (
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			project_id = EXCLUDED.project_id, api_base_url = EXCLUDED.api_base_url, credential_ref = EXCLUDED.credential_ref,
 			poll_interval_seconds = EXCLUDED.poll_interval_seconds, operation_timeout_seconds = EXCLUDED.operation_timeout_seconds,
-			updated_at = NOW()
-		RETURNING project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+			updated_at = NOW(), version = gcp_connections.version + 1
+		WHERE self_service_provisioning.gcp_connections.version = $7
+		RETURNING project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at, version
 	`
 
 	SelectGCPConnectionSQL = `
-		SELECT project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+		SELECT project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at, version
 		FROM self_service_provisioning.gcp_connections
 		WHERE tenant_id = $1
 	`

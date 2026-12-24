@@ -95,6 +95,13 @@ func (h *SSPCloudHandler) HandleGetCloudResource(w http.ResponseWriter, r *http.
 	middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, res, res.Version)
 }
 
+func optionalIfMatch(r *http.Request) (int64, error) {
+	if r.Header.Get("If-Match") == "" {
+		return 0, nil
+	}
+	return ifMatchVersion(r)
+}
+
 func ifMatchVersion(r *http.Request) (int64, error) {
 	raw := strings.Trim(strings.TrimSpace(r.Header.Get("If-Match")), `"`)
 	if raw == "" {

@@ -4447,7 +4447,12 @@ components:
       - operationTimeoutSeconds
       - createdAt
       - updatedAt
+      - version
       properties:
+        version:
+          type: integer
+          format: int64
+          description: Send back in If-Match to update the connection.
         tenantId:
           type: string
           readOnly: true

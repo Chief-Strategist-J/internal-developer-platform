@@ -27,7 +27,12 @@ func (h *SelfServiceProvisioningHandler) PutGCPConnection(w http.ResponseWriter,
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
 		}
-		conn, err := h.svc.PutGCPConnection(ctx, meta.TenantID, req)
+		version, err := optionalIfMatch(r)
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+			return err
+		}
+		conn, err := h.svc.PutGCPConnection(ctx, meta.TenantID, req, version)
 		if err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
 			return err

@@ -180,14 +180,10 @@ func (s *DeploymentOrchestratorService) DeleteApplication(ctx context.Context, t
 func (s *DeploymentOrchestratorService) newAsyncOperation(kind, resType, resID, resPath string) contracts.AsyncOperation {
 	now := time.Now().UTC()
 	id := newAppHexID("op")
-	prefix := s.appCfg.AsyncOperationPathPrefix
-	if prefix == "" {
-		prefix = "/api/v1/operations/"
-	}
 	return contracts.AsyncOperation{
 		ID: id, Kind: kind, Status: "ACCEPTED",
 		Resource:  contracts.ResourceRef{Type: resType, ID: resID, Href: resPath},
-		StatusURL: prefix + id, CreatedAt: now, UpdatedAt: &now,
+		StatusURL: resPath, CreatedAt: now, UpdatedAt: &now,
 	}
 }
 

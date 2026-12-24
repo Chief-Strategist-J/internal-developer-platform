@@ -61,8 +61,11 @@ func (a *PostgresGCPConnectionAdapter) SaveConnection(ctx context.Context, conn 
 		defer func() { _ = tx.Rollback() }()
 		out := contracts.GCPConnection{TenantID: conn.TenantID}
 		err = tx.QueryRowContext(c, queries.UpsertGCPConnectionSQL, conn.TenantID, conn.ProjectID, conn.APIBaseURL, conn.CredentialRef,
-			conn.PollIntervalSeconds, conn.OperationTimeoutSeconds).Scan(&out.ProjectID, &out.APIBaseURL, &out.CredentialRef,
-			&out.PollIntervalSeconds, &out.OperationTimeoutSeconds, &out.CreatedAt, &out.UpdatedAt)
+			conn.PollIntervalSeconds, conn.OperationTimeoutSeconds, conn.Version).Scan(&out.ProjectID, &out.APIBaseURL, &out.CredentialRef,
+			&out.PollIntervalSeconds, &out.OperationTimeoutSeconds, &out.CreatedAt, &out.UpdatedAt, &out.Version)
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil, sharedErrors.NewPreconditionFailedError("If-Match does not match the current version")
+		}
 		if err != nil {
 			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError("gcp connection could not be saved"), instrument.FromExternal(err))
 		}
@@ -82,7 +85,7 @@ func (a *PostgresGCPConnectionAdapter) GetConnection(ctx context.Context, tenant
 		defer func() { _ = tx.Rollback() }()
 		out := contracts.GCPConnection{TenantID: tenantID}
 		err = tx.QueryRowContext(c, queries.SelectGCPConnectionSQL, tenantID).Scan(&out.ProjectID, &out.APIBaseURL, &out.CredentialRef,
-			&out.PollIntervalSeconds, &out.OperationTimeoutSeconds, &out.CreatedAt, &out.UpdatedAt)
+			&out.PollIntervalSeconds, &out.OperationTimeoutSeconds, &out.CreatedAt, &out.UpdatedAt, &out.Version)
 		if errors.Is(err, sql.ErrNoRows) {
 			return nil, sharedErrors.NewNotFoundError("gcp connection not found")
 		}

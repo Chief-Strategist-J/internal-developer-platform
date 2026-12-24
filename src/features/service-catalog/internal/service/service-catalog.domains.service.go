@@ -331,13 +331,9 @@ func (s *ServiceCatalogService) loadDomainForApp(ctx context.Context, tenantID, 
 func (s *ServiceCatalogService) newDomainOp(kind, resType, resID, resPath string) catalogContracts.DomainAsyncOperation {
 	now := s.clock.Now().UTC()
 	id := newDomainHexID("op")
-	prefix := s.domParams.AsyncOperationPathPrefix
-	if prefix == "" {
-		prefix = "/api/v1/operations/"
-	}
 	return catalogContracts.DomainAsyncOperation{
 		ID: id, Kind: kind, Status: "ACCEPTED",
 		Resource:  catalogContracts.DomainResourceRef{Type: resType, ID: resID, Href: resPath},
-		StatusURL: prefix + id, CreatedAt: now, UpdatedAt: &now,
+		StatusURL: resPath, CreatedAt: now, UpdatedAt: &now,
 	}
 }

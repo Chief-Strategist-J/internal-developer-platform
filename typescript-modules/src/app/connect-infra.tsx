@@ -121,7 +121,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
         credential,
         pollIntervalSeconds: Number(pollIntervalSeconds),
         operationTimeoutSeconds: Number(operationTimeoutSeconds)
-      });
+      }, connection?.version);
       if (!res.success) {
         fail(res.error);
         return;
