@@ -6,7 +6,7 @@ import "strings"
 var internalTextMarkers = []string{
 	"pq: ", "sql: ", "sqlstate", "violates ", "relation \"", "column \"",
 	"dial tcp", "dial udp", "connection refused", "no such host", "i/o timeout", "x509: ", "tls: ",
-	"rpc error:", "open /", "stat /", "goroutine ",
+	"rpc error:", "open /", "stat /", "goroutine ", "into go ", "strconv.",
 }
 
 func revealsInternals(detail string) bool {
