@@ -12,6 +12,8 @@ package restv1
 
 import (
 	"net/http"
+	"strconv"
+	"strings"
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
@@ -93,12 +95,29 @@ func (h *SSPCloudHandler) HandleGetCloudResource(w http.ResponseWriter, r *http.
 	middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, res, res.Version)
 }
 
+func ifMatchVersion(r *http.Request) (int64, error) {
+	raw := strings.Trim(strings.TrimSpace(r.Header.Get("If-Match")), `"`)
+	if raw == "" {
+		return 0, errors.NewPreconditionRequiredError("If-Match header is required")
+	}
+	version, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || version <= 0 {
+		return 0, errors.NewPreconditionFailedError("If-Match must be the resource version")
+	}
+	return version, nil
+}
+
 func (h *SSPCloudHandler) HandleDeleteCloudResource(w http.ResponseWriter, r *http.Request) {
 	tenantID, _, ok := sspPrincipal(w, r)
 	if !ok {
 		return
 	}
-	if err := h.svc.DeleteCloudResource(r.Context(), tenantID, r.PathValue("id")); err != nil {
+	version, err := ifMatchVersion(r)
+	if err != nil {
+		middleware.WriteError(w, r, err)
+		return
+	}
+	if err := h.svc.DeleteCloudResource(r.Context(), tenantID, r.PathValue("id"), version); err != nil {
 		middleware.WriteError(w, r, err)
 		return
 	}

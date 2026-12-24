@@ -173,19 +173,19 @@ func scanFullCloudResource(ctx context.Context, row *sql.Row) (contracts.CloudRe
 	return res, rels, tfLink, nil
 }
 
-func (a *PostgresCloudDiscoveryAdapter) MarkCloudResourceDeleted(ctx context.Context, tenantID, resourceID string) error {
+func (a *PostgresCloudDiscoveryAdapter) MarkCloudResourceDeleted(ctx context.Context, tenantID, resourceID string, version int64) error {
 	return instrument.ClientSpan(ctx, spanDBMarkCloudResourceDeleted, func(ctx context.Context) error {
-		return a.markCloudResourceDeleted(ctx, tenantID, resourceID)
+		return a.markCloudResourceDeleted(ctx, tenantID, resourceID, version)
 	})
 }
 
-func (a *PostgresCloudDiscoveryAdapter) markCloudResourceDeleted(ctx context.Context, tenantID, resourceID string) error {
+func (a *PostgresCloudDiscoveryAdapter) markCloudResourceDeleted(ctx context.Context, tenantID, resourceID string, version int64) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: sspSchemaName, Role: sspRoleName, TenantID: tenantID})
 	if err != nil {
 		return mapSSPPortError(instrument.FromExternal(err))
 	}
 	defer func() { _ = tx.Rollback() }()
-	res, dErr := tx.ExecContext(ctx, queries.FlowSoftDeleteCloudResource, tenantID, resourceID)
+	res, dErr := tx.ExecContext(ctx, queries.FlowSoftDeleteCloudResource, tenantID, resourceID, version)
 	if dErr != nil {
 		return mapSSPPortError(instrument.FromExternal(dErr))
 	}

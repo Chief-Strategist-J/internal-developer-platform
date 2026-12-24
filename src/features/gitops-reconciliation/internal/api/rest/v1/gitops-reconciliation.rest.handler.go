@@ -194,6 +194,17 @@ func (h *GitOpsReconciliationHandler) ValidateSecretManifest(w http.ResponseWrit
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, result)
 }
 
+func (h *GitOpsReconciliationHandler) rollout(ctx context.Context, cmd contracts.FleetRolloutCommand) (*contracts.FleetRolloutResult, error) {
+	if len(cmd.Targets) > middleware.CurrentAPIConfig().Batch.MaxItems {
+		return nil, sharedErrors.NewValidationError("targets exceeds the batch limit")
+	}
+	result, err := h.service.ExecuteFleetRingRollout(ctx, cmd)
+	if result != nil && result.Halted {
+		return result, nil
+	}
+	return result, err
+}
+
 func (h *GitOpsReconciliationHandler) ExecuteFleetRollout(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	meta := middleware.ExtractIngressMetadata(r)
@@ -213,7 +224,7 @@ func (h *GitOpsReconciliationHandler) ExecuteFleetRollout(w http.ResponseWriter,
 		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
-	result, err := h.service.ExecuteFleetRingRollout(ctx, cmd)
+	result, err := h.rollout(ctx, cmd)
 	if err != nil {
 		status, code := resolveErrorStatus(err)
 		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))

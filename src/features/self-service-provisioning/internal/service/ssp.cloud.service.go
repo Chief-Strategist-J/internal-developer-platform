@@ -91,17 +91,24 @@ func (s *CloudDiscoveryService) getCloudResource(ctx context.Context, tenantID, 
 	return res, mapSSPServiceErr(err)
 }
 
-func (s *CloudDiscoveryService) DeleteCloudResource(ctx context.Context, tenantID, id string) error {
+func (s *CloudDiscoveryService) DeleteCloudResource(ctx context.Context, tenantID, id string, version int64) error {
 	return instrument.Span(ctx, spanSvcDeleteCloudResource, func(ctx context.Context) error {
-		return s.deleteCloudResource(ctx, tenantID, id)
+		return s.deleteCloudResource(ctx, tenantID, id, version)
 	})
 }
 
-func (s *CloudDiscoveryService) deleteCloudResource(ctx context.Context, tenantID, id string) error {
+func (s *CloudDiscoveryService) deleteCloudResource(ctx context.Context, tenantID, id string, version int64) error {
 	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(id, "id") }); err != nil {
 		return err
 	}
-	return mapSSPServiceErr(s.repo.MarkCloudResourceDeleted(ctx, tenantID, id))
+	current, err := s.GetCloudResource(ctx, tenantID, id)
+	if err != nil {
+		return err
+	}
+	if current.Version != version {
+		return sharederrors.NewPreconditionFailedError("If-Match does not match the current version")
+	}
+	return mapSSPServiceErr(s.repo.MarkCloudResourceDeleted(ctx, tenantID, id, version))
 }
 
 func (s *CloudDiscoveryService) ListRelationships(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceRelationship, error) {

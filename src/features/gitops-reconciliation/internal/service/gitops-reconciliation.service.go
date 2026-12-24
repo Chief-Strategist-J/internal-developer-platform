@@ -798,7 +798,8 @@ func (s *GitOpsReconciliationService) executeSingleRing(ctx context.Context, cmd
 		_, syncErr := s.argoCD.TriggerSync(ctx, clusterApp, cmd.TargetRevision, false, false)
 		phase, health, errMsg := contracts.SyncPhaseSynced, contracts.HealthStatusHealthy, ""
 		if syncErr != nil {
-			phase, health, errMsg = contracts.SyncPhaseFailed, contracts.HealthStatusDegraded, syncErr.Error()
+			recordRecovered(ctx, syncErr)
+			phase, health, errMsg = contracts.SyncPhaseFailed, contracts.HealthStatusDegraded, "sync failed"
 		} else if _, h, _, hErr := s.argoCD.GetApplicationStatus(ctx, clusterApp); hErr != nil {
 			recordRecovered(ctx, hErr)
 		} else {

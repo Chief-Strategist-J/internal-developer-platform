@@ -181,6 +181,10 @@ func enforcePrincipalMatchAndRate(ctx context.Context, w http.ResponseWriter, r 
 		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "The principal or tenant rate limit was exceeded. Slow down, wait for the Retry-After interval, then resend.")
 		return false
 	}
+	if r.Method == http.MethodDelete && strings.EqualFold(subject.ClientType, constants.SubjectTypeAgent) {
+		WriteProblem(w, r, http.StatusForbidden, constants.ErrCodeForbidden, "Agents cannot run destructive operations without a person's approval.")
+		return false
+	}
 	return !rejectNegotiationAndMedia(w, r, requestIDPattern())
 }
 

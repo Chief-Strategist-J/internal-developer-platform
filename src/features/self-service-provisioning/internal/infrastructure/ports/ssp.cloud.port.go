@@ -18,7 +18,7 @@ import (
 type CloudDiscoveryRepositoryPort interface {
 	ListCloudResources(ctx context.Context, tenantID string, filter contracts.CloudResourceFilter) ([]contracts.CloudResource, error)
 	GetCloudResource(ctx context.Context, tenantID, resourceID string) (contracts.CloudResource, []contracts.ResourceRelationship, contracts.ResourceTerraformLink, error)
-	MarkCloudResourceDeleted(ctx context.Context, tenantID, resourceID string) error
+	MarkCloudResourceDeleted(ctx context.Context, tenantID, resourceID string, version int64) error
 	ListCloudResourceHistory(ctx context.Context, tenantID, resourceID string) ([]contracts.ResourceHistoryEntry, error)
 	CreateCloudOperation(ctx context.Context, op contracts.CloudOperation) (contracts.CloudOperation, error)
 	GetCloudOperation(ctx context.Context, tenantID, operationID string) (contracts.CloudOperation, error)

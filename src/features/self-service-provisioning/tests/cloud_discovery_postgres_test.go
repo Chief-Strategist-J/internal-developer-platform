@@ -170,7 +170,7 @@ func verifySSPOpAndLinkPersistence(t *testing.T, repo *adapters.PostgresCloudDis
 	if err != nil || link.ClusterID == "" {
 		t.Fatalf("upsert cluster infra link failed: %v", err)
 	}
-	if err = repo.MarkCloudResourceDeleted(ctx, a.tA, a.resID); err != nil {
+	if err = repo.MarkCloudResourceDeleted(ctx, a.tA, a.resID, 1); err != nil {
 		t.Fatalf("soft delete resource failed: %v", err)
 	}
 }
