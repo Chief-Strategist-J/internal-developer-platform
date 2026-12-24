@@ -32,17 +32,17 @@ const (
 	idSuffixLen      = 24
 )
 
-func (s *InfrastructureAsCodeService) ListDrift(ctx context.Context, who contracts.Principal, stackKey string) ([]contracts.DriftFinding, error) {
+func (s *InfrastructureAsCodeService) ListDrift(ctx context.Context, who contracts.Principal, stackKey string, page contracts.PageAfter) ([]contracts.DriftFinding, error) {
 	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_drift", func(ctx context.Context) ([]contracts.DriftFinding, error) {
-		return s.listDrift(ctx, who, stackKey)
+		return s.listDrift(ctx, who, stackKey, page)
 	})
 }
 
-func (s *InfrastructureAsCodeService) listDrift(ctx context.Context, who contracts.Principal, stackKey string) ([]contracts.DriftFinding, error) {
+func (s *InfrastructureAsCodeService) listDrift(ctx context.Context, who contracts.Principal, stackKey string, page contracts.PageAfter) ([]contracts.DriftFinding, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
-	items, err := s.deps.Repo.ListDrift(ctx, who.TenantID, stackKey)
+	items, err := s.deps.Repo.ListDrift(ctx, who.TenantID, stackKey, page)
 	return items, translate(err)
 }
 
@@ -74,7 +74,7 @@ func (s *InfrastructureAsCodeService) resolveDrift(ctx context.Context, who cont
 }
 
 func (s *InfrastructureAsCodeService) revertRun(ctx context.Context, who contracts.Principal, f contracts.DriftFinding) error {
-	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, contracts.ResourceFilter{})
+	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, contracts.ResourceFilter{}, contracts.PageAfter{})
 	if err != nil {
 		return translate(err)
 	}

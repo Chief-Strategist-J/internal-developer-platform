@@ -288,11 +288,11 @@ func (a *PostgresRepositoryAdapter) GetResource(ctx context.Context, tenantID, p
 	return out, err
 }
 
-func (a *PostgresRepositoryAdapter) ListResources(ctx context.Context, tenantID string, f contracts.ResourceFilter) ([]contracts.Resource, error) {
+func (a *PostgresRepositoryAdapter) ListResources(ctx context.Context, tenantID string, f contracts.ResourceFilter, page contracts.PageAfter) ([]contracts.Resource, error) {
 	var out []contracts.Resource
 	err := a.inTx(ctx, contracts.SpanDBSelectResources, tenantID, func(tx *sql.Tx) error {
 		var qErr error
-		out, qErr = queryDocs(ctx, tx, resourceVersion, queries.ListResourcesSQL, tenantID, f.Env, f.Cloud)
+		out, qErr = queryDocs(ctx, tx, resourceVersion, queries.ListResourcesSQL, tenantID, f.Env, f.Cloud, page.ID, page.Limit)
 		return qErr
 	})
 	return out, err
@@ -333,11 +333,11 @@ func (a *PostgresRepositoryAdapter) SaveSettings(ctx context.Context, s contract
 	})
 }
 
-func (a *PostgresRepositoryAdapter) ListSavings(ctx context.Context, tenantID string) ([]contracts.Savings, error) {
+func (a *PostgresRepositoryAdapter) ListSavings(ctx context.Context, tenantID string, page contracts.PageAfter) ([]contracts.Savings, error) {
 	var out []contracts.Savings
 	err := a.inTx(ctx, contracts.SpanDBSelectSavings, tenantID, func(tx *sql.Tx) error {
 		var qErr error
-		out, qErr = queryDocs(ctx, tx, savingsVersion, queries.ListSavingsSQL, tenantID)
+		out, qErr = queryDocs(ctx, tx, savingsVersion, queries.ListSavingsSQL, tenantID, page.ID, page.Limit)
 		return qErr
 	})
 	return out, err
@@ -367,11 +367,11 @@ func (a *PostgresRepositoryAdapter) SaveSavings(ctx context.Context, s contracts
 	})
 }
 
-func (a *PostgresRepositoryAdapter) ListDrift(ctx context.Context, tenantID, stackKey string) ([]contracts.DriftFinding, error) {
+func (a *PostgresRepositoryAdapter) ListDrift(ctx context.Context, tenantID, stackKey string, page contracts.PageAfter) ([]contracts.DriftFinding, error) {
 	var out []contracts.DriftFinding
 	err := a.inTx(ctx, contracts.SpanDBSelectDriftFindings, tenantID, func(tx *sql.Tx) error {
 		var qErr error
-		out, qErr = queryDocs(ctx, tx, driftVersion, queries.ListDriftSQL, tenantID, stackKey)
+		out, qErr = queryDocs(ctx, tx, driftVersion, queries.ListDriftSQL, tenantID, stackKey, page.ID, page.Limit)
 		return qErr
 	})
 	return out, err

@@ -22,13 +22,13 @@ import (
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
-func (s *InfrastructureAsCodeService) ListResources(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter) ([]contracts.Resource, error) {
+func (s *InfrastructureAsCodeService) ListResources(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter, page contracts.PageAfter) ([]contracts.Resource, error) {
 	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_resources", func(ctx context.Context) ([]contracts.Resource, error) {
-		return s.listResources(ctx, who, f)
+		return s.listResources(ctx, who, f, page)
 	})
 }
 
-func (s *InfrastructureAsCodeService) listResources(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter) ([]contracts.Resource, error) {
+func (s *InfrastructureAsCodeService) listResources(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter, page contracts.PageAfter) ([]contracts.Resource, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -37,7 +37,7 @@ func (s *InfrastructureAsCodeService) listResources(ctx context.Context, who con
 			return nil, sharederrors.NewValidationError("unknown environment filter")
 		}
 	}
-	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f)
+	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f, page)
 	return items, translate(err)
 }
 
@@ -145,17 +145,17 @@ func (s *InfrastructureAsCodeService) deleteResource(ctx context.Context, who co
 	return s.persistNew(ctx, run)
 }
 
-func (s *InfrastructureAsCodeService) ListSavings(ctx context.Context, who contracts.Principal) ([]contracts.Savings, error) {
+func (s *InfrastructureAsCodeService) ListSavings(ctx context.Context, who contracts.Principal, page contracts.PageAfter) ([]contracts.Savings, error) {
 	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_savings", func(ctx context.Context) ([]contracts.Savings, error) {
-		return s.listSavings(ctx, who)
+		return s.listSavings(ctx, who, page)
 	})
 }
 
-func (s *InfrastructureAsCodeService) listSavings(ctx context.Context, who contracts.Principal) ([]contracts.Savings, error) {
+func (s *InfrastructureAsCodeService) listSavings(ctx context.Context, who contracts.Principal, page contracts.PageAfter) ([]contracts.Savings, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
-	items, err := s.deps.Repo.ListSavings(ctx, who.TenantID)
+	items, err := s.deps.Repo.ListSavings(ctx, who.TenantID, page)
 	return items, translate(err)
 }
 

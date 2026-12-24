@@ -466,6 +466,12 @@ type RunFilter struct {
 	Limit  int
 }
 
+// PageAfter asks for the rows following ID; a zero Limit asks for all of them.
+type PageAfter struct {
+	ID    string
+	Limit int
+}
+
 type ResourceFilter struct {
 	Env   string
 	Cloud string

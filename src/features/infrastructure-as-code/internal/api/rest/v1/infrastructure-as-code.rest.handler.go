@@ -124,6 +124,21 @@ func (c call) tail(prefix, suffix string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(c.r.URL.Path, prefix), suffix)
 }
 
+// servePage reads one row more than the page holds, so the cursor knows whether another page follows.
+func servePage[T any](c call, id func(T) string, seed string, list func(contracts.PageAfter) ([]T, error)) error {
+	page, err := middleware.ParsePageRequest(c.r, middleware.BuildFilterHash(seed+c.who.TenantID))
+	if err != nil {
+		return err
+	}
+	items, err := list(contracts.PageAfter{ID: page.LastID, Limit: page.Limit + 1})
+	if err != nil {
+		return err
+	}
+	paged, req := middleware.FinalizeCursorPage(c.r.WithContext(c.ctx), page, items, id)
+	middleware.WriteSuccessEnvelope(c.w, req, http.StatusOK, paged)
+	return nil
+}
+
 func paginate[T any](c call, items []T, id func(T) string, seed string) error {
 	paged, req, err := middleware.PaginateSlice(c.r.WithContext(c.ctx), items, id, middleware.BuildFilterHash(seed+c.who.TenantID))
 	if err != nil {
@@ -303,11 +318,10 @@ func (h *InfrastructureAsCodeHandler) writeFrame(w http.ResponseWriter, rc *http
 func (h *InfrastructureAsCodeHandler) ListResources() http.HandlerFunc {
 	return h.handle("list_resources", func(c call) error {
 		q := c.r.URL.Query()
-		items, err := h.svc.ListResources(c.ctx, c.who, contracts.ResourceFilter{Env: q.Get(queryEnv), Cloud: q.Get(queryCloud)})
-		if err != nil {
-			return err
-		}
-		return paginate(c, items, func(r contracts.Resource) string { return r.PublicID }, "resources"+q.Get(queryEnv)+q.Get(queryCloud))
+		filter := contracts.ResourceFilter{Env: q.Get(queryEnv), Cloud: q.Get(queryCloud)}
+		return servePage(c, func(r contracts.Resource) string { return r.PublicID }, "resources"+filter.Env+filter.Cloud, func(page contracts.PageAfter) ([]contracts.Resource, error) {
+			return h.svc.ListResources(c.ctx, c.who, filter, page)
+		})
 	})
 }
 
@@ -365,11 +379,9 @@ func (h *InfrastructureAsCodeHandler) Cost() http.HandlerFunc {
 
 func (h *InfrastructureAsCodeHandler) ListSavings() http.HandlerFunc {
 	return h.handle("list_savings", func(c call) error {
-		items, err := h.svc.ListSavings(c.ctx, c.who)
-		if err != nil {
-			return err
-		}
-		return paginate(c, items, func(s contracts.Savings) string { return s.PublicID }, "savings")
+		return servePage(c, func(s contracts.Savings) string { return s.PublicID }, "savings", func(page contracts.PageAfter) ([]contracts.Savings, error) {
+			return h.svc.ListSavings(c.ctx, c.who, page)
+		})
 	})
 }
 
@@ -386,11 +398,9 @@ func (h *InfrastructureAsCodeHandler) AcceptSavings() http.HandlerFunc {
 func (h *InfrastructureAsCodeHandler) ListDrift() http.HandlerFunc {
 	return h.handle("list_drift", func(c call) error {
 		stack := c.r.URL.Query().Get(queryStack)
-		items, err := h.svc.ListDrift(c.ctx, c.who, stack)
-		if err != nil {
-			return err
-		}
-		return paginate(c, items, func(f contracts.DriftFinding) string { return f.PublicID }, "drift"+stack)
+		return servePage(c, func(f contracts.DriftFinding) string { return f.PublicID }, "drift"+stack, func(page contracts.PageAfter) ([]contracts.DriftFinding, error) {
+			return h.svc.ListDrift(c.ctx, c.who, stack, page)
+		})
 	})
 }
 

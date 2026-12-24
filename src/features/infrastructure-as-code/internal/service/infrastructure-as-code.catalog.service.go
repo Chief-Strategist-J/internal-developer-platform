@@ -78,7 +78,7 @@ func (s *InfrastructureAsCodeService) costSummary(ctx context.Context, who contr
 	if err != nil {
 		return contracts.CostSummary{}, err
 	}
-	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f)
+	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f, contracts.PageAfter{})
 	if err != nil {
 		return contracts.CostSummary{}, translate(err)
 	}

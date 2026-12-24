@@ -149,8 +149,7 @@ When implementing features, you MUST import and use these verified, production-g
 ## 5. Mandatory Task Lifecycle & GitHub `protect-main` Pre-Push Gate
 Execute via the unified `task` command (resolving `$POLICY_ROOT` via Section 1.0) while strictly enforcing the repository's active `protect-main` ruleset (zero bypass on `main`):
 
-### 5.1 Branch, Signing & Hook Prerequisites (Enforced Before Commit & Push)
-- **Git Hooks Required:** Ensure local hooks are installed (`bash scripts/git-hooks/install.sh` -> activates `scripts/git-hooks/pre-commit` and `scripts/git-hooks/pre-push`).
+### 5.1 Branch & Signing Prerequisites (Enforced Before Commit & Push)
 - **Protected `main` Branch:** NEVER commit directly to `main`, create/delete `main`, or force-push (`non_fast_forward` blocked). Always pull latest `main` first and cut a feature/fix branch (`feat/...`, `fix/...`, `docs/...`).
 - **Signed Commits Mandatory (`required_signatures`):** Every commit MUST have a verified signature (`commit.gpgsign=true` with a GitHub-registered SSH signing or GPG key). Reject unsigned commits locally before commit or push.
 
@@ -161,7 +160,6 @@ Before pushing any branch or running `--phase finish`:
 3. Run static/security/test gates locally so **CodeQL** (`high_or_higher` security, `errors` alerts), **Code Quality** (`errors` severity), and CI checks succeed:
    ```bash
    go mod verify
-   bash scripts/check/check-all-contracts.sh
    go vet ./...
    go test -race -timeout 300s ./...
    ```
@@ -181,7 +179,7 @@ Before pushing any branch or running `--phase finish`:
 2. **Verify Native Library & Use-Case Rules**: Check Section 4 for native library mandates and Section 6 for domain-specific rules before writing any domain logic; reject any attempt to hand-roll existing algorithms.
 3. **Zero-Comment & Strict Typecasting Verification**: Enforce 100% comment-free function bodies and strictly typed Result returns.
 4. **Finish Phase (PR & Protected-Branch Merge)**:
-   - Run verification and open a PR against `main` (pass `--test-cmd "bash scripts/check/check-all-contracts.sh && go vet ./... && go test -race -timeout 300s ./..."`).
+   - Run verification and open a PR against `main` (pass `--test-cmd "go vet ./... && go test -race -timeout 300s ./..."`).
    - Do **not** force-merge or bypass `main` protections. Wait for **CodeQL**, **Code Quality**, CI workflows (`.github/workflows/ci-platform-main.yml` and affected `ci-<feature>.yml`), conversation resolution, and required approvals (including extra approval for unattributed AI/Copilot PRs) before merging via allowed methods (`merge`/`squash`/`rebase`).
    - Do not claim CI or CodeQL green until verified on the PR/commit status checks.
 

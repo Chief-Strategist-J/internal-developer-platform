@@ -26,14 +26,14 @@ type RepositoryPort interface {
 	SaveRun(ctx context.Context, run contracts.Run, ev *contracts.OutboxEvent) error
 	TenantSpend(ctx context.Context, tenantID string) (float64, error)
 	GetResource(ctx context.Context, tenantID, publicID string) (contracts.Resource, error)
-	ListResources(ctx context.Context, tenantID string, f contracts.ResourceFilter) ([]contracts.Resource, error)
+	ListResources(ctx context.Context, tenantID string, f contracts.ResourceFilter, page contracts.PageAfter) ([]contracts.Resource, error)
 	UpsertResource(ctx context.Context, r contracts.Resource) error
 	GetSettings(ctx context.Context, tenantID string) (*contracts.Settings, error)
 	SaveSettings(ctx context.Context, s contracts.Settings, ev contracts.OutboxEvent) error
-	ListSavings(ctx context.Context, tenantID string) ([]contracts.Savings, error)
+	ListSavings(ctx context.Context, tenantID string, page contracts.PageAfter) ([]contracts.Savings, error)
 	GetSavings(ctx context.Context, tenantID, publicID string) (contracts.Savings, error)
 	SaveSavings(ctx context.Context, s contracts.Savings, ev *contracts.OutboxEvent) error
-	ListDrift(ctx context.Context, tenantID, stackKey string) ([]contracts.DriftFinding, error)
+	ListDrift(ctx context.Context, tenantID, stackKey string, page contracts.PageAfter) ([]contracts.DriftFinding, error)
 	GetDrift(ctx context.Context, tenantID, publicID string) (contracts.DriftFinding, error)
 	SaveDrift(ctx context.Context, f contracts.DriftFinding, ev *contracts.OutboxEvent) error
 	GetStack(ctx context.Context, tenantID, key string) (*contracts.Stack, error)

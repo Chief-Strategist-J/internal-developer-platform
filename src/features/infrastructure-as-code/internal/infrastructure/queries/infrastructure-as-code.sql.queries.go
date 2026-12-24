@@ -25,7 +25,7 @@ const (
 
 	TenantSpendSQL    = `SELECT COALESCE(SUM(monthly), 0) FROM resources WHERE tenant_id = $1 AND status = $2`
 	SelectResourceSQL = `SELECT doc, version FROM resources WHERE tenant_id = $1 AND id = $2`
-	ListResourcesSQL  = `SELECT doc, version FROM resources WHERE tenant_id = $1 AND ($2 = '' OR env = $2) AND ($3 = '' OR cloud = $3) ORDER BY id`
+	ListResourcesSQL  = `SELECT doc, version FROM resources WHERE tenant_id = $1 AND ($2 = '' OR env = $2) AND ($3 = '' OR cloud = $3) AND id > $4 ORDER BY id LIMIT NULLIF($5, 0)`
 	UpsertResourceSQL = `INSERT INTO resources (tenant_id, id, public_id, stack_key, cloud, env, module, data_bearing, monthly, status, expires_at, doc, version)
 		VALUES ($1, $2, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, 1)
 		ON CONFLICT (tenant_id, id) DO UPDATE SET status = EXCLUDED.status, monthly = EXCLUDED.monthly, expires_at = EXCLUDED.expires_at,
@@ -39,14 +39,14 @@ const (
 		WHERE tenant_settings.version = EXCLUDED.version - 1`
 
 	SelectSavingsSQL = `SELECT doc, version FROM savings WHERE tenant_id = $1 AND id = $2`
-	ListSavingsSQL   = `SELECT doc, version FROM savings WHERE tenant_id = $1 ORDER BY id`
+	ListSavingsSQL   = `SELECT doc, version FROM savings WHERE tenant_id = $1 AND id > $2 ORDER BY id LIMIT NULLIF($3, 0)`
 	UpsertSavingsSQL = `INSERT INTO savings (tenant_id, id, public_id, resource_id, status, doc, version, created_at)
 		VALUES ($1, $2, $2, $3, $4, $5, $6::bigint + 1, $7)
 		ON CONFLICT (tenant_id, id) DO UPDATE SET status = EXCLUDED.status, doc = EXCLUDED.doc, version = savings.version + 1
 		WHERE savings.version = $6::bigint`
 
 	SelectDriftSQL = `SELECT doc, version FROM drift_findings WHERE tenant_id = $1 AND id = $2`
-	ListDriftSQL   = `SELECT doc, version FROM drift_findings WHERE tenant_id = $1 AND ($2 = '' OR stack_key = $2) ORDER BY id`
+	ListDriftSQL   = `SELECT doc, version FROM drift_findings WHERE tenant_id = $1 AND ($2 = '' OR stack_key = $2) AND id > $3 ORDER BY id LIMIT NULLIF($4, 0)`
 	UpsertDriftSQL = `INSERT INTO drift_findings (tenant_id, id, public_id, stack_key, status, doc, version, created_at)
 		VALUES ($1, $2, $2, $3, $4, $5, $6::bigint + 1, $7)
 		ON CONFLICT (tenant_id, id) DO UPDATE SET status = EXCLUDED.status, doc = EXCLUDED.doc, version = drift_findings.version + 1
