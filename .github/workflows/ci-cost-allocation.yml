@@ -41,7 +41,6 @@ jobs:
       postgres:
         image: postgres:16
         env:
-      REDIS_ADDR: 127.0.0.1:6379
           POSTGRES_PASSWORD: ci_password
           POSTGRES_DB: idp_db
         ports: ['5432:5432']
@@ -49,6 +48,7 @@ jobs:
           --health-cmd "pg_isready -U postgres -d idp_db"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
+      REDIS_ADDR: 127.0.0.1:6379
       DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
       COST_ALLOCATION_REQUIRE_DB: '1'
       DB_PASSWORD: ci_password

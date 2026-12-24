@@ -38,6 +38,12 @@ jobs:
     name: Identity Integration Unit, Architecture & Live Postgres Tests
     runs-on: ubuntu-latest
     services:
+      redis:
+        image: redis:7
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
       postgres:
         image: postgres:16
         env:
@@ -48,6 +54,7 @@ jobs:
           --health-cmd "pg_isready -U postgres -d idp_db"
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
+      REDIS_ADDR: 127.0.0.1:6379
       DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
       IDENTITY_INTEGRATION_REQUIRE_DB: '1'
       DB_PASSWORD: ci_password
