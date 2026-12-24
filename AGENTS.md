@@ -52,6 +52,12 @@ Whenever the user says `"deploy agent"`, OR whenever you internally spawn, invok
 2. **Decompose First:** Break the task into explicit sub-problems with typed interfaces, dependency order, and verification criteria per `v1.0-part-iv-interfaces-between-sub-problems.md` and `v1.0-part-vi-solving-and-verifying-each-piece.md` before calling `invoke_subagent` or `swarm`.
 3. **Attest:** State the decomposition graph and handoff contracts before spawning agents.
 
+## Load on every task
+
+1. **Contracts by task:** the gates below, always with TASK-00.
+2. **Wide changes (TASK-15):** never edit file by file. Read past lessons, list all files, pin the target (ask if it has two readings), find sites two ways, write one program with a site list and dry-run diff, try a small batch, test what is affected, search again for leftovers.
+3. **Agents:** spawn only when the user asks, after the agent contract (see "Trigger: `deploy agent`").
+
 ## Contracts by task
 
 The contracts are the files in `../llm-obs-policies/rules/contracts/contracts-by-task/`; edit the part that holds the rule. Run these gates before any change. A word such as "api" selects its TASK code; do not wait to be told which files apply.
@@ -82,3 +88,4 @@ A citation of a file named `vN.N-<name>-contract.md` means the folder `<name>/`.
 | TASK-12 | incident, outage, stuck, production bug | core-domain/008; observability-and-debuggability/003; security-scanning-and-vulnerability-discovery/004,009 | - |
 | TASK-13 | review, PR, merge, done, release | contract-harmonization/005,010; package-feature-structure/004; integration/005; api/004; data/005; core-domain/006; contract-adoption-and-gap-register/* | - |
 | TASK-14 | change a contract, appendix, proof, formula, decision record, or a rule in another list cites one of these sections | contract-harmonization/006,007,008,009,011; core-domain/002,009; integration-measurement/003; package-feature-structure/005,006,007 | - |
+| TASK-15 | wide change: about 20+ sites or 10+ files, rename, migration of a pattern, "change everywhere", target name unclear, several file types | the TASK-15 command in TASKS.md (`../llm-obs-policies/rules/contracts/etc/targeted-search/`) | the change also matches another task: load that too |

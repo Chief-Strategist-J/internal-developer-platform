@@ -73,4 +73,4 @@ Whenever the user says `"deploy agent"`, OR whenever you internally spawn, invok
 
 ## Contracts (mandatory)
 
-Before any change, follow the "Contracts by task" gates in `AGENTS.md` using `../llm-obs-policies/rules/contracts/contracts-by-task/TASKS.md` (and `build-api-endpoint.md` for `TASK-03` endpoints).
+On every code task follow "Load on every task" and the "Contracts by task" gates in `AGENTS.md`, using `../llm-obs-policies/rules/contracts/contracts-by-task/TASKS.md` (and `build-api-endpoint.md` for `TASK-03` endpoints). Wide changes are TASK-15; creating an agent needs the agent contract first.
