@@ -52,7 +52,9 @@ Whenever the user says `"deploy agent"`, OR whenever you internally spawn, invok
 2. **Decompose First:** Break the task into explicit sub-problems with typed interfaces, dependency order, and verification criteria per `v1.0-part-iv-interfaces-between-sub-problems.md` and `v1.0-part-vi-solving-and-verifying-each-piece.md` before calling `invoke_subagent` or `swarm`.
 3. **Attest:** State the decomposition graph and handoff contracts before spawning agents.
 
-## Load on every task
+## Load only what the task needs
+
+Questions, chat and status checks load no contract. For a code change, load only the matched sections, when you need them.
 
 1. **Contracts by task:** the gates below, always with TASK-00.
 2. **Wide changes (TASK-15):** never edit file by file. Read past lessons, list all files, pin the target (ask if it has two readings), find sites two ways, write one program with a site list and dry-run diff, try a small batch, test what is affected, search again for leftovers.
