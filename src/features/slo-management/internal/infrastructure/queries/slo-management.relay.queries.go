@@ -3,7 +3,7 @@ package queries
 const (
 	RelayReadScope  = `SET LOCAL ROLE cdc_slo_management`
 	RelayResetScope = `RESET ROLE`
-	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text
 	FROM slo_management.slo_outbox_events
 	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`

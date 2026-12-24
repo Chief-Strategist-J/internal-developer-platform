@@ -132,7 +132,7 @@ const (
 const (
 	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
-	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text
 	FROM image_security.outbox
 	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_image_security', true), set_config('app.current_tenant_id', $1, true)`

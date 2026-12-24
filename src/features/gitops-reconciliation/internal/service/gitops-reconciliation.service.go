@@ -745,7 +745,10 @@ func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn
 		return errors.NewDownstreamUnavailableError("outbox publisher is not configured")
 	}
 	return observability.WithSpan(ctx, SpanPrefixGitOps+".outbox_relay.publish", func(pubCtx context.Context) error {
-		pubErr := publishFn(pubCtx, ev)
+		origin := instrument.ExtractMap(pubCtx, map[string]string{"traceparent": ev.Traceparent})
+		pubErr := instrument.ProducerSpan(origin, SpanPrefixGitOps+".outbox_relay.publish", func(c context.Context) error {
+			return publishFn(c, ev)
+		})
 		if pubErr != nil {
 			observability.GetLogger().Error(pubCtx, "failed to publish gitops outbox event",
 				observability.String("event_id", ev.ID), observability.String("event_type", string(ev.EventType)),

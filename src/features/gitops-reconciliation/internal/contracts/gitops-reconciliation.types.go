@@ -220,6 +220,7 @@ type OutboxEvent struct {
 	AppName     string          `json:"appName"`
 	Revision    string          `json:"revision"`
 	OccurredAt  time.Time       `json:"occurredAt"`
+	Traceparent string          `json:"-"`
 }
 
 const (

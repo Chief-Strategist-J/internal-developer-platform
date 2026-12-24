@@ -110,11 +110,13 @@ func scanOutboxRows(ctx context.Context, rows *sql.Rows, logger *observability.L
 	for rows.Next() {
 		var ev contracts.OutboxEvent
 		var evType string
-		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.AggregateID, &evType, &ev.AppName, &ev.Revision, &ev.OccurredAt); err != nil {
+		var traceparent sql.NullString
+		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.AggregateID, &evType, &ev.AppName, &ev.Revision, &ev.OccurredAt, &traceparent); err != nil {
 			logger.Error(ctx, "postgres outbox row scan failed", observability.String("db.system", "postgresql"), observability.String("error", err.Error()))
 			return nil, err
 		}
 		ev.EventType = contracts.OutboxEventType(evType)
+		ev.Traceparent = traceparent.String
 		events = append(events, ev)
 	}
 	if err := rows.Err(); err != nil {

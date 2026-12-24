@@ -53,7 +53,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 	FLOW_FETCH_UNPUBLISHED_OUTBOX_EVENTS = `
-SELECT id, tenant_id, aggregate_id, event_type, app_name, revision, occurred_at
+SELECT id, tenant_id, aggregate_id, event_type, app_name, revision, occurred_at, headers->>'traceparent'
 FROM gitops_reconciliation.gitops_outbox_events
 WHERE published_at IS NULL
 ORDER BY occurred_at ASC

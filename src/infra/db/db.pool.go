@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"regexp"
 	"strings"
 	"sync"
@@ -22,7 +23,6 @@ import (
 
 	"internal-developer-platform/src/infra/db/queries"
 	"internal-developer-platform/src/infra/observability"
-	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type Exclusive func(ctx context.Context, fn func(context.Context))
@@ -182,6 +182,9 @@ func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql
 }
 
 func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) error {
+	if err := applyTraceparent(ctx, tx); err != nil {
+		return err
+	}
 	if scope.TenantID != "" {
 		for _, setting := range []string{queries.SetTenantIDSessionSQL, queries.SetCurrentTenantSessionSQL} {
 			if _, err := tx.ExecContext(ctx, setting, scope.TenantID); err != nil {
@@ -195,4 +198,15 @@ func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) e
 		}
 	}
 	return nil
+}
+
+// Outbox tables default their headers from this setting, so events keep the trace that wrote them.
+func applyTraceparent(ctx context.Context, tx *sql.Tx) error {
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	if carrier["traceparent"] == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, queries.SetTraceparentSessionSQL, carrier["traceparent"])
+	return err
 }
