@@ -73,12 +73,18 @@ func (h *KubernetesWorkloadHandler) ListWorkloads(w http.ResponseWriter, r *http
 			middleware.WriteProblem(w, r, http.StatusBadRequest, constants.ErrCodeValidationFailed, "tenantId is required")
 			return appErrors.NewValidationError("tenantId is required")
 		}
-		items, err := h.service.ListWorkloads(ctx, contracts.FilterCriteria{TenantID: meta.TenantID, Limit: 100})
+		page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+meta.TenantID))
+		if pErr != nil {
+			middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
+			return pErr
+		}
+		items, err := h.service.ListWorkloads(ctx, contracts.FilterCriteria{TenantID: meta.TenantID, Limit: page.Limit + 1, LastID: page.LastID})
 		if err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return err
 		}
-		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, items)
+		paged, pagedReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, items, func(record contracts.WorkloadProvisionRecord) string { return record.ID })
+		middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, paged)
 		return nil
 	})
 }

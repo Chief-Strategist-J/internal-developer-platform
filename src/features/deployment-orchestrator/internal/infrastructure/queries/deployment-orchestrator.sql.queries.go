@@ -77,8 +77,9 @@ const (
 		       strategy_id, rolled_back_from_run_id, rollback_reason
 		FROM deployment_orchestrator.deployment_runs
 		WHERE tenant_id = $1
-		ORDER BY created_at DESC
-		LIMIT 50`
+		  AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM deployment_orchestrator.deployment_runs WHERE tenant_id = $1 AND id = $2))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3`
 
 	SelectReadyPlatformBuild = `
 		SELECT EXISTS (

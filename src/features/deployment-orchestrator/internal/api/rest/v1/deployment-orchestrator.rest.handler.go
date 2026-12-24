@@ -160,17 +160,18 @@ func (h *DeploymentOrchestratorHandler) HandleListDeployments(w http.ResponseWri
 			return nil
 		}
 		tenantID = ownTenant(r, tenantID)
-		runs, err := h.svc.ListRuns(ctx, tenantID)
-		if err != nil {
-			writeDomainError(w, r.WithContext(ctx), err)
-			return nil
-		}
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), runs, func(run contracts.DeploymentRun) string { return run.ID }, middleware.BuildFilterHash("tenant_id="+tenantID))
+		page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenant_id="+tenantID))
 		if pErr != nil {
 			recordRejection(ctx, pErr)
 			middleware.WriteDomainError(w, r.WithContext(ctx), pErr, http.StatusBadRequest)
 			return nil
 		}
+		runs, err := h.svc.ListRuns(ctx, tenantID, page.LastID, page.Limit+1)
+		if err != nil {
+			writeDomainError(w, r.WithContext(ctx), err)
+			return nil
+		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, runs, func(run contracts.DeploymentRun) string { return run.ID })
 		setSpanHeader(w, ctx)
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil

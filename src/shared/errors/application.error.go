@@ -191,6 +191,8 @@ func (e *ApplicationError) ToProblemDetailsWithConfig(baseURI string, maxItems i
 	detail := e.Message
 	if status >= 500 {
 		detail = maskedServerDetail(code, spec)
+	} else if revealsInternals(detail) {
+		detail = spec.Title
 	}
 	return ProblemDetails{
 		Type:  strings.TrimRight(baseURI, "/") + "/" + strings.ToLower(strings.ReplaceAll(code, "_", "-")),

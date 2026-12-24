@@ -139,7 +139,7 @@ func (a *PostgresWorkloadRepositoryAdapter) list(ctx context.Context, filter con
 		return nil, instrument.FromExternal(err)
 	}
 	defer func() { _ = tx.Rollback() }()
-	rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_WORKLOAD_PROVISIONS, filter.TenantID, limit, offset)
+	rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_WORKLOAD_PROVISIONS, filter.TenantID, limit, offset, filter.LastID)
 	if err != nil {
 		return nil, instrument.FromExternal(err)
 	}

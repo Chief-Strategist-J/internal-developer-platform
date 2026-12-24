@@ -379,12 +379,12 @@ func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID str
 	})
 }
 
-func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {
+func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.DeploymentRun, error) {
 	return instrument.SpanResult(ctx, "deployment-orchestrator.list_runs.service", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
 		if strings.TrimSpace(tenantID) == "" {
 			return nil, sharedErrors.NewValidationError("tenant_id is required")
 		}
-		return s.repo.ListRuns(ctx, tenantID)
+		return s.repo.ListRuns(ctx, tenantID, afterID, limit)
 	})
 }
 

@@ -249,12 +249,12 @@ func (r *PostgresOrchestratorRepository) GetRollbackRunFor(ctx context.Context, 
 	return r.queryOneRun(ctx, "db.select deployment_runs rollback for", tenantID, queries.SelectRollbackRunFor, runID)
 }
 
-func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {
+func (r *PostgresOrchestratorRepository) ListRuns(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.DeploymentRun, error) {
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs list", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
 		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", tenantID)
 		runs := make([]contracts.DeploymentRun, 0)
 		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			return queryAndCollectRuns(ctx, tx, tenantID, &runs)
+			return queryAndCollectRuns(ctx, tx, runPage{tenantID: tenantID, afterID: afterID, limit: limit}, &runs)
 		})
 		if err != nil {
 			return nil, err
@@ -316,8 +316,13 @@ func setOrchestratorDBAttrs(ctx context.Context, op, table, tenantID string) {
 	)
 }
 
-func queryAndCollectRuns(ctx context.Context, tx *sql.Tx, tenantID string, out *[]contracts.DeploymentRun) error {
-	rows, queryErr := tx.QueryContext(ctx, queries.ListDeploymentRunsByTenant, tenantID)
+type runPage struct {
+	tenantID, afterID string
+	limit             int
+}
+
+func queryAndCollectRuns(ctx context.Context, tx *sql.Tx, page runPage, out *[]contracts.DeploymentRun) error {
+	rows, queryErr := tx.QueryContext(ctx, queries.ListDeploymentRunsByTenant, page.tenantID, page.afterID, page.limit)
 	if queryErr != nil {
 		return mapOrchestratorDBError(queryErr)
 	}

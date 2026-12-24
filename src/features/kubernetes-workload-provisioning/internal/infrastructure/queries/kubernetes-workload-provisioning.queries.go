@@ -59,7 +59,8 @@ const (
 		       idempotency_key, version, created_at, updated_at
 		FROM kubernetes_workload_provisioning.workload_provisions
 		WHERE tenant_id = $1
-		ORDER BY created_at DESC
+		  AND ($4 = '' OR (created_at, id) < (SELECT created_at, id FROM kubernetes_workload_provisioning.workload_provisions WHERE tenant_id = $1 AND id = $4))
+		ORDER BY created_at DESC, id DESC
 		LIMIT $2 OFFSET $3
 	`
 
