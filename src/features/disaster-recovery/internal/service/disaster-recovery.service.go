@@ -474,7 +474,11 @@ func (s *DisasterRecoveryService) claimFailover(ctx context.Context, op *contrac
 		return err
 	}
 	_, err := s.storePort.IncrementFencingEpoch(ctx, planName, "DR_REPLICA")
-	return err
+	if err == nil {
+		return nil
+	}
+	op.State = contracts.StatusAborted
+	return stderrors.Join(err, s.storePort.UpdateFailoverOp(ctx, *op))
 }
 
 func (s *DisasterRecoveryService) ApproveAndExecuteFailover(ctx context.Context, cmd contracts.ApproveFailoverCommand) (*contracts.DRFailoverOperationRecord, error) {

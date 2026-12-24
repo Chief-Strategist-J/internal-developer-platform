@@ -374,6 +374,7 @@ func tfpTestRunLifecycle(t *testing.T, h http.Handler, ids tfpScopeIDs, runID st
 	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodGet, Path: "/api/v1/terraform/runs/" + runID + "/logs"}), http.StatusOK, "run logs")
 	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodGet, Path: "/api/v1/terraform/runs/" + runID + "/events"}), http.StatusOK, "run events")
 	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodPost, Path: "/api/v1/terraform/runs/" + runID + "/cancel"}), http.StatusAccepted, "cancel run")
+	tfpRequireCode(t, tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodPost, Path: "/api/v1/terraform/runs/" + runID + "/cancel"}), http.StatusConflict, "cancel finished run")
 	retryRes := tfpDo(t, h, tfpReq{Tenant: ids.TenantA, Method: http.MethodPost, Path: "/api/v1/terraform/runs/" + runID + "/retry"})
 	tfpRequireCode(t, retryRes, http.StatusAccepted, "retry run")
 	var retried contracts.TerraformProgramRun

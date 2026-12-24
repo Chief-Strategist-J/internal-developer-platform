@@ -183,7 +183,7 @@ const (
   WHERE tenant_id = $3 AND id = $4 AND state = 'DECLARED' AND approver IS NULL;`
 
 	FlowAbortFailoverOp = `UPDATE disaster_recovery.dr_failover_operations SET state = $1, step_results = $2, updated_at = $3
-  WHERE tenant_id = $4 AND id = $5 AND state IN ('DECLARED', 'FENCING');`
+  WHERE tenant_id = $4 AND id = $5 AND state IN ('DECLARED', 'FENCING') AND approver IS NULL;`
 
 	FlowInsertFailbackOp = `
 		INSERT INTO disaster_recovery.dr_failback_operations (

@@ -390,7 +390,7 @@ func (a *PostgresDRRepositoryAdapter) UpdateFailoverOp(ctx context.Context, op c
 	if err != nil {
 		return err
 	}
-	return a.execOne(ctx, infradb.FeatureTxScope{TenantID: op.TenantID}, "failover op not found or already finished", queries.FlowUpdateFailoverOp,
+	return a.changeOp(ctx, op.TenantID, "failover is already finished", queries.FlowUpdateFailoverOp,
 		nullableText(op.Approver), string(op.State), op.ProjectedRPO, op.MeasuredRTO, steps, op.UpdatedAt, op.TenantID, op.ID)
 }
 

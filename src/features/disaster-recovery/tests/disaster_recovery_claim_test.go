@@ -12,7 +12,7 @@ import (
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/adapters"
 )
 
-// A failover is approved once: a second approval, or an approval after abort, is a conflict.
+// A failover is approved once and cannot be aborted after approval or overwritten once finished.
 func TestFailoverOperationIsClaimedOnce(t *testing.T) {
 	repo, ctx := adapters.NewPostgresDRRepositoryAdapter(openDatabase(t)), context.Background()
 	now := time.Now().UTC()
@@ -26,7 +26,8 @@ func TestFailoverOperationIsClaimedOnce(t *testing.T) {
 	require.NoError(t, repo.ClaimFailoverOp(ctx, op))
 	require.Error(t, repo.ClaimFailoverOp(ctx, op))
 	op.State = contracts.StatusAborted
-	require.NoError(t, repo.AbortFailoverOp(ctx, op))
+	require.Error(t, repo.AbortFailoverOp(ctx, op))
+	require.NoError(t, repo.UpdateFailoverOp(ctx, op))
 	op.State = contracts.StatusFailedOver
 	require.Error(t, repo.UpdateFailoverOp(ctx, op))
 }

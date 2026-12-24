@@ -251,7 +251,7 @@ func (a *PostgresRepositoryAdapter) ListProjectRuns(ctx context.Context, tenantI
 func execUnfinished(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
 	res, err := tx.ExecContext(ctx, query, args...)
 	if err != nil {
-		return err
+		return mapProgSQLError(err)
 	}
 	if n, err := res.RowsAffected(); err != nil || n > 0 {
 		return err
@@ -262,7 +262,7 @@ func execUnfinished(ctx context.Context, tx *sql.Tx, query string, args ...any) 
 func (a *PostgresRepositoryAdapter) UpdateProgramRun(ctx context.Context, r contracts.TerraformProgramRun, evt ports.ProgramOutboxEvent) (contracts.TerraformProgramRun, error) {
 	err := a.inTx(ctx, contracts.SpanDBUpdateTerraformProgramRuns, r.TenantID, func(tx *sql.Tx) error {
 		if err := execUnfinished(ctx, tx, queries.UpdateProgRunSQL, r.TenantID, r.RunID, r.Status, r.CancelRequestedAt, r.FinishedAt); err != nil {
-			return mapProgSQLError(err)
+			return err
 		}
 		return insertProgOutbox(ctx, tx, r.TenantID, evt, r.QueuedAt)
 	})
