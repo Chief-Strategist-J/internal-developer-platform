@@ -139,7 +139,9 @@ INSERT INTO service_templates.template_outbox_events (
 
 	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
-	RelaySelect      = `SELECT id, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text FROM service_templates.template_outbox_events WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	RelaySelect      = `SELECT id, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text FROM service_templates.template_outbox_events WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_service_templates', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE service_templates.template_outbox_events SET published_at = now() WHERE tenant_id = $1 AND id = $2`
+
+	RelayFail = `UPDATE service_templates.template_outbox_events SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
 )

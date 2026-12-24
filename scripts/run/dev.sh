@@ -143,6 +143,7 @@ BINARY="${REPO_ROOT}/bin/idp-dev"
 CHILD_PIDS=()
 PROBE_POSTGRES='\x00\x00\x00\x08\x04\xd2\x16\x2f'
 PROBE_REDIS='PING\r\n'
+PROBE_NATS='PING\r\n'
 PROBE_HTTP='GET / HTTP/1.0\r\n\r\n'
 
 cleanup_children() {
@@ -418,6 +419,10 @@ prepare_local_dependencies() {
   if [[ -z "${REDIS_ADDR:-}" ]]; then
     local_dependency "Redis" "${NAMESPACE}" "redis" 6379 6379 1 "${PROBE_REDIS}"
     export REDIS_ADDR="127.0.0.1:6379"
+  fi
+  if [[ -z "${MESSAGING_URL:-}" ]]; then
+    local_dependency "NATS" "${NAMESPACE}" "nats" 4222 4222 0 "${PROBE_NATS}"
+    if port_listening 4222; then export MESSAGING_URL="nats://127.0.0.1:4222"; fi
   fi
   # The server does not start without these while observability is switched on.
   local loki_port="${LOCAL_LOKI_PORT:-3100}" tempo_port="${LOCAL_TEMPO_PORT:-3200}"

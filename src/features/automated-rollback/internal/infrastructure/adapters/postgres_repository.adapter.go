@@ -329,6 +329,14 @@ func nullTimePtr(t sql.NullTime) *time.Time {
 }
 
 func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID string) ([]contracts.RollbackEvent, error) {
+	return a.queryRollbacks(ctx, tenantID, queries.QueryListRollbacksByTenant, tenantID)
+}
+
+func (a *PostgresRepositoryAdapter) PageRollbacks(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.RollbackEvent, error) {
+	return a.queryRollbacks(ctx, tenantID, queries.QueryPageRollbacksByTenant, tenantID, lastID, limit)
+}
+
+func (a *PostgresRepositoryAdapter) queryRollbacks(ctx context.Context, tenantID, query string, args ...any) ([]contracts.RollbackEvent, error) {
 	var out []contracts.RollbackEvent
 	err := wrapRepoOp(ctx, "list_rollbacks", "automated_rollback.rollback_events", tenantID, func(ctx context.Context) error {
 		tx, txErr := a.beginTx(ctx, tenantID)
@@ -337,7 +345,7 @@ func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID 
 		}
 		defer func() { _ = tx.Rollback() }()
 		return instrument.ClientSpan(ctx, "db.select automated_rollback.rollback_events", func(dctx context.Context) error {
-			rows, qErr := tx.QueryContext(dctx, queries.QueryListRollbacksByTenant, tenantID)
+			rows, qErr := tx.QueryContext(dctx, query, args...)
 			if qErr != nil {
 				return mapPGError(qErr)
 			}
@@ -348,7 +356,7 @@ func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID 
 			}
 			instrument.Snapshot(dctx, "repository", instrument.SnapshotField{Key: "rows", Value: len(out), Class: instrument.DataClassInternal})
 			return mapPGError(tx.Commit())
-		}, dbAttrs("SELECT", queries.QueryListRollbacksByTenant)...)
+		}, dbAttrs("SELECT", query)...)
 	})
 	return out, err
 }

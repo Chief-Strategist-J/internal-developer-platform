@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: idp
 resources:
   - ../../base
+  - ../../base/security-secrets/dev
   - namespace.yaml
   - db.yaml
   - cache.yaml
@@ -53,6 +54,12 @@ patches:
       - op: replace
         path: /data/APP_ENV
         value: local
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: postgres-credentials
   - patch: |-
       $patch: delete
       apiVersion: autoscaling/v2

@@ -15,7 +15,9 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"net/http"
@@ -65,6 +67,7 @@ type ModuleDeps struct {
 	StrategyPlans         StrategyPlanBridge
 	DockerRuntime         DockerRuntimeBridge
 	AppSource             AppSourceBridge
+	Broker                *messaging.Publisher
 	RegistryLookup        RegistryLookupBridge
 	AppAudit              AppAuditBridge
 	AllowImageTags        bool
@@ -104,7 +107,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	wireStrategyPlans(svc, deps)
 	wireAppCatalog(svc, repo, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, buildWorkerLifecycles(svc, deps)...), chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, append(buildWorkerLifecycles(svc, deps), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {
@@ -578,4 +581,14 @@ func mapReportsToStages(reports []EcosystemStageReport) []contracts.StageResult 
 		})
 	}
 	return out
+}
+
+func relayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
+	if deps.DB == nil || deps.Broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+		Source: "deployment-orchestrator", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
+	})}
 }

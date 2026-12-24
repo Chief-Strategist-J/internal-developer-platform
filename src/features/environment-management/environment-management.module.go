@@ -385,6 +385,6 @@ func relayLifecycles(pool *sql.DB, sink adapters.OutboxSink) []kernel.Lifecycle 
 	}
 	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, sink, messaging.Outbox{
 		Source: "environment-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
-		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }

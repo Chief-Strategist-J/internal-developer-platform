@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: dev
 resources:
   - ../../base
+  - ../../base/security-secrets/dev
 secretGenerator:
   - name: platform-credentials
     literals:
@@ -31,6 +32,12 @@ patches:
                 env:
                   - name: TRACE_BASELINE_SAMPLING_PERCENT
                     value: "100"
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: postgres-credentials
   - patch: |-
       $patch: delete
       apiVersion: external-secrets.io/v1beta1

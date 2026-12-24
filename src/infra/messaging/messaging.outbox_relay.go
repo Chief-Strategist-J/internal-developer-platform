@@ -7,7 +7,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OUTBOX RELAY LIFECYCLE (I-85, X-05)
     - A Select may return a seventh column, the trace headers JSON, to continue the writer's trace (OB-51).
  2. Invariants:
     - A row that cannot be published stays queued and does not block the rows behind it.
-    - One replica at a time (exclusive lock), at-least-once: a row is marked only after the broker accepts it.
+    - One replica at a time (exclusive lock), at-least-once: a row is marked only after the broker accepts it; failed rows go to the back of the queue.
     - ReadScope widens the read across tenants inside the transaction; ResetScope drops it before any write.
     - Zero inline comments below this header.
 */
@@ -37,6 +37,7 @@ type Outbox struct {
 	ResetScope  string
 	TenantScope string
 	Mark        string
+	Fail        string
 }
 
 type Sink interface {
@@ -129,10 +130,10 @@ func (r *OutboxRelay) Relay(ctx context.Context) error {
 	for _, ev := range events {
 		instrument.AddLink(ctx, ev.carrier)
 		if err := publishTraced(ctx, ev, r.broker.Publish); err != nil {
-			failed = append(failed, err)
+			failed = append(failed, err, r.update(ctx, r.outbox.Fail, ev))
 			continue
 		}
-		failed = append(failed, r.mark(ctx, ev))
+		failed = append(failed, r.update(ctx, r.outbox.Mark, ev))
 	}
 	return errors.Join(failed...)
 }
@@ -189,12 +190,12 @@ func (r *OutboxRelay) scan(ctx context.Context, tx *sql.Tx) ([]Event, error) {
 	return out, rows.Err()
 }
 
-func (r *OutboxRelay) mark(ctx context.Context, ev Event) error {
+func (r *OutboxRelay) update(ctx context.Context, statement string, ev Event) error {
 	return r.inTx(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, r.outbox.TenantScope, ev.TenantID); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, r.outbox.Mark, ev.TenantID, ev.ID)
+		_, err := tx.ExecContext(ctx, statement, ev.TenantID, ev.ID)
 		return err
 	})
 }

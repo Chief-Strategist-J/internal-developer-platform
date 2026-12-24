@@ -276,9 +276,11 @@ const (
 	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
 	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM environment_management.outbox
-	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_environment_management', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
+
+	RelayFail = `UPDATE environment_management.outbox SET attempts = attempts + 1 WHERE tenant_ref = $1 AND id::text = $2`
 )
 
 const (

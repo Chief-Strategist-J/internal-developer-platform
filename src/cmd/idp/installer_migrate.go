@@ -57,7 +57,11 @@ func applyDatabaseMigrations() error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	return runEmbeddedMigrations(conn, cmp.Or(config.DevGatewayPassword(), password))
+	gatewayPassword, err := readClusterSecretKey(platformNamespace, postgresSecretName, "GATEWAY_PASSWORD")
+	if err != nil {
+		return err
+	}
+	return runEmbeddedMigrations(conn, cmp.Or(config.DevGatewayPassword(), gatewayPassword))
 }
 
 func runEmbeddedMigrations(conn *sql.DB, gatewayPassword string) error {

@@ -191,14 +191,15 @@ func (h *AutomatedRollbackHandler) HandleListRollbacks(w http.ResponseWriter, r 
 		if !ok {
 			return rejected(errKindDenied, "authenticated tenant principal is required")
 		}
-		items, err := h.svc.ListRollbacks(ctx, tenant)
-		if err != nil {
-			return failHandler(ctx, w, r, err, http.StatusInternalServerError)
-		}
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), items, func(e contracts.RollbackEvent) string { return e.PublicID }, middleware.BuildFilterHash("tenantId="+tenant))
+		page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenant))
 		if pErr != nil {
 			return failHandler(ctx, w, r, pErr, http.StatusBadRequest)
 		}
+		items, err := h.svc.ListRollbacks(ctx, tenant, page.LastID, page.Limit+1)
+		if err != nil {
+			return failHandler(ctx, w, r, err, http.StatusInternalServerError)
+		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, items, func(e contracts.RollbackEvent) string { return e.PublicID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})

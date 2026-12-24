@@ -131,7 +131,9 @@ const (
 	RelayResetScope = `RESET ROLE`
 	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text
 	FROM incident_management.outbox
-	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_incident_management_worker', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE incident_management.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+
+	RelayFail = `UPDATE incident_management.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2`
 )

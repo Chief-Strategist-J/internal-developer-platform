@@ -130,7 +130,7 @@ func serviceTemplatesRelayLifecycles(pool *sql.DB, broker *messaging.Publisher) 
 	}
 	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
 		Source: "service-templates", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
-		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }
 

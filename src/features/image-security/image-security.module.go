@@ -378,6 +378,6 @@ func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecyc
 	}
 	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
 		Source: "image-security", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
-		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }

@@ -624,10 +624,10 @@ func (s *AutomatedRollbackService) GetRollback(ctx context.Context, tenantID, pu
 	return out, err
 }
 
-func (s *AutomatedRollbackService) ListRollbacks(ctx context.Context, tenantID string) ([]contracts.RollbackEvent, error) {
+func (s *AutomatedRollbackService) ListRollbacks(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.RollbackEvent, error) {
 	var out []contracts.RollbackEvent
 	err := wrapService(ctx, "list_rollbacks", func(ctx context.Context) error {
-		items, rErr := s.deps.Repo.ListRollbacks(ctx, tenantID)
+		items, rErr := s.deps.Repo.PageRollbacks(ctx, tenantID, lastID, limit)
 		out = items
 		return rErr
 	})

@@ -133,7 +133,7 @@ func buildProvisioningLifecycles(svc *service.SelfServiceProvisioningService, de
 	if deps.Broker != nil {
 		out = append(out, messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
 			Source: contracts.EventSourceClusters, ReadScope: queries.ClusterRelayReadScope, Select: queries.ClusterRelaySelect,
-			ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark,
+			ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark, Fail: queries.ClusterRelayFail,
 		}))
 	}
 	return out
