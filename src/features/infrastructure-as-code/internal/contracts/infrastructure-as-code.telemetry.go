@@ -72,6 +72,7 @@ const (
 	SpanDBUpsertStacks                     = "db.upsert stacks"
 	SpanDBUpsertTenantSettings             = "db.upsert tenant_settings"
 	SpanDBUpsertWorkspaceVariables         = "db.upsert workspace_variables"
+	SpanConnectorCall                      = TelemetryFeature + ".connector.call"
 	SpanOutboxAppend                       = TelemetryFeature + ".outbox.append"
 	SpanSCMTargets                         = TelemetryFeature + ".adapter.scm_targets.list"
 	SpanSchemaFromAPI                      = TelemetryFeature + ".schema.from_api"

@@ -11,14 +11,17 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
+	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 func (s *InfrastructureAsCodeService) progRepo() (ports.ProgramRepositoryPort, error) {
@@ -72,7 +75,14 @@ func (s *InfrastructureAsCodeService) createConnection(ctx context.Context, who 
 		Provider: req.Provider, AuthType: req.AuthType, Status: "PENDING_VALIDATION",
 		AccountID: req.AccountID, RoleARN: req.RoleARN, ExternalIDReference: req.ExternalIDReference,
 		ProjectID: req.ProjectID, ServiceAccount: req.ServiceAccount, CredentialReference: req.CredentialReference,
+		AzureTenantID: req.AzureTenantID, ClientID: req.ClientID, SubscriptionID: req.SubscriptionID, BaseURL: req.BaseURL, HealthPath: req.HealthPath, AllowedPrivateCIDR: req.AllowedPrivateCIDR, CreatedBy: who.ID,
 		DefaultRegion: req.DefaultRegion, AllowedRegions: req.AllowedRegions, Version: 1, CreatedAt: now, UpdatedAt: now,
+	}
+	if err := rules.ValidatePrivateRange(contracts.CloudConnection{}, conn, s.privateRanges(), who.Roles); err != nil {
+		return contracts.CloudConnection{}, err
+	}
+	if err := s.checkTokenTarget(ctx, conn); err != nil {
+		return contracts.CloudConnection{}, err
 	}
 	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: conn.ConnectionID, EventType: "iac.cloud_connection.created", Payload: map[string]any{"connectionId": conn.ConnectionID}}
 	return repo.CreateConnection(ctx, conn, evt)
@@ -127,11 +137,7 @@ func (s *InfrastructureAsCodeService) updateConnection(ctx context.Context, who 
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}
-	var next contracts.CloudConnection
-	err = ruled(ctx, "cloud_connection_patch", func() (err error) {
-		next, err = rules.ApplyCloudConnectionPatch(cur, req)
-		return err
-	})
+	next, err := s.patched(ctx, cur, req, who)
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}
@@ -139,6 +145,28 @@ func (s *InfrastructureAsCodeService) updateConnection(ctx context.Context, who 
 	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: next.ConnectionID, EventType: "iac.cloud_connection.updated", Payload: map[string]any{"connectionId": next.ConnectionID}}
 	repo, _ := s.progRepo()
 	return repo.UpdateConnection(ctx, next, want, evt)
+}
+
+func (s *InfrastructureAsCodeService) patched(ctx context.Context, cur contracts.CloudConnection, req contracts.UpdateCloudConnectionRequest, who contracts.Principal) (contracts.CloudConnection, error) {
+	var next contracts.CloudConnection
+	err := ruled(ctx, "cloud_connection_patch", func() (err error) {
+		if next, err = rules.ApplyCloudConnectionPatch(cur, req); err != nil {
+			return err
+		}
+		next = rules.RecordIdentityChange(cur, next, who.ID)
+		return rules.ValidatePrivateRange(cur, next, s.privateRanges(), who.Roles)
+	})
+	if err == nil {
+		err = s.checkTokenTarget(ctx, next)
+	}
+	return next, err
+}
+
+func (s *InfrastructureAsCodeService) privateRanges() []string {
+	if s.deps.ConnVerifier == nil {
+		return []string{}
+	}
+	return s.deps.ConnVerifier.PrivateRanges()
 }
 
 func (s *InfrastructureAsCodeService) DisconnectConnection(ctx context.Context, who contracts.Principal, connID, ifMatch string) (contracts.CloudConnection, error) {
@@ -156,7 +184,13 @@ func (s *InfrastructureAsCodeService) disconnectConnection(ctx context.Context, 
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}
-	cur.Status, cur.UpdatedAt = "DISCONNECTED", s.deps.Now().UTC()
+	if err := rules.CheckExpectedVersion(cur.Version, want); err != nil {
+		return contracts.CloudConnection{}, err
+	}
+	if err := s.revokeToken(ctx, cur); err != nil {
+		return contracts.CloudConnection{}, err
+	}
+	cur.Status, cur.UpdatedAt = machines.NextConnectionStatus(machines.ConnectionDisconnect), s.deps.Now().UTC()
 	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: cur.ConnectionID, EventType: "iac.cloud_connection.disconnected", Payload: map[string]any{"connectionId": cur.ConnectionID}}
 	repo, _ := s.progRepo()
 	return repo.UpdateConnection(ctx, cur, want, evt)
@@ -176,14 +210,60 @@ func (s *InfrastructureAsCodeService) validateConnection(ctx context.Context, wh
 	if s.deps.ConnVerifier == nil {
 		return contracts.CloudConnection{}, sharederrors.NewDownstreamUnavailableError("cloud connection verifier unavailable")
 	}
+	if err := s.verifiable(ctx, cur); err != nil {
+		return contracts.CloudConnection{}, err
+	}
 	iv, vErr := s.deps.ConnVerifier.ValidateConnection(ctx, cur)
 	if vErr != nil {
-		return contracts.CloudConnection{}, vErr
+		return contracts.CloudConnection{}, s.recordRefusal(ctx, cur, vErr)
 	}
-	cur.Status, cur.Identity, cur.UpdatedAt = "CONNECTED", &iv, s.deps.Now().UTC()
-	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: cur.ConnectionID, EventType: "iac.cloud_connection.validated", Payload: map[string]any{"connectionId": cur.ConnectionID}}
-	repo, _ := s.progRepo()
+	cur.Status, cur.Identity = machines.NextConnectionStatus(machines.ConnectionVerified), &iv
+	return s.saveVerdict(ctx, cur, "iac.cloud_connection.validated")
+}
+
+func (s *InfrastructureAsCodeService) verifiable(ctx context.Context, c contracts.CloudConnection) error {
+	if err := rules.RequireUsable(c); err != nil {
+		return err
+	}
+	if err := rules.CheckStoredRange(c, s.privateRanges()); err != nil {
+		return err
+	}
+	return s.checkTokenTarget(ctx, c)
+}
+
+func (s *InfrastructureAsCodeService) recordRefusal(ctx context.Context, cur contracts.CloudConnection, cause error) error {
+	var port *kernel.PortError
+	if !errors.As(cause, &port) || (port.Kind != kernel.PortErrorCredential && port.Kind != kernel.PortErrorRejected) {
+		return cause
+	}
+	cur.Status, cur.Identity = machines.NextConnectionStatus(machines.ConnectionRefused), nil
+	if _, err := s.saveVerdict(ctx, cur, "iac.cloud_connection.updated"); err != nil {
+		return err
+	}
+	return cause
+}
+
+func (s *InfrastructureAsCodeService) saveVerdict(ctx context.Context, cur contracts.CloudConnection, eventType string) (contracts.CloudConnection, error) {
+	cur.UpdatedAt = s.deps.Now().UTC()
+	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: cur.ConnectionID, EventType: eventType, Payload: map[string]any{"connectionId": cur.ConnectionID}}
+	repo, err := s.progRepo()
+	if err != nil {
+		return contracts.CloudConnection{}, err
+	}
 	return repo.UpdateConnection(ctx, cur, cur.Version, evt)
+}
+
+func (s *InfrastructureAsCodeService) ConnectorTrustSetup(ctx context.Context, who contracts.Principal) (contracts.TrustSetupView, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"connector_trust_setup", func(ctx context.Context) (contracts.TrustSetupView, error) {
+		if err := requirePrincipal(who); err != nil {
+			return contracts.TrustSetupView{}, err
+		}
+		if s.deps.ConnVerifier == nil {
+			return contracts.TrustSetupView{}, sharederrors.NewDownstreamUnavailableError("cloud connection verifier unavailable")
+		}
+		providers, err := s.deps.ConnVerifier.TrustSetup(ctx)
+		return contracts.TrustSetupView{Providers: providers, HTTPAllowedPrivateCIDRs: s.privateRanges(), SecretPathPrefix: contracts.ConnectorSecretPrefix}, err
+	})
 }
 
 func (s *InfrastructureAsCodeService) ListConnectionQuotas(ctx context.Context, who contracts.Principal, connID, region string) ([]contracts.CloudQuotaItem, error) {
@@ -197,10 +277,10 @@ func (s *InfrastructureAsCodeService) listConnectionQuotas(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
-	if s.deps.ConnVerifier == nil {
-		return nil, sharederrors.NewDownstreamUnavailableError("cloud connection verifier unavailable")
+	if s.deps.Inventory == nil {
+		return nil, sharederrors.NewDownstreamUnavailableError("cloud inventory is not available")
 	}
-	return s.deps.ConnVerifier.ListQuotas(ctx, cur, region)
+	return s.deps.Inventory.ListQuotas(ctx, cur, region)
 }
 
 func (s *InfrastructureAsCodeService) ListConnectionServices(ctx context.Context, who contracts.Principal, connID string) ([]contracts.CloudServiceItem, error) {
@@ -214,10 +294,10 @@ func (s *InfrastructureAsCodeService) listConnectionServices(ctx context.Context
 	if err != nil {
 		return nil, err
 	}
-	if s.deps.ConnVerifier == nil {
-		return nil, sharederrors.NewDownstreamUnavailableError("cloud connection verifier unavailable")
+	if s.deps.Inventory == nil {
+		return nil, sharederrors.NewDownstreamUnavailableError("cloud inventory is not available")
 	}
-	return s.deps.ConnVerifier.ListServices(ctx, cur)
+	return s.deps.Inventory.ListServices(ctx, cur)
 }
 
 func (s *InfrastructureAsCodeService) ListProgramModules(ctx context.Context, who contracts.Principal, provider, lastID string, limit int) ([]contracts.TerraformModuleRecord, error) {

@@ -55,7 +55,7 @@ func (s *DeploymentOrchestratorService) WithBuild(builder ports.ImageBuilderPort
 
 func (s *DeploymentOrchestratorService) buildPolicy(ctx context.Context, tenantID, mode string) rules.BuildPolicy {
 	prefix, _ := s.effectiveImagePrefix(ctx, tenantID)
-	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil && prefix != ""}
+	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil && prefix != "", ProtectedNamespaces: s.appCfg.ProtectedNamespaces}
 	if mode == contracts.BuildModeCI && s.build.ci != nil && s.build.entitle != nil {
 		allowed, err := s.build.entitle.Allow(ctx, tenantID, mode)
 		recovered(ctx, "build_entitlement_denied", err)

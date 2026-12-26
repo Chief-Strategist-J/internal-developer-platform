@@ -11,7 +11,7 @@ import (
 )
 
 func TestMaySignOutOwnSessionOrWithAuthWrite(t *testing.T) {
-	session := &contracts.IdentitySession{UserID: "usr-1", Subject: "idp|alice"}
+	session := &contracts.IdentitySession{UserID: "usr-1", Issuer: "idp", Subject: "alice"}
 	cases := []struct {
 		name string
 		sub  authz.SubjectContext

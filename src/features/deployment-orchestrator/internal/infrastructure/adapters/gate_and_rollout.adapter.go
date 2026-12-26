@@ -387,16 +387,25 @@ func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]stri
 	if contracts.HasImageTag(req.ImageRepository) {
 		imageRef = req.ImageRepository
 	}
-	return &appsv1.Deployment{
+	out := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels, Annotations: withCreatorRun(buildSourceAnnotations(req), req.RunID)},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": req.ServiceName}},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: buildSourceAnnotations(req)},
-				Spec:       corev1.PodSpec{Containers: []corev1.Container{buildWorkloadContainer(req.ServiceName, imageRef, port)}},
+				Spec:       buildWorkloadPodSpec(req.ServiceName, imageRef, port),
 			},
 		},
+	}
+	applyAppRuntime(&out.Spec, req)
+	return out
+}
+
+func buildWorkloadPodSpec(name, imageRef string, port int32) corev1.PodSpec {
+	return corev1.PodSpec{
+		SecurityContext: &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
+		Containers:      []corev1.Container{buildWorkloadContainer(name, imageRef, port)},
 	}
 }
 
@@ -411,6 +420,7 @@ func buildWorkloadContainer(name, imageRef string, port int32) corev1.Container 
 
 func (a *LiveKubernetesRolloutAdapter) reconcileService(ctx context.Context, req contracts.DeployRequest, labels map[string]string) error {
 	svc := buildWorkloadService(req.Namespace, req.ServiceName, int32(req.Port), labels)
+	applyAppServicePorts(svc, req)
 	return a.attempt(ctx, "k8s.rollout reconcile_service", func(opCtx context.Context) error {
 		services := a.client.Clientset().CoreV1().Services(req.Namespace)
 		existing, getErr := services.Get(opCtx, req.ServiceName, metav1.GetOptions{})

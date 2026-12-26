@@ -65,9 +65,10 @@ func (l *deployRunLookup) GetRunSummary(ctx context.Context, tenantID, runID str
 }
 
 type DeploymentStrategiesModule struct {
-	svc    *service.DeploymentStrategiesService
-	router *restv1.DeploymentStrategiesRouter
-	routes []kernel.Route
+	svc      *service.DeploymentStrategiesService
+	rollouts *service.AppRolloutService
+	router   *restv1.DeploymentStrategiesRouter
+	routes   []kernel.Route
 }
 
 func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
@@ -87,7 +88,30 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 	}
 	handler := restv1.NewDeploymentStrategiesHandler(svc)
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentStrategiesModule{svc: svc, router: router, routes: router.KernelRoutes()}
+	rollouts := buildAppRollouts(deps, svc, traffic)
+	router.SetAppRollouts(restv1.NewAppRolloutHandler(rollouts))
+	return &DeploymentStrategiesModule{svc: svc, rollouts: rollouts, router: router, routes: router.KernelRoutes()}
+}
+
+func buildAppRollouts(deps ModuleDeps, svc *service.DeploymentStrategiesService, traffic ports.TrafficPort) *service.AppRolloutService {
+	var guard contracts.MeshGuard
+	var clusters []string
+	if cfg := deps.Config; cfg != nil {
+		guard = contracts.MeshGuard{
+			TenantLabelKey: cfg.Kubernetes.ClusterInfo.TenantLabelKey,
+			Protected:      cfg.Mesh.ProtectedNamespaces, ClusterDomain: cfg.Mesh.ClusterDomain,
+		}
+		clusters = cfg.Mesh.ClusterIDs
+	}
+	if mesh, ok := traffic.(*adapters.MeshTrafficAdapter); ok {
+		mesh.SetGuard(guard)
+	}
+	subsets, ok := traffic.(ports.SubsetTrafficPort)
+	if !ok {
+		subsets = adapters.NewFailClosedDeliveryAdapter("subset traffic unavailable: fail-closed")
+	}
+	repo := adapters.NewPostgresRepositoryAdapter(deps.DB)
+	return service.NewAppRolloutService(svc, repo, subsets, clusters)
 }
 
 func resolveRepository(deps ModuleDeps) ports.RepositoryPort {
@@ -230,6 +254,18 @@ func (p *planLookupProvider) GetPlanSummary(ctx context.Context, tenantID, planI
 		return PlanSummary{}, false, err
 	}
 	return PlanSummary{ID: plan.ID, Name: plan.Name, StrategyType: string(plan.StrategyType), Strategy: key, Replicas: replicas}, true, nil
+}
+
+type rolloutHostProvider struct {
+	svc *service.AppRolloutService
+}
+
+func (p *rolloutHostProvider) HostOwnedByRollout(ctx context.Context, tenantID, namespace, host string) (bool, error) {
+	return p.svc.HostOwned(ctx, ports.RolloutTarget{TenantID: tenantID, Namespace: namespace, WorkloadID: host})
+}
+
+func (m *DeploymentStrategiesModule) RolloutHosts() RolloutHostProvider {
+	return &rolloutHostProvider{svc: m.rollouts}
 }
 
 func (m *DeploymentStrategiesModule) PlanLookup() PlanLookupProvider {

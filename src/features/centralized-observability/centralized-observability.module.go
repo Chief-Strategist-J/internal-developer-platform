@@ -16,6 +16,9 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
+
+	"k8s.io/client-go/kubernetes"
 
 	restv1 "internal-developer-platform/src/features/centralized-observability/internal/api/rest/v1"
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
@@ -35,6 +38,15 @@ type ModuleDeps struct {
 	PrometheusClient *http.Client
 	AppLookup        ObsAppLookupBridge
 	DockerMetrics    DockerHostMetricsBridge
+	Mesh             MeshDeps
+}
+
+type MeshDeps struct {
+	Kubernetes     kubernetes.Interface
+	ClusterIDs     []string
+	TenantLabelKey string
+	MaxWindow      time.Duration
+	MaxItems       int
 }
 
 type CentralizedObservabilityModule struct {
@@ -60,7 +72,21 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	configurePromAndBridges(svc, cfg, deps, opts)
 	kill := contracts.NewKillSwitch(cfg.Enabled)
 	handler := restv1.NewObservabilityHandler(svc, cfg.Limits())
-	return &CentralizedObservabilityModule{svc: svc, router: restv1.NewObservabilityRouter(handler, deps.RBACMiddleware, kill), kill: kill}, nil
+	mesh := buildMesh(svc, handler, deps, opts)
+	return &CentralizedObservabilityModule{svc: svc, router: restv1.NewObservabilityRouter(mesh, deps.RBACMiddleware, kill), kill: kill}, nil
+}
+
+func buildMesh(svc *service.ObservabilityService, base *restv1.ObservabilityHandler, deps ModuleDeps, opts adapters.VendorOptions) *restv1.MeshObservabilityHandler {
+	cfg := deps.Config
+	mesh := service.NewMeshObservabilityService(service.MeshPorts{
+		Metrics: adapters.NewPrometheusAdapter(cfg.PrometheusURL, orDefault(deps.PrometheusClient, cfg), opts),
+		Traces:  adapters.NewTempoAdapter(cfg.TempoURL, orDefault(deps.TempoClient, cfg), opts),
+		Cluster: adapters.NewMeshNamespaceAdapter(deps.Mesh.Kubernetes, deps.Mesh.TenantLabelKey, cfg.RequestTimeout),
+	}, svc, contracts.MeshSettings{
+		ClusterIDs: deps.Mesh.ClusterIDs, MaxWindow: deps.Mesh.MaxWindow, MaxItems: deps.Mesh.MaxItems,
+		DefaultStepSeconds: cfg.DefaultStepSeconds, MaxStepSeconds: cfg.MaxStepSeconds,
+	})
+	return restv1.NewMeshObservabilityHandler(mesh, base)
 }
 
 func configurePromAndBridges(svc *service.ObservabilityService, cfg Config, deps ModuleDeps, opts adapters.VendorOptions) {

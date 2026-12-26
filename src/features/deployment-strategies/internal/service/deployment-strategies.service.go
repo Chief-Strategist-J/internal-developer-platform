@@ -196,7 +196,7 @@ func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context
 	if err := checkMigration(ctx, input.MigrationMetadata); err != nil {
 		return nil, nil, err
 	}
-	if err := s.traffic.CheckMeshHealth(ctx, input.TenantID, input.WorkloadID); err != nil {
+	if err := s.traffic.CheckMeshHealth(ctx, input.Scope(), input.WorkloadID); err != nil {
 		return nil, nil, err
 	}
 	plan, err := s.repo.GetPlan(ctx, input.TenantID, input.PlanID)
@@ -227,6 +227,10 @@ func buildNewExecution(input contracts.StartRolloutInput, planID string) contrac
 		WorkloadID:    input.WorkloadID,
 		TargetImage:   input.TargetImage,
 		Status:        contracts.RolloutStatusInitializing,
+		AppID:         input.AppID,
+		Environment:   input.Environment,
+		Namespace:     input.Namespace,
+		ClusterID:     input.ClusterID,
 		CorrelationID: input.CorrelationID,
 		Version:       1,
 		CreatedAt:     now,
@@ -260,7 +264,7 @@ func (s *DeploymentStrategiesService) abortRollout(ctx context.Context, input co
 	if err := checkTransition(ctx, exec.Status, contracts.RolloutStatusAborting); err != nil {
 		return err
 	}
-	if err := s.traffic.SetTrafficWeight(ctx, input.TenantID, exec.WorkloadID, 0); err != nil {
+	if err := s.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		rolloutObserver{}.Recovered(ctx, "abort.zero_traffic", err)
 	}
 	return s.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{

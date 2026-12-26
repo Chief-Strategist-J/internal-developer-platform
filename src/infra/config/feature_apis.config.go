@@ -13,31 +13,43 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: FEATURE API CONFIGURATION TYPES (I-19a, AP-1
 package config
 
 type DeploymentOrchestratorConfig struct {
-	Enabled                  bool   `yaml:"enabled"`
-	DockerExecuteTimeoutSec  int    `yaml:"docker_execute_timeout_seconds"`
-	ComposeValidateMaxBytes  int    `yaml:"compose_validate_max_bytes"`
-	ComposeConfigMaxBytes    int    `yaml:"compose_config_max_bytes"`
-	StreamHeartbeatSeconds   int    `yaml:"stream_heartbeat_seconds"`
-	StreamMaxDurationSeconds int    `yaml:"stream_max_duration_seconds"`
-	OperationTTLSeconds      int    `yaml:"operation_ttl_seconds"`
-	MaxBuildArgs             int    `yaml:"max_build_args"`
-	MaxBuildTags             int    `yaml:"max_build_tags"`
-	MaxAppEnvironments       int    `yaml:"max_app_environments"`
-	DefaultEnvironmentName   string `yaml:"default_environment_name"`
-	DefaultLogTail           int    `yaml:"default_log_tail"`
-	MaxLogTail               int    `yaml:"max_log_tail"`
-	AsyncOperationPathPrefix string `yaml:"async_operation_path_prefix"`
+	Enabled                  bool `yaml:"enabled"`
+	DockerExecuteTimeoutSec  int  `yaml:"docker_execute_timeout_seconds"`
+	ComposeValidateMaxBytes  int  `yaml:"compose_validate_max_bytes"`
+	ComposeConfigMaxBytes    int  `yaml:"compose_config_max_bytes"`
+	StreamHeartbeatSeconds   int  `yaml:"stream_heartbeat_seconds"`
+	StreamMaxDurationSeconds int  `yaml:"stream_max_duration_seconds"`
+	OperationTTLSeconds      int  `yaml:"operation_ttl_seconds"`
+	MaxBuildArgs             int  `yaml:"max_build_args"`
+	MaxBuildTags             int  `yaml:"max_build_tags"`
+	MaxAppEnvironments       int  `yaml:"max_app_environments"`
+
+	ProtectedNamespaces      []string `yaml:"protected_namespaces"`
+	DefaultEnvironmentName   string   `yaml:"default_environment_name"`
+	DefaultLogTail           int      `yaml:"default_log_tail"`
+	MaxLogTail               int      `yaml:"max_log_tail"`
+	AsyncOperationPathPrefix string   `yaml:"async_operation_path_prefix"`
+}
+
+type ServiceCatalogDNSConfig struct {
+	Enabled               bool   `yaml:"enabled"`
+	RetryMaxAttempts      int    `yaml:"retry_max_attempts"`
+	RequestTimeoutSeconds int    `yaml:"request_timeout_seconds"`
+	MaxResponseBytes      int    `yaml:"max_response_bytes"`
+	CloudDNSBaseURL       string `yaml:"cloud_dns_base_url"`
+	Route53BaseURL        string `yaml:"route53_base_url"`
 }
 
 type ServiceCatalogConfig struct {
-	Enabled                  bool   `yaml:"enabled"`
-	DNSVerifyTimeoutSeconds  int    `yaml:"dns_verify_timeout_seconds"`
-	DNSRecordPrefix          string `yaml:"dns_record_prefix"`
-	ACMEIssuerURL            string `yaml:"acme_issuer_url"`
-	ACMEIssuerTimeoutSeconds int    `yaml:"acme_issuer_timeout_seconds"`
-	CertRenewalWindowDays    int    `yaml:"cert_renewal_window_days"`
-	MaxDomainsPerApp         int    `yaml:"max_domains_per_app"`
-	AsyncOperationPathPrefix string `yaml:"async_operation_path_prefix"`
+	DNS                      ServiceCatalogDNSConfig `yaml:"dns"`
+	Enabled                  bool                    `yaml:"enabled"`
+	DNSVerifyTimeoutSeconds  int                     `yaml:"dns_verify_timeout_seconds"`
+	DNSRecordPrefix          string                  `yaml:"dns_record_prefix"`
+	ACMEIssuerURL            string                  `yaml:"acme_issuer_url"`
+	ACMEIssuerTimeoutSeconds int                     `yaml:"acme_issuer_timeout_seconds"`
+	CertRenewalWindowDays    int                     `yaml:"cert_renewal_window_days"`
+	MaxDomainsPerApp         int                     `yaml:"max_domains_per_app"`
+	AsyncOperationPathPrefix string                  `yaml:"async_operation_path_prefix"`
 }
 
 type SelfServiceConfig struct {

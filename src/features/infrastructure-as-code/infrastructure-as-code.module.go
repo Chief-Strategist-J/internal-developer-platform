@@ -45,6 +45,7 @@ type ModuleDeps struct {
 	ResilienceCfg         resilience.ResilienceConfig
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	ConnectorSecrets      ports.ConnectorSecretPort
 }
 
 type InfrastructureAsCodeModule struct {
@@ -84,6 +85,8 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 		Repo: pgRepo, ProgRepo: pgRepo, Engine: out.engine, Pricing: out.pricing,
 		SCM: out.scm, State: out.state, Publish: out.publisher,
 		Policy: policy, Now: time.Now, NewID: newID,
+		ConnVerifier: resolveConnectors(cfg, deps.ConnectorSecrets, deps.ResilienceCfg),
+		Access:       pgRepo, Secrets: deps.ConnectorSecrets,
 	})
 	handler := restv1.NewInfrastructureAsCodeHandler(svc, seconds(cfg.IaC.Runtime.SSEPollSeconds))
 	router := restv1.NewInfrastructureAsCodeRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
@@ -130,6 +133,22 @@ func stringifyAttrs(in map[string]any) map[string]string {
 		out[k] = fmt.Sprint(v)
 	}
 	return out
+}
+
+func resolveConnectors(cfg *config.AppConfig, secrets ports.ConnectorSecretPort, res resilience.ResilienceConfig) ports.CloudConnectionVerifierPort {
+	c := cfg.IaC.Connectors
+	if !c.Enabled || secrets == nil || c.Validate() != nil {
+		return nil
+	}
+	timeout := seconds(c.RequestTimeoutSeconds)
+	return adapters.NewConnectorAdapter(adapters.ConnectorSettings{
+		TokenDir:  c.IdentityTokenDir,
+		AWSSTSURL: cfg.AWS.STSEndpoint, AWSSessionSeconds: cfg.AWS.SessionMaxSeconds,
+		GCPSTSURL: c.GCPSTSURL, GCPIAMCredentialsURL: c.GCPIAMCredentialsURL,
+		AzureLoginURL: c.AzureLoginURL, AzureManagementURL: c.AzureManagementURL, AzureManagementAPIVersion: c.AzureManagementAPIVersion,
+		MaxResponseBytes: c.MaxResponseBytes, Client: resilience.NewGuardedHTTPClient(timeout, nil),
+		HTTPTimeout: timeout, HTTPPrivateRanges: c.HTTPAllowedPrivateCIDRs,
+	}, secrets, res)
 }
 
 func resolveRepository(pool *sql.DB) ports.RepositoryPort {

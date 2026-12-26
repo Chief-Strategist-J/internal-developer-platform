@@ -132,14 +132,14 @@ func (w *CanaryRolloutWorkflow) routeCanaryTraffic(ctx context.Context, tenantID
 	exec.Status = contracts.RolloutStatusRoutingStep
 	exec.Version++
 
-	health, err := w.orchestrator.GetCanaryHealth(ctx, tenantID, exec.WorkloadID)
+	health, err := w.orchestrator.GetCanaryHealth(ctx, exec.Scope(), exec.WorkloadID)
 	if err != nil {
 		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("failed to get pod health: %v", err), err)
 	}
 	if err := w.observer.Rule(ctx, "canary_readiness", func() error { return rules.ValidateCanaryReadiness(health) }); err != nil {
 		return w.abortRollout(ctx, tenantID, exec, err.Error(), err)
 	}
-	if err := w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, weightPct); err != nil {
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, weightPct); err != nil {
 		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("failed to shift traffic weight: %v", err), err)
 	}
 	return nil
@@ -231,15 +231,22 @@ func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID strin
 }
 
 func (w *CanaryRolloutWorkflow) compensate(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string, cause ...error) error {
+	if err := w.teardown(ctx, tenantID, exec, reason); err != nil {
+		return withCauses(err, cause...)
+	}
+	return withCauses(errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason)), cause...)
+}
+
+func (w *CanaryRolloutWorkflow) teardown(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
 	if exec.Status != contracts.RolloutStatusInitializing {
 		if err := w.awaitCanaryDrain(ctx, tenantID, exec, reason); err != nil {
 			return err
 		}
 	}
-	if err := w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0); err != nil {
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		w.observer.Recovered(ctx, "zero_traffic", err)
 	}
-	if err := w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0); err != nil {
+	if err := w.orchestrator.ScaleCanaryReplicas(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		w.observer.Recovered(ctx, "scale_canary_down", err)
 	}
 	if saveErr := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
@@ -248,7 +255,7 @@ func (w *CanaryRolloutWorkflow) compensate(ctx context.Context, tenantID string,
 	}); saveErr != nil {
 		return withCauses(errors.NewInternalError(fmt.Sprintf("rollout aborted (%s) and status save failed", reason), saveErr), saveErr)
 	}
-	return withCauses(errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason)), cause...)
+	return nil
 }
 
 func withCauses(err error, cause ...error) error {
@@ -259,7 +266,7 @@ func withCauses(err error, cause ...error) error {
 }
 
 func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
-	if err := w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0); err != nil {
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		w.observer.Recovered(ctx, "zero_traffic", err)
 	}
 	if err := waitWithContext(ctx, w.policy.AbortDrain); err != nil {
@@ -339,14 +346,14 @@ func (w *CanaryRolloutWorkflow) promoteRollout(ctx context.Context, tenantID str
 	exec.Status = contracts.RolloutStatusPromoting
 	exec.Version++
 
-	if err := w.orchestrator.PromoteStableRevision(ctx, tenantID, exec.WorkloadID, exec.TargetImage); err != nil {
+	if err := w.orchestrator.PromoteStableRevision(ctx, exec.Scope(), exec.WorkloadID, exec.TargetImage); err != nil {
 		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("promotion failed: %v", err), err)
 	}
 
-	if err := w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0); err != nil {
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		w.observer.Recovered(ctx, "zero_traffic", err)
 	}
-	if err := w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0); err != nil {
+	if err := w.orchestrator.ScaleCanaryReplicas(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		w.observer.Recovered(ctx, "scale_canary_down", err)
 	}
 

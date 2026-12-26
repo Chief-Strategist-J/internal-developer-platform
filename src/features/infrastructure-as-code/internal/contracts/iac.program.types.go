@@ -64,6 +64,16 @@ type CloudConnection struct {
 	ProjectID           string             `json:"projectId,omitempty"`
 	ServiceAccount      string             `json:"serviceAccount,omitempty"`
 	CredentialReference string             `json:"credentialReference,omitempty"`
+	AzureTenantID       string             `json:"azureTenantId,omitempty"`
+	ClientID            string             `json:"clientId,omitempty"`
+	SubscriptionID      string             `json:"subscriptionId,omitempty"`
+	BaseURL             string             `json:"baseUrl,omitempty"`
+	HealthPath          string             `json:"healthPath,omitempty"`
+	AllowedPrivateCIDR  string             `json:"allowedPrivateCidr,omitempty"`
+	CreatedBy           string             `json:"createdBy,omitempty"`
+	ChangedBy           string             `json:"changedBy,omitempty"`
+	ApprovedBy          string             `json:"approvedBy,omitempty"`
+	ApprovedAt          *time.Time         `json:"approvedAt,omitempty"`
 	DefaultRegion       string             `json:"defaultRegion"`
 	AllowedRegions      []string           `json:"allowedRegions"`
 	Identity            *CloudIdentityView `json:"identity,omitempty"`
@@ -82,6 +92,12 @@ type CreateCloudConnectionRequest struct {
 	ProjectID           string   `json:"projectId,omitempty"`
 	ServiceAccount      string   `json:"serviceAccount,omitempty"`
 	CredentialReference string   `json:"credentialReference,omitempty"`
+	AzureTenantID       string   `json:"azureTenantId,omitempty"`
+	ClientID            string   `json:"clientId,omitempty"`
+	SubscriptionID      string   `json:"subscriptionId,omitempty"`
+	BaseURL             string   `json:"baseUrl,omitempty"`
+	HealthPath          string   `json:"healthPath,omitempty"`
+	AllowedPrivateCIDR  string   `json:"allowedPrivateCidr,omitempty"`
 	DefaultRegion       string   `json:"defaultRegion"`
 	AllowedRegions      []string `json:"allowedRegions"`
 }
@@ -94,6 +110,12 @@ type UpdateCloudConnectionRequest struct {
 	ExternalIDReference *string  `json:"externalIdReference,omitempty"`
 	ServiceAccount      *string  `json:"serviceAccount,omitempty"`
 	CredentialReference *string  `json:"credentialReference,omitempty"`
+	AzureTenantID       *string  `json:"azureTenantId,omitempty"`
+	ClientID            *string  `json:"clientId,omitempty"`
+	SubscriptionID      *string  `json:"subscriptionId,omitempty"`
+	BaseURL             *string  `json:"baseUrl,omitempty"`
+	HealthPath          *string  `json:"healthPath,omitempty"`
+	AllowedPrivateCIDR  *string  `json:"allowedPrivateCidr,omitempty"`
 }
 
 type TerraformModuleRecord struct {

@@ -23,6 +23,7 @@ type DeploymentStrategiesRouter struct {
 	handler     *DeploymentStrategiesHandler
 	rbacMiddle  *middleware.RBACMiddleware
 	idempMiddle *middleware.IdempotencyMiddleware
+	apps        *AppRolloutHandler
 }
 
 func NewDeploymentStrategiesRouter(
@@ -38,6 +39,7 @@ func NewDeploymentStrategiesRouter(
 }
 
 func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
+	r.registerAppRollouts(mux)
 	plansHandler := r.plansHTTPHandler()
 	rolloutsHandler := r.rolloutsHTTPHandler()
 	if r.idempMiddle != nil {
@@ -111,12 +113,12 @@ func (r *DeploymentStrategiesRouter) rolloutsHTTPHandler() http.HandlerFunc {
 }
 
 func (r *DeploymentStrategiesRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
+	return append(r.appRolloutRoutes(), []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleCreatePlan)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleListPlans)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesCatalog, Handler: http.HandlerFunc(r.handler.HandleListCatalog)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleStartRollout)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleListRollouts)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollout, Handler: http.HandlerFunc(r.handler.HandleGetRollout)},
-	}
+	}...)
 }

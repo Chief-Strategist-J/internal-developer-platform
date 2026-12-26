@@ -8,6 +8,12 @@
     },
     {
       "$ref": "#/$defs/GcpCloudConnection"
+    },
+    {
+      "$ref": "#/$defs/AzureCloudConnection"
+    },
+    {
+      "$ref": "#/$defs/HttpCloudConnection"
     }
   ],
   "$defs": {
@@ -23,7 +29,6 @@
         "status",
         "accountId",
         "roleArn",
-        "externalIdConfigured",
         "defaultRegion",
         "allowedRegions",
         "version",
@@ -54,7 +59,10 @@
         },
         "authType": {
           "type": "string",
-          "const": "ASSUME_ROLE"
+          "enum": [
+            "WEB_IDENTITY_FEDERATION",
+            "ASSUME_ROLE"
+          ]
         },
         "status": {
           "$ref": "common.json#/$defs/ConnectionStatus"
@@ -70,6 +78,20 @@
         "externalIdConfigured": {
           "type": "boolean",
           "description": "True when an external id reference is stored. The reference itself is write-only."
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "changedBy": {
+          "type": "string"
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "Platform administrator who approved a cloud connection. Absent until approved."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time"
         },
         "defaultRegion": {
           "$ref": "common.json#/$defs/Region"
@@ -172,6 +194,20 @@
           "type": "boolean",
           "description": "True when a credential reference is stored. The reference itself is write-only."
         },
+        "createdBy": {
+          "type": "string"
+        },
+        "changedBy": {
+          "type": "string"
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "Platform administrator who approved a cloud connection. Absent until approved."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
         "defaultRegion": {
           "$ref": "common.json#/$defs/Region"
         },
@@ -201,6 +237,242 @@
         },
         "disconnectedAt": {
           "$ref": "common.json#/$defs/Timestamp"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "AzureCloudConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectionId",
+        "tenantId",
+        "name",
+        "provider",
+        "authType",
+        "status",
+        "defaultRegion",
+        "allowedRegions",
+        "version",
+        "createdAt",
+        "updatedAt",
+        "azureTenantId",
+        "clientId",
+        "subscriptionId"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "provider": {
+          "type": "string",
+          "const": "AZURE"
+        },
+        "authType": {
+          "type": "string",
+          "const": "WORKLOAD_IDENTITY_FEDERATION"
+        },
+        "status": {
+          "$ref": "common.json#/$defs/ConnectionStatus"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "changedBy": {
+          "type": "string"
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "Platform administrator who approved a cloud connection. Absent until approved."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "defaultRegion": {
+          "$ref": "common.json#/$defs/Region"
+        },
+        "allowedRegions": {
+          "type": "array",
+          "items": {
+            "$ref": "common.json#/$defs/Region"
+          },
+          "maxItems": 64
+        },
+        "lastValidatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "lastValidationError": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "updatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "disconnectedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "azureTenantId": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "clientId": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        },
+        "subscriptionId": {
+          "type": "string",
+          "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+        }
+      },
+      "x-tenant-isolation": {
+        "storage": "PostgreSQL row-level security",
+        "column": "tenant_id",
+        "primaryKey": "(tenant_id, id)",
+        "sessionSetting": "app.current_tenant_id",
+        "policy": "tenant_id = current_setting('app.current_tenant_id', true)",
+        "forceRowLevelSecurity": true,
+        "crossTenantAccess": "Answered as 404 NOT_FOUND; existence is never disclosed."
+      }
+    },
+    "HttpCloudConnection": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "connectionId",
+        "tenantId",
+        "name",
+        "provider",
+        "authType",
+        "status",
+        "version",
+        "createdAt",
+        "updatedAt",
+        "baseUrl",
+        "healthPath",
+        "credentialReference"
+      ],
+      "properties": {
+        "tenantId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128,
+          "description": "Owning tenant; required and immutable. Set from the verified credential, never from the request body.",
+          "readOnly": true
+        },
+        "connectionId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._:-]{1,128}$",
+          "maxLength": 128
+        },
+        "name": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 64
+        },
+        "provider": {
+          "type": "string",
+          "const": "HTTP"
+        },
+        "authType": {
+          "type": "string",
+          "const": "BEARER_TOKEN"
+        },
+        "status": {
+          "$ref": "common.json#/$defs/ConnectionStatus"
+        },
+        "lastValidatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "lastValidationError": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "createdAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "updatedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "disconnectedAt": {
+          "$ref": "common.json#/$defs/Timestamp"
+        },
+        "defaultRegion": {
+          "type": "string",
+          "const": ""
+        },
+        "allowedRegions": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "maxItems": 0
+        },
+        "baseUrl": {
+          "type": "string",
+          "format": "uri",
+          "pattern": "^https://",
+          "maxLength": 512
+        },
+        "healthPath": {
+          "type": "string",
+          "pattern": "^/[^\\s#]{0,511}$"
+        },
+        "credentialReference": {
+          "type": "string",
+          "pattern": "^connectors/[a-z0-9][a-z0-9-]{0,127}$"
+        },
+        "createdBy": {
+          "type": "string"
+        },
+        "changedBy": {
+          "type": "string"
+        },
+        "approvedBy": {
+          "type": "string",
+          "description": "Platform administrator who approved a cloud connection. Absent until approved."
+        },
+        "approvedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "allowedPrivateCidr": {
+          "type": "string",
+          "maxLength": 43,
+          "description": "PlatformAdmin only; must lie inside the platform limit. Empty keeps private addresses blocked."
         }
       },
       "x-tenant-isolation": {

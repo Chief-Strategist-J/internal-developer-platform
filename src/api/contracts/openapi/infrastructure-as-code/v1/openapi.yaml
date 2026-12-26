@@ -425,6 +425,209 @@ paths:
               $ref: '#/components/headers/Traceparent'
           x-problem-codes:
           - DEADLINE_EXCEEDED
+  /api/v1/cloud-connections/trust-setup:
+    get:
+      summary: Get the values to trust in each cloud
+      description: Issuer, subject and audience of the platform identity token per cloud provider. No token is returned.
+      operationId: getCloudConnectionTrustSetup
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      responses:
+        '200':
+          description: Success.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - providers
+                    - httpAllowedPrivateCidrs
+                    - secretPathPrefix
+                    properties:
+                      secretPathPrefix:
+                        type: string
+                      httpAllowedPrivateCidrs:
+                        type: array
+                        items:
+                          type: string
+                      providers:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - provider
+                          - issuer
+                          - subject
+                          - audience
+                          properties:
+                            provider:
+                              type: string
+                              enum:
+                              - AWS
+                              - GCP
+                              - AZURE
+                            issuer:
+                              type: string
+                            subject:
+                              type: string
+                            audience:
+                              type: string
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401': *id003
+        '403': *id004
+        '503': *id008
+  /api/v1/cloud-connection-approvals:
+    get:
+      summary: List cloud connections awaiting approval in every tenant (PlatformAdmin)
+      operationId: listCloudConnectionApprovals
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      responses:
+        '200':
+          description: Success envelope. Items carry tenantId and the identity to be approved.
+        '401': *id003
+        '403': *id004
+        '503': *id008
+  /api/v1/cloud-connections/{connectionId}/approve:
+    post:
+      summary: Approve a cloud connection (PlatformAdmin, not its creator or last editor)
+      operationId: approveCloudConnection
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.write
+      x-tenant-scoped: true
+      parameters:
+      - name: connectionId
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 253
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - tenantId
+              properties:
+                tenantId:
+                  type: string
+      responses:
+        '200':
+          description: Success envelope. The approved connection.
+        '401': *id003
+        '403': *id004
+        '503': *id008
+  /api/v1/cloud-connector-hosts:
+    get:
+      summary: List hosts an HTTP connection token may be sent to
+      operationId: listConnectorHosts
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.read
+      x-tenant-scoped: true
+      responses:
+        '200':
+          description: Success envelope. 
+        '401': *id003
+        '403': *id004
+        '503': *id008
+    post:
+      summary: Allow a host (PlatformAdmin)
+      operationId: addConnectorHost
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.write
+      x-tenant-scoped: true
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - host
+              properties:
+                host:
+                  type: string
+      responses:
+        '201':
+          description: Success envelope. 
+        '401': *id003
+        '403': *id004
+        '503': *id008
+  /api/v1/cloud-connector-hosts/{host}:
+    delete:
+      summary: Remove an allowed host (PlatformAdmin)
+      operationId: deleteConnectorHost
+      tags:
+      - infrastructure-as-code
+      security:
+      - bearerAuth: []
+      x-required-permission: infra.connection.delete
+      x-tenant-scoped: true
+      parameters:
+      - name: host
+        in: path
+        required: true
+        schema:
+          type: string
+          maxLength: 253
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope. 
+        '401': *id003
+        '403': *id004
+        '503': *id008
   /api/v1/cloud-connections/{connectionId}:
     get:
       summary: Get a cloud connection

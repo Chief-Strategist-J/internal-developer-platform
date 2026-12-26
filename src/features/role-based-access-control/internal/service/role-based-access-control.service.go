@@ -665,6 +665,31 @@ func (s *RBACService) revokeSubjectAndGrants(ctx context.Context, tenantID, subj
 	if err := s.RevokeSubject(ctx, subjectID); err != nil {
 		return err
 	}
+	return s.revokeActiveGrants(ctx, tenantID, subjectID)
+}
+
+// RevokeSignedOutSessions ends the named sessions and the subject's grants without blocking a later sign-in.
+func (s *RBACService) RevokeSignedOutSessions(ctx context.Context, tenantID, subjectID string, sessionIDs []string, reason string) error {
+	return instrument.Span(ctx, rbacSpanPrefix+".revoke_signed_out_sessions", func(ctx context.Context) error {
+		for _, sessionID := range sessionIDs {
+			if err := s.RevokeJTI(ctx, sessionID); err != nil {
+				return err
+			}
+		}
+		s.InvalidateLocalCache(subjectID)
+		if err := s.revokeActiveGrants(ctx, tenantID, subjectID); err != nil {
+			return err
+		}
+		s.closeMatchingStreams(ctx, subjectID, "")
+		recovery.Note(ctx, "audit_enqueue_skipped", s.dispatchLifecycleAudit(ctx, lifecycleAuditSpec{
+			tenantID: tenantID, subjectID: subjectID, resource: rbacContracts.ResourceAuth,
+			action: rbacContracts.ActionWrite, decision: "DENY", reason: "identity sign-out: " + reason,
+		}))
+		return nil
+	}, attribute.String("tenant_id", tenantID), attribute.String("subject.id", subjectID))
+}
+
+func (s *RBACService) revokeActiveGrants(ctx context.Context, tenantID, subjectID string) error {
 	if s.grantRepo == nil || tenantID == "" {
 		return nil
 	}

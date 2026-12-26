@@ -185,6 +185,9 @@ func (r *PostgresOrchestratorRepository) CreateAppDeployment(ctx context.Context
 			if err := execInsertAppDeployment(ctx, tx, dep); err != nil {
 				return err
 			}
+			if err := execInsertDeploymentNetwork(ctx, tx, dep); err != nil {
+				return err
+			}
 			if err := insertAsyncOpInTx(ctx, tx, dep.TenantID, op); err != nil {
 				return err
 			}
@@ -192,6 +195,15 @@ func (r *PostgresOrchestratorRepository) CreateAppDeployment(ctx context.Context
 		})
 		return op, err
 	})
+}
+
+func execInsertDeploymentNetwork(ctx context.Context, tx *sql.Tx, dep contracts.ApplicationDeployment) error {
+	n := dep.Network
+	if n == nil {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, queries.InsertAppDeploymentNetwork, dep.TenantID, dep.ID, n.MeshEnabled, n.DomainID, n.Path, n.GatewayID)
+	return mapAppsDBError(err)
 }
 
 func execInsertAppDeployment(ctx context.Context, tx *sql.Tx, dep contracts.ApplicationDeployment) error {

@@ -1,4 +1,4 @@
-/**
+                                                                                                                                                                                        /**
  * Header popover for configuring live cloud infrastructure connections.
  * Google (GCP) reads and persists tenant settings via SelfServiceProvisioningHttpAdapter;
  * AWS reports backend capability honestly without faking persistence.

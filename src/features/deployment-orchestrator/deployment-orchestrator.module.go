@@ -107,7 +107,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	wireStrategyPlans(svc, deps)
 	wireAppCatalog(svc, repo, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, append(buildWorkerLifecycles(svc, deps), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {

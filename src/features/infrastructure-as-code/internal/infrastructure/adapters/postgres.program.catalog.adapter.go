@@ -87,7 +87,9 @@ func (a *PostgresRepositoryAdapter) CreateConnection(ctx context.Context, c cont
 			c.TenantID, c.ConnectionID, c.Name, c.Provider, c.AuthType, c.Status,
 			c.AccountID, c.RoleARN, c.ExternalIDReference, c.ProjectID, c.ServiceAccount, c.CredentialReference,
 			c.DefaultRegion, progMarshal(c.AllowedRegions, "[]"), progMarshal(c.Identity, "null"),
-			c.Version, c.CreatedAt, c.UpdatedAt); err != nil {
+			c.Version, c.CreatedAt, c.UpdatedAt,
+			c.AzureTenantID, c.ClientID, c.SubscriptionID, c.BaseURL, c.HealthPath, c.AllowedPrivateCIDR,
+			c.CreatedBy, c.ChangedBy, c.ApprovedBy, c.ApprovedAt); err != nil {
 			return mapProgSQLError(err)
 		}
 		return insertProgOutbox(ctx, tx, c.TenantID, evt, c.CreatedAt)
@@ -136,7 +138,9 @@ func (a *PostgresRepositoryAdapter) UpdateConnection(ctx context.Context, c cont
 		err := tx.QueryRowContext(ctx, queries.UpdateCloudConnSQL,
 			c.TenantID, c.ConnectionID, expectedVer, c.Name, c.DefaultRegion, progMarshal(c.AllowedRegions, "[]"),
 			c.RoleARN, c.ExternalIDReference, c.ServiceAccount, c.CredentialReference,
-			c.Status, progMarshal(c.Identity, "null"), c.UpdatedAt).Scan(&c.Version)
+			c.Status, progMarshal(c.Identity, "null"), c.UpdatedAt,
+			c.AzureTenantID, c.ClientID, c.SubscriptionID, c.BaseURL, c.HealthPath, c.AllowedPrivateCIDR,
+			c.ChangedBy, c.ApprovedBy, c.ApprovedAt).Scan(&c.Version)
 		if errors.Is(err, sql.ErrNoRows) {
 			return sharederrors.NewPreconditionFailedError("If-Match version mismatch")
 		}
@@ -362,6 +366,8 @@ func scanConnRow(row progScanner) (contracts.CloudConnection, error) {
 		&c.TenantID, &c.ConnectionID, &c.Name, &c.Provider, &c.AuthType, &c.Status,
 		&c.AccountID, &c.RoleARN, &c.ExternalIDReference, &c.ProjectID, &c.ServiceAccount, &c.CredentialReference,
 		&c.DefaultRegion, &regRaw, &idRaw, &c.Version, &c.CreatedAt, &c.UpdatedAt,
+		&c.AzureTenantID, &c.ClientID, &c.SubscriptionID, &c.BaseURL, &c.HealthPath, &c.AllowedPrivateCIDR,
+		&c.CreatedBy, &c.ChangedBy, &c.ApprovedBy, &c.ApprovedAt,
 	); err != nil {
 		return c, err
 	}

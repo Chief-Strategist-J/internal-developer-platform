@@ -1,0 +1,37 @@
+feature: mesh
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes: []
+asks: []
+
+events:
+  produces: []
+  consumes: []
+
+projections: []
+
+ports:
+  - name: cluster
+    adapters: [kubernetes]
+  - name: telemetry
+    adapters: [prometheus]
+  - name: audit
+    adapters: [log]
+
+lifecycles: []
+
+ingress:
+  rest: src/api/contracts/openapi/mesh/v1/openapi.yaml
+
+tiers: [rules]
+
+deviations:
+  - "No persistence: every answer is read from the cluster and Prometheus."
+  - "POST /namespaces/{namespace}/validate keeps the requested /validate name (AG-05 wants :validate)."
+  - "Enroll and unenroll are synchronous label patches and answer 200, not 202."
+  - "Audit is a structured log line until a platform-audit-trail bridge exists."
+waivers: []

@@ -30,7 +30,7 @@ type IdentityRepositoryPort interface {
 	GetSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, error)
 	ListUserSessions(ctx context.Context, tenantID, userID string) ([]contracts.IdentitySession, error)
 	RevokeSession(ctx context.Context, tenantID, sessionID, reason string, revokedAt time.Time) error
-	RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) error
+	RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) ([]string, error)
 
 	SaveGroupMapping(ctx context.Context, mapping contracts.GroupRoleMapping, expectedVersion int64) error
 	GetGroupMapping(ctx context.Context, tenantID, id string) (*contracts.GroupRoleMapping, error)
@@ -63,10 +63,15 @@ type GitHostResolverPort interface {
 
 type DownstreamRevocationPort interface {
 	RevokeSessionAndPAMGrants(ctx context.Context, tenantID, subjectID, sessionID, reason string) error
+	RevokeSignedOutSessions(ctx context.Context, tenantID, subjectID string, sessionIDs []string, reason string) error
 }
 
 type OIDCProviderPort interface {
-	ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (contracts.OIDCTokenClaims, error)
+	ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (string, error)
+}
+
+type SessionTokenPort interface {
+	IssueSessionToken(ctx context.Context, tenantID, subjectID, sessionID string, roles []string, ttlSeconds int) (string, error)
 }
 
 type DirectoryClientPort interface {

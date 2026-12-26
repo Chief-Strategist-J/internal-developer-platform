@@ -42,6 +42,10 @@ ports:
   - name: publisher
     adapters: [webhook]
   - name: cloud-connection
+    adapters: [connector]
+  - name: connector-secret
+    adapters: [secrets-bridge]
+  - name: cloud-inventory
     adapters: []
   - name: program-repository
     adapters: [postgres]
@@ -815,7 +819,7 @@ entities:
         mutability: immutable
         data_class: internal
     invariants:
-      - text: "Cloud connections restrict providers to AWS and GCP under FORCE RLS"
+      - text: "Cloud connections restrict providers to AWS, GCP, AZURE and HTTP under FORCE RLS"
         enforced_by: iac_conn_provider_ck
   - entity: terraform_workspaces
     owner_feature: infrastructure-as-code

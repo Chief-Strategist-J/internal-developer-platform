@@ -31,6 +31,16 @@ persistence:
   erasure: none
 
 ports:
+  - name: network_domain_repository
+    adapters: [postgres]
+  - name: dns_record_repository
+    adapters: [postgres]
+  - name: dns_provider
+    adapters: [route53, clouddns]
+  - name: cloud_credential
+    adapters: [bridge]
+  - name: gateway_attachment
+    adapters: [bridge]
   - name: repository
     adapters: [postgres]
   - name: dns_verifier
@@ -47,6 +57,8 @@ integrations:
   - service-catalog-secrets-management
   - service-catalog-dns-verifier
   - service-catalog-tls-issuer
+  - service-catalog-route53-dns
+  - service-catalog-clouddns-dns
 
 lifecycles:
   - name: service-catalog-outbox-relay
@@ -60,6 +72,165 @@ deviations: []
 waivers: []
 
 entities:
+  - entity: domain_dns_records
+    owner_feature: service-catalog
+    nature: entity
+    schema: service_catalog
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: domain_dns_records
+    fields:
+    - name: tenant_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_pk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_pk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: domain_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_domain_fk
+      mutability: mutable
+      data_class: internal
+    - name: record_name
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_name_type_uk
+      mutability: mutable
+      data_class: internal
+    - name: record_type
+      type: varchar(8)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_type_ck
+      mutability: mutable
+      data_class: internal
+    - name: ttl_seconds
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_ttl_ck
+      mutability: mutable
+      data_class: internal
+    - name: ownership
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_ownership_ck
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_records_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: domain_dns_record_values
+    owner_feature: service-catalog
+    nature: entity
+    schema: service_catalog
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: domain_dns_record_values
+    fields:
+    - name: tenant_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_record_values_pk
+      mutability: immutable
+      data_class: internal
+    - name: record_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_record_values_record_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_record_values_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: value
+      type: varchar(4096)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - domain_dns_record_values_value_ck
+      mutability: mutable
+      data_class: internal
   - entity: service_descriptors
     owner_feature: service-catalog
     criticality: critical

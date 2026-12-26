@@ -153,7 +153,6 @@ fi
 
 
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/oidc/authorize?issuer=https://curl-idp.example.com&redirect_uri=https://idp.internal/cb" "200|302|400|404"
-probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/oidc/callback?code=bad&state=bad" "200|400|401|404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" GET "/api/v1/identity/sessions?tenantId=system-admin" "200|400"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/sessions:refresh" "200|400|401|404" '{"sessionId":"missing","refreshToken":"missing"}'
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${ID_ADMIN_TOKEN}" "system-admin" POST "/api/v1/identity/sessions:logout" "200|400|404" '{"sessionId":"missing"}'

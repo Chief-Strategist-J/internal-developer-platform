@@ -10,6 +10,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 )
@@ -19,6 +20,7 @@ type ProgramOutboxEvent struct {
 	AggregateID string
 	EventType   string
 	Payload     map[string]any
+	At          time.Time
 }
 
 type DeleteInfraTargetInput struct {
@@ -73,8 +75,8 @@ type ProgramRepositoryPort interface {
 
 type CloudConnectionVerifierPort interface {
 	ValidateConnection(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudIdentityView, error)
-	ListQuotas(ctx context.Context, conn contracts.CloudConnection, region string) ([]contracts.CloudQuotaItem, error)
-	ListServices(ctx context.Context, conn contracts.CloudConnection) ([]contracts.CloudServiceItem, error)
+	PrivateRanges() []string
+	TrustSetup(ctx context.Context) ([]contracts.TrustSetup, error)
 }
 
 type TFPlanPolicyCheckPort interface {

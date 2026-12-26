@@ -210,8 +210,8 @@
       "type": "string",
       "enum": [
         "PENDING_VALIDATION",
-        "ACTIVE",
-        "VALIDATION_FAILED",
+        "CONNECTED",
+        "INVALID",
         "DISCONNECTED"
       ]
     },

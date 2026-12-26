@@ -49,6 +49,9 @@ type ServiceDeps struct {
 	Publish         ports.PublisherPort
 	ProgRepo        ports.ProgramRepositoryPort
 	ConnVerifier    ports.CloudConnectionVerifierPort
+	Inventory       ports.CloudInventoryPort
+	Access          ports.ConnectorAccessPort
+	Secrets         ports.ConnectorSecretPort
 	PlanPolicyCheck ports.TFPlanPolicyCheckPort
 	Policy          contracts.Policy
 	Now             func() time.Time

@@ -136,6 +136,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	buildOrchestratorModule(db, cfg, mw, out)
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
 		DB: db, SCMTargets: iacSCMTargets(cfg, out), Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		ConnectorSecrets: bridges.NewIaCSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 	})
 	wirePostBuildBridges(cfg, out)
 	finalizeRegistry(db, out)
@@ -253,6 +254,7 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
 		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
 		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()),
+		SessionTokens:     out.RBACModule.SessionTokenProvider(),
 		Broker:            mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{

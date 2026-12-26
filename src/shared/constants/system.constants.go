@@ -9,6 +9,7 @@ const (
 	HeaderXIdempotencyKey      = "x-idempotency-key"
 	HeaderXIdempotencyReplay   = "X-Idempotency-Replayed"
 	HeaderXTenantID            = "x-tenant-id"
+	OIDCDiscoveryPath          = "/.well-known/openid-configuration"
 	HeaderXClientID            = "x-client-id"
 	HeaderXUserID              = "x-user-id"
 	HeaderXAuditActorID        = "x-audit-actor-id"
@@ -459,6 +460,9 @@ const (
 	EndpointIdentityOIDCAuthorize         = "/api/v1/identity/oidc/authorize"
 	EndpointIdentityOIDCCallback          = "/api/v1/identity/oidc/callback"
 	EndpointIdentitySessionsRefresh       = "/api/v1/identity/sessions:refresh"
+	CookieOIDCState                       = "idp_oidc_state"
+	CookieIdentitySession                 = "idp_session_id"
+	OIDCStateTTLSeconds                   = 600
 	EndpointIdentitySessionsLogout        = "/api/v1/identity/sessions:logout"
 	EndpointIdentityOIDCBackchannelLogout = "/api/v1/identity/oidc/backchannel-logout"
 	EndpointIdentitySSFEvents             = "/api/v1/identity/ssf/events"

@@ -48,6 +48,12 @@ func mapDomainSQLError(err error) error {
 	}
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
+		if pqErr.Constraint == "domain_dns_records_name_type_uk" {
+			return instrument.FromExternal(errors.Join(sharedErrors.NewDuplicateResourceError("a record with this name and type already exists", "name"), err))
+		}
+		if pqErr.Code == "23503" {
+			return instrument.FromExternal(errors.Join(sharedErrors.NewConflictError("delete the DNS records of this domain first"), err))
+		}
 		if pqErr.Constraint == "sc_domains_hostname_uk" || pqErr.Code == "23505" {
 			return instrument.FromExternal(errors.Join(sharedErrors.NewDuplicateResourceError("domain hostname is already registered", "hostname"), err))
 		}

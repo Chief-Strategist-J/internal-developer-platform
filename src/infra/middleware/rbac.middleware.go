@@ -71,11 +71,20 @@ func NewRBACMiddleware(authorizer authz.Authorizer) *RBACMiddleware {
 }
 
 func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz.Action, next http.HandlerFunc) http.HandlerFunc {
+	return m.require(buildRouteCheckRequest(resource, action), next)
+}
+
+// RequireAuthenticated admits any verified principal, for operations on the caller's own state.
+func (m *RBACMiddleware) RequireAuthenticated(next http.HandlerFunc) http.HandlerFunc {
+	return m.require(authz.RouteCheckRequest{Action: authz.ActionWrite, AuthenticationOnly: true}, next)
+}
+
+func (m *RBACMiddleware) require(check authz.RouteCheckRequest, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var authSubject *authz.SubjectContext
 		var allowed bool
 		_ = instrument.Span(r.Context(), "middleware.authorize", func(ctx context.Context) error {
-			authSubject, allowed = m.evaluateAuthorization(ctx, w, r, resource, action)
+			authSubject, allowed = m.evaluateAuthorization(ctx, w, r, check)
 			return nil
 		})
 		if !allowed {
@@ -85,13 +94,13 @@ func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz
 	}
 }
 
-func (m *RBACMiddleware) evaluateAuthorization(ctx context.Context, w http.ResponseWriter, r *http.Request, resource authz.Resource, action authz.Action) (*authz.SubjectContext, bool) {
+func (m *RBACMiddleware) evaluateAuthorization(ctx context.Context, w http.ResponseWriter, r *http.Request, check authz.RouteCheckRequest) (*authz.SubjectContext, bool) {
 	instrument.SetAttrs(ctx,
 		attribute.String("app.role", "middleware"),
-		attribute.String("authz.resource", string(resource)),
-		attribute.String("authz.action", string(action)),
+		attribute.String("authz.resource", string(check.Resource)),
+		attribute.String("authz.action", string(check.Action)),
 	)
-	subject, ok := m.authenticateSubject(ctx, w, r, resource, action)
+	subject, ok := m.authenticateSubject(ctx, w, r, check)
 	if !ok {
 		return nil, false
 	}
@@ -105,7 +114,7 @@ func (m *RBACMiddleware) evaluateAuthorization(ctx context.Context, w http.Respo
 	return subject, true
 }
 
-func (m *RBACMiddleware) authenticateSubject(ctx context.Context, w http.ResponseWriter, r *http.Request, resource authz.Resource, action authz.Action) (*authz.SubjectContext, bool) {
+func (m *RBACMiddleware) authenticateSubject(ctx context.Context, w http.ResponseWriter, r *http.Request, check authz.RouteCheckRequest) (*authz.SubjectContext, bool) {
 	if m.authorizer == nil {
 		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "unavailable"))
 		WriteProblem(w, r, http.StatusServiceUnavailable, "DEPENDENCY_UNAVAILABLE", msgAuthzUnavailable)
@@ -117,7 +126,7 @@ func (m *RBACMiddleware) authenticateSubject(ctx context.Context, w http.Respons
 		WriteProblem(w, r, http.StatusUnauthorized, "UNAUTHENTICATED", msgAuthenticationFailed)
 		return nil, false
 	}
-	evalReq := m.policy.tighten(buildRouteCheckRequest(resource, action))
+	evalReq := m.policy.tighten(check)
 	subject, err := m.authorizer.AuthenticateAndAuthorizeHTTP(ctx, strings.TrimPrefix(authHeader, constants.BearerPrefix), evalReq)
 	if err != nil {
 		writeAuthorizationFailure(ctx, w, r, err)

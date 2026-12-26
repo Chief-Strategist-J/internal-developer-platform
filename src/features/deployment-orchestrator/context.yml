@@ -118,10 +118,15 @@ ports:
     adapters: [bridge]
   - name: app_audit
     adapters: [bridge]
+  - name: app_execution
+    adapters: [postgres]
+  - name: app_workload
+    adapters: [kubernetes]
 
 lifecycles:
   - deployment-orchestrator-build-worker
   - deployment-orchestrator-outcome-reaper
+  - deployment-orchestrator-app-executor
 
 tiers: [rules, machine, postgres, rest, steps, process]
 
@@ -1060,6 +1065,74 @@ entities:
     invariants:
       - text: "Artifacts reference existing build rows"
         enforced_by: do_build_artifacts_build_fk
+  - entity: application_deployment_network
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: application_deployments
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_deploy_net_pk, do_app_deploy_net_dep_fk]
+        mutability: immutable
+        data_class: internal
+      - name: deployment_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_deploy_net_pk, do_app_deploy_net_dep_fk]
+        mutability: immutable
+        data_class: internal
+      - name: mesh_enabled
+        type: boolean
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_app_deploy_net_pk]
+        mutability: immutable
+        data_class: internal
+      - name: domain_public_id
+        type: varchar(30)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_app_deploy_net_domain_ck]
+        mutability: immutable
+        data_class: internal
+      - name: path
+        type: varchar(256)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_app_deploy_net_path_ck]
+        mutability: immutable
+        data_class: internal
+      - name: gateway_public_id
+        type: varchar(30)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_app_deploy_net_gateway_ck]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now
+        normalize: none
+        constraints: [do_app_deploy_net_pk]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Network intent binds to an existing application deployment"
+        enforced_by: do_app_deploy_net_dep_fk
   - entity: application_deployments
     owner_feature: deployment-orchestrator
     nature: entity
@@ -1084,6 +1157,14 @@ entities:
         normalize: none
         constraints: [do_app_deployments_pk, do_app_deployments_id_fmt_ck]
         mutability: immutable
+        data_class: internal
+      - name: executor_lease_until
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_app_deployments_pk]
+        mutability: mutable
         data_class: internal
       - name: status
         type: varchar(32)

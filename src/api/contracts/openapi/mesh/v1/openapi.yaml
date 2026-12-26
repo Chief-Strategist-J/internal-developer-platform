@@ -1,0 +1,2163 @@
+openapi: 3.1.0
+info:
+  title: Mesh API
+  version: 1.0.0
+  description: Read model of the Istio mesh and explicit namespace enrollment.
+security:
+- bearerAuth: []
+paths:
+  /api/v1/clusters/{clusterId}/mesh:
+    get:
+      operationId: getMeshOverview
+      summary: Get mesh overview
+      description: Counts of namespaces, workloads, services and sidecars the caller can see. installed false when Istio is absent. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Overview'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/status:
+    get:
+      operationId: getMeshStatus
+      summary: Get mesh status
+      description: Control plane and ingress gateway readiness. A cluster without a mesh is a 200 with installed false. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Status'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/version:
+    get:
+      operationId: getMeshVersion
+      summary: Get mesh version
+      description: Control plane version and the sidecar proxy versions running. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Version'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/capabilities:
+    get:
+      operationId: getMeshCapabilities
+      summary: Get mesh capabilities
+      description: What the caller can do here; use it before showing enrollment controls. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Capabilities'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/control-plane:
+    get:
+      operationId: getMeshControlPlane
+      summary: Get control plane components
+      description: istiod and ingress gateway deployments. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Component'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/namespaces:
+    get:
+      operationId: listMeshNamespaces
+      summary: List namespaces
+      description: Enrollment state and pods needing a restart. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Namespace'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/workloads:
+    get:
+      operationId: listMeshWorkloads
+      summary: List workloads
+      description: Running workloads by owner and version. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: namespace
+        in: query
+        required: false
+        description: Only this namespace
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Workload'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services:
+    get:
+      operationId: listMeshServices
+      summary: List services
+      description: Kubernetes services; id is the handle for the service operations. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: namespace
+        in: query
+        required: false
+        description: Only this namespace
+        schema:
+          type: string
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Service'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/topology:
+    get:
+      operationId: getMeshTopology
+      summary: Get service graph
+      description: Nodes are services; edges come from Istio request telemetry and are empty when it is not collected. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: window
+        in: query
+        required: false
+        description: Telemetry window in seconds; default and maximum come from server configuration
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Topology'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/namespaces/{namespace}/validate:
+    post:
+      operationId: validateMeshEnrollment
+      summary: Validate enrollment
+      description: Checks an enrollment and changes nothing. Requires write on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: namespace
+        in: path
+        required: true
+        description: Namespace name
+        schema:
+          type: string
+          maxLength: 63
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Validation'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/namespaces/{namespace}/enroll:
+    post:
+      operationId: enrollMeshNamespace
+      summary: Enroll a namespace
+      description: PlatformAdmin only. Sets the injection label; audited. Workloads need a restart. Requires write on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: namespace
+        in: path
+        required: true
+        description: Namespace name
+        schema:
+          type: string
+          maxLength: 63
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: One key per intended change
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Enrollment'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - confirmNamespace
+              properties:
+                confirmNamespace:
+                  type: string
+            example:
+              confirmNamespace: payments
+  /api/v1/clusters/{clusterId}/mesh/namespaces/{namespace}/unenroll:
+    post:
+      operationId: unenrollMeshNamespace
+      summary: Unenroll a namespace
+      description: PlatformAdmin only. Removes the injection label; audited. Requires write on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: namespace
+        in: path
+        required: true
+        description: Namespace name
+        schema:
+          type: string
+          maxLength: 63
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: One key per intended change
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Enrollment'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}:
+    get:
+      operationId: getMeshService
+      summary: Get a service
+      description: Service detail with a strong ETag. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Service'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/versions:
+    get:
+      operationId: listMeshServiceVersions
+      summary: List service versions
+      description: Pods grouped by version label, with matching DestinationRule subsets. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/ServiceVersion'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/endpoints:
+    get:
+      operationId: listMeshServiceEndpoints
+      summary: List service endpoints
+      description: Endpoint addresses and readiness. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Endpoint'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/dependencies:
+    get:
+      operationId: getMeshServiceDependencies
+      summary: Get dependencies
+      description: Services this one calls, from request telemetry. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: window
+        in: query
+        required: false
+        description: Telemetry window in seconds; default and maximum come from server configuration
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/PeerList'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/callers:
+    get:
+      operationId: getMeshServiceCallers
+      summary: Get callers
+      description: Workloads calling this service, from request telemetry. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: window
+        in: query
+        required: false
+        description: Telemetry window in seconds; default and maximum come from server configuration
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/PeerList'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/traffic:
+    get:
+      operationId: getMeshServiceTraffic
+      summary: Get traffic
+      description: Request rate and error ratio; numbers are absent when telemetry is not collected. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: window
+        in: query
+        required: false
+        description: Telemetry window in seconds; default and maximum come from server configuration
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Traffic'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/routes:
+    get:
+      operationId: listMeshServiceRoutes
+      summary: List applied routes
+      description: VirtualServices and DestinationRules the cluster runs for this service. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        description: meta.page.nextCursor of the previous page
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Route'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/services/{id}/health:
+    get:
+      operationId: getMeshServiceHealth
+      summary: Get health
+      description: Endpoint readiness, sidecar coverage and error ratio. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        description: Cluster id
+        schema:
+          type: string
+          maxLength: 63
+      - name: id
+        in: path
+        required: true
+        description: Opaque service id from listMeshServices
+        schema:
+          type: string
+          maxLength: 172
+      - name: window
+        in: query
+        required: false
+        description: Telemetry window in seconds; default and maximum come from server configuration
+        schema:
+          type: integer
+          minimum: 1
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Health'
+                  meta:
+                    type: object
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  schemas:
+    Telemetry:
+      type: object
+      additionalProperties: false
+      required:
+      - collected
+      properties:
+        collected:
+          type: boolean
+        reason:
+          type: string
+        windowSeconds:
+          type: integer
+    Component:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - role
+      - image
+      - version
+      - replicas
+      - readyReplicas
+      properties:
+        name:
+          type: string
+        role:
+          type: string
+        image:
+          type: string
+        version:
+          type: string
+        replicas:
+          type: integer
+        readyReplicas:
+          type: integer
+    Status:
+      type: object
+      additionalProperties: false
+      required:
+      - installed
+      - healthy
+      - components
+      properties:
+        installed:
+          type: boolean
+        healthy:
+          type: boolean
+        components:
+          type: array
+          items:
+            $ref: '#/components/schemas/Component'
+    ProxyVersion:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      - count
+      properties:
+        version:
+          type: string
+        count:
+          type: integer
+    Version:
+      type: object
+      additionalProperties: false
+      required:
+      - controlPlane
+      - proxies
+      properties:
+        controlPlane:
+          type: string
+        proxies:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProxyVersion'
+    Capabilities:
+      type: object
+      additionalProperties: false
+      required:
+      - installed
+      - ingressGateway
+      - telemetryCollected
+      - canEnroll
+      properties:
+        installed:
+          type: boolean
+        ingressGateway:
+          type: boolean
+        telemetryCollected:
+          type: boolean
+        canEnroll:
+          type: boolean
+        enrollBlockedBy:
+          type: string
+    Namespace:
+      type: object
+      additionalProperties: false
+      required:
+      - name
+      - enrolled
+      - protected
+      - pods
+      - sidecarPods
+      - restartRequiredPods
+      properties:
+        name:
+          type: string
+        enrolled:
+          type: boolean
+        protected:
+          type: boolean
+        podSecurityEnforce:
+          type: string
+        pods:
+          type: integer
+        sidecarPods:
+          type: integer
+        restartRequiredPods:
+          type: integer
+    Workload:
+      type: object
+      additionalProperties: false
+      required:
+      - namespace
+      - name
+      - kind
+      - pods
+      - readyPods
+      - sidecarPods
+      properties:
+        namespace:
+          type: string
+        name:
+          type: string
+        kind:
+          type: string
+        version:
+          type: string
+        pods:
+          type: integer
+        readyPods:
+          type: integer
+        sidecarPods:
+          type: integer
+    ServicePort:
+      type: object
+      additionalProperties: false
+      required:
+      - port
+      - protocol
+      properties:
+        name:
+          type: string
+        port:
+          type: integer
+        protocol:
+          type: string
+        targetPort:
+          type: string
+    Service:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - namespace
+      - name
+      - type
+      - ports
+      - enrolled
+      - resourceVersion
+      properties:
+        id:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+        type:
+          type: string
+        clusterIp:
+          type: string
+        ports:
+          type: array
+          items:
+            $ref: '#/components/schemas/ServicePort'
+        selector:
+          type: object
+          additionalProperties:
+            type: string
+        enrolled:
+          type: boolean
+        resourceVersion:
+          type: string
+    ServiceVersion:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      - pods
+      - readyPods
+      - sidecarPods
+      - subsets
+      properties:
+        version:
+          type: string
+        pods:
+          type: integer
+        readyPods:
+          type: integer
+        sidecarPods:
+          type: integer
+        subsets:
+          type: array
+          items:
+            type: string
+    Endpoint:
+      type: object
+      additionalProperties: false
+      required:
+      - address
+      - ready
+      properties:
+        address:
+          type: string
+        pod:
+          type: string
+        node:
+          type: string
+        ready:
+          type: boolean
+    Peer:
+      type: object
+      additionalProperties: false
+      required:
+      - namespace
+      - name
+      - requestsPerSecond
+      properties:
+        id:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+        requestsPerSecond:
+          type: number
+        errorRatio:
+          type: number
+    PeerList:
+      type: object
+      additionalProperties: false
+      required:
+      - telemetry
+      - items
+      properties:
+        telemetry:
+          $ref: '#/components/schemas/Telemetry'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Peer'
+    Traffic:
+      type: object
+      additionalProperties: false
+      required:
+      - telemetry
+      - requestsPerSecondByResponseCode
+      properties:
+        telemetry:
+          $ref: '#/components/schemas/Telemetry'
+        requestsPerSecond:
+          type: number
+        errorRatio:
+          type: number
+        requestsPerSecondByResponseCode:
+          type: object
+          additionalProperties:
+            type: number
+    Health:
+      type: object
+      additionalProperties: false
+      required:
+      - status
+      - readyEndpoints
+      - endpoints
+      - sidecarPods
+      - pods
+      - telemetry
+      properties:
+        status:
+          type: string
+        readyEndpoints:
+          type: integer
+        endpoints:
+          type: integer
+        sidecarPods:
+          type: integer
+        pods:
+          type: integer
+        errorRatio:
+          type: number
+        telemetry:
+          $ref: '#/components/schemas/Telemetry'
+    Route:
+      type: object
+      additionalProperties: false
+      required:
+      - kind
+      - namespace
+      - name
+      - spec
+      properties:
+        kind:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+        spec:
+          type: object
+          x-untrusted-content: true
+    Node:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - namespace
+      - name
+      properties:
+        id:
+          type: string
+        namespace:
+          type: string
+        name:
+          type: string
+    Edge:
+      type: object
+      additionalProperties: false
+      required:
+      - sourceNamespace
+      - sourceWorkload
+      - targetId
+      - requestsPerSecond
+      properties:
+        sourceNamespace:
+          type: string
+        sourceWorkload:
+          type: string
+        targetId:
+          type: string
+        requestsPerSecond:
+          type: number
+        errorRatio:
+          type: number
+    Topology:
+      type: object
+      additionalProperties: false
+      required:
+      - telemetry
+      - nodes
+      - edges
+      properties:
+        telemetry:
+          $ref: '#/components/schemas/Telemetry'
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/Node'
+        edges:
+          type: array
+          items:
+            $ref: '#/components/schemas/Edge'
+    Overview:
+      type: object
+      additionalProperties: false
+      required:
+      - installed
+      - namespaces
+      - enrolledNamespaces
+      - workloads
+      - services
+      - pods
+      - sidecarPods
+      - truncated
+      properties:
+        installed:
+          type: boolean
+        version:
+          type: string
+        namespaces:
+          type: integer
+        enrolledNamespaces:
+          type: integer
+        workloads:
+          type: integer
+        services:
+          type: integer
+        pods:
+          type: integer
+        sidecarPods:
+          type: integer
+        truncated:
+          type: boolean
+    Finding:
+      type: object
+      additionalProperties: false
+      required:
+      - severity
+      - code
+      - message
+      properties:
+        severity:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+    Validation:
+      type: object
+      additionalProperties: false
+      required:
+      - valid
+      - findings
+      properties:
+        valid:
+          type: boolean
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/Finding'
+    Enrollment:
+      type: object
+      additionalProperties: false
+      required:
+      - namespace
+      properties:
+        namespace:
+          $ref: '#/components/schemas/Namespace'
+    ProblemDetails:
+      type: object
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        code:
+          type: string
+        retryable:
+          type: boolean
+        traceId:
+          type: string
+        errors:
+          type: array
+          items:
+            type: object

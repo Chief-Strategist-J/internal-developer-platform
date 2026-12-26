@@ -56,6 +56,9 @@ type DeploymentOrchestratorService struct {
 	appAudit        ports.AppAuditPort
 	appCfg          config.DeploymentOrchestratorConfig
 	allowImageTags  bool
+	execRepo        ports.AppExecutionRepositoryPort
+	workloads       ports.AppWorkloadPort
+	execLimits      contracts.AppExecutionLimits
 }
 
 func NewDeploymentOrchestratorService(

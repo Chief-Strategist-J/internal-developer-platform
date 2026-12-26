@@ -54,6 +54,7 @@ type MeshTrafficAdapter struct {
 	executor  *resilience.ResilienceExecutor
 	limiter   *rate.Limiter
 	disabled  atomic.Bool
+	guard     contracts.MeshGuard
 }
 
 func NewMeshTrafficAdapter(dynClient dynamic.Interface, defaultNamespace string, resCfg resilience.ResilienceConfig) (*MeshTrafficAdapter, error) {

@@ -5,9 +5,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: ROLLOUT STATE MACHINE (V.3 role 04, P0-05)
    - Governs legal state transitions for progressive rollout executions.
    - Enforces deterministic, idempotent FSM guarantees:
      INITIALIZING -> ROUTING_STEP | ABORTED
-     ROUTING_STEP -> ANALYZING | ABORTING
+     ROUTING_STEP -> ANALYZING | PAUSED | PROMOTING | ABORTING
      ANALYZING    -> ROUTING_STEP | PROMOTING | PAUSED | ABORTING
-     PAUSED       -> ANALYZING | ABORTING
+     PAUSED       -> ANALYZING | ROUTING_STEP | PROMOTING | ABORTING
      PROMOTING    -> COMPLETED | ABORTING
      ABORTING     -> ABORTED
      COMPLETED / ABORTED are terminal.
@@ -34,14 +34,24 @@ func (e *StateMachineError) Error() string {
 
 var rolloutTransitions = map[contracts.RolloutStatus][]contracts.RolloutStatus{
 	contracts.RolloutStatusInitializing: {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAborted},
-	contracts.RolloutStatusRoutingStep:  {contracts.RolloutStatusAnalyzing, contracts.RolloutStatusAborting},
+	contracts.RolloutStatusRoutingStep: {
+		contracts.RolloutStatusAnalyzing,
+		contracts.RolloutStatusPaused,
+		contracts.RolloutStatusPromoting,
+		contracts.RolloutStatusAborting,
+	},
 	contracts.RolloutStatusAnalyzing: {
 		contracts.RolloutStatusRoutingStep,
 		contracts.RolloutStatusPromoting,
 		contracts.RolloutStatusPaused,
 		contracts.RolloutStatusAborting,
 	},
-	contracts.RolloutStatusPaused:    {contracts.RolloutStatusAnalyzing, contracts.RolloutStatusAborting},
+	contracts.RolloutStatusPaused: {
+		contracts.RolloutStatusAnalyzing,
+		contracts.RolloutStatusRoutingStep,
+		contracts.RolloutStatusPromoting,
+		contracts.RolloutStatusAborting,
+	},
 	contracts.RolloutStatusPromoting: {contracts.RolloutStatusCompleted, contracts.RolloutStatusAborting},
 	contracts.RolloutStatusAborting:  {contracts.RolloutStatusAborted},
 }

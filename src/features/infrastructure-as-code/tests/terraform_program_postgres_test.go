@@ -186,7 +186,7 @@ func tfpAssertVarPlainNull(t *testing.T, pool *sql.DB, tenantID, wsID, key strin
 func tfpTestRegionsAndConnections(t *testing.T, h http.Handler, tenantA, tenantB, sfx string) string {
 	reg := tfpDo(t, h, tfpReq{Tenant: tenantA, Method: http.MethodGet, Path: "/api/v1/iac/regions?cloud=gcp"})
 	tfpRequireCode(t, reg, http.StatusOK, "list regions")
-	awsBody := `{"name":"aws-` + sfx + `","provider":"AWS","authType":"ASSUME_ROLE","accountId":"123456789012","roleArn":"arn:aws:iam::123456789012:role/tf-exec","externalIdReference":"vault://iac/aws/ext","defaultRegion":"us-east-1","allowedRegions":["us-east-1","us-west-2"]}`
+	awsBody := `{"name":"aws-` + sfx + `","provider":"AWS","authType":"WEB_IDENTITY_FEDERATION","accountId":"123456789012","roleArn":"arn:aws:iam::123456789012:role/tf-exec","defaultRegion":"us-east-1","allowedRegions":["us-east-1","us-west-2"]}`
 	cAWS := tfpDo(t, h, tfpReq{Tenant: tenantA, Method: http.MethodPost, Path: "/api/v1/cloud-connections", Body: awsBody})
 	tfpRequireCode(t, cAWS, http.StatusCreated, "create aws conn")
 	var awsConn contracts.CloudConnection
@@ -202,7 +202,7 @@ func tfpTestRegionsAndConnections(t *testing.T, h http.Handler, tenantA, tenantB
 }
 
 func tfpTestGCPConnDisconnect(t *testing.T, h http.Handler, tenantA, sfx string) {
-	gcpBody := `{"name":"gcp-` + sfx + `","provider":"GCP","authType":"WORKLOAD_IDENTITY_FEDERATION","projectId":"acme-prod-12345","serviceAccount":"tf@acme-prod-12345.iam.gserviceaccount.com","credentialReference":"vault://iac/gcp/wif","defaultRegion":"us-central1","allowedRegions":["us-central1"]}`
+	gcpBody := `{"name":"gcp-` + sfx + `","provider":"GCP","authType":"WORKLOAD_IDENTITY_FEDERATION","projectId":"acme-prod-12345","serviceAccount":"tf@acme-prod-12345.iam.gserviceaccount.com","credentialReference":"projects/1/locations/global/workloadIdentityPools/idp/providers/idp","defaultRegion":"us-central1","allowedRegions":["us-central1"]}`
 	cGCP := tfpDo(t, h, tfpReq{Tenant: tenantA, Method: http.MethodPost, Path: "/api/v1/cloud-connections", Body: gcpBody})
 	tfpRequireCode(t, cGCP, http.StatusCreated, "create gcp conn")
 	var gcpConn contracts.CloudConnection

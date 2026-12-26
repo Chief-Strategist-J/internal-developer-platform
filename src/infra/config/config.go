@@ -829,8 +829,10 @@ type AppConfig struct {
 	Build                    BuildConfig                    `yaml:"build"`
 	DeploymentOrchestrator   DeploymentOrchestratorConfig   `yaml:"deployment_orchestrator"`
 	ServiceCatalog           ServiceCatalogConfig           `yaml:"service_catalog"`
+	Routing                  RoutingConfig                  `yaml:"routing"`
 	SelfService              SelfServiceConfig              `yaml:"self_service"`
 	AWS                      AWSConfig                      `yaml:"aws"`
+	Mesh                     MeshConfig                     `yaml:"mesh"`
 }
 
 type BuildConfig struct {
@@ -1394,6 +1396,9 @@ func validateConfig(cfg *AppConfig) error {
 		return err
 	}
 	if err := cfg.Kubernetes.Docker.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.IaC.Connectors.Validate(); err != nil {
 		return err
 	}
 	if cfg.Auth.MaxTokenTTLSeconds <= 0 {

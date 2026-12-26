@@ -50,6 +50,7 @@ type ModuleDeps struct {
 	DownstreamRevoker     DownstreamRevocationGuard
 	Repo                  ports.IdentityRepositoryPort
 	Broker                *messaging.Publisher
+	SessionTokens         ports.SessionTokenPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
@@ -116,6 +117,7 @@ func buildIdentityService(deps ModuleDeps, cfg config.IdentityConfig) *service.I
 	oidc, dir, wif, jwks, gitHost := resolveIdentityHTTPClients(deps, cfg)
 	svc := service.NewIdentityService(resolveIdentityRepo(deps), oidc, dir, wif, toIdentityServiceConfig(cfg)).WithClock(time.Now)
 	svc.SetJWKSAndGitHost(jwks, gitHost)
+	svc.SetSessionTokens(deps.SessionTokens)
 	if deps.DownstreamRevoker != nil {
 		svc.SetDownstreamRevoker(deps.DownstreamRevoker)
 	}

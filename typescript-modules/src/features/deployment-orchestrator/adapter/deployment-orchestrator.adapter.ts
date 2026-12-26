@@ -3,6 +3,7 @@ import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { fetchAllPages } from "../../../shared/utils.pages";
+import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppSummary } from "../models/deployment-orchestrator.app-deployment.model";
 
 /** Go serialises a nil slice as "stages": null, so every decoded run passes through here. */
 export function decodeRun(wire: DeploymentRunModel): DeploymentRunModel {
@@ -19,7 +20,14 @@ export interface DeploymentOrchestratorApiPort {
   saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>>;
 }
 
-export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort {
+export interface AppDeploymentApiPort {
+  listAppDeployments(token: string): Promise<Result<AppDeploymentRow[], Error>>;
+  listApplications(token: string): Promise<Result<AppSummary[], Error>>;
+  listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>>;
+  createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>>;
+}
+
+export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort, AppDeploymentApiPort {
   private readonly baseUrl: string;
 
   constructor(baseUrl: string) {
@@ -119,6 +127,59 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
+  }
+
+  public async listAppDeployments(token: string): Promise<Result<AppDeploymentRow[], Error>> {
+    try {
+      const apps = await this.listRows<{ id: string; name: string }>("/api/v1/apps", token);
+      const rows = await Promise.all(apps.map(async (app) => {
+        const found = await this.listRows<AppDeploymentWire>(`/api/v1/apps/${encodeURIComponent(app.id)}/deployments`, token);
+        return found.map((dep) => ({ ...dep, appName: app.name }));
+      }));
+      return ok(rows.flat().sort((a, b) => b.createdAt.localeCompare(a.createdAt)));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  public async listApplications(token: string): Promise<Result<AppSummary[], Error>> {
+    return this.listResult<AppSummary>("/api/v1/apps", token);
+  }
+
+  public async listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>> {
+    return this.listResult<AppEnvironmentRow>(`/api/v1/apps/${encodeURIComponent(appId)}/environments`, token);
+  }
+
+  public async createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>> {
+    try {
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}`, "Idempotency-Key": newIdempotencyKey() },
+        body: JSON.stringify(body)
+      });
+      if (response.ok) return ok(true as const);
+      const problem = await response.json().catch(() => ({})) as { detail?: string; title?: string };
+      return err(new Error(problem.detail ?? problem.title ?? `Request failed: HTTP ${response.status}`));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  private async listResult<T>(path: string, token: string): Promise<Result<T[], Error>> {
+    try {
+      return ok(await this.listRows<T>(path, token));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  private async listRows<T>(path: string, token: string): Promise<T[]> {
+    const { response, body } = await fetchAllPages(`${this.baseUrl}${path}`, { method: "GET", headers: { "Authorization": `Bearer ${token}` } });
+    if (!response.ok) {
+      throw new Error(`Failed to list application deployments: HTTP ${response.status}`);
+    }
+    const data = (body as { data?: T[] | { items?: T[] } }).data;
+    return Array.isArray(data) ? data : data?.items ?? [];
   }
 
   public async getDeploymentById(id: string, tenantId: string, token: string): Promise<Result<DeploymentRunModel, Error>> {

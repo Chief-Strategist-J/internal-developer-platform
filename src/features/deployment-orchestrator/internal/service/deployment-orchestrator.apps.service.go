@@ -384,7 +384,7 @@ func (s *DeploymentOrchestratorService) CreateAppDeployment(ctx context.Context,
 			}
 		}
 		op := s.newAsyncOperation("DEPLOYMENT_CREATE", "DEPLOYMENT", dep.ID, "/api/v1/deployments/"+dep.ID)
-		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: dep.ID, EventType: "deployment_orchestrator.deployment.accepted", Payload: map[string]any{"deploymentId": dep.ID, "appId": appID}}
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: dep.ID, EventType: contracts.EventAppDeploymentRequested, Payload: map[string]any{"deploymentId": dep.ID, "appId": appID}}
 		return s.appRepo.CreateAppDeployment(ctx, dep, op, evt)
 	})
 }
@@ -394,7 +394,7 @@ func (s *DeploymentOrchestratorService) buildNewAppDeployment(tenantID, appID, a
 	id := newAppHexID("drun")
 	return contracts.ApplicationDeployment{
 		TenantID: tenantID, ID: id, AppID: appID, Environment: env.Name, Target: env.Target,
-		Image: req.Image, Runtime: req.Runtime, Strategy: req.Strategy, Status: "PENDING",
+		Image: req.Image, Runtime: req.Runtime, Strategy: req.Strategy, Status: "PENDING", Network: req.Network,
 		Phases: []contracts.DeploymentPhase{{Name: "VALIDATE", Status: "PENDING"}}, BuildID: req.BuildID, Reason: req.Reason,
 		RequestedBy: &contracts.ActorRef{Type: "USER", ID: actorID}, Version: 1, CreatedAt: now, UpdatedAt: now,
 		Links: &contracts.DeploymentLinks{Self: "/api/v1/deployments/" + id, App: "/api/v1/apps/" + appID},
@@ -496,7 +496,7 @@ func (s *DeploymentOrchestratorService) CancelAppDeployment(ctx context.Context,
 			return contracts.AsyncOperation{}, sharedErrors.NewConflictError("deployment is already in terminal state")
 		}
 		op := s.newAsyncOperation("DEPLOYMENT_CANCEL", "DEPLOYMENT", depID, "/api/v1/deployments/"+depID)
-		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: depID, EventType: "deployment_orchestrator.deployment.cancelled", Payload: map[string]any{"deploymentId": depID}}
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: depID, EventType: contracts.EventAppDeploymentCancelled, Payload: map[string]any{"deploymentId": depID}}
 		return s.appRepo.CancelAppDeployment(ctx, tenantID, depID, op, evt)
 	})
 }

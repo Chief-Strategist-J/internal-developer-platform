@@ -31,6 +31,17 @@ func (h *InfrastructureAsCodeHandler) ListIacRegions() http.HandlerFunc {
 	})
 }
 
+func (h *InfrastructureAsCodeHandler) CloudConnectionTrustSetup() http.HandlerFunc {
+	return h.handle("cloud_connections.trust_setup", func(c call) error {
+		out, err := h.svc.ConnectorTrustSetup(c.ctx, c.who)
+		if err != nil {
+			return err
+		}
+		middleware.WriteSuccessEnvelope(c.w, c.r, http.StatusOK, out)
+		return nil
+	})
+}
+
 func (h *InfrastructureAsCodeHandler) CreateCloudConnection() http.HandlerFunc {
 	return h.handle("cloud_connections.create", func(c call) error {
 		req, err := decode[contracts.CreateCloudConnectionRequest](c)
@@ -402,5 +413,72 @@ func (h *InfrastructureAsCodeHandler) ListInfraProjectHistory() http.HandlerFunc
 			return err
 		}
 		return paginate(c, items, func(r contracts.TerraformProgramRun) string { return r.RunID }, "proj_hist")
+	})
+}
+
+func (h *InfrastructureAsCodeHandler) ListConnectionApprovals() http.HandlerFunc {
+	return h.handle("cloud_connections.approvals", func(c call) error {
+		pageReq, err := middleware.ParsePageRequest(c.r, middleware.BuildFilterHash("approvals="+c.who.TenantID))
+		if err != nil {
+			return err
+		}
+		items, err := h.svc.ListPendingApprovals(c.ctx, c.who, pageReq.LastID, pageReq.Limit)
+		if err != nil {
+			return err
+		}
+		paged, pagedReq := middleware.FinalizeCursorPage(c.r, pageReq, items, func(x contracts.CloudConnection) string { return x.ConnectionID })
+		middleware.WriteSuccessEnvelope(c.w, pagedReq, http.StatusOK, contracts.ProgramListPage[contracts.CloudConnection]{Items: paged})
+		return nil
+	})
+}
+
+func (h *InfrastructureAsCodeHandler) ApproveCloudConnection() http.HandlerFunc {
+	return h.handle("cloud_connections.approve", func(c call) error {
+		req, err := decode[contracts.ApproveConnectionRequest](c)
+		if err != nil {
+			return err
+		}
+		out, err := h.svc.ApproveConnection(c.ctx, c.who, c.r.PathValue("connectionId"), c.r.Header.Get(constants.HeaderIfMatch), req)
+		if err != nil {
+			return err
+		}
+		return c.ok(http.StatusOK, out, out.Version, "")
+	})
+}
+
+func (h *InfrastructureAsCodeHandler) ListConnectorHosts() http.HandlerFunc {
+	return h.handle("connector_hosts.list", func(c call) error {
+		items, err := h.svc.ListAllowedHosts(c.ctx, c.who)
+		if err != nil {
+			return err
+		}
+		middleware.WriteSuccessEnvelope(c.w, c.r, http.StatusOK, contracts.ProgramListPage[contracts.AllowedHost]{Items: items})
+		return nil
+	})
+}
+
+func (h *InfrastructureAsCodeHandler) AddConnectorHost() http.HandlerFunc {
+	return h.handle("connector_hosts.add", func(c call) error {
+		req, err := decode[contracts.AllowedHostRequest](c)
+		if err != nil {
+			return err
+		}
+		out, err := h.svc.AddAllowedHost(c.ctx, c.who, req)
+		if err != nil {
+			return err
+		}
+		middleware.WriteSuccessEnvelope(c.w, c.r, http.StatusCreated, out)
+		return nil
+	})
+}
+
+func (h *InfrastructureAsCodeHandler) DeleteConnectorHost() http.HandlerFunc {
+	return h.handle("connector_hosts.delete", func(c call) error {
+		host := c.r.PathValue("host")
+		if err := h.svc.DeleteAllowedHost(c.ctx, c.who, host); err != nil {
+			return err
+		}
+		middleware.WriteSuccessEnvelope(c.w, c.r, http.StatusOK, contracts.AllowedHostRequest{Host: host})
+		return nil
 	})
 }

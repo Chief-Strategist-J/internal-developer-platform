@@ -1,12 +1,13 @@
-import type { Result } from "../../../shared/client-kernel/index";
-import { DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
+import { err, type Result } from "../../../shared/client-kernel/index";
+import { AppDeploymentApiPort, DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
+import { AppDeploymentRow, AppEnvironmentRow, AppSummary } from "../models/deployment-orchestrator.app-deployment.model";
 
 export class DeploymentOrchestratorController {
   constructor(
     private readonly state: DeploymentOrchestratorState,
-    private readonly api: DeploymentOrchestratorApiPort
+    private readonly api: DeploymentOrchestratorApiPort & Partial<AppDeploymentApiPort>
   ) {}
 
   public async triggerDeployment(input: DeployRunRequestModel, token: string, idempotencyKey?: string): Promise<DeploymentRunModel | null> {
@@ -33,6 +34,26 @@ export class DeploymentOrchestratorController {
 
   public rollbackRun(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
     return this.api.rollbackDeployment(id, reason, token, idempotencyKey);
+  }
+
+  public listAppDeployments(token: string): Promise<Result<AppDeploymentRow[], Error>> {
+    return this.api.listAppDeployments?.(token) ?? this.unavailable();
+  }
+
+  public listApplications(token: string): Promise<Result<AppSummary[], Error>> {
+    return this.api.listApplications?.(token) ?? this.unavailable();
+  }
+
+  public listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>> {
+    return this.api.listEnvironments?.(appId, token) ?? this.unavailable();
+  }
+
+  public createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>> {
+    return this.api.createAppResource?.(path, body, token) ?? this.unavailable();
+  }
+
+  private unavailable(): Promise<Result<never, Error>> {
+    return Promise.resolve(err(new Error("Application deployments are not available")));
   }
 
   public async fetchBuildOptions(token: string): Promise<BuildOptionsWire | null> {

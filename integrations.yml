@@ -2,6 +2,142 @@
 # cost-allocation entries are status: proposed (value: null with Measurement Contract formulas pending values & sources).
 # deployment-strategies entries are status: active and wired against integration-policy.yml.
 integrations:
+  - id: infrastructure-as-code-connector-aws
+    class: infrastructure
+    status: active
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: null
+    vendor:
+      name: aws-sts
+      account_ref: null
+      api_version: null
+      sdk_version: null
+      sla: null
+      status_page: null
+      dpa_ref: null
+      maintenance_windows: null
+      sunset_dates: []
+    direction: outbound
+    channel: ask
+    port: "infrastructure-as-code.cloud-connection.port"
+    adapters: [connector]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: null
+    identity: workload-identity-federation
+    secrets: []
+    egress_hosts: ["sts.amazonaws.com"]
+    has_external_state: false
+    data_contract: null
+    freshness_slo: null
+    lineage_sink: null
+    retention: null
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+  - id: infrastructure-as-code-connector-gcp
+    class: infrastructure
+    status: active
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: null
+    vendor:
+      name: google-cloud-sts
+      account_ref: null
+      api_version: null
+      sdk_version: null
+      sla: null
+      status_page: null
+      dpa_ref: null
+      maintenance_windows: null
+      sunset_dates: []
+    direction: outbound
+    channel: ask
+    port: "infrastructure-as-code.cloud-connection.port"
+    adapters: [connector]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: null
+    identity: workload-identity-federation
+    secrets: []
+    egress_hosts: ["sts.googleapis.com", "iamcredentials.googleapis.com"]
+    has_external_state: false
+    data_contract: null
+    freshness_slo: null
+    lineage_sink: null
+    retention: null
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+  - id: infrastructure-as-code-connector-azure
+    class: infrastructure
+    status: active
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: null
+    vendor:
+      name: microsoft-entra
+      account_ref: null
+      api_version: null
+      sdk_version: null
+      sla: null
+      status_page: null
+      dpa_ref: null
+      maintenance_windows: null
+      sunset_dates: []
+    direction: outbound
+    channel: ask
+    port: "infrastructure-as-code.cloud-connection.port"
+    adapters: [connector]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: null
+    identity: workload-identity-federation
+    secrets: []
+    egress_hosts: ["login.microsoftonline.com", "management.azure.com"]
+    has_external_state: false
+    data_contract: null
+    freshness_slo: null
+    lineage_sink: null
+    retention: null
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+  - id: infrastructure-as-code-connector-http
+    class: infrastructure
+    status: active
+    owner_feature: infrastructure-as-code
+    owner_team: "@platform-core"
+    oncall: null
+    vendor:
+      name: tenant-http-service
+      account_ref: null
+      api_version: null
+      sdk_version: null
+      sla: null
+      status_page: null
+      dpa_ref: null
+      maintenance_windows: null
+      sunset_dates: []
+    direction: outbound
+    channel: ask
+    port: "infrastructure-as-code.cloud-connection.port"
+    adapters: [connector]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    data_region: null
+    identity: bearer-token
+    secrets: ["connectors/*"]
+    egress_hosts: []
+    has_external_state: false
+    data_contract: null
+    freshness_slo: null
+    lineage_sink: null
+    retention: null
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: integration-policy.yml (timeout.request)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
   - id: cost-allocation-gcp-billing-export
     class: data
     status: proposed
@@ -3940,6 +4076,172 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
+- id: service-catalog-route53-dns
+  owner_feature: service-catalog
+  owner_team: '@platform-core'
+  status: proposed
+  class: infrastructure
+  channel: ask
+  direction: outbound
+  trust_zone: Z2
+  port: service-catalog.network.port
+  adapters:
+  - route53
+  egress_hosts: []
+  identity: workload-identity-federation (cloud connection)
+  idempotency: upsert-by:<zone>:<name>:<type>
+  kill_switch: service_catalog.dns.enabled
+  degradation: fail-closed
+  data_classes_sent:
+  - internal
+  has_external_state: true
+  oncall: null
+  runbook: null
+  exit_plan: docs/exit/platform-integrations.md
+  vendor:
+    name: aws-route53
+    api_version: null
+    sla: null
+  parameters:
+    timeout.request:
+      formula: M-42
+      source: 'decision: integration-policy.yml'
+      value: 15s
+    retry.max_attempts:
+      formula: M-55
+      source: 'decision: integration-policy.yml'
+      value: 3
+    retry.budget_ratio:
+      formula: M-58
+      source: 'decision: integration-policy.yml'
+      value: 0.1
+  field_owner: idp-service-catalog
+- id: service-catalog-clouddns-dns
+  owner_feature: service-catalog
+  owner_team: '@platform-core'
+  status: proposed
+  class: infrastructure
+  channel: ask
+  direction: outbound
+  trust_zone: Z2
+  port: service-catalog.network.port
+  adapters:
+  - clouddns
+  egress_hosts:
+  - dns.googleapis.com
+  identity: workload-identity-federation (cloud connection)
+  idempotency: upsert-by:<zone>:<name>:<type>
+  kill_switch: service_catalog.dns.enabled
+  degradation: fail-closed
+  data_classes_sent:
+  - internal
+  has_external_state: true
+  oncall: null
+  runbook: null
+  exit_plan: docs/exit/platform-integrations.md
+  vendor:
+    name: gcp-cloud-dns
+    api_version: null
+    sla: null
+  parameters:
+    timeout.request:
+      formula: M-42
+      source: 'decision: integration-policy.yml'
+      value: 15s
+    retry.max_attempts:
+      formula: M-55
+      source: 'decision: integration-policy.yml'
+      value: 3
+    retry.budget_ratio:
+      formula: M-58
+      source: 'decision: integration-policy.yml'
+      value: 0.1
+  field_owner: idp-service-catalog
+- id: routing-git-manifests
+  owner_feature: routing
+  owner_team: '@platform-core'
+  status: proposed
+  class: control-plane
+  channel: reconcile
+  direction: outbound
+  trust_zone: Z1
+  port: routing.network.port
+  adapters:
+  - gitops
+  egress_hosts: []
+  identity: token from secrets-management
+  idempotency: change:<tenant>:<change_id>
+  kill_switch: routing.enabled
+  degradation: queue-for-later
+  data_classes_sent:
+  - internal
+  has_external_state: true
+  oncall: null
+  runbook: null
+  exit_plan: docs/exit/platform-integrations.md
+  vendor:
+    name: git
+    api_version: null
+    sla: null
+  parameters:
+    timeout.request:
+      formula: M-42
+      source: 'decision: integration-policy.yml'
+      value: 15s
+    retry.max_attempts:
+      formula: M-55
+      source: 'decision: integration-policy.yml'
+      value: 3
+    retry.budget_ratio:
+      formula: M-58
+      source: 'decision: integration-policy.yml'
+      value: 0.1
+  field_owner: idp-routing-gitops
+- id: routing-argocd
+  owner_feature: routing
+  owner_team: '@platform-core'
+  status: proposed
+  class: control-plane
+  channel: reconcile
+  direction: outbound
+  trust_zone: Z1
+  port: routing.network.port
+  adapters:
+  - argocd
+  egress_hosts:
+  - argocd-server.argocd.svc:443
+  identity: workload:idp-routing (argocd applications:get,sync)
+  idempotency: change-sync:<tenant>:<change_id>
+  kill_switch: routing.enabled
+  degradation: fail-closed
+  data_classes_sent:
+  - internal
+  has_external_state: true
+  oncall: null
+  runbook: null
+  exit_plan: docs/exit/platform-integrations.md
+  vendor:
+    name: argocd
+    api_version: null
+    sla: null
+  parameters:
+    timeout.request:
+      formula: M-42
+      source: 'decision: integration-policy.yml'
+      value: 15s
+    retry.max_attempts:
+      formula: M-55
+      source: 'decision: integration-policy.yml'
+      value: 3
+    retry.budget_ratio:
+      formula: M-58
+      source: 'decision: integration-policy.yml'
+      value: 0.1
+  managed_kinds:
+  - networking.istio.io/v1/Gateway
+  - networking.istio.io/v1/VirtualService
+  - networking.istio.io/v1/DestinationRule
+  - networking.istio.io/v1/ServiceEntry
 processes:
   - id: "deployment-orchestrator.deploy-workload"
     status: active
@@ -4111,3 +4413,59 @@ processes:
     runbook: "docs/runbooks/deployment-orchestrator.deploy-workload.md"
     coverage: "docs/processes/deployment-orchestrator.deploy-workload.coverage.md"
     review_due: "2027-03-11"
+
+  - id: mesh-kubernetes
+    class: control-plane
+    status: active
+    owner_feature: mesh
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "The operator asks for the current mesh state of the cluster."
+    port: "mesh.cluster.port"
+    adapters: [kubernetes]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "kubeconfig or in-cluster service account (read: namespaces, pods, services, endpointslices, deployments, virtualservices, destinationrules; write: patch namespaces, field manager idp-mesh)"
+    secrets: []
+    egress_hosts: ["kubernetes.default.svc:443"]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml mesh.request_timeout_seconds" }
+      response.max_items: { value: 500, formula: M-04, source: "decision: config/default.yaml mesh.max_items" }
+    idempotency: "reads are safe; enrollment is a server-side apply and requires Idempotency-Key"
+    degradation: fail-closed
+    user_effect: "Mesh pages and enrollment answer 503."
+    kill_switch: "feature_flags.integrations.mesh-kubernetes"
+    runbook: null
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-06-30"
+
+  - id: mesh-prometheus
+    class: runtime-infra
+    status: active
+    owner_feature: mesh
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "The operator asks for current request rates."
+    port: "mesh.telemetry.port"
+    adapters: [prometheus]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "none (in-cluster Prometheus HTTP API)"
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml mesh.request_timeout_seconds" }
+      response.max_bytes: { value: 4194304, formula: M-04, source: "decision: integration-policy.yml transport.max_response_bytes" }
+    idempotency: "instant queries are safe"
+    degradation: fail-closed
+    user_effect: "Traffic, callers, dependencies, health, topology and capabilities answer 503 when a configured Prometheus is unreachable."
+    kill_switch: "feature_flags.integrations.mesh-prometheus"
+    runbook: null
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-06-30"

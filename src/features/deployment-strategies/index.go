@@ -43,6 +43,10 @@ type PlanLookupProvider interface {
 	GetPlanSummary(ctx context.Context, tenantID, planID string) (PlanSummary, bool, error)
 }
 
+type RolloutHostProvider interface {
+	HostOwnedByRollout(ctx context.Context, tenantID, namespace, host string) (bool, error)
+}
+
 type StrategiesBridgeProvider interface {
 	CheckRolloutPlanExists(ctx context.Context, tenantID, planID string) (bool, error)
 }

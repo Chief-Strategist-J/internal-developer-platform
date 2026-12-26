@@ -17,10 +17,12 @@ import (
 
 	restv1 "internal-developer-platform/src/features/service-catalog/internal/api/rest/v1"
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
+	"internal-developer-platform/src/features/service-catalog/internal/domain/rules"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/service-catalog/internal/service"
+	"internal-developer-platform/src/infra/clients/dns"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
@@ -37,12 +39,15 @@ type ModuleDeps struct {
 	TLSIssuer             ports.TLSCertIssuerPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	CloudCredentials      CloudCredentialBridge
+	Gateways              GatewayAttachmentBridge
 }
 
 type ServiceCatalogModule struct {
 	svc     *service.ServiceCatalogService
 	handler *restv1.ServiceCatalogHandler
 	router  *restv1.ServiceCatalogRouter
+	network *restv1.NetworkDomainHandler
 
 	lifecycles []kernel.Lifecycle
 }
@@ -57,6 +62,7 @@ func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
 		svc:     svc,
 		handler: handler,
 		router:  router,
+		network: restv1.NewNetworkDomainHandler(buildNetworkService(svc, repo, deps)),
 
 		lifecycles: relayLifecycles(deps.DB, deps.Broker),
 	}
@@ -84,6 +90,29 @@ func configureDomainServices(svc *service.ServiceCatalogService, repo *adapters.
 	}
 }
 
+func buildNetworkService(svc *service.ServiceCatalogService, repo *adapters.PostgresServiceCatalogAdapter, deps ModuleDeps) *service.NetworkService {
+	return service.NewNetworkService(service.NetworkDeps{
+		Core: svc, Domains: repo, Records: repo, Providers: dnsProviders(deps), Gateways: deps.Gateways,
+	})
+}
+
+func dnsProviders(deps ModuleDeps) map[string]ports.DNSProviderPort {
+	if deps.Config == nil || !deps.Config.ServiceCatalog.DNS.Enabled {
+		return nil
+	}
+	cfg := deps.Config.ServiceCatalog.DNS
+	settings := func(integration, baseURL string) dns.Settings {
+		return dns.Settings{
+			Integration: integration, BaseURL: baseURL, Timeout: time.Duration(cfg.RequestTimeoutSeconds) * time.Second,
+			MaxResponseBytes: cfg.MaxResponseBytes, MaxRetries: cfg.RetryMaxAttempts,
+		}
+	}
+	return map[string]ports.DNSProviderPort{
+		rules.DNSProviderRoute53:  adapters.NewRoute53DNSAdapter(settings("service-catalog-route53-dns", cfg.Route53BaseURL), deps.CloudCredentials),
+		rules.DNSProviderCloudDNS: adapters.NewCloudDNSAdapter(settings("service-catalog-clouddns-dns", cfg.CloudDNSBaseURL), deps.CloudCredentials),
+	}
+}
+
 func (m *ServiceCatalogModule) SetAppLookupBridge(b AppLookupBridge) {
 	m.svc.SetAppLookup(b)
 }
@@ -97,6 +126,7 @@ func (m *ServiceCatalogModule) Provides() []string                   { return ni
 func (m *ServiceCatalogModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {
 		m.router.RegisterRoutes(mux)
+		m.router.RegisterNetworkDomainRoutes(mux, m.network)
 	}
 }
 

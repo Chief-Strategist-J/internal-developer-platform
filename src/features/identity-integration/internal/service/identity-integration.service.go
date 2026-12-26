@@ -30,6 +30,7 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -41,6 +42,7 @@ type IdentityService struct {
 	jwks        ports.JWKSClientPort
 	gitHost     ports.GitHostResolverPort
 	revoker     ports.DownstreamRevocationPort
+	tokens      ports.SessionTokenPort
 	cfg         contracts.ServiceConfig
 	now         func() time.Time
 	jwksMu      sync.RWMutex
@@ -131,6 +133,12 @@ func (s *IdentityService) revokeGrants(ctx context.Context, tenantID, subject, s
 	})
 }
 
+func (s *IdentityService) revokeSignedOut(ctx context.Context, tenantID, principalID string, sessionIDs []string, reason string) error {
+	return instrument.HelperSpan(ctx, contracts.SpanPortRevokeGrants, func(ctx context.Context) error {
+		return s.revoker.RevokeSignedOutSessions(ctx, tenantID, principalID, sessionIDs, reason)
+	})
+}
+
 func checkRule(ctx context.Context, name string, fn func() error, attrs ...attribute.KeyValue) error {
 	return instrument.SpanWithDepth(ctx, name, instrument.D2, func(ctx context.Context) error {
 		err := fn()
@@ -214,6 +222,7 @@ func (s *IdentityService) RegisterIssuer(ctx context.Context, issuer contracts.I
 type pagedIdentityRepo interface {
 	ListIssuersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityIssuer, error)
 	ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error)
+	ListUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error)
 	ListUserSessionsPage(ctx context.Context, tenantID, userID, cursor string, limit int) ([]contracts.IdentitySession, error)
 	ListGroupMappingsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.GroupRoleMapping, error)
 	ListAuditEventsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityAuditEvent, error)
@@ -311,6 +320,7 @@ func mapVerifiedJWTClaims(claims *oidcRawJWTClaims, token *jwt.Token) contracts.
 		Nonce:     claims.Nonce,
 		ACR:       claims.ACR,
 		AMR:       []string(claims.AMR),
+		RawToken:  token.Raw,
 		Email:     claims.Email,
 		Groups:    []string(claims.Groups),
 	}
@@ -345,38 +355,52 @@ func (s *IdentityService) verifyRawIDToken(ctx context.Context, issuer contracts
 	return mapVerifiedJWTClaims(claims, token), nil
 }
 
+// consumeCallbackState returns the nonce stored with the one-time state; a caller never supplies it.
 func (s *IdentityService) consumeCallbackState(ctx context.Context, req contracts.OIDCCallbackRequest, now time.Time) (string, error) {
-	expectedNonce := req.ExpectedNonce
-	if strings.TrimSpace(req.State) == "" {
-		return expectedNonce, nil
+	if strings.TrimSpace(req.State) == "" || strings.TrimSpace(req.Code) == "" {
+		return "", errors.NewValidationError("OIDC callback requires code and state")
 	}
 	st, stErr := s.repo.ConsumeOIDCState(ctx, req.TenantID, req.State, now)
 	if stErr != nil {
 		return "", stErr
 	}
-	if st == nil {
+	if st == nil || st.IssuerURL != req.IssuerURL || st.Nonce == "" {
 		s.audit(ctx, auditRecordInput{tenantID: req.TenantID, actor: "oidc-callback", evType: "oidc.csrf_state_invalid", target: req.State, detail: req.IssuerURL})
 		return "", errors.NewValidationError("CSRF violation: invalid, expired, or replayed OIDC state")
 	}
 	if st.RedirectURI != "" && st.RedirectURI != req.RedirectURI {
 		return "", errors.NewValidationError("OIDC redirect_uri mismatch")
 	}
-	if expectedNonce == "" {
-		expectedNonce = st.Nonce
-	}
-	return expectedNonce, nil
+	return st.Nonce, nil
 }
 
 func (s *IdentityService) resolveCallbackClaims(ctx context.Context, issuer contracts.IdentityIssuer, req contracts.OIDCCallbackRequest) (contracts.OIDCTokenClaims, error) {
-	if req.RawIDToken != "" {
-		return s.verifyRawIDToken(ctx, issuer, req.RawIDToken)
-	}
 	if s.oidc == nil {
 		return contracts.OIDCTokenClaims{}, errors.NewDownstreamUnavailableError("OIDC provider client unavailable")
 	}
-	return s.oidc.ExchangeCode(ctx, contracts.OIDCCodeExchangeRequest{
+	idToken, err := s.oidc.ExchangeCode(ctx, contracts.OIDCCodeExchangeRequest{
 		IssuerURL: issuer.IssuerURL, ClientID: issuer.ClientID, Code: req.Code, RedirectURI: req.RedirectURI, PKCEVerifier: req.PKCEVerifier,
 	})
+	if err != nil {
+		return contracts.OIDCTokenClaims{}, err
+	}
+	return s.verifyRawIDToken(ctx, issuer, idToken)
+}
+
+func (s *IdentityService) SetSessionTokens(tokens ports.SessionTokenPort) {
+	s.tokens = tokens
+}
+
+// PortalToken returns an empty token when the sign-in does not qualify for one.
+func (s *IdentityService) PortalToken(ctx context.Context, req contracts.OIDCCallbackRequest, user contracts.IdentityUser, sessionID string) (string, error) {
+	if s.tokens == nil || !rules.EarnsPortalToken(req, user) {
+		return "", nil
+	}
+	token, err := s.tokens.IssueSessionToken(ctx, user.TenantID, contracts.PrincipalID(user.Issuer, user.Subject), sessionID, user.Roles, s.cfg.UserTokenTTLSeconds)
+	if err == nil {
+		s.audit(ctx, auditRecordInput{tenantID: user.TenantID, actor: user.Subject, evType: "token.issued", target: sessionID, detail: user.Issuer})
+	}
+	return token, err
 }
 
 func (s *IdentityService) checkPreSessionRevocation(ctx context.Context, tenantID string, claims contracts.OIDCTokenClaims) error {
@@ -438,7 +462,7 @@ func (s *IdentityService) createOIDCSession(ctx context.Context, tenantID string
 	sess := contracts.IdentitySession{
 		ID: newID("sid"), PublicID: newID("isid"), TenantID: tenantID,
 		UserID: user.ID, Issuer: user.Issuer, Subject: user.Subject,
-		ACR: claims.ACR, AMR: claims.AMR, GroupsSnapshot: claims.Groups,
+		ACR: claims.ACR, AMR: claims.AMR, GroupsSnapshot: claims.Groups, IDToken: claims.RawToken,
 		StepUpAt: stepUpAt, ExpiresAt: now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second),
 	}
 	if err := s.repo.SaveSession(ctx, sess); err != nil {
@@ -586,27 +610,24 @@ func (s *IdentityService) revokeSignalSession(ctx context.Context, tenantID stri
 	return nil
 }
 
+// revokeSignalSubject ends the subject's sessions without blocking a later sign-in; the marker rejects older ID tokens.
 func (s *IdentityService) revokeSignalSubject(ctx context.Context, tenantID string, sig contracts.SignalEvent, markerIssued, now time.Time) error {
-	exp := now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
-	var markerErr, grantErr error
-	if sig.Subject != "" {
-		markerErr = s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
-			TenantID: tenantID, MarkerKey: "sub:" + sig.Issuer + "|" + sig.Subject, Issuer: sig.Issuer,
-			Subject: sig.Subject, Reason: sig.Source, IssuedAt: markerIssued, ExpiresAt: exp,
-		})
-	}
-	sessionErr := s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
+	markerErr := s.repo.SaveRevocationMarker(ctx, contracts.RevocationMarker{
+		TenantID: tenantID, MarkerKey: "sub:" + sig.Issuer + "|" + sig.Subject, Issuer: sig.Issuer,
+		Subject: sig.Subject, Reason: sig.Source, IssuedAt: markerIssued,
+		ExpiresAt: now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second),
+	})
+	sessionIDs, sessionErr := s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
 		TenantID: tenantID, Issuer: sig.Issuer, Subject: sig.Subject, Reason: sig.Source, RevokedAt: now,
 	})
-	if sig.Subject != "" && s.revoker != nil {
-		grantErr = s.revokeGrants(ctx, tenantID, sig.Subject, "", sig.Source)
+	var grantErr error
+	if s.revoker != nil {
+		grantErr = s.revokeSignedOut(ctx, tenantID, contracts.PrincipalID(sig.Issuer, sig.Subject), sessionIDs, sig.Source)
 	}
 	if err := stderrors.Join(markerErr, sessionErr, grantErr); err != nil {
 		return err
 	}
-	if sig.Subject != "" {
-		s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: sig.Source, evType: "session.revoked_with_pam_and_streams", target: sig.Subject, detail: sig.EventType})
-	}
+	s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: sig.Source, evType: "session.revoked_with_pam_and_streams", target: sig.Subject, detail: sig.EventType})
 	return nil
 }
 
@@ -710,7 +731,7 @@ func (s *IdentityService) ingestSecuritySignal(ctx context.Context, tenantID str
 	}); err != nil {
 		return err
 	}
-	if verified.SessionID != "" {
+	if verified.Subject == "" {
 		return s.revokeSignalSession(ctx, tenantID, verified, verified.IssuedAt, now)
 	}
 	return s.revokeSignalSubject(ctx, tenantID, verified, verified.IssuedAt, now)
@@ -733,7 +754,7 @@ func (s *IdentityService) signalIssuer(ctx context.Context, tenantID, rawToken s
 
 // revokeAccess ends the subject's sessions and grants; any failure is returned so the caller retries.
 func (s *IdentityService) revokeAccess(ctx context.Context, tenantID, issuer, subject, reason string) error {
-	if err := s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
+	if _, err := s.repo.RevokeSubjectSessions(ctx, contracts.RevokeSubjectSessionsRequest{
 		TenantID: tenantID, Issuer: issuer, Subject: subject, Reason: reason, RevokedAt: s.currentTime().UTC(),
 	}); err != nil {
 		return err
@@ -741,7 +762,7 @@ func (s *IdentityService) revokeAccess(ctx context.Context, tenantID, issuer, su
 	if s.revoker == nil {
 		return nil
 	}
-	return s.revokeGrants(ctx, tenantID, subject, "", reason)
+	return s.revokeGrants(ctx, tenantID, contracts.PrincipalID(issuer, subject), "", reason)
 }
 
 func (s *IdentityService) updateExistingSCIMUser(ctx context.Context, existing *contracts.IdentityUser, incoming contracts.IdentityUser, desiredRoles []string) (contracts.IdentityUser, error) {
@@ -1385,12 +1406,9 @@ func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantI
 }
 
 func (s *IdentityService) buildOIDCAuthorizePayload(ctx context.Context, tenantID, issuerURL, redirectURI, codeVerifier string) (contracts.OIDCAuthorizeResult, error) {
-	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, issuerURL)
-	if err != nil || issuer == nil {
-		if err != nil {
-			return contracts.OIDCAuthorizeResult{}, err
-		}
-		return contracts.OIDCAuthorizeResult{}, errors.NewNotFoundError("issuer not found for tenant")
+	issuer, err := s.authorizeIssuer(ctx, tenantID, issuerURL)
+	if err != nil {
+		return contracts.OIDCAuthorizeResult{}, err
 	}
 	if strings.TrimSpace(codeVerifier) == "" {
 		codeVerifier = newID("pkce") + newID("v")
@@ -1398,7 +1416,7 @@ func (s *IdentityService) buildOIDCAuthorizePayload(ctx context.Context, tenantI
 	state, nonce := newID("st"), newID("nc")
 	err = s.repo.SaveOIDCState(ctx, contracts.OIDCAuthState{
 		TenantID: tenantID, StateToken: state, IssuerURL: issuer.IssuerURL,
-		Nonce: nonce, RedirectURI: redirectURI, ExpiresAt: s.currentTime().UTC().Add(10 * time.Minute),
+		Nonce: nonce, RedirectURI: redirectURI, ExpiresAt: s.currentTime().UTC().Add(constants.OIDCStateTTLSeconds * time.Second),
 	})
 	if err != nil {
 		return contracts.OIDCAuthorizeResult{}, err
@@ -1408,6 +1426,25 @@ func (s *IdentityService) buildOIDCAuthorizePayload(ctx context.Context, tenantI
 		State: state, Nonce: nonce, CodeChallenge: rules.ComputePKCES256Challenge(codeVerifier),
 		CodeChallengeMethod: "S256", CodeVerifier: codeVerifier,
 	}, nil
+}
+
+// authorizeIssuer takes the named issuer, or the tenant's only registered one when none is named.
+func (s *IdentityService) authorizeIssuer(ctx context.Context, tenantID, issuerURL string) (*contracts.IdentityIssuer, error) {
+	if issuerURL != "" {
+		issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, issuerURL)
+		if err == nil && issuer == nil {
+			err = errors.NewNotFoundError("issuer not found for tenant")
+		}
+		return issuer, err
+	}
+	issuers, err := s.repo.ListIssuers(ctx, tenantID)
+	if err != nil {
+		return nil, err
+	}
+	if len(issuers) != 1 {
+		return nil, errors.NewNotFoundError("register exactly one issuer for the tenant, or name one with issuer_url")
+	}
+	return &issuers[0], nil
 }
 
 func (s *IdentityService) ListActiveUsers(ctx context.Context, tenantID string) ([]contracts.IdentityUser, error) {
@@ -1431,6 +1468,16 @@ func (s *IdentityService) listActiveUsersPage(ctx context.Context, tenantID, cur
 		return p.ListActiveUsersPage(ctx, tenantID, cursor, limit)
 	}
 	return s.repo.ListActiveUsers(ctx, tenantID)
+}
+
+// ListUsersPage includes pending users, so that an administrator can approve them.
+func (s *IdentityService) ListUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	return observed(ctx, "list_users_page", func(ctx context.Context) ([]contracts.IdentityUser, error) {
+		if p, ok := s.repo.(pagedIdentityRepo); ok {
+			return p.ListUsersPage(ctx, tenantID, cursor, limit)
+		}
+		return s.repo.ListActiveUsers(ctx, tenantID)
+	})
 }
 
 func (s *IdentityService) SyncSCIMGroup(ctx context.Context, tenantID, groupID, displayName string) (contracts.GroupRoleMapping, error) {

@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
+	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -37,6 +38,14 @@ func (a *FailClosedDeliveryAdapter) SetTrafficWeight(_ context.Context, _, _ str
 
 func (a *FailClosedDeliveryAdapter) GetTrafficWeight(_ context.Context, _, _ string) (int, error) {
 	return 0, instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
+}
+
+func (a *FailClosedDeliveryAdapter) SetDestinationWeights(_ context.Context, _ ports.RolloutTarget, _ []contracts.WeightedDestination) error {
+	return instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
+}
+
+func (a *FailClosedDeliveryAdapter) GetDestinationWeights(_ context.Context, _ ports.RolloutTarget) ([]contracts.WeightedDestination, error) {
+	return nil, instrument.FromExternal(errors.NewDownstreamUnavailableError(a.reason))
 }
 
 func (a *FailClosedDeliveryAdapter) GetCanaryHealth(_ context.Context, _, _ string) (contracts.PodHealthReport, error) {

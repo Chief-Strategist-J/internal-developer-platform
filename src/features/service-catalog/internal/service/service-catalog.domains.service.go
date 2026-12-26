@@ -14,6 +14,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"strings"
+	"time"
 
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/features/service-catalog/internal/domain/rules"
@@ -110,10 +111,6 @@ func (s *ServiceCatalogService) enforceDomainQuota(ctx context.Context, tenantID
 
 func (s *ServiceCatalogService) buildNewAppDomain(tenantID, appID string, req catalogContracts.CreateDomainRequest) catalogContracts.AppDomain {
 	now := s.clock.Now().UTC()
-	prefix := s.domParams.DNSRecordPrefix
-	if prefix == "" {
-		prefix = "_idp-challenge"
-	}
 	redirect := true
 	if req.RedirectToHTTPS != nil {
 		redirect = *req.RedirectToHTTPS
@@ -123,11 +120,19 @@ func (s *ServiceCatalogService) buildNewAppDomain(tenantID, appID string, req ca
 	return catalogContracts.AppDomain{
 		TenantID: tenantID, ID: newDomainHexID("dom"), AppID: appID, Hostname: host,
 		Environment: req.Environment, TargetPort: req.TargetPort, Status: "PENDING_VERIFICATION",
-		Verification: &catalogContracts.DomainVerification{
-			Method: "DNS_TXT", RecordType: "TXT", RecordName: prefix + "." + strings.TrimPrefix(host, "*."),
-			ExpectedValue: newDomainHexID("idp-verify"), Status: "PENDING",
-		},
-		Primary: primary, RedirectToHTTPS: redirect, Version: 1, CreatedAt: now, UpdatedAt: &now,
+		Verification: s.newVerification(host),
+		Primary:      primary, RedirectToHTTPS: redirect, Version: 1, CreatedAt: now, UpdatedAt: &now,
+	}
+}
+
+func (s *ServiceCatalogService) newVerification(host string) *catalogContracts.DomainVerification {
+	prefix := s.domParams.DNSRecordPrefix
+	if prefix == "" {
+		prefix = "_idp-challenge"
+	}
+	return &catalogContracts.DomainVerification{
+		Method: "DNS_TXT", RecordType: "TXT", RecordName: prefix + "." + strings.TrimPrefix(host, "*."),
+		ExpectedValue: newDomainHexID("idp-verify"), Status: "PENDING",
 	}
 }
 
@@ -213,17 +218,22 @@ func (s *ServiceCatalogService) evaluateDomainDNSVerification(ctx context.Contex
 	if err != nil {
 		return catalogContracts.AppDomain{}, err
 	}
-	dom.Verification.LastCheckedAt = &now
-	if ok {
-		dom.Verification.Status = "VERIFIED"
-		dom.Verification.VerifiedAt = &now
+	if recordVerification(dom.Verification, ok, now) {
 		dom.Status = "VERIFIED"
-	} else {
-		dom.Verification.Status = "FAILED"
 	}
 	dom.UpdatedAt = &now
 	evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service_catalog.domain.verified", Payload: map[string]any{"domainId": dom.ID, "verified": ok}}
 	return s.domRepo.UpdateDomain(ctx, dom, dom.Version, evt)
+}
+
+func recordVerification(v *catalogContracts.DomainVerification, ok bool, now time.Time) bool {
+	v.LastCheckedAt = &now
+	if !ok {
+		v.Status = "FAILED"
+		return false
+	}
+	v.Status, v.VerifiedAt = "VERIFIED", &now
+	return true
 }
 
 func (s *ServiceCatalogService) IssueDomainCertificate(ctx context.Context, tenantID, appID, domainID string, req catalogContracts.IssueCertificateRequest) (catalogContracts.DomainAsyncOperation, error) {

@@ -2028,6 +2028,1932 @@ paths:
               $ref: "#/components/headers/RetryAfter"
           x-problem-codes:
             - "DEPENDENCY_UNAVAILABLE"
+  /api/v1/domains:
+    post:
+      operationId: createNetworkDomain
+      summary: Create network domain
+      description: Create network domain. Requires write on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - hostname
+              - environment
+              - targetPort
+              - dnsProvider
+              - dnsZoneRef
+              properties:
+                hostname:
+                  type: string
+                  minLength: 1
+                  maxLength: 253
+                environment:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{1,30}$
+                targetPort:
+                  type: integer
+                  minimum: 1
+                  maximum: 65535
+                dnsProvider:
+                  type: string
+                  enum:
+                  - ROUTE53
+                  - CLOUD_DNS
+                  - TERRAFORM
+                dnsZoneRef:
+                  type: string
+                  minLength: 1
+                  maxLength: 253
+                cloudConnectionId:
+                  type: string
+                  maxLength: 128
+                  description: Required for ROUTE53 and CLOUD_DNS
+                appId:
+                  type: string
+                  pattern: ^app_[0-9a-f]{26}$
+                primary:
+                  type: boolean
+                redirectToHttps:
+                  type: boolean
+            example:
+              hostname: shop.example.com
+              environment: staging
+              targetPort: 8080
+              dnsProvider: ROUTE53
+              dnsZoneRef: Z0123456789ABC
+              cloudConnectionId: conn_id
+      responses:
+        '201':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - hostname
+                    - environment
+                    - targetPort
+                    - status
+                    - primary
+                    - redirectToHttps
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^dom_[0-9a-f]{26}$
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      hostname:
+                        type: string
+                      environment:
+                        type: string
+                        pattern: ^[a-z][a-z0-9-]{1,30}$
+                      targetPort:
+                        type: integer
+                        minimum: 1
+                        maximum: 65535
+                      status:
+                        type: string
+                        enum:
+                        - PENDING_VERIFICATION
+                        - VERIFIED
+                        - ACTIVE
+                        - FAILED
+                      dnsProvider:
+                        type: string
+                        enum:
+                        - ROUTE53
+                        - CLOUD_DNS
+                        - TERRAFORM
+                      dnsZoneRef:
+                        type: string
+                      cloudConnectionId:
+                        type: string
+                      gatewayId:
+                        type: string
+                      primary:
+                        type: boolean
+                      redirectToHttps:
+                        type: boolean
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    get:
+      operationId: listNetworkDomains
+      summary: List network domains
+      description: List network domains. Requires read on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - id
+                      - hostname
+                      - environment
+                      - targetPort
+                      - status
+                      - primary
+                      - redirectToHttps
+                      - version
+                      - createdAt
+                      - updatedAt
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^dom_[0-9a-f]{26}$
+                        appId:
+                          type: string
+                          pattern: ^app_[0-9a-f]{26}$
+                        hostname:
+                          type: string
+                        environment:
+                          type: string
+                          pattern: ^[a-z][a-z0-9-]{1,30}$
+                        targetPort:
+                          type: integer
+                          minimum: 1
+                          maximum: 65535
+                        status:
+                          type: string
+                          enum:
+                          - PENDING_VERIFICATION
+                          - VERIFIED
+                          - ACTIVE
+                          - FAILED
+                        dnsProvider:
+                          type: string
+                          enum:
+                          - ROUTE53
+                          - CLOUD_DNS
+                          - TERRAFORM
+                        dnsZoneRef:
+                          type: string
+                        cloudConnectionId:
+                          type: string
+                        gatewayId:
+                          type: string
+                        primary:
+                          type: boolean
+                        redirectToHttps:
+                          type: boolean
+                        version:
+                          type: integer
+                          format: int64
+                        createdAt:
+                          type: string
+                          format: date-time
+                        updatedAt:
+                          type: string
+                          format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/domains/{id}:
+    get:
+      operationId: getNetworkDomain
+      summary: Get network domain
+      description: Get network domain. Requires read on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - hostname
+                    - environment
+                    - targetPort
+                    - status
+                    - primary
+                    - redirectToHttps
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^dom_[0-9a-f]{26}$
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      hostname:
+                        type: string
+                      environment:
+                        type: string
+                        pattern: ^[a-z][a-z0-9-]{1,30}$
+                      targetPort:
+                        type: integer
+                        minimum: 1
+                        maximum: 65535
+                      status:
+                        type: string
+                        enum:
+                        - PENDING_VERIFICATION
+                        - VERIFIED
+                        - ACTIVE
+                        - FAILED
+                      dnsProvider:
+                        type: string
+                        enum:
+                        - ROUTE53
+                        - CLOUD_DNS
+                        - TERRAFORM
+                      dnsZoneRef:
+                        type: string
+                      cloudConnectionId:
+                        type: string
+                      gatewayId:
+                        type: string
+                      primary:
+                        type: boolean
+                      redirectToHttps:
+                        type: boolean
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            ETag:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    patch:
+      operationId: updateNetworkDomain
+      summary: Update network domain
+      description: Update network domain. Requires write on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                targetPort:
+                  type: integer
+                  minimum: 1
+                  maximum: 65535
+                dnsProvider:
+                  type: string
+                  enum:
+                  - ROUTE53
+                  - CLOUD_DNS
+                  - TERRAFORM
+                dnsZoneRef:
+                  type: string
+                  minLength: 1
+                  maxLength: 253
+                cloudConnectionId:
+                  type: string
+                  maxLength: 128
+                primary:
+                  type: boolean
+                redirectToHttps:
+                  type: boolean
+              minProperties: 1
+            example:
+              redirectToHttps: true
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - hostname
+                    - environment
+                    - targetPort
+                    - status
+                    - primary
+                    - redirectToHttps
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^dom_[0-9a-f]{26}$
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      hostname:
+                        type: string
+                      environment:
+                        type: string
+                        pattern: ^[a-z][a-z0-9-]{1,30}$
+                      targetPort:
+                        type: integer
+                        minimum: 1
+                        maximum: 65535
+                      status:
+                        type: string
+                        enum:
+                        - PENDING_VERIFICATION
+                        - VERIFIED
+                        - ACTIVE
+                        - FAILED
+                      dnsProvider:
+                        type: string
+                        enum:
+                        - ROUTE53
+                        - CLOUD_DNS
+                        - TERRAFORM
+                      dnsZoneRef:
+                        type: string
+                      cloudConnectionId:
+                        type: string
+                      gatewayId:
+                        type: string
+                      primary:
+                        type: boolean
+                      redirectToHttps:
+                        type: boolean
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      operationId: deleteNetworkDomain
+      summary: Delete network domain
+      description: Delete network domain. Requires delete on service-catalog; the tenant comes from the
+        token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/domains/{id}/verify:
+    post:
+      operationId: verifyNetworkDomain
+      summary: Verify network domain
+      description: Verify network domain. Requires write on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - hostname
+                    - environment
+                    - targetPort
+                    - status
+                    - primary
+                    - redirectToHttps
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                        pattern: ^dom_[0-9a-f]{26}$
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      hostname:
+                        type: string
+                      environment:
+                        type: string
+                        pattern: ^[a-z][a-z0-9-]{1,30}$
+                      targetPort:
+                        type: integer
+                        minimum: 1
+                        maximum: 65535
+                      status:
+                        type: string
+                        enum:
+                        - PENDING_VERIFICATION
+                        - VERIFIED
+                        - ACTIVE
+                        - FAILED
+                      dnsProvider:
+                        type: string
+                        enum:
+                        - ROUTE53
+                        - CLOUD_DNS
+                        - TERRAFORM
+                      dnsZoneRef:
+                        type: string
+                      cloudConnectionId:
+                        type: string
+                      gatewayId:
+                        type: string
+                      primary:
+                        type: boolean
+                      redirectToHttps:
+                        type: boolean
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/domains/{id}/records:
+    get:
+      operationId: listDomainRecords
+      summary: List domain records
+      description: List domain records. Requires read on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - id
+                      - domainId
+                      - type
+                      - name
+                      - ttl
+                      - values
+                      - ownership
+                      - state
+                      - version
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^dnsr_[0-9a-f]{26}$
+                        domainId:
+                          type: string
+                          pattern: ^dom_[0-9a-f]{26}$
+                        type:
+                          type: string
+                          enum:
+                          - A
+                          - AAAA
+                          - CNAME
+                          - TXT
+                        name:
+                          type: string
+                        ttl:
+                          type: integer
+                        values:
+                          type: array
+                          items:
+                            type: string
+                        ownership:
+                          type: string
+                          enum:
+                          - PLATFORM
+                          - TERRAFORM
+                        state:
+                          type: string
+                          enum:
+                          - PENDING
+                          - APPLIED
+                          - FAILED
+                          - DELETE_PENDING
+                        version:
+                          type: integer
+                          format: int64
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: createDomainRecord
+      summary: Create domain record
+      description: Create domain record. Requires write on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - type
+              - name
+              - ttl
+              - values
+              properties:
+                type:
+                  type: string
+                  enum:
+                  - A
+                  - AAAA
+                  - CNAME
+                  - TXT
+                name:
+                  type: string
+                  minLength: 1
+                  maxLength: 253
+                ttl:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                values:
+                  type: array
+                  items:
+                    type: string
+                  minItems: 1
+            example:
+              type: A
+              name: shop.example.com
+              ttl: 300
+              values:
+              - 203.0.113.10
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/domains/{id}/records/{recordId}:
+    patch:
+      operationId: updateDomainRecord
+      summary: Update domain record
+      description: Update domain record. Requires write on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                ttl:
+                  type: integer
+                  minimum: 1
+                  maximum: 2147483647
+                values:
+                  type: array
+                  items:
+                    type: string
+                  minItems: 1
+              minProperties: 1
+            example:
+              ttl: 600
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      operationId: deleteDomainRecord
+      summary: Delete domain record
+      description: Delete domain record. Requires delete on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: recordId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/domains/{id}/gateway:
+    post:
+      operationId: attachDomainGateway
+      summary: Attach domain gateway
+      description: Attach domain gateway. Requires write on service-catalog; the tenant comes from the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - gatewayId
+              properties:
+                gatewayId:
+                  type: string
+                  pattern: ^mgw_[0-9a-f]{26}$
+            example:
+              gatewayId: mgw_0123456789abcdef0123456789
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      operationId: detachDomainGateway
+      summary: Detach domain gateway
+      description: Detach domain gateway. Requires delete on service-catalog; the tenant comes from the
+        token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/domains/{id}/certificate-status:
+    get:
+      operationId: getDomainCertificateStatus
+      summary: Get domain certificate status
+      description: Get domain certificate status. Requires read on service-catalog; the tenant comes from
+        the token.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - domainId
+                    - status
+                    properties:
+                      domainId:
+                        type: string
+                        pattern: ^dom_[0-9a-f]{26}$
+                      status:
+                        type: string
+                      notAfter:
+                        type: string
+                        format: date-time
+                      failureMessage:
+                        type: string
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   schemas:
     PageMeta:

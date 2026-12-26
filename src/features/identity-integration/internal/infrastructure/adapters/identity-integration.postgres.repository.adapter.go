@@ -103,7 +103,7 @@ func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID st
 
 func splitCSV(v string) []string {
 	if strings.TrimSpace(v) == "" {
-		return nil
+		return []string{}
 	}
 	parts := strings.Split(v, ",")
 	out := make([]string, 0, len(parts))
@@ -290,12 +290,20 @@ func (a *PostgresRepositoryAdapter) ListActiveUsers(ctx context.Context, tenantI
 }
 
 func (a *PostgresRepositoryAdapter) ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	return a.listUsers(ctx, queries.ListActiveUsers, tenantID, cursor, limit)
+}
+
+func (a *PostgresRepositoryAdapter) ListUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	return a.listUsers(ctx, queries.ListUsers, tenantID, cursor, limit)
+}
+
+func (a *PostgresRepositoryAdapter) listUsers(ctx context.Context, query, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	var out []contracts.IdentityUser
 	err := a.withTenantTx(ctx, tenantID, "db.select identity_users", func(ctx context.Context, tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListActiveUsers, tenantID, cursor, limit)
+		rows, qErr := tx.QueryContext(ctx, query, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}
@@ -394,14 +402,33 @@ func (a *PostgresRepositoryAdapter) RevokeSession(ctx context.Context, tenantID,
 	})
 }
 
-func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) error {
-	return a.withTenantTx(ctx, req.TenantID, "db.update identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, queries.RevokeSubjectSessions, req.TenantID, req.Issuer, req.Subject, req.RevokedAt, req.Reason)
+func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) ([]string, error) {
+	var ids []string
+	err := a.withTenantTx(ctx, req.TenantID, "db.update identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, queries.RevokeSubjectSessions, req.TenantID, req.Issuer, req.Subject, req.RevokedAt, req.Reason)
 		if err != nil {
 			return mapPGError(err)
 		}
-		return nil
+		ids, err = scanIDs(rows)
+		return err
 	})
+	return ids, err
+}
+
+func scanIDs(rows *sql.Rows) ([]string, error) {
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapPGError(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapPGError(err)
+	}
+	return ids, nil
 }
 
 func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m contracts.GroupRoleMapping, expectedVersion int64) error {

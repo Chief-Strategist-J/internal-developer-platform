@@ -43,6 +43,13 @@ func (r *IdentityRouter) guard(resource authz.Resource, action authz.Action, nex
 	return r.rbacMiddle.RequirePermission(resource, action, requireOwnIdentity(next))
 }
 
+func (r *IdentityRouter) signedIn(next http.HandlerFunc) http.HandlerFunc {
+	if r.rbacMiddle == nil {
+		return next
+	}
+	return r.rbacMiddle.RequireAuthenticated(requireOwnIdentity(next))
+}
+
 const (
 	errUnreadableBody   = "request body could not be read"
 	errNoPrincipal      = "authenticated principal is required"
@@ -148,20 +155,11 @@ func (r *IdentityRouter) registerGetPostRoute(mux *http.ServeMux, pattern string
 
 func (r *IdentityRouter) registerOIDCRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointIdentityOIDCAuthorize, allowIDMethod(r.handler.HandleOIDCAuthorize, http.MethodGet))
-	mux.HandleFunc(constants.EndpointIdentityOIDCCallback, func(w http.ResponseWriter, req *http.Request) {
-		switch req.Method {
-		case http.MethodGet:
-			r.handler.HandleOIDCCallback(w, req)
-		case http.MethodPost:
-			r.wrapOptional(r.handler.HandleOIDCCallback)(w, req)
-		default:
-			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
-		}
-	})
+	mux.HandleFunc(constants.EndpointIdentityOIDCCallback, allowIDMethod(r.wrapOptional(r.handler.HandleOIDCCallback), http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentityOIDCBackchannelLogout, allowIDMethod(r.handler.HandleOIDCBackchannelLogout, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySSFEvents, allowIDMethod(r.handler.HandleSSFEvents, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySessionsRefresh, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsRefresh)), http.MethodPost))
-	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionRead, r.wrapUnsafe(r.handler.HandleSessionsLogout)), http.MethodPost))
+	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(r.signedIn(r.wrapUnsafe(r.handler.HandleSessionsLogout)), http.MethodPost))
 }
 
 func (r *IdentityRouter) registerSCIMAndMappingRoutes(mux *http.ServeMux) {
@@ -274,7 +272,6 @@ func (r *IdentityRouter) KernelRoutes() []kernel.Route {
 func (r *IdentityRouter) coreIdentityKernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCAuthorize, Handler: http.HandlerFunc(r.handler.HandleOIDCAuthorize)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCCallback, Handler: http.HandlerFunc(r.handler.HandleOIDCCallback)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentityOIDCCallback, Handler: http.HandlerFunc(r.handler.HandleOIDCCallback)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySessionsRefresh, Handler: http.HandlerFunc(r.handler.HandleSessionsRefresh)},
 		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySessionsLogout, Handler: http.HandlerFunc(r.handler.HandleSessionsLogout)},

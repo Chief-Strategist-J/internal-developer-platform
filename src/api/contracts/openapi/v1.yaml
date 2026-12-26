@@ -4313,7 +4313,7 @@ paths:
       description: Start OIDC authorization code flow with PKCE
       operationId: getApiV1IdentityOidcAuthorize
   /api/v1/identity/oidc/callback:
-    get:
+    post:
       summary: Exchange OIDC code and mint server-side session
       tags:
       - identity-integration
@@ -4330,26 +4330,13 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Exchange OIDC code and mint server-side session
-      operationId: getApiV1IdentityOidcCallback
-    post:
-      summary: Exchange OIDC code or ID token and mint server-side session
-      tags:
-      - identity-integration
-      responses:
-        '200':
-          description: Session established
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IdentityEnvelope'
-        '400':
-          description: Request validation or cursor failure
+        '422':
+          description: The identity provider rejected the authorization code
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Exchange OIDC code or ID token and mint server-side session
+      description: Exchange OIDC code and mint server-side session
       operationId: postApiV1IdentityOidcCallback
   /api/v1/identity/sessions:refresh:
     post:

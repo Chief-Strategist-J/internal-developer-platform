@@ -147,6 +147,10 @@ const (
 		ORDER BY id ASC
 		LIMIT $4`
 
+	InsertAppDeploymentNetwork = `
+		INSERT INTO deployment_orchestrator.application_deployment_network (tenant_id, deployment_id, mesh_enabled, domain_public_id, path, gateway_public_id)
+		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''))`
+
 	InsertAppDeployment = `
 		INSERT INTO deployment_orchestrator.application_deployments (
 			tenant_id, id, app_id, environment, target_json, image_json, runtime_json, strategy_json,

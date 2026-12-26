@@ -53,6 +53,13 @@ const (
 		ORDER BY id ASC
 		LIMIT $3`
 
+	ListUsers = `
+		SELECT tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key, version
+		FROM identity_integration.identity_users
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
+
 	InsertUser = `
 		INSERT INTO identity_integration.identity_users (
 			tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key
@@ -95,7 +102,8 @@ const (
 	RevokeSubjectSessions = `
 		UPDATE identity_integration.identity_sessions
 		SET revoked_at = $4, revoke_reason = $5, version = version + 1, updated_at = NOW()
-		WHERE tenant_id = $1 AND issuer = $2 AND subject = $3 AND revoked_at IS NULL`
+		WHERE tenant_id = $1 AND issuer = $2 AND subject = $3 AND (revoked_at IS NULL OR expires_at > $4)
+		RETURNING id`
 
 	InsertGroupMapping = `
 		INSERT INTO identity_integration.identity_group_mappings (

@@ -343,6 +343,7 @@ type ApplicationDeployment struct {
 	UpdatedAt            time.Time          `json:"updatedAt"`
 	CompletedAt          *time.Time         `json:"completedAt,omitempty"`
 	Links                *DeploymentLinks   `json:"links,omitempty"`
+	Network              *DeploymentNetwork `json:"-"`
 }
 
 type CreateDeploymentRequest struct {
@@ -353,6 +354,14 @@ type CreateDeploymentRequest struct {
 	BuildID     string             `json:"buildId,omitempty"`
 	Reason      string             `json:"reason,omitempty"`
 	ApprovalID  string             `json:"approvalId,omitempty"`
+	Network     *DeploymentNetwork `json:"network,omitempty"`
+}
+
+type DeploymentNetwork struct {
+	MeshEnabled bool   `json:"meshEnabled"`
+	DomainID    string `json:"domainId,omitempty"`
+	Path        string `json:"path,omitempty"`
+	GatewayID   string `json:"gatewayId,omitempty"`
 }
 
 type CancelDeploymentRequest struct {

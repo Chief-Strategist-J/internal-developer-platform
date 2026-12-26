@@ -32,10 +32,11 @@ type ObservabilityRouter struct {
 	handler *ObservabilityHandler
 	rbac    *middleware.RBACMiddleware
 	kill    *contracts.KillSwitch
+	mesh    *MeshObservabilityHandler
 }
 
-func NewObservabilityRouter(handler *ObservabilityHandler, rbac *middleware.RBACMiddleware, kill *contracts.KillSwitch) *ObservabilityRouter {
-	return &ObservabilityRouter{handler: handler, rbac: rbac, kill: kill}
+func NewObservabilityRouter(mesh *MeshObservabilityHandler, rbac *middleware.RBACMiddleware, kill *contracts.KillSwitch) *ObservabilityRouter {
+	return &ObservabilityRouter{handler: mesh.base, mesh: mesh, rbac: rbac, kill: kill}
 }
 
 func (r *ObservabilityRouter) gated(next http.HandlerFunc) http.HandlerFunc {
@@ -68,7 +69,7 @@ func (r *ObservabilityRouter) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (r *ObservabilityRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
+	return append(r.meshRoutes(), []kernel.Route{
 		{Method: http.MethodGet, Pattern: RouteLogs, Handler: r.guard(r.handler.HandleSearchLogs)},
 		{Method: http.MethodGet, Pattern: RouteTrace, Handler: r.guard(r.handler.HandleGetTrace)},
 		{Method: http.MethodGet, Pattern: constants.EndpointAppHealth, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_app_health.handler", r.handler.HandleGetAppHealth))},
@@ -76,5 +77,5 @@ func (r *ObservabilityRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointAppLogs, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_app_logs.handler", r.handler.HandleGetAppLogs))},
 		{Method: http.MethodGet, Pattern: constants.EndpointAppAlerts, Handler: r.guard(instrument.TracedHandler(spanPrefix+"list_app_alerts.handler", r.handler.HandleListAppAlerts))},
 		{Method: http.MethodGet, Pattern: constants.EndpointDockerHostMetrics, Handler: r.guard(instrument.TracedHandler(spanPrefix+"get_docker_host_metrics.handler", r.handler.HandleGetDockerHostMetrics))},
-	}
+	}...)
 }

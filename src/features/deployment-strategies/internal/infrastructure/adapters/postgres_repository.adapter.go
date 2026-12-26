@@ -220,8 +220,12 @@ func (a *PostgresRepositoryAdapter) execInsertExecution(ctx context.Context, e c
 		e.ID, e.PublicID, e.TenantID, e.PlanID, e.WorkloadID, e.TargetImage,
 		string(e.Status), e.CurrentStepIndex, e.CurrentWeightPct, e.ErrorMessage,
 		sanitizeUUID(e.CorrelationID), e.Version, sql.NullString{String: e.DeployRunID, Valid: e.DeployRunID != ""},
+		e.AppID, e.Environment, e.Namespace, e.ClusterID,
 	); err != nil {
 		return instrument.FromExternal(fmt.Errorf("failed to insert rollout execution: %w", err))
+	}
+	if err := insertStartedEvent(ctx, tx, e); err != nil {
+		return err
 	}
 	return instrument.FromExternal(effect.Commit(ctx, tx))
 }
@@ -293,6 +297,7 @@ func scanExecutions(rows *sql.Rows) ([]contracts.RolloutExecution, error) {
 			&e.ID, &e.PublicID, &e.TenantID, &e.PlanID, &e.WorkloadID, &e.TargetImage,
 			&status, &e.CurrentStepIndex, &e.CurrentWeightPct, &e.ErrorMessage,
 			&e.CorrelationID, &e.Version, &e.CreatedAt, &e.UpdatedAt, &runID,
+			&e.AppID, &e.Environment, &e.Namespace, &e.ClusterID,
 		); err != nil {
 			return nil, instrument.FromExternal(fmt.Errorf("failed to scan rollout execution: %w", err))
 		}
@@ -335,6 +340,7 @@ func (a *PostgresRepositoryAdapter) queryExecutionRow(
 		&exec.ID, &exec.PublicID, &exec.TenantID, &exec.PlanID, &exec.WorkloadID, &exec.TargetImage,
 		&statusStr, &exec.CurrentStepIndex, &exec.CurrentWeightPct, &exec.ErrorMessage,
 		&exec.CorrelationID, &exec.Version, &exec.CreatedAt, &exec.UpdatedAt, &runID,
+		&exec.AppID, &exec.Environment, &exec.Namespace, &exec.ClusterID,
 	)
 	if scanErr == sql.ErrNoRows {
 		return instrument.FromExternal(notFoundErr)
@@ -366,6 +372,9 @@ func (a *PostgresRepositoryAdapter) execUpdateExecutionStatus(ctx context.Contex
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if err := insertChangeEvent(ctx, tx, upd); err != nil {
+		return err
+	}
 	res, err := tx.ExecContext(
 		ctx, queries.QueryUpdateExecutionStatus,
 		string(upd.Status), upd.StepIndex, upd.WeightPct, upd.ErrorMsg,

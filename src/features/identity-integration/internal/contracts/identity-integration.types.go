@@ -60,6 +60,7 @@ type IdentitySession struct {
 	StepUpAt       *time.Time `json:"stepUpAt,omitempty"`
 	RevokedAt      *time.Time `json:"revokedAt,omitempty"`
 	RevokeReason   string     `json:"revokeReason,omitempty"`
+	IDToken        string     `json:"-"`
 	ExpiresAt      time.Time  `json:"expiresAt"`
 	Version        int64      `json:"version"`
 }
@@ -132,6 +133,7 @@ type OIDCTokenClaims struct {
 	ExpiresAt time.Time `json:"exp"`
 	IssuedAt  time.Time `json:"iat"`
 	NotBefore time.Time `json:"nbf"`
+	RawToken  string    `json:"-"`
 }
 
 type SignalEvent struct {
@@ -172,6 +174,14 @@ type ReconciliationRoster struct {
 	LastCount   int            `json:"lastCount"`
 }
 
+// PrincipalID namespaces a provider subject by its issuer, so it cannot collide with another principal.
+func PrincipalID(issuer, subject string) string {
+	if subject == "" {
+		return ""
+	}
+	return issuer + "|" + subject
+}
+
 type RevocationMarker struct {
 	TenantID  string    `json:"tenantId"`
 	MarkerKey string    `json:"markerKey"`
@@ -210,14 +220,12 @@ type OIDCCodeExchangeRequest struct {
 }
 
 type OIDCCallbackRequest struct {
-	TenantID      string
-	IssuerURL     string
-	Code          string
-	RedirectURI   string
-	PKCEVerifier  string
-	State         string
-	ExpectedNonce string
-	RawIDToken    string
+	TenantID     string
+	IssuerURL    string
+	Code         string
+	RedirectURI  string
+	PKCEVerifier string
+	State        string
 }
 
 type SuspendUserRequest struct {

@@ -152,7 +152,7 @@ func (s *InfrastructureAsCodeService) createEnvironment(ctx context.Context, who
 		return contracts.InfrastructureEnvironment{}, err
 	}
 	repo, _ := s.progRepo()
-	if _, err := repo.GetConnection(ctx, who.TenantID, req.ConnectionID); err != nil {
+	if err := s.usableConnection(ctx, repo, who.TenantID, req.ConnectionID); err != nil {
 		return contracts.InfrastructureEnvironment{}, err
 	}
 	now := s.deps.Now().UTC()
@@ -204,7 +204,18 @@ func (s *InfrastructureAsCodeService) createWorkspace(ctx context.Context, who c
 	if err != nil {
 		return contracts.TerraformWorkspace{}, err
 	}
+	if err := rules.RequireUsable(conn); err != nil {
+		return contracts.TerraformWorkspace{}, err
+	}
 	return s.persistNewWorkspace(ctx, who, req, env, conn)
+}
+
+func (s *InfrastructureAsCodeService) usableConnection(ctx context.Context, repo ports.ProgramRepositoryPort, tenantID, connID string) error {
+	conn, err := repo.GetConnection(ctx, tenantID, connID)
+	if err != nil {
+		return err
+	}
+	return rules.RequireUsable(conn)
 }
 
 func (s *InfrastructureAsCodeService) persistNewWorkspace(ctx context.Context, who contracts.Principal, req contracts.CreateWorkspaceRequest, env contracts.InfrastructureEnvironment, conn contracts.CloudConnection) (contracts.TerraformWorkspace, error) {
@@ -646,6 +657,9 @@ func (s *InfrastructureAsCodeService) createInfraTarget(ctx context.Context, who
 	}
 	conn, err := repo.GetConnection(ctx, who.TenantID, env.ConnectionID)
 	if err != nil {
+		return contracts.InfrastructureTarget{}, err
+	}
+	if err := rules.RequireUsable(conn); err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
 	now := s.deps.Now().UTC()
