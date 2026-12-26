@@ -64,7 +64,7 @@ type SourceControlPort interface {
 	ExchangeGitHubOAuth(ctx context.Context, cmd contracts.ExchangeOAuthCommand) (contracts.OAuthExchangeResult, error)
 	ListOrganizations(ctx context.Context, ref contracts.Ref) ([]contracts.Organization, error)
 	ListRemoteRepositories(ctx context.Context, ref contracts.Ref, org string, page contracts.ExplorerPage) ([]contracts.RemoteRepository, error)
-	SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, error)
+	SyncRepositories(ctx context.Context, cmd contracts.SyncRepositoriesCommand) ([]contracts.Repository, contracts.SkippedRepositories, error)
 	ListBranches(ctx context.Context, q contracts.BranchQuery) ([]contracts.BranchDetail, error)
 	ListDockerfiles(ctx context.Context, q contracts.DockerfileQuery) ([]contracts.DockerfileEntry, contracts.DiscoveryMeta, error)
 	InspectDockerfile(ctx context.Context, q contracts.DockerfileInspectQuery) (contracts.DockerfileDetail, error)
@@ -264,13 +264,13 @@ func specialProblem(err error) *sharedErrors.ApplicationError {
 	case stderrors.Is(err, contracts.ErrProviderUnavailable),
 		stderrors.Is(err, contracts.ErrOutcomeUnknown),
 		stderrors.Is(err, contracts.ErrKillSwitch),
-		stderrors.Is(err, contracts.ErrResponseTooLarge):
+		stderrors.Is(err, contracts.ErrResponseTooLarge), stderrors.Is(err, contracts.ErrThrottled):
 		return sharedErrors.NewDownstreamUnavailableError("source control provider is unavailable")
 	case stderrors.Is(err, contracts.ErrWebhookUnauthorized):
 		return sharedErrors.NewUnauthorizedError("webhook rejected")
 	case stderrors.Is(err, contracts.ErrWebhookTooLarge):
 		return &sharedErrors.ApplicationError{StatusCode: http.StatusRequestEntityTooLarge, CanonicalCode: constants.ErrCodePayloadTooLarge, Message: "webhook body exceeds limit"}
-	case stderrors.Is(err, contracts.ErrWebhookThrottled), stderrors.Is(err, contracts.ErrThrottled):
+	case stderrors.Is(err, contracts.ErrWebhookThrottled):
 		return sharedErrors.NewDownstreamRateLimitedError("rate limit exceeded")
 	case stderrors.Is(err, contracts.ErrVersionConflict):
 		return sharedErrors.NewPreconditionFailedError("resource version changed since read")

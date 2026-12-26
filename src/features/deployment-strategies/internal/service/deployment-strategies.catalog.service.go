@@ -11,14 +11,17 @@ import (
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (s *DeploymentStrategiesService) ListCatalog(ctx context.Context) ([]contracts.CatalogEntry, error) {
-	catalog, ok := s.repo.(ports.CatalogPort)
-	if !ok {
-		return []contracts.CatalogEntry{}, nil
-	}
-	return catalog.ListCatalog(ctx)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_catalog", func(ctx context.Context) ([]contracts.CatalogEntry, error) {
+		catalog, ok := s.repo.(ports.CatalogPort)
+		if !ok {
+			return []contracts.CatalogEntry{}, nil
+		}
+		return catalog.ListCatalog(ctx)
+	})
 }
 
 func (s *DeploymentStrategiesService) defaultPlanReplicas(ctx context.Context, plan *contracts.RolloutPlan) error {

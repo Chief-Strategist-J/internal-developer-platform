@@ -18,15 +18,26 @@ import (
 	"context"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/workflows"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const maxDriveSteps = 16
 
 func (s *InfrastructureAsCodeService) Drive(ctx context.Context, run contracts.Run) (contracts.Run, error) {
+	var out contracts.Run
+	err := instrument.LinkedRootSpan(ctx, contracts.SpanRunDrive, run.TraceContext, func(ctx context.Context) (err error) {
+		out, err = s.drive(ctx, run)
+		return err
+	}, attribute.String(contracts.AttrRunID, run.PublicID))
+	return out, err
+}
+
+func (s *InfrastructureAsCodeService) drive(ctx context.Context, run contracts.Run) (contracts.Run, error) {
 	for i := 0; i < maxDriveSteps; i++ {
 		next, err := s.Advance(ctx, run)
 		if err != nil || next.Status == run.Status && next.Version == run.Version {
@@ -38,7 +49,20 @@ func (s *InfrastructureAsCodeService) Drive(ctx context.Context, run contracts.R
 }
 
 func (s *InfrastructureAsCodeService) Advance(ctx context.Context, run contracts.Run) (contracts.Run, error) {
-	switch workflows.StepFor(run.Status) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"advance", func(ctx context.Context) (contracts.Run, error) {
+		return s.advance(ctx, run)
+	})
+}
+
+func (s *InfrastructureAsCodeService) advance(ctx context.Context, run contracts.Run) (contracts.Run, error) {
+	step := workflows.StepFor(run.Status)
+	return instrument.SpanResultWithDepth(ctx, contracts.SpanWorkflowPrefix+step, instrument.D2, func(ctx context.Context) (contracts.Run, error) {
+		return s.runStep(ctx, step, run)
+	})
+}
+
+func (s *InfrastructureAsCodeService) runStep(ctx context.Context, step string, run contracts.Run) (contracts.Run, error) {
+	switch step {
 	case workflows.StepStart:
 		return s.start(ctx, run)
 	case workflows.StepGenerate:
@@ -67,7 +91,7 @@ func (s *InfrastructureAsCodeService) start(ctx context.Context, run contracts.R
 	if err != nil {
 		return run, translate(err)
 	}
-	if rules.CheckStackFree(stack) != nil {
+	if ruled(ctx, "stack_free", func() error { return rules.CheckStackFree(stack) }) != nil {
 		return run, nil
 	}
 	active, err := s.deps.Repo.PlatformCountActive(ctx, run.Cloud)
@@ -86,10 +110,13 @@ func (s *InfrastructureAsCodeService) generate(ctx context.Context, run contract
 	if err != nil {
 		return s.finish(ctx, run, contracts.StatusBlocked, contracts.FailConfig, "module no longer active")
 	}
-	cfg, err := rules.RenderStackConfig(s.deps.Policy, run, mod)
-	if err == nil {
-		err = rules.ScanConfig(s.deps.Policy, run, cfg)
-	}
+	var cfg string
+	err = ruled(ctx, "generate", func() (err error) {
+		if cfg, err = rules.RenderStackConfig(s.deps.Policy, run, mod); err != nil {
+			return err
+		}
+		return rules.ScanConfig(s.deps.Policy, run, cfg)
+	})
 	if err != nil {
 		return s.finish(ctx, run, contracts.StatusBlocked, contracts.FailScan, "static scan rejected the generated config")
 	}
@@ -106,7 +133,14 @@ func (s *InfrastructureAsCodeService) plan(ctx context.Context, run contracts.Ru
 	if err != nil {
 		return s.finish(ctx, run, contracts.StatusBlocked, contracts.FailConfig, "module no longer active")
 	}
-	cfg, _ := rules.RenderStackConfig(s.deps.Policy, run, mod)
+	var cfg string
+	err = ruled(ctx, "generate", func() (err error) {
+		cfg, err = rules.RenderStackConfig(s.deps.Policy, run, mod)
+		return err
+	})
+	if err != nil {
+		return s.finish(ctx, run, contracts.StatusBlocked, contracts.FailScan, "static scan rejected the generated config")
+	}
 	res, err := s.deps.Engine.Plan(ctx, contracts.PlanRequest{Run: run, Identity: rules.ResolveIdentity(s.deps.Policy, run), Config: cfg, Key: workflows.PlanKey(run, run.Attempt)})
 	if err != nil {
 		return run, err
@@ -120,7 +154,13 @@ func (s *InfrastructureAsCodeService) plan(ctx context.Context, run contracts.Ru
 func (s *InfrastructureAsCodeService) judge(ctx context.Context, run contracts.Run, mod contracts.Module, res contracts.PlanResult) (contracts.Run, error) {
 	sum := rules.Summarize(res.Summary.Doc)
 	sum.Hash = res.Summary.Hash
-	pol := rules.EvaluatePlan(s.deps.Policy, run, mod, res.Summary.Doc)
+	var pol contracts.PolicyResult
+	if err := ruled(ctx, "policy", func() error {
+		pol = rules.EvaluatePlan(s.deps.Policy, run, mod, res.Summary.Doc)
+		return nil
+	}); err != nil {
+		return run, err
+	}
 	run.Plan, run.PlanHash, run.Policy, run.Attempt = sum, sum.Hash, pol, run.Attempt+1
 	if !pol.Pass {
 		return s.finish(ctx, run, contracts.StatusBlocked, "", "plan policy blocked the change")
@@ -202,15 +242,17 @@ func (s *InfrastructureAsCodeService) checkState(ctx context.Context, run contra
 	if err != nil {
 		return run, err
 	}
-	stack, err := s.deps.Repo.GetStack(ctx, run.TenantID, run.StackKey)
+	st, err := s.stackForRun(ctx, run)
 	if err != nil {
-		return run, translate(err)
+		return run, err
 	}
-	st := contracts.Stack{TenantID: run.TenantID, Key: run.StackKey, Cloud: run.Cloud, Status: contracts.StackActive}
-	if stack != nil {
-		st = *stack
+	var verdict contracts.StateVerdict
+	if err = ruled(ctx, "state", func() error {
+		verdict = rules.CheckState(s.deps.Policy, contracts.StateMeta{Hash: st.StateHash, Lineage: st.Lineage, Serial: st.Serial, ResourceCount: st.ResourceCount}, next, run.Plan.Destroy+run.Plan.Replace)
+		return nil
+	}); err != nil {
+		return run, err
 	}
-	verdict := rules.CheckState(s.deps.Policy, contracts.StateMeta{Hash: st.StateHash, Lineage: st.Lineage, Serial: st.Serial, ResourceCount: st.ResourceCount}, next, run.Plan.Destroy+run.Plan.Replace)
 	if verdict.Page {
 		return s.stateFailure(ctx, run, st, verdict)
 	}
@@ -222,6 +264,18 @@ func (s *InfrastructureAsCodeService) checkState(ctx context.Context, run contra
 		return run, translate(err)
 	}
 	return s.move(ctx, run, contracts.StatusVerifying, "apply succeeded and state sanity passed")
+}
+
+func (s *InfrastructureAsCodeService) stackForRun(ctx context.Context, run contracts.Run) (contracts.Stack, error) {
+	st := contracts.Stack{TenantID: run.TenantID, Key: run.StackKey, Cloud: run.Cloud, Status: contracts.StackActive}
+	stack, err := s.deps.Repo.GetStack(ctx, run.TenantID, run.StackKey)
+	if err != nil {
+		return st, translate(err)
+	}
+	if stack != nil {
+		st = *stack
+	}
+	return st, nil
 }
 
 func (s *InfrastructureAsCodeService) stateFailure(ctx context.Context, run contracts.Run, st contracts.Stack, v contracts.StateVerdict) (contracts.Run, error) {

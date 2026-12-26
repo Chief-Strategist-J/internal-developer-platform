@@ -160,3 +160,6 @@ func ToPortError(err error) error {
 	}
 	return kernel.NewPortError(kernel.PortErrorInternal, "source control integration internal failure", err)
 }
+
+// SkipRequestDeadline is the reason reported for repositories left for the next sync.
+const SkipRequestDeadline = "not registered before the request deadline; sync again to continue"

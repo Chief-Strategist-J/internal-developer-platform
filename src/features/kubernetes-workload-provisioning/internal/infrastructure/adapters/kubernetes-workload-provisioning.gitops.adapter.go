@@ -19,6 +19,7 @@ import (
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/infra/clients/gitops"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type GitOpsDeliveryAdapter struct {
@@ -56,8 +57,7 @@ func (a *GitOpsDeliveryAdapter) CommitManifestBundle(ctx context.Context, tenant
 		Files:     files,
 		SignKeyID: "idp-platform-key-1",
 	}
-	_, err := a.committer.Commit(ctx, req)
-	return err
+	return a.commit(ctx, contracts.SpanGitOpsCommit, req)
 }
 
 func (a *GitOpsDeliveryAdapter) RevertManifestBundle(ctx context.Context, tenantID, workloadName, reason string) error {
@@ -71,8 +71,14 @@ func (a *GitOpsDeliveryAdapter) RevertManifestBundle(ctx context.Context, tenant
 		Files:     []gitops.ManifestFile{{Path: revertPath, Content: content}},
 		SignKeyID: "idp-platform-key-1",
 	}
-	_, err := a.committer.Commit(ctx, req)
-	return err
+	return a.commit(ctx, contracts.SpanGitOpsRevert, req)
+}
+
+func (a *GitOpsDeliveryAdapter) commit(ctx context.Context, span string, req gitops.CommitRequest) error {
+	return instrument.ClientSpan(ctx, span, func(c context.Context) error {
+		_, err := a.committer.Commit(c, req)
+		return err
+	})
 }
 
 func buildManifestFiles(tenantID, workloadName string, bundle contracts.ManifestBundle) []gitops.ManifestFile {

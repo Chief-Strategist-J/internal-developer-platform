@@ -51,14 +51,22 @@ func (a *EcosystemBridgeAdapter) RunPreDeployChecks(ctx context.Context, runID s
 	if a.preFn == nil {
 		return nil, "", nil
 	}
-	return a.preFn(ctx, runID, req)
+	var stages []contracts.StageResult
+	var reason string
+	err := instrument.Span(ctx, "deployment-orchestrator.adapter.ecosystem_predeploy", func(ctx context.Context) (callErr error) {
+		stages, reason, callErr = a.preFn(ctx, runID, req)
+		return callErr
+	})
+	return stages, reason, err
 }
 
 func (a *EcosystemBridgeAdapter) RunPostDeployChecks(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, error) {
 	if a.postFn == nil {
 		return nil, nil
 	}
-	return a.postFn(ctx, runID, req)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.adapter.ecosystem_postdeploy", func(ctx context.Context) ([]contracts.StageResult, error) {
+		return a.postFn(ctx, runID, req)
+	})
 }
 
 type ParallelGateRunnerAdapter struct {
@@ -100,7 +108,11 @@ type parallelGateOutcome struct {
 }
 
 func (g *ParallelGateRunnerAdapter) RunPreDeployGates(ctx context.Context, runID string, req contracts.DeployRequest) ([]contracts.StageResult, string, error) {
-	out := g.executeParallelGates(ctx, runID, req)
+	var out parallelGateOutcome
+	_ = instrument.Span(ctx, "deployment-orchestrator.adapter.predeploy_gates", func(ctx context.Context) error {
+		out = g.executeParallelGates(ctx, runID, req)
+		return firstGateErr(out)
+	})
 	stages := buildGateStages(g.identity != nil, out)
 	if err := firstGateErr(out); err != nil {
 		return stages, "", err
@@ -213,7 +225,7 @@ func (a *SecurityGateBridgeAdapter) CheckImageAdmission(ctx context.Context, req
 	if a.fn == nil {
 		return false, "image-security gate bridge unavailable: fail-closed", sharedErrors.NewDownstreamUnavailableError("image-security bridge unavailable")
 	}
-	return a.fn(ctx, req)
+	return tracedGate(ctx, "image_admission", req, a.fn)
 }
 
 type PolicyGateBridgeAdapter struct {
@@ -228,7 +240,7 @@ func (a *PolicyGateBridgeAdapter) CheckPolicyAdmission(ctx context.Context, req 
 	if a.fn == nil {
 		return false, "policy-as-code gate bridge unavailable: fail-closed", sharedErrors.NewDownstreamUnavailableError("policy-as-code bridge unavailable")
 	}
-	return a.fn(ctx, req)
+	return tracedGate(ctx, "policy_admission", req, a.fn)
 }
 
 type IdentityGateBridgeAdapter struct {
@@ -243,7 +255,15 @@ func (a *IdentityGateBridgeAdapter) CheckCallerIdentity(ctx context.Context, req
 	if a.fn == nil {
 		return false, "identity-integration gate bridge unavailable: fail-closed", sharedErrors.NewDownstreamUnavailableError("identity-integration bridge unavailable")
 	}
-	return a.fn(ctx, req)
+	return tracedGate(ctx, "caller_identity", req, a.fn)
+}
+
+func tracedGate(ctx context.Context, op string, req contracts.DeployRequest, fn func(context.Context, contracts.DeployRequest) (bool, string, error)) (allowed bool, reason string, err error) {
+	err = instrument.Span(ctx, "deployment-orchestrator.adapter."+op, func(ctx context.Context) (callErr error) {
+		allowed, reason, callErr = fn(ctx, req)
+		return callErr
+	})
+	return allowed, reason, err
 }
 
 type LiveKubernetesRolloutAdapter struct {
@@ -278,17 +298,34 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 		return "", nsErr
 	}
 	if nsLabels != nil {
-		if _, err := a.client.CreateOrUpdateNamespace(ctx, req.Namespace, nsLabels); err != nil {
+		err := instrument.ClientSpan(ctx, "k8s.rollout apply_namespace", func(c context.Context) error {
+			_, applyErr := a.client.CreateOrUpdateNamespace(c, req.Namespace, nsLabels)
+			return applyErr
+		})
+		if err != nil {
 			return "", err
 		}
 	}
-	if _, err := a.client.CreateOrUpdateDeploymentGuarded(ctx, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID)); err != nil {
+	if err := a.applyDeployment(ctx, req, labels); err != nil {
 		return "", err
 	}
 	if err := a.reconcileService(ctx, req, labels); err != nil {
 		return "", err
 	}
 	return fmt.Sprintf("http://%s.%s.svc.cluster.local:%d", req.ServiceName, req.Namespace, req.Port), nil
+}
+
+func (a *LiveKubernetesRolloutAdapter) applyDeployment(ctx context.Context, req contracts.DeployRequest, labels map[string]string) error {
+	return instrument.ClientSpan(ctx, "k8s.rollout apply_deployment", func(c context.Context) error {
+		_, err := a.client.CreateOrUpdateDeploymentGuarded(c, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID))
+		return err
+	})
+}
+
+func (a *LiveKubernetesRolloutAdapter) attempt(ctx context.Context, name string, fn func(context.Context) error) error {
+	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		return instrument.ClientSpan(opCtx, name, fn)
+	})
 }
 
 const tenantLabel = kernel.WorkloadTenantLabelKey
@@ -307,7 +344,7 @@ func checkTenantOwner(labels map[string]string, tenantID, kind string) error {
 }
 
 func (a *LiveKubernetesRolloutAdapter) guardServiceOwner(ctx context.Context, req contracts.DeployRequest) error {
-	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+	return a.attempt(ctx, "k8s.rollout guard_service_owner", func(opCtx context.Context) error {
 		existing, err := a.client.Clientset().CoreV1().Services(req.Namespace).Get(opCtx, req.ServiceName, metav1.GetOptions{})
 		if k8serrors.IsNotFound(err) {
 			return nil
@@ -350,16 +387,25 @@ func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]stri
 	if contracts.HasImageTag(req.ImageRepository) {
 		imageRef = req.ImageRepository
 	}
-	return &appsv1.Deployment{
+	out := &appsv1.Deployment{
 		ObjectMeta: metav1.ObjectMeta{Name: req.ServiceName, Namespace: req.Namespace, Labels: labels, Annotations: withCreatorRun(buildSourceAnnotations(req), req.RunID)},
 		Spec: appsv1.DeploymentSpec{
 			Replicas: &replicas,
 			Selector: &metav1.LabelSelector{MatchLabels: map[string]string{"app.kubernetes.io/name": req.ServiceName}},
 			Template: corev1.PodTemplateSpec{
 				ObjectMeta: metav1.ObjectMeta{Labels: labels, Annotations: buildSourceAnnotations(req)},
-				Spec:       corev1.PodSpec{Containers: []corev1.Container{buildWorkloadContainer(req.ServiceName, imageRef, port)}},
+				Spec:       buildWorkloadPodSpec(req.ServiceName, imageRef, port),
 			},
 		},
+	}
+	applyAppRuntime(&out.Spec, req)
+	return out
+}
+
+func buildWorkloadPodSpec(name, imageRef string, port int32) corev1.PodSpec {
+	return corev1.PodSpec{
+		SecurityContext: &corev1.PodSecurityContext{SeccompProfile: &corev1.SeccompProfile{Type: corev1.SeccompProfileTypeRuntimeDefault}},
+		Containers:      []corev1.Container{buildWorkloadContainer(name, imageRef, port)},
 	}
 }
 
@@ -374,7 +420,8 @@ func buildWorkloadContainer(name, imageRef string, port int32) corev1.Container 
 
 func (a *LiveKubernetesRolloutAdapter) reconcileService(ctx context.Context, req contracts.DeployRequest, labels map[string]string) error {
 	svc := buildWorkloadService(req.Namespace, req.ServiceName, int32(req.Port), labels)
-	return a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+	applyAppServicePorts(svc, req)
+	return a.attempt(ctx, "k8s.rollout reconcile_service", func(opCtx context.Context) error {
 		services := a.client.Clientset().CoreV1().Services(req.Namespace)
 		existing, getErr := services.Get(opCtx, req.ServiceName, metav1.GetOptions{})
 		if k8serrors.IsNotFound(getErr) {
@@ -412,7 +459,7 @@ func (a *LiveKubernetesRolloutAdapter) CompensateWorkload(ctx context.Context, r
 			return sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
 		}
 		unreverted := false
-		err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+		err := a.attempt(ctx, "k8s.rollout delete_workload", func(opCtx context.Context) error {
 			cs := a.client.Clientset()
 			if later, err := supersededByLaterRun(opCtx, cs, req); err != nil || later {
 				return err
@@ -485,12 +532,21 @@ func isOwnedWorkloadLabels(labels map[string]string, tenantID string) bool {
 	return labels["app.kubernetes.io/managed-by"] == "idp-deployment-orchestrator" && labels[tenantLabel] == tenantID
 }
 
-func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
+func (a *LiveKubernetesRolloutAdapter) LookupWorkload(ctx context.Context, req contracts.DeployRequest) (endpoint string, found bool, err error) {
+	err = instrument.ClientSpan(ctx, "k8s.rollout lookup_workload", func(ctx context.Context) error {
+		var lookupErr error
+		endpoint, found, lookupErr = a.lookupWorkload(ctx, req)
+		return lookupErr
+	})
+	return endpoint, found, err
+}
+
+func (a *LiveKubernetesRolloutAdapter) lookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error) {
 	if a.client == nil {
 		return "", false, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
 	}
 	var applied bool
-	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
+	err := a.attempt(ctx, "k8s.rollout get_workload", func(opCtx context.Context) error {
 		var lookupErr error
 		applied, lookupErr = runApplied(opCtx, a.client.Clientset(), req)
 		return lookupErr

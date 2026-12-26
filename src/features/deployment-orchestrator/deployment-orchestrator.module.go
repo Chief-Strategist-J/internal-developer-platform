@@ -15,7 +15,11 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/messaging"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"net/http"
 	"strings"
 	"time"
@@ -63,6 +67,7 @@ type ModuleDeps struct {
 	StrategyPlans         StrategyPlanBridge
 	DockerRuntime         DockerRuntimeBridge
 	AppSource             AppSourceBridge
+	Broker                *messaging.Publisher
 	RegistryLookup        RegistryLookupBridge
 	AppAudit              AppAuditBridge
 	AllowImageTags        bool
@@ -102,7 +107,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	wireStrategyPlans(svc, deps)
 	wireAppCatalog(svc, repo, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, buildWorkerLifecycles(svc, deps)...), chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {
@@ -240,7 +245,10 @@ func resolveEngineClient(existing ProcessEngine, cfg config.TemporalConfig) (Pro
 	if !cfg.Enabled || strings.TrimSpace(cfg.HostPort) == "" {
 		return nil, infraorch.NewWorkerManager(cfg, nil, nil)
 	}
-	rawClient, _ := infraorch.DialTemporalClient(cfg)
+	rawClient, err := infraorch.DialTemporalClient(cfg)
+	if err != nil {
+		instrument.Log(context.Background(), observability.LogLevelWarn, "temporal client dial failed", observability.String("error", err.Error()))
+	}
 	workers := infraorch.NewWorkerManager(cfg, rawClient, nil)
 	return infraorch.NewTemporalEngineClient(cfg, rawClient, workers), workers
 }
@@ -299,7 +307,10 @@ func resolveKubeClient(deps ModuleDeps) *k8sclient.KubernetesClient {
 			masterURL == "https://kubernetes.default.svc:443" {
 			masterURL = ""
 		}
-		if realClient, err := k8sclient.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, masterURL, deps.ResilienceCfg); err == nil {
+		realClient, err := k8sclient.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, masterURL, deps.ResilienceCfg)
+		if err != nil {
+			instrument.Log(context.Background(), observability.LogLevelWarn, "kubernetes client unavailable", observability.String("error", err.Error()))
+		} else {
 			kubeClient = realClient
 		}
 	}
@@ -377,7 +388,7 @@ func (m *DeploymentOrchestratorModule) SetRegistryLookupBridge(b RegistryLookupB
 	if b == nil {
 		return
 	}
-	m.svc.SetRegistryLookup(b)
+	m.svc.SetRegistryLookup(adapters.TraceRegistryLookup(b))
 }
 
 func wireAppCatalog(svc *service.DeploymentOrchestratorService, repo ports.OrchestratorRepositoryPort, deps ModuleDeps) {
@@ -396,14 +407,14 @@ func wireAppCatalog(svc *service.DeploymentOrchestratorService, repo ports.Orche
 	}
 	svc.ConfigureAppCatalog(service.AppServiceDeps{
 		AppRepo: appRepo, DockerRuntime: dr, AppSource: src,
-		RegLookup: deps.RegistryLookup, AppAudit: deps.AppAudit, Config: cfg,
+		RegLookup: adapters.TraceRegistryLookup(deps.RegistryLookup), AppAudit: adapters.TraceAppAudit(deps.AppAudit), Config: cfg,
 	})
 }
 
 type dockerRuntimeAdapter struct{ b DockerRuntimeBridge }
 
 func (d *dockerRuntimeAdapter) ListAllDockerWorkloads(ctx context.Context, tenantID string) ([]ports.DockerContainerWorkload, error) {
-	in, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	in, err := d.listContainers(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -417,8 +428,16 @@ func (d *dockerRuntimeAdapter) ListAllDockerWorkloads(ctx context.Context, tenan
 	return out, nil
 }
 
+func (d *dockerRuntimeAdapter) listContainers(ctx context.Context, tenantID string) ([]DockerContainerWorkload, error) {
+	return instrument.SpanResult(ctx, "deployment-orchestrator.adapter.docker_list_workloads", func(ctx context.Context) ([]DockerContainerWorkload, error) {
+		return d.b.ListAllDockerWorkloads(ctx, tenantID)
+	})
+}
+
 func (d *dockerRuntimeAdapter) HostExists(ctx context.Context, tenantID, hostID string) (bool, error) {
-	return d.b.HostExists(ctx, tenantID, hostID)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.adapter.docker_host_exists", func(ctx context.Context) (bool, error) {
+		return d.b.HostExists(ctx, tenantID, hostID)
+	})
 }
 
 func (d *dockerRuntimeAdapter) DeployAppToDocker(ctx context.Context, tenantID string, dep contracts.ApplicationDeployment) error {
@@ -426,15 +445,17 @@ func (d *dockerRuntimeAdapter) DeployAppToDocker(ctx context.Context, tenantID s
 	if dep.RequestedBy != nil {
 		actorID = dep.RequestedBy.ID
 	}
-	return d.b.DeployAppContainer(ctx, DockerDeployContainerInput{
-		TenantID: tenantID, ActorID: actorID, HostID: dep.Target.HostID, Name: dep.AppID + "-" + dep.Environment,
-		ImageRepo: dep.Image.Repository, ImageTag: dep.Image.Tag, Digest: dep.Image.Digest, Command: dep.Runtime.Command,
-		Labels: map[string]string{"idp.app_id": dep.AppID, "idp.deployment_id": dep.ID},
+	return instrument.Span(ctx, "deployment-orchestrator.adapter.docker_deploy_container", func(ctx context.Context) error {
+		return d.b.DeployAppContainer(ctx, DockerDeployContainerInput{
+			TenantID: tenantID, ActorID: actorID, HostID: dep.Target.HostID, Name: dep.AppID + "-" + dep.Environment,
+			ImageRepo: dep.Image.Repository, ImageTag: dep.Image.Tag, Digest: dep.Image.Digest, Command: dep.Runtime.Command,
+			Labels: map[string]string{"idp.app_id": dep.AppID, "idp.deployment_id": dep.ID},
+		})
 	})
 }
 
 func (d *dockerRuntimeAdapter) ExecuteComposeAction(ctx context.Context, tenantID string, proj contracts.ComposeProject, action string, services []string) error {
-	items, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	items, err := d.listContainers(ctx, tenantID)
 	if err != nil {
 		return err
 	}
@@ -448,7 +469,7 @@ func (d *dockerRuntimeAdapter) ExecuteComposeAction(ctx context.Context, tenantI
 			continue
 		}
 		matched++
-		if aErr := d.b.ExecuteContainerAction(ctx, DockerContainerActionInput{
+		if aErr := d.containerAction(ctx, DockerContainerActionInput{
 			TenantID: tenantID, HostID: proj.HostID, ContainerID: c.ContainerID, Action: action,
 		}); aErr != nil {
 			return aErr
@@ -460,8 +481,14 @@ func (d *dockerRuntimeAdapter) ExecuteComposeAction(ctx context.Context, tenantI
 	return nil
 }
 
+func (d *dockerRuntimeAdapter) containerAction(ctx context.Context, in DockerContainerActionInput) error {
+	return instrument.Span(ctx, "deployment-orchestrator.adapter.docker_container_action", func(ctx context.Context) error {
+		return d.b.ExecuteContainerAction(ctx, in)
+	})
+}
+
 func (d *dockerRuntimeAdapter) ListComposeContainers(ctx context.Context, tenantID, projectID string) ([]contracts.ComposeService, error) {
-	items, err := d.b.ListAllDockerWorkloads(ctx, tenantID)
+	items, err := d.listContainers(ctx, tenantID)
 	if err != nil {
 		return nil, err
 	}
@@ -476,7 +503,9 @@ func (d *dockerRuntimeAdapter) ListComposeContainers(ctx context.Context, tenant
 }
 
 func (d *dockerRuntimeAdapter) StreamComposeLogs(ctx context.Context, tenantID, hostID, serviceName string, tail int) ([]contracts.LogLine, error) {
-	raw, err := d.b.StreamContainerLogs(ctx, tenantID, hostID, serviceName, tail)
+	raw, err := instrument.SpanResult(ctx, "deployment-orchestrator.adapter.docker_stream_logs", func(ctx context.Context) ([]DockerLogLineItem, error) {
+		return d.b.StreamContainerLogs(ctx, tenantID, hostID, serviceName, tail)
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -490,8 +519,10 @@ func (d *dockerRuntimeAdapter) StreamComposeLogs(ctx context.Context, tenantID, 
 type appSourceAdapter struct{ b AppSourceBridge }
 
 func (a *appSourceAdapter) FetchFileFromRepo(ctx context.Context, tenantID, repoID, ref, path string) (ports.AppSourceFileResult, error) {
-	c, sha, err := a.b.FetchFileFromRepo(ctx, tenantID, repoID, ref, path)
-	return ports.AppSourceFileResult{Content: c, CommitSHA: sha}, err
+	return instrument.SpanResult(ctx, "deployment-orchestrator.adapter.fetch_repo_file", func(ctx context.Context) (ports.AppSourceFileResult, error) {
+		c, sha, err := a.b.FetchFileFromRepo(ctx, tenantID, repoID, ref, path)
+		return ports.AppSourceFileResult{Content: c, CommitSHA: sha}, err
+	})
 }
 
 type appCatalogBridge struct {
@@ -550,4 +581,14 @@ func mapReportsToStages(reports []EcosystemStageReport) []contracts.StageResult 
 		})
 	}
 	return out
+}
+
+func relayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
+	if deps.DB == nil || deps.Broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+		Source: "deployment-orchestrator", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
+	})}
 }

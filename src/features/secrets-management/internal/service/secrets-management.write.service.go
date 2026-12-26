@@ -13,10 +13,13 @@ import (
 	"context"
 	"errors"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/domain/machines"
 	"internal-developer-platform/src/features/secrets-management/internal/domain/rules"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (s *SecretsService) RegisterTenantKey(ctx context.Context, cmd contracts.KeyCommand) error {
@@ -72,7 +75,7 @@ func (s *SecretsService) tenantKey(ctx context.Context, tenantID string) (contra
 	if err != nil {
 		return key, err
 	}
-	return key, rules.CheckTenantKey(tenantID, key)
+	return key, decide(ctx, "tenant_key", func() error { return rules.CheckTenantKey(tenantID, key) })
 }
 
 func (s *SecretsService) seal(ctx context.Context, key contracts.TenantKey, cmd contracts.WriteCommand, secret contracts.Secret) (contracts.SecretVersion, error) {
@@ -145,7 +148,7 @@ func (s *SecretsService) nextVersion(ctx context.Context, ref contracts.SecretRe
 		if e = checkVersion(secret, ref.ExpectedVersion); e != nil {
 			return e
 		}
-		if e = rules.DecideChange(secret); e != nil {
+		if e = decide(ctx, "secret_change", func() error { return rules.DecideChange(secret) }); e != nil {
 			return e
 		}
 		key, e = s.tenantKey(ctx, ref.TenantID)
@@ -186,7 +189,7 @@ func (s *SecretsService) persistVersion(ctx context.Context, secret contracts.Se
 		if err != nil {
 			return err
 		}
-		if err = rules.DecideChange(current); err != nil {
+		if err = decide(ctx, "secret_change", func() error { return rules.DecideChange(current) }); err != nil {
 			return err
 		}
 		if current.CurrentVersion+1 != version.Version {
@@ -210,21 +213,39 @@ func (s *SecretsService) moveVersions(ctx context.Context, secret contracts.Secr
 	if err != nil {
 		return err
 	}
-	for _, v := range versions {
-		next, illegal := machines.Transition(v.State, to)
-		if illegal != nil {
-			continue
-		}
-		v.State = next
-		if next == machines.VersionRevoked {
-			now := s.rt.Clock.Now()
-			v.RevokedAt = &now
-		}
+	moved, err := s.planVersions(ctx, versions, to)
+	if err != nil {
+		return err
+	}
+	for _, v := range moved {
 		if err = s.repo.UpdateVersionState(ctx, v); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+func (s *SecretsService) planVersions(ctx context.Context, versions []contracts.SecretVersion, to string) (moved []contracts.SecretVersion, err error) {
+	err = instrument.HelperSpan(ctx, contracts.SpanMachinePrefix+"version_transition", func(ctx context.Context) error {
+		skipped := 0
+		for _, v := range versions {
+			next, illegal := machines.Transition(v.State, to)
+			if illegal != nil {
+				skipped++
+				continue
+			}
+			instrument.AddEvent(ctx, "state.transition", attribute.String("from", v.State), attribute.String("to", next), attribute.Int("version", v.Version))
+			v.State = next
+			if next == machines.VersionRevoked {
+				now := s.rt.Clock.Now()
+				v.RevokedAt = &now
+			}
+			moved = append(moved, v)
+		}
+		instrument.SetAttrs(ctx, attribute.Int("state.transition.skipped", skipped))
+		return nil
+	})
+	return moved, err
 }
 
 func (s *SecretsService) BindSubject(ctx context.Context, cmd contracts.AccessCommand) error {
@@ -242,7 +263,7 @@ func (s *SecretsService) BindSubject(ctx context.Context, cmd contracts.AccessCo
 			if err != nil {
 				return err
 			}
-			if err = rules.DecideChange(secret); err != nil {
+			if err = decide(ctx, "secret_change", func() error { return rules.DecideChange(secret) }); err != nil {
 				return err
 			}
 			binding := contracts.Binding{ID: id, TenantID: cmd.TenantID, SecretID: secret.ID, Subject: cmd.Subject, CreatedAt: s.rt.Clock.Now()}
@@ -288,7 +309,7 @@ func (s *SecretsService) revokeLocked(ctx context.Context, ref contracts.SecretR
 	if err = checkVersion(secret, ref.ExpectedVersion); err != nil {
 		return err
 	}
-	if err = rules.DecideChange(secret); err != nil {
+	if err = decide(ctx, "secret_change", func() error { return rules.DecideChange(secret) }); err != nil {
 		return err
 	}
 	if err = s.moveVersions(ctx, secret, machines.VersionRevoked); err != nil {

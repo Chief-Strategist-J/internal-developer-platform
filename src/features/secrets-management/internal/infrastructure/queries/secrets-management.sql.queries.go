@@ -39,7 +39,7 @@ const (
 	FlowListSecrets = `SELECT id, public_id, tenant_id, path, secret_type, state, current_version, created_at, updated_at, revoked_at
 	FROM secrets_management.secrets
 	WHERE tenant_id = $1 AND path > $2
-	ORDER BY path
+	ORDER BY path, id
 	LIMIT $3`
 
 	FlowInsertVersion = `INSERT INTO secrets_management.secret_versions
@@ -49,7 +49,7 @@ const (
 	FlowListVersions = `SELECT id, tenant_id, secret_id, version, state, algorithm, key_uri, encrypted_dek, nonce, ciphertext, created_at, revoked_at
 	FROM secrets_management.secret_versions
 	WHERE tenant_id = $1 AND secret_id = $2
-	ORDER BY version`
+	ORDER BY version, id`
 
 	FlowUpdateVersionState = `UPDATE secrets_management.secret_versions
 	SET state = $3, revoked_at = $4

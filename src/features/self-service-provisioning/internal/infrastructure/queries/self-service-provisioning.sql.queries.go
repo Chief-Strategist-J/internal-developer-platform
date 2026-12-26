@@ -30,7 +30,7 @@ const (
 		SELECT id, public_id, tenant_id, resource_kind, target_id, attempt, status, outcome_id, error_message
 		FROM self_service_provisioning.provisioning_intents
 		WHERE tenant_id = $1
-		ORDER BY created_at DESC
+		ORDER BY created_at DESC, id
 		LIMIT $2
 	`
 
@@ -196,12 +196,13 @@ const (
 		ON CONFLICT (tenant_id) DO UPDATE SET
 			project_id = EXCLUDED.project_id, api_base_url = EXCLUDED.api_base_url, credential_ref = EXCLUDED.credential_ref,
 			poll_interval_seconds = EXCLUDED.poll_interval_seconds, operation_timeout_seconds = EXCLUDED.operation_timeout_seconds,
-			updated_at = NOW()
-		RETURNING project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+			updated_at = NOW(), version = gcp_connections.version + 1
+		WHERE self_service_provisioning.gcp_connections.version = $7
+		RETURNING project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at, version
 	`
 
 	SelectGCPConnectionSQL = `
-		SELECT project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at
+		SELECT project_id, api_base_url, credential_ref, poll_interval_seconds, operation_timeout_seconds, created_at, updated_at, version
 		FROM self_service_provisioning.gcp_connections
 		WHERE tenant_id = $1
 	`
@@ -214,8 +215,10 @@ const (
 	ClusterRelayReadScope   = `SET LOCAL ROLE cdc_self_service_provisioning`
 	ClusterRelayResetScope  = `RESET ROLE`
 	ClusterRelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
-	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, 'cluster/' || aggregate_id, payload::text, occurred_at
+	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, 'cluster/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM self_service_provisioning.outbox
-	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	ClusterRelayMark = `UPDATE self_service_provisioning.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2`
+
+	ClusterRelayFail = `UPDATE self_service_provisioning.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
 )

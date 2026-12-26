@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Self-service provisioning cloud discovery, operations, posture (GET+POST), and cluster-from-infrastructure.
-# Contract: contracts/openapi/self-service-provisioning/v1/openapi.yaml (43+ cloud & cluster-infra operations).
+# Contract: src/api/contracts/openapi/self-service-provisioning/v1/openapi.yaml (43+ cloud & cluster-infra operations).
 set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091
@@ -32,7 +32,7 @@ call 400 GET "/api/v1/cloud-resources/bad!id"
 expect_problem
 call 404 GET "/api/v1/cloud-resources/${MISSING_RES}"
 expect_problem
-call 404 DELETE "/api/v1/cloud-resources/${MISSING_RES}"
+call 404 DELETE "/api/v1/cloud-resources/${MISSING_RES}" "" '"1"'
 expect_problem
 for sub in relationships history tags terraform; do
   call 404 GET "/api/v1/cloud-resources/${MISSING_RES}/${sub}"

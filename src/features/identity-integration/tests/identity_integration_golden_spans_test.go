@@ -161,14 +161,25 @@ func TestIdentityGoldenSpanTree_ErrorOriginNoDuplicateExceptions(t *testing.T) {
 		t.Fatalf("missing service span identity.service.trigger_reconciliation")
 	}
 
+	ruleSpan, ok := findIdentitySpan(spans, contracts.SpanRulesReconRatio)
+	if !ok {
+		t.Fatalf("missing rules span %s", contracts.SpanRulesReconRatio)
+	}
+	if ruleSpan.Parent().SpanID() != serviceSpan.SpanContext().SpanID() {
+		t.Fatalf("expected rules span to be a child of the service span")
+	}
+
 	if serviceSpan.Status().Code != codes.Error {
-		t.Fatalf("expected origin service span ERROR status, got %v", serviceSpan.Status().Code)
+		t.Fatalf("expected service span ERROR status, got %v", serviceSpan.Status().Code)
 	}
 	if handlerSpan.Status().Code != codes.Error {
 		t.Fatalf("expected parent handler span ERROR status (OB-31), got %v", handlerSpan.Status().Code)
 	}
-	if countExceptionEvents(serviceSpan) != 1 {
-		t.Fatalf("expected exactly 1 exception event on origin span, got %d", countExceptionEvents(serviceSpan))
+	if countExceptionEvents(ruleSpan) != 1 {
+		t.Fatalf("expected exactly 1 exception event on origin span, got %d", countExceptionEvents(ruleSpan))
+	}
+	if countExceptionEvents(serviceSpan) != 0 {
+		t.Fatalf("expected 0 duplicate exception events on ancestor service span, got %d", countExceptionEvents(serviceSpan))
 	}
 	if countExceptionEvents(handlerSpan) != 0 {
 		t.Fatalf("expected 0 duplicate exception events on ancestor handler span, got %d", countExceptionEvents(handlerSpan))
@@ -183,8 +194,8 @@ func TestIdentityGoldenSpanTree_ErrorOriginNoDuplicateExceptions(t *testing.T) {
 			errType = a.Value.AsString()
 		}
 	}
-	if originID != serviceSpan.SpanContext().SpanID().String() {
-		t.Fatalf("expected handler app.error.origin_span_id=%s, got %q", serviceSpan.SpanContext().SpanID().String(), originID)
+	if originID != ruleSpan.SpanContext().SpanID().String() {
+		t.Fatalf("expected handler app.error.origin_span_id=%s, got %q", ruleSpan.SpanContext().SpanID().String(), originID)
 	}
 	if errType == "" {
 		t.Fatalf("expected non-empty error.type on handler span")

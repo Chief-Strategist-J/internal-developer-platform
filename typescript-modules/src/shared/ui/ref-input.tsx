@@ -6,13 +6,14 @@ import { toSnapshot, type InventoryWire } from "../cluster-inventory";
 import { kindFor, optionsFor, type RefSources } from "../ref-options";
 import { authHeaders } from "../utils.live";
 import { AppAutocomplete, type AppAutocompleteProps } from "./inputs";
+import { fetchAllPages } from "../utils.pages";
 
 const EMPTY: RefSources = { tenant: "", snapshot: null, services: [], repositories: [] };
 const RefContext = createContext<RefSources>(EMPTY);
 
 async function read<T>(url: string, token: string): Promise<T | null> {
-  const res = await fetch(url, { headers: authHeaders(token), cache: "no-store" }).catch(() => null);
-  return res?.ok ? ((await res.json().catch(() => null)) as T | null) : null;
+  const res = await fetchAllPages(url, { headers: authHeaders(token), cache: "no-store" }).catch(() => null);
+  return res?.response.ok ? (res.body as T | null) : null;
 }
 
 export function RefDataProvider({ token, baseUrl, children }: { token: string; baseUrl: string; children: React.ReactNode }) {

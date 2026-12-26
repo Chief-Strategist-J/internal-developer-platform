@@ -1,5 +1,7 @@
+import type { AllowedHostModel, CloudConnectionModel, StoredTokenModel, TrustSetupModel } from "../models/infrastructure-as-code.model";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const BASE = "/api/v1/iac";
 
@@ -252,7 +254,7 @@ export class InfrastructureAsCodeHttpAdapter {
   ): Promise<Result<T, Error>> {
     try {
       const isMutation = method !== "GET";
-      const response = await fetch(`${this.baseUrl}${BASE}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${BASE}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -262,10 +264,98 @@ export class InfrastructureAsCodeHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }
+      const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
+      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+}
+
+const CONNECTIONS = "/api/v1/cloud-connections";
+const SECRETS = "/api/v1/secrets";
+const APPROVALS = "/api/v1/cloud-connection-approvals";
+const HOSTS = "/api/v1/cloud-connector-hosts";
+
+export class CloudConnectionHttpAdapter {
+  constructor(private readonly baseUrl: string) {}
+
+  public list(token: string): Promise<Result<{ items: readonly CloudConnectionModel[] }, Error>> {
+    return this.call(token, "GET", CONNECTIONS);
+  }
+
+  public trustSetup(token: string): Promise<Result<{ providers: readonly TrustSetupModel[]; httpAllowedPrivateCidrs: readonly string[]; secretPathPrefix: string }, Error>> {
+    return this.call(token, "GET", `${CONNECTIONS}/trust-setup`);
+  }
+
+  public create(token: string, body: Record<string, unknown>): Promise<Result<CloudConnectionModel, Error>> {
+    return this.call(token, "POST", CONNECTIONS, body);
+  }
+
+  public update(token: string, c: CloudConnectionModel, body: Record<string, unknown>): Promise<Result<CloudConnectionModel, Error>> {
+    return this.call(token, "PATCH", `${CONNECTIONS}/${encodeURIComponent(c.connectionId)}`, body, c.version);
+  }
+
+  public validate(token: string, connectionId: string): Promise<Result<CloudConnectionModel, Error>> {
+    return this.call(token, "POST", `${CONNECTIONS}/${encodeURIComponent(connectionId)}/validate`);
+  }
+
+  public disconnect(token: string, c: CloudConnectionModel): Promise<Result<CloudConnectionModel, Error>> {
+    return this.call(token, "DELETE", `${CONNECTIONS}/${encodeURIComponent(c.connectionId)}`, undefined, c.version);
+  }
+
+  public registerKey(token: string, keyUri: string): Promise<Result<unknown, Error>> {
+    return this.call(token, "POST", `${SECRETS}/tenant-key`, { keyUri });
+  }
+
+  public async storeToken(token: string, prefix: string, value: string): Promise<Result<StoredTokenModel, Error>> {
+    const path = `${prefix}${newIdempotencyKey().toLowerCase().replace(/[^a-z0-9-]/g, "-")}`;
+    const res = await this.call<{ publicId: string }>(token, "POST", SECRETS, { path, value });
+    return res.success ? ok({ path, publicId: res.data.publicId }) : res;
+  }
+
+  public revokeToken(token: string, publicId: string): Promise<Result<unknown, Error>> {
+    return this.call(token, "POST", `${SECRETS}:revoke`, { publicId }, 1);
+  }
+
+  public approvals(token: string): Promise<Result<{ items: readonly CloudConnectionModel[] }, Error>> {
+    return this.call(token, "GET", APPROVALS);
+  }
+
+  public approve(token: string, c: CloudConnectionModel): Promise<Result<unknown, Error>> {
+    return this.call(token, "POST", `${CONNECTIONS}/${encodeURIComponent(c.connectionId)}/approve`, { tenantId: c.tenantId }, c.version);
+  }
+
+  public hosts(token: string): Promise<Result<{ items: readonly AllowedHostModel[] }, Error>> {
+    return this.call(token, "GET", HOSTS);
+  }
+
+  public addHost(token: string, host: string): Promise<Result<unknown, Error>> {
+    return this.call(token, "POST", HOSTS, { host });
+  }
+
+  public removeHost(token: string, host: string): Promise<Result<unknown, Error>> {
+    return this.call(token, "DELETE", `${HOSTS}/${encodeURIComponent(host)}`);
+  }
+
+  private async call<T>(token: string, method: string, path: string, body?: unknown, version?: number): Promise<Result<T, Error>> {
+    try {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
+        method,
+        headers: {
+          ...buildAuthHeaders(token),
+          ...(method !== "GET" ? { "Idempotency-Key": newIdempotencyKey() } : {}),
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(version !== undefined ? { "If-Match": `"${version}"` } : {})
+        },
+        ...(body !== undefined ? { body: JSON.stringify(body) } : {})
+      });
+      const payload = page as Envelope<T> | null;
+      if (response.ok && payload) return ok(payload.data as T);
       const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
       return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
     } catch (e) {

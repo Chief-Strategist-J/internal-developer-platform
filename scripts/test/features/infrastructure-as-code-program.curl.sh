@@ -33,7 +33,7 @@ call 200 GET /api/v1/iac/regions
 expect '.data.regions | length >= 1' "regions listed"
 call 400 POST "${CC}" '{"provider":"GCP"}'
 expect_problem
-call 201 POST "${CC}" "{\"name\":\"gcp-conn-${RUN}\",\"provider\":\"GCP\",\"authType\":\"WORKLOAD_IDENTITY_FEDERATION\",\"projectId\":\"acme-orders-staging\",\"serviceAccount\":\"terraform@acme-orders-staging.iam.gserviceaccount.com\",\"credentialReference\":\"vault://iac/gcp/wif\",\"defaultRegion\":\"${REGION}\",\"allowedRegions\":[\"${REGION}\"]}"
+call 201 POST "${CC}" "{\"name\":\"gcp-conn-${RUN}\",\"provider\":\"GCP\",\"authType\":\"WORKLOAD_IDENTITY_FEDERATION\",\"projectId\":\"acme-orders-staging\",\"serviceAccount\":\"terraform@acme-orders-staging.iam.gserviceaccount.com\",\"credentialReference\":\"projects/1/locations/global/workloadIdentityPools/idp/providers/idp\",\"defaultRegion\":\"${REGION}\",\"allowedRegions\":[\"${REGION}\"]}"
 expect '.data.status == "PENDING_VALIDATION"' "new connection is pending"
 CONN_ID="$(field '.data.connectionId')"
 call 200 GET "${CC}"

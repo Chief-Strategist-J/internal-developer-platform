@@ -15,6 +15,7 @@ package restv1
 
 import (
 	"context"
+	stderrors "errors"
 	"io"
 	"net/http"
 	"strconv"
@@ -27,6 +28,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"internal-developer-platform/src/shared/utils"
@@ -56,8 +58,10 @@ func extractIngressMeta(r *http.Request) utils.IngressMetadata {
 }
 
 type oidcSessionUserPayload struct {
-	Session contracts.IdentitySession `json:"session"`
-	User    contracts.IdentityUser    `json:"user"`
+	Session     contracts.IdentitySession `json:"session"`
+	User        contracts.IdentityUser    `json:"user"`
+	AccessToken string                    `json:"accessToken,omitempty"`
+	IDToken     string                    `json:"idToken,omitempty"`
 }
 
 type sessionRevokedPayload struct {
@@ -209,15 +213,12 @@ func extractPathSegment(path string, prefix string) string {
 }
 
 type oidcCallbackRequest struct {
-	TenantID      string                     `json:"tenantId"`
-	IssuerURL     string                     `json:"issuerUrl"`
-	Code          string                     `json:"code"`
-	RedirectURI   string                     `json:"redirectUri"`
-	PKCEVerifier  string                     `json:"pkceVerifier"`
-	State         string                     `json:"state,omitempty"`
-	ExpectedNonce string                     `json:"expectedNonce"`
-	RawIDToken    string                     `json:"rawIdToken,omitempty"`
-	Claims        *contracts.OIDCTokenClaims `json:"claims,omitempty"`
+	TenantID     string `json:"tenantId"`
+	IssuerURL    string `json:"issuerUrl"`
+	Code         string `json:"code"`
+	RedirectURI  string `json:"redirectUri"`
+	PKCEVerifier string `json:"pkceVerifier"`
+	State        string `json:"state,omitempty"`
 }
 
 type sessionRefRequest struct {
@@ -278,13 +279,13 @@ func (h *IdentityHandler) HandleOIDCAuthorize(w http.ResponseWriter, r *http.Req
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
 		http.SetCookie(w, &http.Cookie{
-			Name:     "idp_oidc_state",
+			Name:     constants.CookieOIDCState,
 			Value:    res.State,
 			Path:     "/",
 			HttpOnly: true,
 			Secure:   true,
 			SameSite: http.SameSiteLaxMode,
-			MaxAge:   600,
+			MaxAge:   constants.OIDCStateTTLSeconds,
 		})
 		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, res, 0)
 		return nil
@@ -294,29 +295,18 @@ func (h *IdentityHandler) HandleOIDCAuthorize(w http.ResponseWriter, r *http.Req
 func (h *IdentityHandler) HandleOIDCCallback(w http.ResponseWriter, r *http.Request) {
 	meta := extractIngressMeta(r)
 	_ = instrument.Span(r.Context(), "identity.oidc.callback.handler", func(ctx context.Context) error {
-		req, err := parseOIDCCallbackRequest(r)
-		if err != nil {
+		var req oidcCallbackRequest
+		if err := decodeClosedJSON(r, &req); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
 		if err := validateOIDCCookieState(r, req.State); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
+		if meta.TenantID != "" && req.TenantID != "" && meta.TenantID != req.TenantID {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewTenantMismatchError("The tenant in the request body differs from the request's tenant."))
+		}
 		return h.completeOIDCCallbackResponse(ctx, w, r, meta, req)
 	}, attribute.String("tenant.id", meta.TenantID))
-}
-
-func parseOIDCCallbackRequest(r *http.Request) (oidcCallbackRequest, error) {
-	if r.Method != http.MethodGet {
-		var req oidcCallbackRequest
-		return req, decodeClosedJSON(r, &req)
-	}
-	q := r.URL.Query()
-	return oidcCallbackRequest{
-		TenantID: strings.TrimSpace(q.Get("tenantId")), IssuerURL: firstNonEmpty(q.Get("issuer_url"), q.Get("issuerUrl")),
-		Code: strings.TrimSpace(q.Get("code")), RedirectURI: firstNonEmpty(q.Get("redirect_uri"), q.Get("redirectUri")),
-		PKCEVerifier: firstNonEmpty(q.Get("code_verifier"), q.Get("pkceVerifier")),
-		State:        strings.TrimSpace(q.Get("state")), ExpectedNonce: strings.TrimSpace(q.Get("nonce")), RawIDToken: strings.TrimSpace(q.Get("id_token")),
-	}, nil
 }
 
 func firstNonEmpty(primary, fallback string) string {
@@ -327,7 +317,7 @@ func firstNonEmpty(primary, fallback string) string {
 }
 
 func validateOIDCCookieState(r *http.Request, state string) error {
-	if c, cErr := r.Cookie("idp_oidc_state"); cErr == nil && strings.TrimSpace(c.Value) != "" {
+	if c, cErr := r.Cookie(constants.CookieOIDCState); cErr == nil && strings.TrimSpace(c.Value) != "" {
 		if state == "" || c.Value != state {
 			return errors.NewValidationError("CSRF violation: OIDC pre-session cookie state mismatch")
 		}
@@ -336,19 +326,32 @@ func validateOIDCCookieState(r *http.Request, state string) error {
 }
 
 func (h *IdentityHandler) completeOIDCCallbackResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, req oidcCallbackRequest) error {
-	sess, usr, err := h.svc.CompleteOIDCCallbackWithToken(ctx, contracts.OIDCCallbackRequest{
-		TenantID: effectiveTenant(meta, req.TenantID), IssuerURL: req.IssuerURL, Code: req.Code,
+	callback := contracts.OIDCCallbackRequest{
+		TenantID: firstNonEmpty(meta.TenantID, req.TenantID), IssuerURL: req.IssuerURL, Code: req.Code,
 		RedirectURI: req.RedirectURI, PKCEVerifier: req.PKCEVerifier, State: req.State,
-		ExpectedNonce: req.ExpectedNonce, RawIDToken: req.RawIDToken, Claims: req.Claims,
-	})
+	}
+	sess, usr, err := h.svc.CompleteOIDCCallbackWithToken(ctx, callback)
 	if err != nil {
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 	}
 	http.SetCookie(w, &http.Cookie{
-		Name: "idp_session_id", Value: sess.ID, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, MaxAge: 28800,
+		Name: constants.CookieIdentitySession, Value: sess.ID, Path: "/", HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode, Expires: sess.ExpiresAt,
 	})
-	writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, oidcSessionUserPayload{Session: sess, User: usr}, usr.Version)
+	token, err := h.svc.PortalToken(ctx, callback, usr, sess.ID)
+	if err != nil {
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
+	}
+	writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, sessionPayload(sess, usr, token), usr.Version)
 	return nil
+}
+
+// sessionPayload adds the ID token (the sign-out hint) only alongside a portal token.
+func sessionPayload(sess contracts.IdentitySession, usr contracts.IdentityUser, token string) oidcSessionUserPayload {
+	out := oidcSessionUserPayload{Session: sess, User: usr, AccessToken: token}
+	if token != "" {
+		out.IDToken = sess.IDToken
+	}
+	return out
 }
 
 func (h *IdentityHandler) HandleSessionsRefresh(w http.ResponseWriter, r *http.Request) {
@@ -379,7 +382,10 @@ func (h *IdentityHandler) HandleSessionsLogout(w http.ResponseWriter, r *http.Re
 			reason = "user_logout"
 		}
 		sess, err := h.svc.GetSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID)
-		if err != nil || !maySignOut(r, sess) {
+		if err != nil {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
+		}
+		if !maySignOut(r, sess) {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("session not found"))
 		}
 		if err := h.svc.RevokeSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, reason); err != nil {
@@ -398,7 +404,7 @@ func decodeSignalRequest(r *http.Request, defaultSource string) (contracts.Signa
 	if strings.HasPrefix(ct, "application/secevent+jwt") || strings.HasPrefix(ct, "application/jwt") {
 		raw, err := io.ReadAll(io.LimitReader(r.Body, 64*1024))
 		if err != nil {
-			return contracts.SignalEvent{}, errors.NewValidationError("failed to read JWT signal payload")
+			return contracts.SignalEvent{}, stderrors.Join(errors.NewValidationError("failed to read JWT signal payload"), instrument.FromExternal(err))
 		}
 		return contracts.SignalEvent{RawToken: strings.TrimSpace(string(raw)), Source: defaultSource}, nil
 	}
@@ -414,7 +420,7 @@ func decodeSignalRequest(r *http.Request, defaultSource string) (contracts.Signa
 
 func decodeFormSignal(r *http.Request, defaultSource string) (contracts.SignalEvent, error) {
 	if err := r.ParseForm(); err != nil {
-		return contracts.SignalEvent{}, errors.NewValidationError("malformed form signal payload")
+		return contracts.SignalEvent{}, stderrors.Join(errors.NewValidationError("malformed form signal payload"), instrument.FromExternal(err))
 	}
 	return contracts.SignalEvent{
 		LogoutToken: r.FormValue("logout_token"),
@@ -480,7 +486,7 @@ func (h *IdentityHandler) HandleSCIMUsers(w http.ResponseWriter, r *http.Request
 			return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.IdentityUser]{
 				filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
 				load: func(c string, l int) ([]contracts.IdentityUser, error) {
-					return h.svc.ListActiveUsersPage(ctx, meta.TenantID, c, l)
+					return h.svc.ListUsersPage(ctx, meta.TenantID, c, l)
 				},
 				idFn: func(u contracts.IdentityUser) string { return u.ID },
 			})
@@ -595,7 +601,7 @@ func maySignOut(r *http.Request, sess *contracts.IdentitySession) bool {
 	if sub == nil || sess == nil {
 		return false
 	}
-	if sess.UserID == sub.ID || sess.Subject == sub.ID || middleware.IsPlatformPrincipal(r) {
+	if sess.UserID == sub.ID || contracts.PrincipalID(sess.Issuer, sess.Subject) == sub.ID || middleware.IsPlatformPrincipal(r) {
 		return true
 	}
 	for _, p := range sub.Permissions {
@@ -771,7 +777,10 @@ func (h *IdentityHandler) patchUserResponse(ctx context.Context, w http.Response
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 	}
 	usr, err := h.svc.GetUserByID(ctx, meta.TenantID, id)
-	if err != nil || usr == nil {
+	if err != nil {
+		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
+	}
+	if usr == nil {
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewNotFoundError("user not found"))
 	}
 	if usr.Version != ifVer {
@@ -921,7 +930,11 @@ func (h *IdentityHandler) HandleCITrustByID(w http.ResponseWriter, r *http.Reque
 
 func (h *IdentityHandler) approveCITrustResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, id string) error {
 	var req approveByIDRequest
-	_ = decodeClosedJSON(r, &req)
+	if r.ContentLength != 0 {
+		if err := decodeClosedJSON(r, &req); err != nil {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
+		}
+	}
 	ver := req.ExpectedVersion
 	if v, ok := parseIfMatchVersion(meta.IfMatch); ok {
 		ver = v

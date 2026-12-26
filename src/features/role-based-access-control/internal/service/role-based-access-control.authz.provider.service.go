@@ -57,11 +57,18 @@ func (p *RBACAuthorizerProvider) AuthenticateAndAuthorizeHTTP(ctx context.Contex
 	if p.svc == nil {
 		return nil, &kernel.PortError{Kind: kernel.PortErrorUnavailable, Message: "rbac service unavailable", Retryable: true}
 	}
-	sub, err := p.svc.AuthenticateAndAuthorizeWithContext(ctx, rawToken, buildRouteEvalRequest(req))
+	sub, err := p.authenticateRoute(ctx, rawToken, req)
 	if err != nil {
 		return nil, err
 	}
 	return subjectToAuthzContext(sub), nil
+}
+
+func (p *RBACAuthorizerProvider) authenticateRoute(ctx context.Context, rawToken string, req authz.RouteCheckRequest) (*rbacContracts.Subject, error) {
+	if req.AuthenticationOnly {
+		return p.svc.AuthenticateToken(ctx, rawToken)
+	}
+	return p.svc.AuthenticateAndAuthorizeWithContext(ctx, rawToken, buildRouteEvalRequest(req))
 }
 
 func buildRouteEvalRequest(req authz.RouteCheckRequest) rbacContracts.EvaluationRequest {

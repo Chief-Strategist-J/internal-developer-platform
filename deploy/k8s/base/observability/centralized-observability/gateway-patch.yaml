@@ -16,6 +16,9 @@ spec:
             - --config=/etc/otelcol-contrib/config.yaml
             - --config=/etc/otel-dlp/redaction.yaml
             - --config=/etc/otel-dlp/gateway.yaml
+          env:
+            - name: TRACE_BASELINE_SAMPLING_PERCENT
+              value: "5"
           ports:
             - name: self-metrics
               containerPort: 8888

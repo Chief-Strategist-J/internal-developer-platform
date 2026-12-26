@@ -22,12 +22,16 @@ const (
 	labelTenant  = "tenant_id"
 	labelService = "service_name"
 	labelLevel   = "level"
+	labelNS      = "k8s_namespace_name"
 )
 
 func FlowSelectLogsByTenant(q contracts.LogQuery) string {
 	matchers := []string{labelTenant + "=" + strconv.Quote(q.TenantID)}
 	if q.Service != "" {
 		matchers = append(matchers, labelService+"="+strconv.Quote(q.Service))
+	}
+	if q.Namespace != "" {
+		matchers = append(matchers, labelNS+"="+strconv.Quote(q.Namespace))
 	}
 	if q.Level != "" {
 		matchers = append(matchers, labelLevel+"=~"+strconv.Quote("(?i)"+regexp.QuoteMeta(q.Level)))

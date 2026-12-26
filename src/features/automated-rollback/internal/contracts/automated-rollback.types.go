@@ -398,13 +398,15 @@ type ReconcileGitInput struct {
 	MergedSHA       string `json:"mergedSha"`
 	ArgoCDSyncedSHA string `json:"argocdSyncedSha"`
 	RolloutHealthy  bool   `json:"rolloutHealthy"`
+	ExpectedVersion int64  `json:"-"`
 }
 
 type ResetBreakerInput struct {
-	TenantID    string `json:"-"`
-	ServiceName string `json:"-"`
-	ApprovedBy  string `json:"approvedBy"`
-	RootCause   string `json:"rootCause"`
+	TenantID        string `json:"-"`
+	ServiceName     string `json:"-"`
+	ApprovedBy      string `json:"approvedBy"`
+	RootCause       string `json:"rootCause"`
+	ExpectedVersion int64  `json:"-"`
 }
 
 const GitProviderGitLab = "gitlab"

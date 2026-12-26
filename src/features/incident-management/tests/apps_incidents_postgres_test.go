@@ -19,12 +19,12 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/app/apptest"
 	incidentmanagement "internal-developer-platform/src/features/incident-management"
 	restv1 "internal-developer-platform/src/features/incident-management/internal/api/rest/v1"
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/incident-management/internal/service"
-	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -64,7 +64,7 @@ func callAppIncidents(t *testing.T, mux http.Handler, tenant, path string) *http
 	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req.Header.Set(constants.HeaderXTenantID, tenant)
 	rec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rec, req)
+	apptest.As(mux).ServeHTTP(rec, req)
 	return rec
 }
 

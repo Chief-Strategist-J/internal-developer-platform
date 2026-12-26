@@ -15,7 +15,9 @@ import (
 	"net/http"
 	"strings"
 
+	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -54,12 +56,13 @@ func (r *PolicyAsCodeRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerRoute(mux, constants.EndpointPoliciesEvaluate, authz.ActionRead, admissionHandler)
 	r.registerRoute(mux, constants.EndpointPoliciesAuditScan, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesAuditScan, r.buildAuditScanHandler()))
 	r.registerRoute(mux, constants.EndpointPoliciesReconcileExceptions, authz.ActionWrite, r.wrapIdem(constants.EndpointPoliciesReconcileExceptions, r.buildReconcileExceptionsHandler()))
+	checkPlan := instrument.TracedHandler(contracts.SpanHandlerCheckTerraformPlan, r.handler.CheckTerraformPlan)
 	r.registerRoute(mux, constants.EndpointTerraformPlanPolicyCheck, authz.ActionWrite, r.wrapIdem(constants.EndpointTerraformPlanPolicyCheck, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method != http.MethodPost {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodPost)
 			return
 		}
-		r.handler.CheckTerraformPlan(w, req)
+		checkPlan(w, req)
 	}))
 	r.registerSplitRoute(mux, constants.EndpointPolicies, r.handler.ListPolicies, r.handler.CreatePolicy)
 	r.registerSubresourceRoute(mux)

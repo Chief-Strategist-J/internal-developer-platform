@@ -3,6 +3,7 @@
 import React, { useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconLock, IconShieldCheck, IconUserCheck } from "@tabler/icons-react";
+import { ProviderSignIn } from "../../../shared/ui/provider-sign-in";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { RefInput } from "../../../shared/ui/ref-input";
@@ -46,6 +47,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
             icon={<IconLock size={15} aria-hidden="true" />}
             badge={<Badge size="xs" variant="dot" color="gray">Not signed in</Badge>}
           />
+          <ProviderSignIn />
           <form onSubmit={handleLogin}>
             <Stack gap={8}>
               <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>

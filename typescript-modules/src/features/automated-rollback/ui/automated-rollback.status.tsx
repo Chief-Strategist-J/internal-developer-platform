@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { Group, Modal, Stack, Text } from "@mantine/core";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";

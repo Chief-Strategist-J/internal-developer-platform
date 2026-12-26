@@ -59,7 +59,7 @@ func localGitWorkerDependsOn() []chassis.DownstreamDependency {
 }
 
 func localGitWorkerContracts() chassis.ServiceContracts {
-	return chassis.ServiceContracts{ApiSchemas: []string{"contracts/openapi/source-control-integration/v1/openapi.yaml"}}
+	return chassis.ServiceContracts{ApiSchemas: []string{"src/api/contracts/openapi/source-control-integration/v1/openapi.yaml"}}
 }
 
 func buildLocalGitWorkerServices(deps chassis.Dependencies) (*app.PlatformServices, error) {

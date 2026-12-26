@@ -294,6 +294,7 @@ test("All shared UI components, inputs, app pickers, and panels render cleanly",
           credentialRef: "secret-gcp-cred",
           pollIntervalSeconds: 5,
           operationTimeoutSeconds: 300,
+          version: 1,
           createdAt: "2026-01-01T00:00:00Z",
           updatedAt: "2026-01-01T00:00:00Z"
         },

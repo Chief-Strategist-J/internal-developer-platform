@@ -16,6 +16,7 @@ import (
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -63,20 +64,33 @@ func applyPlanToRequest(req contracts.DeployRequest, plan contracts.StrategyPlan
 }
 
 func (s *DeploymentOrchestratorService) PreviousReadyRun(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
-	if strings.TrimSpace(tenantID) == "" || !contracts.ValidRunID(runID) {
-		return nil, nil
-	}
-	return s.repo.GetPreviousReadyRun(ctx, tenantID, runID)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.previous_ready_run.service", func(ctx context.Context) (*contracts.DeploymentRun, error) {
+		if strings.TrimSpace(tenantID) == "" || !contracts.ValidRunID(runID) {
+			return nil, nil
+		}
+		return s.repo.GetPreviousReadyRun(ctx, tenantID, runID)
+	})
 }
 
 func (s *DeploymentOrchestratorService) LookupRun(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
-	if strings.TrimSpace(tenantID) == "" || !contracts.ValidRunID(runID) {
-		return nil, nil
-	}
-	return s.repo.GetRunByID(ctx, tenantID, runID)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.lookup_run.service", func(ctx context.Context) (*contracts.DeploymentRun, error) {
+		if strings.TrimSpace(tenantID) == "" || !contracts.ValidRunID(runID) {
+			return nil, nil
+		}
+		return s.repo.GetRunByID(ctx, tenantID, runID)
+	})
 }
 
-func (s *DeploymentOrchestratorService) RollbackDeployment(ctx context.Context, tenantID, runID, actor string, in contracts.RollbackDeploymentRequest) (contracts.DeploymentRun, bool, error) {
+func (s *DeploymentOrchestratorService) RollbackDeployment(ctx context.Context, tenantID, runID, actor string, in contracts.RollbackDeploymentRequest) (run contracts.DeploymentRun, created bool, err error) {
+	err = instrument.Span(ctx, "deployment-orchestrator.rollback_deployment.service", func(ctx context.Context) error {
+		var rollbackErr error
+		run, created, rollbackErr = s.rollbackDeployment(ctx, tenantID, runID, actor, in)
+		return rollbackErr
+	})
+	return run, created, err
+}
+
+func (s *DeploymentOrchestratorService) rollbackDeployment(ctx context.Context, tenantID, runID, actor string, in contracts.RollbackDeploymentRequest) (contracts.DeploymentRun, bool, error) {
 	reason, err := contracts.ValidateRollbackReason(in.Reason)
 	if err != nil {
 		return contracts.DeploymentRun{}, false, err

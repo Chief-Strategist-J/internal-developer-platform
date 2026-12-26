@@ -11,6 +11,7 @@ import {
   PolicyEvaluationModel,
   UserBindingInputModel
 } from "../models/role-based-access-control.model";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 export interface RoleBasedAccessControlApiPort {
   issueToken(input: IssueTokenInputModel, traceId?: string): Promise<Result<AuthTokenModel, Error>>;
@@ -39,7 +40,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "X-Trace-Id": traceId ?? "00-fe-rbac-token"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify(input)
       });
@@ -59,7 +60,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "GET",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-me"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         }
       });
       if (!response.ok) {
@@ -79,7 +80,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-eval"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify({ resource, action })
       });
@@ -100,7 +101,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${adminToken}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-revoke",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify({ subjectId })
@@ -121,7 +122,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-jit",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
@@ -142,7 +143,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         method: "POST",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-jit-revoke",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         }
       });
@@ -158,17 +159,17 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
   public async listActiveGrants(tenantId: string, subjectId: string, token: string, traceId?: string): Promise<Result<readonly AccessGrantRecordModel[], Error>> {
     try {
       const query = new URLSearchParams({ tenantId, subjectId }).toString();
-      const response = await fetch(`${this.baseUrl}/api/v1/auth/jit/grants?${query}`, {
+      const { response, body } = await fetchAllPages(`${this.baseUrl}/api/v1/auth/jit/grants?${query}`, {
         method: "GET",
         headers: {
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-grants"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         }
       });
       if (!response.ok) {
         return err(new Error(`List grants failed: HTTP ${response.status}`));
       }
-      const envelope = await response.json() as { data: readonly AccessGrantRecordModel[] };
+      const envelope = body as { data: readonly AccessGrantRecordModel[] };
       return ok(envelope.data);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
@@ -182,7 +183,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-bind",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
@@ -203,7 +204,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-claim",
+          ...(traceId ? { "X-Trace-Id": traceId } : {}),
           "Idempotency-Key": newIdempotencyKey()
         },
         body: JSON.stringify(input)
@@ -224,7 +225,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-hierarchy"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify({ edges })
       });
@@ -244,7 +245,7 @@ export class RoleBasedAccessControlHttpAdapter implements RoleBasedAccessControl
         headers: {
           "Content-Type": "application/json",
           "Authorization": `Bearer ${token}`,
-          "X-Trace-Id": traceId ?? "00-fe-rbac-lp"
+          ...(traceId ? { "X-Trace-Id": traceId } : {})
         },
         body: JSON.stringify(input)
       });

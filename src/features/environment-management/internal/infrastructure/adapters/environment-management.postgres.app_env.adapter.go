@@ -13,9 +13,11 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
@@ -34,7 +36,7 @@ func (a *PostgresRegistryAdapter) withAppEnvTx(ctx context.Context, tenantID str
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewInternalError(err.Error())
 	}
 	return nil
@@ -44,11 +46,24 @@ func appendAppEnvOutbox(ctx context.Context, tx *sql.Tx, tenantID string, evt po
 	if evt.EventType == "" {
 		return nil
 	}
-	b, _ := json.Marshal(evt.Payload)
-	_, err := tx.ExecContext(ctx, queries.QueryAppendOutbox,
-		uuid.NewString(), tenantID, "app_environment", evt.AggregateID, 1,
-		evt.EventType, "v1", string(b), "{}", time.Now().UTC(), nil)
-	return err
+	return instrument.Span(ctx, contracts.SpanOutboxAppend, func(spanCtx context.Context) error {
+		b, err := json.Marshal(evt.Payload)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		carrier := map[string]string{}
+		instrument.InjectMap(spanCtx, carrier)
+		headers, err := json.Marshal(carrier)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		eventID := uuid.NewString()
+		instrument.AddEvent(spanCtx, contracts.EventOutboxAppended, attribute.String(contracts.AttrEventType, evt.EventType), attribute.String(contracts.AttrEventID, eventID))
+		_, err = tx.ExecContext(spanCtx, queries.QueryAppendOutbox,
+			eventID, tenantID, "app_environment", evt.AggregateID, 1,
+			evt.EventType, "v1", string(b), string(headers), time.Now().UTC(), nil)
+		return err
+	})
 }
 
 func (a *PostgresRegistryAdapter) AppendOutboxEvent(ctx context.Context, tenantID string, evt ports.AppEnvOutboxEvent) error {
@@ -142,7 +157,11 @@ func execDeleteEnvVar(ctx context.Context, tx *sql.Tx, in ports.DeleteEnvVarRepo
 	if err != nil {
 		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
+	if n == 0 {
 		return sharedErrors.NewNotFoundError("environment variable key not found")
 	}
 	if err := bumpAndEmit(ctx, tx, in.AppID, out, in.Event); err != nil {
@@ -178,8 +197,14 @@ func (a *PostgresRegistryAdapter) SaveEnvConfig(ctx context.Context, in ports.Sa
 }
 
 func commitEnvConfig(ctx context.Context, tx *sql.Tx, in *ports.SaveEnvConfigInput) error {
-	runJSON, _ := json.Marshal(in.Config.Runtime)
-	flagsJSON, _ := json.Marshal(in.Config.FeatureFlags)
+	runJSON, err := json.Marshal(in.Config.Runtime)
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
+	flagsJSON, err := json.Marshal(in.Config.FeatureFlags)
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
 	if len(flagsJSON) == 0 || string(flagsJSON) == "null" {
 		flagsJSON = []byte("{}")
 	}
@@ -187,7 +212,7 @@ func commitEnvConfig(ctx context.Context, tx *sql.Tx, in *ports.SaveEnvConfigInp
 	if in.Config.UpdatedBy != nil {
 		actor = in.Config.UpdatedBy.ID
 	}
-	err := tx.QueryRowContext(ctx, queries.UpdateAppEnvConfigOptimistic,
+	err = tx.QueryRowContext(ctx, queries.UpdateAppEnvConfigOptimistic,
 		in.TenantID, in.AppID, in.Config.Environment, string(runJSON), in.Config.RequiresApproval,
 		in.Config.AutoRollbackOnFailure, string(flagsJSON), actor, in.Config.UpdatedAt, in.ExpectedRev).Scan(&in.Config.Revision)
 	if err == sql.ErrNoRows {
@@ -214,23 +239,29 @@ func ensureAndLockState(ctx context.Context, tx *sql.Tx, tenantID, appID, envNam
 	if err != nil {
 		return 0, false, cfg, err
 	}
-	unmarshalEnvStateJSON(&cfg, runRaw, flagsRaw, actor)
+	if err := unmarshalEnvStateJSON(&cfg, runRaw, flagsRaw, actor); err != nil {
+		return 0, false, cfg, err
+	}
 	return rev, pend, cfg, nil
 }
 
-func unmarshalEnvStateJSON(cfg *contracts.EnvironmentConfig, runRaw, flagsRaw []byte, actor string) {
+func unmarshalEnvStateJSON(cfg *contracts.EnvironmentConfig, runRaw, flagsRaw []byte, actor string) error {
 	if len(runRaw) > 2 && string(runRaw) != "null" {
 		var r contracts.EnvRuntimeSpec
-		if json.Unmarshal(runRaw, &r) == nil {
-			cfg.Runtime = &r
+		if err := decodeStored(runRaw, &r); err != nil {
+			return err
 		}
+		cfg.Runtime = &r
 	}
 	if len(flagsRaw) > 2 {
-		_ = json.Unmarshal(flagsRaw, &cfg.FeatureFlags)
+		if err := decodeStored(flagsRaw, &cfg.FeatureFlags); err != nil {
+			return err
+		}
 	}
 	if actor != "" {
 		cfg.UpdatedBy = &contracts.EnvActorRef{Type: "USER", ID: actor}
 	}
+	return nil
 }
 
 func queryEnvVars(ctx context.Context, tx *sql.Tx, tenantID, appID, envName string) ([]contracts.EnvVariable, error) {

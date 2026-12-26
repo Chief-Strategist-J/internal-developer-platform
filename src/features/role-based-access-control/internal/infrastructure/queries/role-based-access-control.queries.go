@@ -56,7 +56,7 @@ const (
 		       version, created_at, updated_at
 		FROM role_based_access_control.access_grants
 		WHERE tenant_id = $1 AND ($2 = '' OR subject_id = $2) AND status = 'ACTIVE' AND expires_at > $3
-		ORDER BY created_at DESC;
+		ORDER BY created_at DESC, id;
 	`
 
 	FlowListActiveAccessGrantsPage = `
@@ -85,7 +85,7 @@ const (
 		SELECT role_name
 		FROM role_based_access_control.rbac_user_bindings
 		WHERE tenant_id = $1 AND subject_id = $2
-		ORDER BY role_name ASC;
+		ORDER BY role_name ASC, subject_id;
 	`
 
 	FlowInsertRBACAuditOutbox = `

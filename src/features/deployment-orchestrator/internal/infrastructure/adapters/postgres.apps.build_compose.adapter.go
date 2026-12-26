@@ -12,7 +12,6 @@ package adapters
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -80,11 +79,22 @@ func (r *PostgresOrchestratorRepository) ListBuildsByApp(ctx context.Context, f 
 	})
 }
 
+func execCancellable(ctx context.Context, tx *sql.Tx, query string, args ...any) error {
+	res, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return mapAppsDBError(err)
+	}
+	if n, err := res.RowsAffected(); err != nil || n > 0 {
+		return err
+	}
+	return sharedErrors.NewConflictError("build is already in terminal state")
+}
+
 func (r *PostgresOrchestratorRepository) CancelBuild(ctx context.Context, tenantID, buildID string, op contracts.AsyncOperation, evt ports.OutboxEvent) (contracts.AsyncOperation, error) {
 	return instrument.ClientSpanResult(ctx, "db.update builds", func(ctx context.Context) (contracts.AsyncOperation, error) {
 		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			if _, err := tx.ExecContext(ctx, queries.UpdateBuildCancel, tenantID, buildID, op.CreatedAt); err != nil {
-				return mapAppsDBError(err)
+			if err := execCancellable(ctx, tx, queries.UpdateBuildCancel, tenantID, buildID, op.CreatedAt); err != nil {
+				return err
 			}
 			if err := insertAsyncOpInTx(ctx, tx, tenantID, op); err != nil {
 				return err
@@ -105,14 +115,18 @@ func (r *PostgresOrchestratorRepository) ListDeploymentLogs(ctx context.Context,
 }
 
 func (r *PostgresOrchestratorRepository) ListComposeLogs(ctx context.Context, tenantID, projectID, serviceName string, tail int) ([]contracts.LogLine, error) {
-	return r.listResourceLogs(ctx, contracts.ResourceLogFilter{TenantID: tenantID, Kind: "COMPOSE", ResID: projectID, Stage: serviceName, Limit: tail})
+	return r.listResourceLogs(ctx, contracts.ResourceLogFilter{TenantID: tenantID, Kind: "COMPOSE", ResID: projectID, Stage: serviceName, Limit: tail, Newest: true})
 }
 
 func (r *PostgresOrchestratorRepository) listResourceLogs(ctx context.Context, f contracts.ResourceLogFilter) ([]contracts.LogLine, error) {
 	return instrument.ClientSpanResult(ctx, "db.select execution_logs", func(ctx context.Context) ([]contracts.LogLine, error) {
 		lines := []contracts.LogLine{}
 		err := r.withTenantTx(ctx, f.TenantID, func(tx *sql.Tx) error {
-			rows, err := tx.QueryContext(ctx, queries.ListExecutionLogs, f.TenantID, f.Kind, f.ResID, f.Stage, f.AfterSeq, f.Limit)
+			query, args := queries.ListExecutionLogs, []any{f.TenantID, f.Kind, f.ResID, f.Stage, f.AfterSeq, f.Limit}
+			if f.Newest {
+				query, args = queries.ListExecutionLogsTail, []any{f.TenantID, f.Kind, f.ResID, f.Stage, f.Limit}
+			}
+			rows, err := tx.QueryContext(ctx, query, args...)
 			if err != nil {
 				return mapAppsDBError(err)
 			}
@@ -171,6 +185,9 @@ func (r *PostgresOrchestratorRepository) CreateAppDeployment(ctx context.Context
 			if err := execInsertAppDeployment(ctx, tx, dep); err != nil {
 				return err
 			}
+			if err := execInsertDeploymentNetwork(ctx, tx, dep); err != nil {
+				return err
+			}
 			if err := insertAsyncOpInTx(ctx, tx, dep.TenantID, op); err != nil {
 				return err
 			}
@@ -178,6 +195,15 @@ func (r *PostgresOrchestratorRepository) CreateAppDeployment(ctx context.Context
 		})
 		return op, err
 	})
+}
+
+func execInsertDeploymentNetwork(ctx context.Context, tx *sql.Tx, dep contracts.ApplicationDeployment) error {
+	n := dep.Network
+	if n == nil {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, queries.InsertAppDeploymentNetwork, dep.TenantID, dep.ID, n.MeshEnabled, n.DomainID, n.Path, n.GatewayID)
+	return mapAppsDBError(err)
 }
 
 func execInsertAppDeployment(ctx context.Context, tx *sql.Tx, dep contracts.ApplicationDeployment) error {
@@ -377,33 +403,35 @@ func scanBuildRow(row appRowScanner) (contracts.Build, error) {
 		return b, err
 	}
 	b.StartedAt, b.CompletedAt = nullTimePtr(startedAt), nullTimePtr(completedAt)
-	unmarshalBuildJSON(&b, buildRawCols{trig: trigRaw, src: srcRaw, stg: stgRaw, img: imgRaw, scan: scanRaw})
-	return b, nil
+	return b, unmarshalBuildJSON(&b, buildRawCols{trig: trigRaw, src: srcRaw, stg: stgRaw, img: imgRaw, scan: scanRaw})
 }
 
 type buildRawCols struct {
 	trig, src, stg, img, scan []byte
 }
 
-func unmarshalBuildJSON(b *contracts.Build, r buildRawCols) {
-	_ = json.Unmarshal(r.trig, &b.Trigger)
-	_ = json.Unmarshal(r.src, &b.Source)
-	_ = json.Unmarshal(r.stg, &b.Stages)
+func unmarshalBuildJSON(b *contracts.Build, r buildRawCols) error {
+	if err := errors.Join(decodeJSON(r.trig, &b.Trigger), decodeJSON(r.src, &b.Source), decodeJSON(r.stg, &b.Stages)); err != nil {
+		return err
+	}
 	if b.Stages == nil {
 		b.Stages = []contracts.BuildStage{}
 	}
 	if len(r.img) > 2 && string(r.img) != "null" {
 		var img contracts.ImageRef
-		if json.Unmarshal(r.img, &img) == nil {
-			b.ImageRef = &img
+		if err := decodeJSON(r.img, &img); err != nil {
+			return err
 		}
+		b.ImageRef = &img
 	}
 	if len(r.scan) > 2 && string(r.scan) != "null" {
 		var sc contracts.BuildScanSummary
-		if json.Unmarshal(r.scan, &sc) == nil {
-			b.Scan = &sc
+		if err := decodeJSON(r.scan, &sc); err != nil {
+			return err
 		}
+		b.Scan = &sc
 	}
+	return nil
 }
 
 func scanAppDeployRow(row appRowScanner) (contracts.ApplicationDeployment, error) {
@@ -419,38 +447,39 @@ func scanAppDeployRow(row appRowScanner) (contracts.ApplicationDeployment, error
 		return d, err
 	}
 	d.CompletedAt = nullTimePtr(completedAt)
-	unmarshalDeployJSON(&d, deployRawCols{tgt: tgtRaw, img: imgRaw, run: runRaw, str: strRaw, ph: phRaw, fail: failRaw, rb: rbRaw, req: reqRaw})
-	return d, nil
+	return d, unmarshalDeployJSON(&d, deployRawCols{tgt: tgtRaw, img: imgRaw, run: runRaw, str: strRaw, ph: phRaw, fail: failRaw, rb: rbRaw, req: reqRaw})
 }
 
 type deployRawCols struct {
 	tgt, img, run, str, ph, fail, rb, req []byte
 }
 
-func unmarshalDeployJSON(d *contracts.ApplicationDeployment, r deployRawCols) {
-	_ = json.Unmarshal(r.tgt, &d.Target)
-	_ = json.Unmarshal(r.img, &d.Image)
-	_ = json.Unmarshal(r.run, &d.Runtime)
-	_ = json.Unmarshal(r.str, &d.Strategy)
-	_ = json.Unmarshal(r.ph, &d.Phases)
+func unmarshalDeployJSON(d *contracts.ApplicationDeployment, r deployRawCols) error {
+	if err := errors.Join(decodeJSON(r.tgt, &d.Target), decodeJSON(r.img, &d.Image), decodeJSON(r.run, &d.Runtime), decodeJSON(r.str, &d.Strategy), decodeJSON(r.ph, &d.Phases)); err != nil {
+		return err
+	}
 	if len(r.fail) > 2 && string(r.fail) != "null" {
 		var f contracts.DeploymentFailure
-		if json.Unmarshal(r.fail, &f) == nil {
-			d.Failure = &f
+		if err := decodeJSON(r.fail, &f); err != nil {
+			return err
 		}
+		d.Failure = &f
 	}
 	if len(r.rb) > 2 && string(r.rb) != "null" {
 		var rb contracts.RollbackInfo
-		if json.Unmarshal(r.rb, &rb) == nil {
-			d.Rollback = &rb
+		if err := decodeJSON(r.rb, &rb); err != nil {
+			return err
 		}
+		d.Rollback = &rb
 	}
 	if len(r.req) > 2 && string(r.req) != "null" {
 		var a contracts.ActorRef
-		if json.Unmarshal(r.req, &a) == nil {
-			d.RequestedBy = &a
+		if err := decodeJSON(r.req, &a); err != nil {
+			return err
 		}
+		d.RequestedBy = &a
 	}
+	return nil
 }
 
 func scanComposeRow(row appRowScanner) (contracts.ComposeProject, error) {
@@ -465,13 +494,15 @@ func scanComposeRow(row appRowScanner) (contracts.ComposeProject, error) {
 		return p, err
 	}
 	p.UpdatedAt = nullTimePtr(updatedAt)
-	_ = json.Unmarshal(fileRaw, &p.File)
-	_ = json.Unmarshal(svcRaw, &p.Services)
+	if err := errors.Join(decodeJSON(fileRaw, &p.File), decodeJSON(svcRaw, &p.Services)); err != nil {
+		return p, err
+	}
 	if len(opRaw) > 2 && string(opRaw) != "null" {
 		var op contracts.AsyncOperation
-		if json.Unmarshal(opRaw, &op) == nil {
-			p.LastOperation = &op
+		if err := decodeJSON(opRaw, &op); err != nil {
+			return p, err
 		}
+		p.LastOperation = &op
 	}
 	return p, nil
 }

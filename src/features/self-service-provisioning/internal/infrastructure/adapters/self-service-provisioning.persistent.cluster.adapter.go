@@ -15,6 +15,7 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/clients/cluster"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type PersistentClusterProvisionerAdapter struct {
@@ -50,6 +51,10 @@ func (a *PersistentClusterProvisionerAdapter) ValidatePosture(ctx context.Contex
 	if err != nil {
 		return nil, err
 	}
-	report := cluster.ValidateClusterPosture(rec.Spec)
-	return &report, nil
+	var report contracts.ClusterPostureReport
+	err = instrument.SpanWithDepth(ctx, "self_service.rules.cluster_posture", instrument.D3, func(context.Context) error {
+		report = cluster.ValidateClusterPosture(rec.Spec)
+		return nil
+	})
+	return &report, err
 }

@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -65,14 +66,15 @@ var (
 )
 
 var (
-	versionPattern   = regexp.MustCompile(`^(\d{14})_[A-Za-z0-9_-]+\.(up|down|check)\.sql$`)
-	metaPattern      = regexp.MustCompile(`^(\d{14})_[A-Za-z0-9_-]+\.meta\.yaml$`)
-	forwardOnlyRe    = regexp.MustCompile(`(?m)^\s*--\s*forward-only:\s*(\S.*)$`)
-	lockTimeoutRe    = regexp.MustCompile(`(?im)^\s*SET\s+(?:LOCAL\s+)?lock_timeout\s*(?:=|TO)\s*'([^']+)'`)
-	stmtTimeoutRe    = regexp.MustCompile(`(?im)^\s*SET\s+(?:LOCAL\s+)?statement_timeout\s*(?:=|TO)\s*'([^']+)'`)
-	ownTxRe          = regexp.MustCompile(`(?mi)^(?:BEGIN|COMMIT);[ \t]*$`)
-	concurrentIdxRe  = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?("?[\w]+"?\."?[\w]+"?)`)
-	unqualifiedIdxRe = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?\w+"?\s+ON`)
+	versionPattern = regexp.MustCompile(`^(\d{14})_[A-Za-z0-9_-]+\.(up|down|check)\.sql$`)
+	metaPattern    = regexp.MustCompile(`^(\d{14})_[A-Za-z0-9_-]+\.meta\.yaml$`)
+	forwardOnlyRe  = regexp.MustCompile(`(?m)^\s*--\s*forward-only:\s*(\S.*)$`)
+	lockTimeoutRe  = regexp.MustCompile(`(?im)^\s*SET\s+(?:LOCAL\s+)?lock_timeout\s*(?:=|TO)\s*'([^']+)'`)
+	stmtTimeoutRe  = regexp.MustCompile(`(?im)^\s*SET\s+(?:LOCAL\s+)?statement_timeout\s*(?:=|TO)\s*'([^']+)'`)
+	ownTxRe        = regexp.MustCompile(`(?mi)^(?:BEGIN|COMMIT);[ \t]*$`)
+	// Postgres puts an index in its table's schema and rejects a qualified index name: group 1 is the index, group 2 the schema.
+	concurrentIdxRe  = regexp.MustCompile(`(?i)CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY\s+(?:IF\s+NOT\s+EXISTS\s+)?"?(\w+)"?\s+ON\s+(?:ONLY\s+)?"?(\w+)"?\."?\w+"?`)
+	anyConcurrentRe  = regexp.MustCompile(`(?im)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\s+CONCURRENTLY`)
 	roleIdentifierRe = regexp.MustCompile(`^[a-z][a-z0-9_]{1,62}$`)
 	lockImpacts      = map[string]bool{"none": true, "low": true, "medium": true, "high": true}
 	legacyKeyAliases = map[string]string{
@@ -488,8 +490,8 @@ func validateBundleFiles(m FeatureMigration, fail func(string, ...any) error) er
 	if got := stmtTimeoutRe.FindStringSubmatch(m.Up); got == nil || got[1] != m.Meta.StatementTimeout {
 		return fail("up must SET statement_timeout to the meta value %q", m.Meta.StatementTimeout)
 	}
-	if !m.Transactional() && unqualifiedIdxRe.MatchString(m.Up) {
-		return fail("CREATE INDEX CONCURRENTLY must name a schema-qualified index so validity can be verified")
+	if !m.Transactional() && len(anyConcurrentRe.FindAllString(m.Up, -1)) != len(concurrentIdxRe.FindAllString(m.Up, -1)) {
+		return fail("CREATE INDEX CONCURRENTLY must name the index and a schema-qualified table so validity can be verified")
 	}
 	return nil
 }
@@ -900,7 +902,7 @@ func (r *Runner) attemptTx(ctx context.Context, conn *sql.Conn, m FeatureMigrati
 	if err := recordTx(ctx, tx, m, r.Opts.Operator, rows); err != nil {
 		return 0, err
 	}
-	return rows, tx.Commit()
+	return rows, effect.Commit(ctx, tx)
 }
 
 type queryer interface {
@@ -961,11 +963,12 @@ func (r *Runner) attemptNonTx(ctx context.Context, conn *sql.Conn, m FeatureMigr
 func verifyConcurrentIndexes(ctx context.Context, conn *sql.Conn, up string) error {
 	for _, match := range concurrentIdxRe.FindAllStringSubmatch(up, -1) {
 		var valid sql.NullBool
-		if err := conn.QueryRowContext(ctx, queries.IndexValiditySQL, match[1]).Scan(&valid); err != nil {
+		index := match[2] + "." + match[1]
+		if err := conn.QueryRowContext(ctx, queries.IndexValiditySQL, index).Scan(&valid); err != nil {
 			return err
 		}
 		if !valid.Valid || !valid.Bool {
-			return fmt.Errorf("%w: %s", ErrInvalidIndex, match[1])
+			return fmt.Errorf("%w: %s", ErrInvalidIndex, index)
 		}
 	}
 	return nil

@@ -16,8 +16,10 @@ import (
 	"net/http"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type WebhookPublisherAdapter struct {
@@ -40,11 +42,13 @@ func (a *WebhookPublisherAdapter) Publish(ctx context.Context, ev contracts.Outb
 	if err := validateOutboundHTTPURL(a.url); err != nil {
 		return err
 	}
-	return a.exec.Execute(ctx, true, func(callCtx context.Context) error {
-		cctx, cancel := context.WithTimeout(callCtx, a.timeout)
-		defer cancel()
-		return a.send(cctx, ev)
-	})
+	return instrument.ClientSpan(ctx, contracts.SpanPublisherDeliver, func(ctx context.Context) error {
+		return a.exec.Execute(ctx, true, func(callCtx context.Context) error {
+			cctx, cancel := context.WithTimeout(callCtx, a.timeout)
+			defer cancel()
+			return a.send(cctx, ev)
+		})
+	}, attribute.String(contracts.AttrPeerService, contracts.PeerPublisher))
 }
 
 func (a *WebhookPublisherAdapter) send(ctx context.Context, ev contracts.OutboxEvent) error {
@@ -59,9 +63,10 @@ func (a *WebhookPublisherAdapter) send(ctx context.Context, ev contracts.OutboxE
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
 	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return unavailable("event gateway unreachable", err)
+		return unavailable("event gateway unreachable", instrument.FromExternal(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {

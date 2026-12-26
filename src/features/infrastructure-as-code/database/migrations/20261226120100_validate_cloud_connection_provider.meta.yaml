@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261226120100"
+feature: infrastructure-as-code
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: infrastructure_as_code.cloud_connections
+    mode: access_exclusive_brief
+    note: validates the provider check without blocking writes
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

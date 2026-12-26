@@ -23,8 +23,10 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -93,12 +95,12 @@ func resolveErrorStatus(err error) (int, string) {
 }
 
 func (h *GitOpsReconciliationHandler) startHandlerSpan(w http.ResponseWriter, r *http.Request, spanName string, meta utils.IngressMetadata) (context.Context, func()) {
-	ctx := observability.WithTenantID(r.Context(), meta.TenantID)
+	ctx := observability.WithErrorLedger(observability.WithTenantID(r.Context(), meta.TenantID))
 	ctx, span := observability.GetTracer().StartSpan(ctx, spanName,
 		attribute.String("tenant.id", meta.TenantID),
 		attribute.String("correlation.id", meta.CorrelationID),
 		attribute.String("http.method", r.Method),
-		attribute.String("http.target", r.URL.Path),
+		attribute.String(instrument.AttrHTTPRoute, r.Pattern),
 	)
 	sc := span.SpanContext()
 	if sc.IsValid() {
@@ -117,6 +119,12 @@ type handlerError struct {
 	msg    string
 	start  time.Time
 	meta   utils.IngressMetadata
+	cause  error
+}
+
+func (he handlerError) because(err error) handlerError {
+	he.cause = err
+	return he
 }
 
 func newHandlerErr(status int, code, msg string, start time.Time, meta utils.IngressMetadata) handlerError {
@@ -131,7 +139,7 @@ func (h *GitOpsReconciliationHandler) ConfigureSecretMechanism(w http.ResponseWr
 
 	var cfg contracts.SecretBackendConfig
 	if status, code, err := middleware.DecodeStrictJSON(r, &cfg); err != nil {
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	if cfg.TenantID == "" {
@@ -139,12 +147,12 @@ func (h *GitOpsReconciliationHandler) ConfigureSecretMechanism(w http.ResponseWr
 	}
 	if err := middleware.VerifyPrincipalMatch(r, cfg.TenantID); err != nil {
 		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	saved, err := h.service.ConfigureSecretMechanism(ctx, cfg)
 	if err != nil {
-		h.writeError(ctx, w, r, newHandlerErr(http.StatusBadRequest, "VALIDATION_FAILED", err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(http.StatusBadRequest, "VALIDATION_FAILED", err.Error(), start, meta).because(err))
 		return
 	}
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, saved)
@@ -158,7 +166,7 @@ func (h *GitOpsReconciliationHandler) GetSecretMechanismConfig(w http.ResponseWr
 
 	cfg, err := h.service.GetSecretMechanismConfig(ctx, meta.TenantID)
 	if err != nil {
-		h.writeError(ctx, w, r, newHandlerErr(http.StatusNotFound, "NOT_FOUND", err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(http.StatusNotFound, "NOT_FOUND", err.Error(), start, meta).because(err))
 		return
 	}
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, cfg)
@@ -176,7 +184,7 @@ func (h *GitOpsReconciliationHandler) ValidateSecretManifest(w http.ResponseWrit
 		PluginInjectsValues bool                          `json:"pluginInjectsValues"`
 	}
 	if status, code, err := middleware.DecodeStrictJSON(r, &reqBody); err != nil {
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	result := h.service.ValidateSecretManifest(ctx, reqBody.Mechanism, reqBody.HasPlaintextData, reqBody.PluginInjectsValues)
@@ -187,6 +195,17 @@ func (h *GitOpsReconciliationHandler) ValidateSecretManifest(w http.ResponseWrit
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, result)
 }
 
+func (h *GitOpsReconciliationHandler) rollout(ctx context.Context, cmd contracts.FleetRolloutCommand) (*contracts.FleetRolloutResult, error) {
+	if len(cmd.Targets) > middleware.CurrentAPIConfig().Batch.MaxItems {
+		return nil, sharedErrors.NewValidationError("targets exceeds the batch limit")
+	}
+	result, err := h.service.ExecuteFleetRingRollout(ctx, cmd)
+	if result != nil && result.Halted {
+		return result, nil
+	}
+	return result, err
+}
+
 func (h *GitOpsReconciliationHandler) ExecuteFleetRollout(w http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	meta := middleware.ExtractIngressMetadata(r)
@@ -195,7 +214,7 @@ func (h *GitOpsReconciliationHandler) ExecuteFleetRollout(w http.ResponseWriter,
 
 	var cmd contracts.FleetRolloutCommand
 	if status, code, err := middleware.DecodeStrictJSON(r, &cmd); err != nil {
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	if cmd.TenantID == "" {
@@ -203,13 +222,13 @@ func (h *GitOpsReconciliationHandler) ExecuteFleetRollout(w http.ResponseWriter,
 	}
 	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
 		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
-	result, err := h.service.ExecuteFleetRingRollout(ctx, cmd)
+	result, err := h.rollout(ctx, cmd)
 	if err != nil {
 		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, result)
@@ -229,7 +248,7 @@ func (h *GitOpsReconciliationHandler) TriggerSync(w http.ResponseWriter, r *http
 	result, err := h.service.TriggerReconciliation(ctx, cmd)
 	if err != nil {
 		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusAccepted, result)
@@ -238,18 +257,18 @@ func (h *GitOpsReconciliationHandler) TriggerSync(w http.ResponseWriter, r *http
 func decodeAndBindSyncCmd(r *http.Request, start time.Time, meta utils.IngressMetadata) (contracts.SyncCommand, *handlerError) {
 	var cmd contracts.SyncCommand
 	if status, code, err := middleware.DecodeStrictJSON(r, &cmd); err != nil {
-		herr := newHandlerErr(status, code, err.Error(), start, meta)
+		herr := newHandlerErr(status, code, err.Error(), start, meta).because(err)
 		return cmd, &herr
 	}
 	if cmd.ID == "" {
-		cmd.ID = fmt.Sprintf("rec-%d", time.Now().UnixNano())
+		cmd.ID = fmt.Sprintf("rec-%s", ids.Hex(13))
 	}
 	if cmd.TenantID == "" {
 		cmd.TenantID = meta.TenantID
 	}
 	if err := middleware.VerifyPrincipalMatch(r, cmd.TenantID); err != nil {
 		status, code := resolveErrorStatus(err)
-		herr := newHandlerErr(status, code, err.Error(), start, meta)
+		herr := newHandlerErr(status, code, err.Error(), start, meta).because(err)
 		return cmd, &herr
 	}
 	if cmd.IdempotencyKey == "" {
@@ -266,20 +285,21 @@ func (h *GitOpsReconciliationHandler) ListReconciliations(w http.ResponseWriter,
 
 	q := r.URL.Query()
 	filterHash := middleware.BuildFilterHash("serviceId="+q.Get("serviceId"), "syncPhase="+q.Get("syncPhase"))
-	if _, pErr := middleware.ParsePageRequest(r, filterHash); pErr != nil {
+	pageRequest, pErr := middleware.ParsePageRequest(r, filterHash)
+	if pErr != nil {
 		status, code := resolveErrorStatus(pErr)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, pErr.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, pErr.Error(), start, meta).because(pErr))
 		return
 	}
 	records, err := h.service.ListReconciliations(ctx, contracts.FilterCriteria{
-		TenantID: meta.TenantID, ServiceID: q.Get("serviceId"), SyncPhase: contracts.SyncPhase(q.Get("syncPhase")), Limit: 200,
+		TenantID: meta.TenantID, ServiceID: q.Get("serviceId"), SyncPhase: contracts.SyncPhase(q.Get("syncPhase")), LastID: pageRequest.LastID, Limit: pageRequest.Limit,
 	})
 	if err != nil {
 		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
-	paged, pageReq, _ := middleware.PaginateSlice(r.WithContext(ctx), records, func(rec contracts.ReconciliationRecord) string { return rec.ID }, filterHash)
+	paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), pageRequest, records, func(rec contracts.ReconciliationRecord) string { return rec.ID })
 	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 }
 
@@ -292,12 +312,12 @@ func (h *GitOpsReconciliationHandler) GetReconciliation(w http.ResponseWriter, r
 	id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, constants.EndpointReconciliationsPrefix), "/diff")
 	record, err := h.service.GetReconciliation(ctx, meta.TenantID, id)
 	if err != nil || record == nil {
-		h.writeError(ctx, w, r, newHandlerErr(http.StatusNotFound, "NOT_FOUND", "reconciliation not found", start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(http.StatusNotFound, "NOT_FOUND", "reconciliation not found", start, meta).because(err))
 		return
 	}
 	if err := middleware.VerifyPrincipalMatch(r, record.TenantID); err != nil {
 		status, code := resolveErrorStatus(err)
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, record)
@@ -316,7 +336,7 @@ func (h *GitOpsReconciliationHandler) GetDriftDiff(w http.ResponseWriter, r *htt
 		if strings.Contains(err.Error(), "not found") {
 			status, code = http.StatusNotFound, "NOT_FOUND"
 		}
-		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta))
+		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, diffReport)
@@ -331,7 +351,7 @@ func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *ht
 		h.writeWebhookErr(w, r.WithContext(ctx), sharedErrors.NewDownstreamUnavailableError("gitops webhook integration disabled by kill switch"), start, meta)
 		return
 	}
-	bodyBytes, sig, err := h.verifyWebhookRawRequest(w, r)
+	bodyBytes, err := h.verifyWebhookRawRequest(w, r)
 	if err != nil {
 		h.writeWebhookErr(w, r.WithContext(ctx), err, start, meta)
 		return
@@ -341,10 +361,7 @@ func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *ht
 		h.writeError(ctx, w, r, *herr)
 		return
 	}
-	in := contracts.WebhookIngressInput{
-		TenantID: resolveWebhookTenant(meta.TenantID, h.webhookCfg.DefaultWebhookTenant), DeliveryKey: webhookReplayKey(r, sig, bodyBytes),
-		Payload: payload, Body: bodyBytes, Retention: h.webhookCfg.InboxRetention,
-	}
+	in := h.webhookIngressInput(bodyBytes, payload)
 	result, err := h.service.IngestWebhook(ctx, in)
 	if err != nil {
 		h.writeWebhookErr(w, r.WithContext(ctx), err, start, meta)
@@ -353,19 +370,26 @@ func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *ht
 	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusAccepted, result)
 }
 
-func (h *GitOpsReconciliationHandler) verifyWebhookRawRequest(w http.ResponseWriter, r *http.Request) ([]byte, string, error) {
+// The HMAC covers only the body, so no header may pick the tenant or the dedupe key.
+func (h *GitOpsReconciliationHandler) webhookIngressInput(body []byte, payload contracts.GitOpsWebhookPayload) contracts.WebhookIngressInput {
+	return contracts.WebhookIngressInput{
+		TenantID: h.webhookCfg.DefaultWebhookTenant, DeliveryKey: webhookReplayKey(body),
+		Payload: payload, Body: body, Retention: h.webhookCfg.InboxRetention,
+	}
+}
+
+func (h *GitOpsReconciliationHandler) verifyWebhookRawRequest(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	bodyBytes, err := readWebhookRawBody(w, r, h.apiCfg.Limits.MaxBodyBytes)
 	if err != nil {
-		return nil, "", err
+		return nil, err
 	}
 	if err := validateWebhookTimestamp(r, time.Now().UTC(), h.webhookCfg.ReplayWindow); err != nil {
-		return nil, "", err
+		return nil, err
 	}
-	sig := webhookSignature(r)
-	if !rules.VerifyWebhookHMAC(bodyBytes, sig, h.webhookCfg.Secret) {
-		return nil, "", sharedErrors.NewUnauthorizedError("invalid webhook HMAC signature")
+	if !rules.VerifyWebhookHMAC(bodyBytes, webhookSignature(r), h.webhookCfg.Secret) {
+		return nil, sharedErrors.NewUnauthorizedError("invalid webhook HMAC signature")
 	}
-	return bodyBytes, sig, nil
+	return bodyBytes, nil
 }
 
 func readWebhookRawBody(w http.ResponseWriter, r *http.Request, maxBytes int64) ([]byte, error) {
@@ -384,16 +408,9 @@ func readWebhookRawBody(w http.ResponseWriter, r *http.Request, maxBytes int64) 
 	return bodyBytes, nil
 }
 
-func resolveWebhookTenant(tenantID, fallback string) string {
-	if trimmed := strings.TrimSpace(tenantID); trimmed != "" {
-		return trimmed
-	}
-	return fallback
-}
-
 func (h *GitOpsReconciliationHandler) writeWebhookErr(w http.ResponseWriter, r *http.Request, err error, start time.Time, meta utils.IngressMetadata) {
 	status, code := resolveErrorStatus(err)
-	h.writeError(r.Context(), w, r, newHandlerErr(status, code, err.Error(), start, meta))
+	h.writeError(r.Context(), w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 }
 
 func webhookSignature(r *http.Request) string {
@@ -428,23 +445,16 @@ func parseWebhookTime(raw string) (time.Time, error) {
 	return time.Parse(time.RFC3339, raw)
 }
 
-func webhookReplayKey(r *http.Request, sig string, body []byte) string {
-	if delivery := strings.TrimSpace(r.Header.Get("X-GitOps-Delivery")); delivery != "" {
-		return "deliv:" + delivery
-	}
-	if delivery := strings.TrimSpace(r.Header.Get("X-Hub-Delivery")); delivery != "" {
-		return "deliv:" + delivery
-	}
-	sum := sha256.Sum256(append([]byte(sig+":"), body...))
-	return "sig:" + hex.EncodeToString(sum[:])
+func webhookReplayKey(body []byte) string {
+	sum := sha256.Sum256(body)
+	return "body:" + hex.EncodeToString(sum[:])
 }
 
 func decodeWebhookPayloadBytes(bodyBytes []byte, start time.Time, meta utils.IngressMetadata) (contracts.GitOpsWebhookPayload, *handlerError) {
 	var payload contracts.GitOpsWebhookPayload
 	dec := json.NewDecoder(bytes.NewReader(bodyBytes))
-	dec.DisallowUnknownFields()
 	if err := dec.Decode(&payload); err != nil {
-		herr := newHandlerErr(http.StatusBadRequest, "VALIDATION_FAILED", "invalid json payload", start, meta)
+		herr := newHandlerErr(http.StatusBadRequest, "VALIDATION_FAILED", "invalid json payload", start, meta).because(instrument.FromExternal(err))
 		return payload, &herr
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {
@@ -456,7 +466,11 @@ func decodeWebhookPayloadBytes(bodyBytes []byte, start time.Time, meta utils.Ing
 
 func (h *GitOpsReconciliationHandler) writeError(ctx context.Context, w http.ResponseWriter, r *http.Request, he handlerError) {
 	span := observability.CurrentSpan(ctx)
-	observability.RecordError(span, fmt.Errorf("%s: %s", he.code, he.msg))
+	cause := he.cause
+	if cause == nil {
+		cause = instrument.NewError(he.code, he.msg)
+	}
+	observability.RecordError(span, cause)
 	span.SetAttributes(attribute.String("error.type", he.code), attribute.Int("http.status_code", he.status))
 
 	logger := observability.GetLogger()

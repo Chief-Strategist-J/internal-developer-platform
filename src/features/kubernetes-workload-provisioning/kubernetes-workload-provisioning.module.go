@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	restv1 "internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/api/rest/v1"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
@@ -28,6 +30,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -278,7 +281,7 @@ func clusterRelayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
 	}
 	return []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
 		Source: contracts.ClusterEventSource, ReadScope: queries.ClusterRelayReadScope, Select: queries.ClusterRelaySelect,
-		ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark,
+		ResetScope: queries.ClusterRelayResetScope, TenantScope: queries.ClusterRelayTenantScope, Mark: queries.ClusterRelayMark, Fail: queries.ClusterRelayFail,
 	})}
 }
 
@@ -345,6 +348,7 @@ func (p *kwpDockerBridge) ListAllContainers(ctx context.Context, tenantID string
 	for _, h := range hosts.Items {
 		page, cErr := p.svc.ListContainers(ctx, tenantID, h.ID, service.DockerContainerFilter{})
 		if cErr != nil {
+			instrument.AddEvent(ctx, contracts.EventErrorRecovered, attribute.String(contracts.AttrRecoveryKind, contracts.RecoveryHostContainers))
 			continue
 		}
 		for _, c := range page.Items {

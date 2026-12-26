@@ -129,37 +129,39 @@ const (
 )
 
 type DeployRequest struct {
-	TenantID          string `json:"tenant_id"`
-	ServiceName       string `json:"service_name"`
-	Namespace         string `json:"namespace"`
-	Environment       string `json:"environment"`
-	ImageRepository   string `json:"image_repository"`
-	ImageDigest       string `json:"image_digest"`
-	Port              int    `json:"port"`
-	Replicas          int    `json:"replicas"`
-	Strategy          string `json:"strategy"`
-	Wait              bool   `json:"wait"`
-	SessionID         string `json:"session_id,omitempty"`
-	RepositoryID      string `json:"repository_id,omitempty"`
-	Ref               string `json:"ref,omitempty"`
-	CommitSHA         string `json:"commit_sha,omitempty"`
-	AgentID           string `json:"agent_id,omitempty"`
-	DelegatingSubject string `json:"delegating_subject,omitempty"`
-	DockerfilePath    string `json:"dockerfile_path,omitempty"`
-	BuildMode         string `json:"build_mode,omitempty"`
-	RepositoryOwner   string `json:"repository_owner,omitempty"`
-	RepositoryName    string `json:"repository_name,omitempty"`
-	ContextDir        string `json:"context_dir,omitempty"`
-	RepositoryURL     string `json:"repository_url,omitempty"`
-	CommitMessage     string `json:"commit_message,omitempty"`
-	CommitAuthor      string `json:"commit_author,omitempty"`
-	BuildDurationMs   int64  `json:"build_duration_ms,omitempty"`
-	ComposeFile       string `json:"compose_file,omitempty"`
-	ComposeService    string `json:"compose_service,omitempty"`
-	BuildTarget       string `json:"build_target,omitempty"`
-	StrategyID        string `json:"strategy_id,omitempty"`
-	RunID             string `json:"run_id,omitempty"`
-	TriggeredBy       string `json:"-"`
+	Runtime           *RuntimeSpec `json:"-"`
+	Recreate          bool         `json:"-"`
+	TenantID          string       `json:"tenant_id"`
+	ServiceName       string       `json:"service_name"`
+	Namespace         string       `json:"namespace"`
+	Environment       string       `json:"environment"`
+	ImageRepository   string       `json:"image_repository"`
+	ImageDigest       string       `json:"image_digest"`
+	Port              int          `json:"port"`
+	Replicas          int          `json:"replicas"`
+	Strategy          string       `json:"strategy"`
+	Wait              bool         `json:"wait"`
+	SessionID         string       `json:"session_id,omitempty"`
+	RepositoryID      string       `json:"repository_id,omitempty"`
+	Ref               string       `json:"ref,omitempty"`
+	CommitSHA         string       `json:"commit_sha,omitempty"`
+	AgentID           string       `json:"agent_id,omitempty"`
+	DelegatingSubject string       `json:"delegating_subject,omitempty"`
+	DockerfilePath    string       `json:"dockerfile_path,omitempty"`
+	BuildMode         string       `json:"build_mode,omitempty"`
+	RepositoryOwner   string       `json:"repository_owner,omitempty"`
+	RepositoryName    string       `json:"repository_name,omitempty"`
+	ContextDir        string       `json:"context_dir,omitempty"`
+	RepositoryURL     string       `json:"repository_url,omitempty"`
+	CommitMessage     string       `json:"commit_message,omitempty"`
+	CommitAuthor      string       `json:"commit_author,omitempty"`
+	BuildDurationMs   int64        `json:"build_duration_ms,omitempty"`
+	ComposeFile       string       `json:"compose_file,omitempty"`
+	ComposeService    string       `json:"compose_service,omitempty"`
+	BuildTarget       string       `json:"build_target,omitempty"`
+	StrategyID        string       `json:"strategy_id,omitempty"`
+	RunID             string       `json:"run_id,omitempty"`
+	TriggeredBy       string       `json:"-"`
 
 	RolledBackFromRunID string `json:"-"`
 	RollbackReason      string `json:"-"`
@@ -353,3 +355,5 @@ type DeployWorkflowOutput struct {
 	ErrKind string        `json:"err_kind,omitempty"`
 	Reason  string        `json:"reason,omitempty"`
 }
+
+const SpanHandlerPrefix = "deployment-orchestrator."

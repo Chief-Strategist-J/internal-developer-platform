@@ -15,6 +15,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 
 	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
@@ -191,7 +192,7 @@ func commitWithEvent(ctx context.Context, tx *sql.Tx, evt *contracts.ClusterEven
 			return err
 		}
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewDownstreamUnavailableError("docker host registry could not be written")
 	}
 	return nil

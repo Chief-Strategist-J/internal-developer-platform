@@ -4,6 +4,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -62,7 +63,7 @@ func (a *PostgresOutboxAdapter) execEnqueue(ctx context.Context, event contracts
 		logger.Error(ctx, "postgres outbox enqueue query failed", observability.String("db.system", "postgresql"), observability.String("db.operation", "INSERT"), observability.String("error", err.Error()))
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresOutboxAdapter) FetchUnpublished(ctx context.Context, limit int) ([]contracts.OutboxEvent, error) {
@@ -100,7 +101,7 @@ func (a *PostgresOutboxAdapter) queryUnpublished(ctx context.Context, limit int)
 	events, scanErr := scanOutboxRows(ctx, rows, logger)
 	if scanErr == nil {
 		observability.CurrentSpan(ctx).SetAttributes(attribute.Int("db.rows_returned", len(events)))
-		return events, tx.Commit()
+		return events, effect.Commit(ctx, tx)
 	}
 	return events, scanErr
 }
@@ -110,11 +111,13 @@ func scanOutboxRows(ctx context.Context, rows *sql.Rows, logger *observability.L
 	for rows.Next() {
 		var ev contracts.OutboxEvent
 		var evType string
-		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.AggregateID, &evType, &ev.AppName, &ev.Revision, &ev.OccurredAt); err != nil {
+		var traceparent sql.NullString
+		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.AggregateID, &evType, &ev.AppName, &ev.Revision, &ev.OccurredAt, &traceparent); err != nil {
 			logger.Error(ctx, "postgres outbox row scan failed", observability.String("db.system", "postgresql"), observability.String("error", err.Error()))
 			return nil, err
 		}
 		ev.EventType = contracts.OutboxEventType(evType)
+		ev.Traceparent = traceparent.String
 		events = append(events, ev)
 	}
 	if err := rows.Err(); err != nil {
@@ -151,5 +154,5 @@ func (a *PostgresOutboxAdapter) execMarkPublished(ctx context.Context, eventID s
 		logger.Error(ctx, "postgres outbox mark_published query failed", observability.String("outbox.event_id", eventID), observability.String("error", err.Error()))
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }

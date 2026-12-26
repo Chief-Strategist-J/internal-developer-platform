@@ -87,6 +87,8 @@ func ClosedQuery(values url.Values, allowed []string) *InvalidError {
 
 func LogQueryParams() []string { return slices.Clone(logParams) }
 
+func LogLevels() []string { return slices.Clone(logLevels) }
+
 func timeParam(values url.Values, name string, fallback time.Time) (time.Time, *InvalidError) {
 	raw := values.Get(name)
 	if raw == "" {

@@ -235,6 +235,12 @@ func listScoped[T any](ctx context.Context, s *ClusterInfoService, r scopedRead,
 }
 
 func (s *ClusterInfoService) Namespaces(ctx context.Context, tenant string) (contracts.ListPage[contracts.NamespaceInfo], error) {
+	return traceOp(ctx, "Namespaces", func(ctx context.Context) (contracts.ListPage[contracts.NamespaceInfo], error) {
+		return s.namespaces(ctx, tenant)
+	})
+}
+
+func (s *ClusterInfoService) namespaces(ctx context.Context, tenant string) (contracts.ListPage[contracts.NamespaceInfo], error) {
 	if err := s.guard(); err != nil {
 		return contracts.ListPage[contracts.NamespaceInfo]{}, err
 	}
@@ -355,6 +361,12 @@ func containsKind(kind string) bool {
 }
 
 func (s *ClusterInfoService) Overview(ctx context.Context, tenant string, platform bool) (contracts.ClusterOverview, error) {
+	return traceOp(ctx, "Overview", func(ctx context.Context) (contracts.ClusterOverview, error) {
+		return s.overview(ctx, tenant, platform)
+	})
+}
+
+func (s *ClusterInfoService) overview(ctx context.Context, tenant string, platform bool) (contracts.ClusterOverview, error) {
 	if err := s.guard(); err != nil {
 		return contracts.ClusterOverview{}, err
 	}
@@ -365,12 +377,16 @@ func (s *ClusterInfoService) Overview(ctx context.Context, tenant string, platfo
 	}
 	out := contracts.ClusterOverview{Identity: identity, Partial: idErr != nil}
 	if idErr != nil {
+		recovered(ctx, contracts.RecoveryPartialOverview, idErr)
 		return out, nil
 	}
 	nodes, nErr := s.nodePage(ctx)
 	pods, pErr := s.Pods(ctx, tenant, "")
 	events, eErr := s.Events(ctx, tenant, "")
 	namespaces, sErr := s.tenantNamespaces(ctx, tenant)
+	for _, partErr := range []error{nErr, pErr, eErr, sErr} {
+		recovered(ctx, contracts.RecoveryPartialOverview, partErr)
+	}
 	out.Health = rules.ClusterSummarize(nodes.Items, pods.Items, events.Items)
 	out.Health.NamespacesShown = len(namespaces.Items)
 	out.Partial = nErr != nil || pErr != nil || eErr != nil || sErr != nil || nodes.Partial || pods.Partial || events.Partial || namespaces.Partial
@@ -378,6 +394,12 @@ func (s *ClusterInfoService) Overview(ctx context.Context, tenant string, platfo
 }
 
 func (s *ClusterInfoService) Footprint(ctx context.Context, tenant string, q contracts.FootprintQuery) (contracts.AppFootprint, error) {
+	return traceOp(ctx, "Footprint", func(ctx context.Context) (contracts.AppFootprint, error) {
+		return s.footprint(ctx, tenant, q)
+	})
+}
+
+func (s *ClusterInfoService) footprint(ctx context.Context, tenant string, q contracts.FootprintQuery) (contracts.AppFootprint, error) {
 	if q.RunID == "" && q.Service == "" {
 		return contracts.AppFootprint{}, sharedErrors.NewValidationError("runId or service is required")
 	}

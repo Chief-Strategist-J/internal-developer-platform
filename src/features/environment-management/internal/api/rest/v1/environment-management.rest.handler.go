@@ -53,7 +53,7 @@ func mapStatusAndCode(err error, fallback int) (int, string) {
 	case errors.IsDownstreamUnavailableError(err), strings.Contains(err.Error(), "unavailable"), strings.Contains(err.Error(), "rate limited"):
 		return http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable
 	case fallback == http.StatusInternalServerError && errors.IsValidationError(err):
-		return http.StatusUnprocessableEntity, "VALIDATION_FAILED"
+		return http.StatusBadRequest, "VALIDATION_FAILED"
 	case fallback == http.StatusUnprocessableEntity:
 		return http.StatusUnprocessableEntity, "RULE_VIOLATED"
 	default:
@@ -122,15 +122,16 @@ func (h *EnvironmentManagementHandler) HandleListProjects(w http.ResponseWriter,
 		writeProblem(w, r, http.StatusForbidden, "TENANT_MISMATCH", err.Error())
 		return
 	}
-	items, err := h.svc.ListProjects(r.Context(), tenantID)
-	if err != nil {
-		writeDomainError(w, r, err)
-		return
-	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r, items, func(p contracts.TenantProjectRecord) string { return p.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
+	page, pErr := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return
 	}
+	items, err := h.svc.PageProjects(r.Context(), tenantID, page.LastID, page.Limit+1)
+	if err != nil {
+		writeDomainError(w, r, err)
+		return
+	}
+	paged, pageReq := middleware.FinalizeCursorPage(r, page, items, func(p contracts.TenantProjectRecord) string { return p.ID })
 	writeEnvelope(w, pageReq, http.StatusOK, tenantProjectListPayload{Items: paged})
 }

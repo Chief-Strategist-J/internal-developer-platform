@@ -1,0 +1,76 @@
+# Installed only by `scripts/run/dev.sh mesh-install`. Profile minimal (istiod) plus one NodePort ingress gateway and the Istio CNI
+# node agent, so that sidecar pods need no NET_ADMIN (POD-07). The agent is privileged and runs in kube-system.
+# Node ports 30080/30443 are the ones `idp install` maps from the kind node to the host; ingress-nginx is untouched.
+# The image-security admission policy (IMG-02, POD-04) needs images by digest and the RuntimeDefault seccomp
+# profile. The digests belong to ISTIO_VERSION in .env.example: change them together.
+# Requests are those of Istio's demo profile so the mesh fits a single-node cluster; chart limits are kept.
+apiVersion: install.istio.io/v1alpha1
+kind: IstioOperator
+metadata:
+  name: idp-mesh
+  namespace: istio-system
+spec:
+  profile: minimal
+  components:
+    cni:
+      enabled: true
+      namespace: kube-system
+      k8s:
+        resources:
+          requests:
+            cpu: 10m
+            memory: 40Mi
+    pilot:
+      k8s:
+        resources:
+          requests:
+            cpu: 10m
+            memory: 100Mi
+    ingressGateways:
+      - name: istio-ingressgateway
+        enabled: true
+        k8s:
+          securityContext:
+            runAsUser: 1337
+            runAsGroup: 1337
+            runAsNonRoot: true
+            seccompProfile:
+              type: RuntimeDefault
+          resources:
+            requests:
+              cpu: 10m
+              memory: 40Mi
+          service:
+            type: NodePort
+            ports:
+              - name: status-port
+                port: 15021
+                targetPort: 15021
+              - name: http2
+                port: 80
+                targetPort: 8080
+                nodePort: 30080
+              - name: https
+                port: 443
+                targetPort: 8443
+                nodePort: 30443
+  values:
+    cni:
+      image: docker.io/istio/install-cni:1.31.6@sha256:86c2d9abdfe453fe284b7ffadae8777fcd6b86fa48a7c0435e6d5c1fdfee3873
+    pilot:
+      image: docker.io/istio/pilot:1.31.6@sha256:4d85df0215ccc5f0f01dbaf6fd2f11f17cef9fd31a999d25af551cfc2ef7987c
+      autoscaleEnabled: false
+      seccompProfile:
+        type: RuntimeDefault
+    gateways:
+      istio-ingressgateway:
+        autoscaleEnabled: false
+    global:
+      proxy:
+        seccompProfile:
+          type: RuntimeDefault
+        image: docker.io/istio/proxyv2:1.31.6@sha256:02f39b7299147efbbac37d99c12d43a7f176d3f2bf52c0bb40ffdbe2f3d581ed
+        resources:
+          requests:
+            cpu: 10m
+            memory: 40Mi

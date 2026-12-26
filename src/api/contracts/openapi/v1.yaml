@@ -4313,7 +4313,7 @@ paths:
       description: Start OIDC authorization code flow with PKCE
       operationId: getApiV1IdentityOidcAuthorize
   /api/v1/identity/oidc/callback:
-    get:
+    post:
       summary: Exchange OIDC code and mint server-side session
       tags:
       - identity-integration
@@ -4330,26 +4330,13 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Exchange OIDC code and mint server-side session
-      operationId: getApiV1IdentityOidcCallback
-    post:
-      summary: Exchange OIDC code or ID token and mint server-side session
-      tags:
-      - identity-integration
-      responses:
-        '200':
-          description: Session established
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IdentityEnvelope'
-        '400':
-          description: Request validation or cursor failure
+        '422':
+          description: The identity provider rejected the authorization code
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Exchange OIDC code or ID token and mint server-side session
+      description: Exchange OIDC code and mint server-side session
       operationId: postApiV1IdentityOidcCallback
   /api/v1/identity/sessions:refresh:
     post:
@@ -5113,6 +5100,63 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/operations/{operationId}:
+    get:
+      summary: Get the outcome of a held operation
+      description: Returns the state of a write whose outcome was not known when it answered.
+      operationId: getOperationById
+      parameters:
+      - name: operationId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Operation state
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                properties:
+                  success:
+                    type: boolean
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - state
+                    properties:
+                      id:
+                        type: string
+                      state:
+                        type: string
+                        enum:
+                        - running
+                        - succeeded
+                        - failed
+        '401':
+          description: Authentication is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Operation not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/cloud-resources/{id}:
     get:
       summary: Get cloud resource status
@@ -5178,18 +5222,31 @@ paths:
         required: false
         schema:
           type: string
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
       - name: id
         in: path
         required: true
         schema:
           type: string
       responses:
-        '200':
+        '204':
           description: Cloud resource deleted
+        '412':
+          description: The resource changed since it was read
           content:
-            application/json:
+            application/problem+json:
               schema:
-                $ref: '#/components/schemas/GenericEnvelope'
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match is required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: Not found
           content:
@@ -9835,7 +9892,7 @@ paths:
               $ref: '#/components/schemas/SyncRepositoriesRequest'
       responses:
         '200':
-          description: Synced repositories envelope
+          description: Synced repositories envelope. Repositories skipped for missing permissions are listed with the reason in meta.page.warnings, with meta.page.partial true.
           content:
             application/json:
               schema:
@@ -34604,7 +34661,7 @@ components:
           type: boolean
         partial:
           type: boolean
-          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete.
+          description: True when repository tree discovery stopped at a bound or a provider limit and the list may be incomplete, or a repository sync skipped repositories.
         warnings:
           type: array
           maxItems: 10

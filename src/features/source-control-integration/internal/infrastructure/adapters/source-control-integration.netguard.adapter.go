@@ -14,6 +14,7 @@ import (
 	"context"
 	"crypto/tls"
 	"crypto/x509"
+	"errors"
 	"net"
 	"net/http"
 	"syscall"
@@ -21,6 +22,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 type IPResolver interface {
@@ -58,9 +60,15 @@ func (g *NetworkGuard) Check(ctx context.Context, rawURL string, allowedHosts []
 	if net.ParseIP(parsed.Hostname()) != nil {
 		return nil
 	}
-	ips, err := g.resolver.LookupIP(ctx, parsed.Hostname())
-	if err != nil || len(ips) == 0 {
-		return contracts.ErrProviderUnavailable
+	ips, err := instrument.ClientSpanResult(ctx, contracts.SpanDNSLookup, func(ctx context.Context) ([]net.IP, error) {
+		ips, err := g.resolver.LookupIP(ctx, parsed.Hostname())
+		if err == nil && len(ips) > 0 {
+			return ips, nil
+		}
+		return nil, instrument.Originate(contracts.ErrorType(contracts.ErrProviderUnavailable), errors.Join(contracts.ErrProviderUnavailable, err))
+	})
+	if err != nil {
+		return err
 	}
 	for _, ip := range ips {
 		if rules.IsBlockedIP(ip, g.allowLoopback) {

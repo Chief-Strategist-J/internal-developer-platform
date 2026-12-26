@@ -17,6 +17,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/recovery"
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -92,7 +93,7 @@ func (l *PruneSchedulerLifecycle) run(ctx context.Context) {
 }
 
 func (l *PruneSchedulerLifecycle) runCycleWithLease(ctx context.Context) {
-	_ = instrument.Span(ctx, "role-based-access-control.lifecycle.prune_scheduler.tick", func(iterCtx context.Context) error {
+	err := instrument.LinkedRootSpan(ctx, "role-based-access-control.lifecycle.prune_scheduler.tick", nil, func(iterCtx context.Context) error {
 		if l.leasePort != nil {
 			acquired, err := l.leasePort.TryAcquireLeaderLease(iterCtx, l.Name(), l.interval)
 			if err != nil || !acquired {
@@ -102,4 +103,5 @@ func (l *PruneSchedulerLifecycle) runCycleWithLease(ctx context.Context) {
 		_, err := l.svc.RunLeastPrivilegeAuditCycle(iterCtx, defaultPruneStaleWindow)
 		return err
 	}, attribute.String("app.feature", "role-based-access-control"), attribute.String("app.role", "lifecycle"))
+	recovery.Note(ctx, "retry_next_tick", err)
 }

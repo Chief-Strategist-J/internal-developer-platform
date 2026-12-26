@@ -76,6 +76,10 @@ type RolloutExecution struct {
 	WorkloadID       string        `json:"workloadId"`
 	TargetImage      string        `json:"targetImage"`
 	Status           RolloutStatus `json:"status"`
+	AppID            string        `json:"appId,omitempty"`
+	Environment      string        `json:"environment,omitempty"`
+	Namespace        string        `json:"namespace,omitempty"`
+	ClusterID        string        `json:"clusterId,omitempty"`
 	CurrentStepIndex int           `json:"currentStepIndex"`
 	CurrentWeightPct int           `json:"currentWeightPct"`
 	ErrorMessage     string        `json:"errorMessage"`
@@ -107,6 +111,10 @@ type StartRolloutInput struct {
 	TargetImage       string `json:"targetImage,omitempty"`
 	MigrationMetadata string `json:"migrationMetadata,omitempty"`
 	CorrelationID     string `json:"correlationId"`
+	AppID             string `json:"-"`
+	Environment       string `json:"-"`
+	Namespace         string `json:"-"`
+	ClusterID         string `json:"-"`
 }
 
 type DeployRunSummary struct {
@@ -153,3 +161,21 @@ type ExecutionStatusUpdate struct {
 	ErrorMsg        string
 	ExpectedVersion int64
 }
+
+const (
+	FeatureName               = "deployment_strategies"
+	SpanServicePrefix         = FeatureName + ".service."
+	SpanWorkflowProgression   = FeatureName + ".workflow.canary_rollout.step_progression"
+	SpanArgoAttempt           = FeatureName + ".argo.attempt"
+	SpanMeshAttempt           = FeatureName + ".mesh.attempt"
+	SpanPrometheusAttempt     = FeatureName + ".prometheus.attempt"
+	SpanRolePrefix            = FeatureName + "."
+	SpanWorkflowStepPrefix    = FeatureName + ".workflow.canary_rollout."
+	RoleSchema                = "schema"
+	RoleWorkflow              = "workflow"
+	RoleRules                 = "rules"
+	RoleMachine               = "machine"
+	OpExpandContractMigration = "expand_contract_migration"
+	OpMachineTransition       = "transition"
+	AttrAttemptNumber         = "attempt.number"
+)

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Badge, CopyButton, Grid, Group, Paper, Tooltip } from "@mantine/core";
 import { IconCheck, IconLink, IconLock, IconRefresh } from "@tabler/icons-react";
 import { AppActionIcon } from "../../../../shared/ui/action-button";

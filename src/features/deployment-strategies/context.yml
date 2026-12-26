@@ -10,6 +10,7 @@ provides:
 exposes:
   - DRGuardBridge
   - PlanLookupProvider
+  - RolloutHostProvider
 asks:
   - capability: authz
     reason: "Authorizes progressive rollout HTTP endpoints via middleware"
@@ -29,6 +30,10 @@ events:
   consumes: []
 projections: []
 ports:
+  - name: app_rollout_repository
+    adapters: [postgres]
+  - name: subset_traffic
+    adapters: [istio]
   - name: traffic
     adapters: [mesh]
   - name: orchestrator
@@ -50,12 +55,114 @@ roles:
   - queries
 lifecycles: []
 ingress:
-  rest: contracts/openapi/v1.yaml
+  rest: src/api/contracts/openapi/v1.yaml
 tiers: [rules, machine, workflow]
 deviations: []
 waivers: []
 
 entities:
+  - entity: rollout_events
+    owner_feature: deployment-strategies
+    nature: entity
+    schema: deployment_strategies
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: rollout_events
+    fields:
+    - name: tenant_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - rollout_events_pk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - rollout_events_pk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - rollout_events_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: execution_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - rollout_events_execution_fk
+      mutability: immutable
+      data_class: internal
+    - name: event_type
+      type: varchar(64)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: immutable
+      data_class: internal
+    - name: from_status
+      type: varchar(32)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: immutable
+      data_class: internal
+    - name: to_status
+      type: varchar(32)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: immutable
+      data_class: internal
+    - name: weight_pct
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - rollout_events_weight_ck
+      mutability: immutable
+      data_class: internal
+    - name: detail
+      type: varchar(1024)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: immutable
+      data_class: internal
+    - name: actor_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: immutable
+      data_class: internal
+    - name: occurred_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: immutable
+      data_class: internal
   - entity: rollout_plans
     owner_feature: deployment-strategies
     criticality: critical

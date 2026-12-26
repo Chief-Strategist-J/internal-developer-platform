@@ -16,13 +16,13 @@ asks:
 events:
   produces:
     - type: gitops-reconciliation.reconciliation.succeeded.v1
-      schema: contracts/asyncapi/gitops-reconciliation/v1/reconciliation.succeeded.json
+      schema: src/api/contracts/asyncapi/gitops-reconciliation/v1/reconciliation.succeeded.json
       retention: 90d
     - type: gitops-reconciliation.reconciliation.failed.v1
-      schema: contracts/asyncapi/gitops-reconciliation/v1/reconciliation.failed.json
+      schema: src/api/contracts/asyncapi/gitops-reconciliation/v1/reconciliation.failed.json
       retention: 90d
     - type: gitops-reconciliation.rollback.triggered.v1
-      schema: contracts/asyncapi/gitops-reconciliation/v1/rollback.triggered.json
+      schema: src/api/contracts/asyncapi/gitops-reconciliation/v1/rollback.triggered.json
       retention: 90d
   consumes: []
 
@@ -63,7 +63,7 @@ lifecycles:
     lease: true
 
 ingress:
-  rest: contracts/openapi/gitops-reconciliation/v1/openapi.yaml
+  rest: src/api/contracts/openapi/gitops-reconciliation/v1/openapi.yaml
 
 tiers: [rules, machine, workflow]
 

@@ -221,7 +221,6 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 	start := time.Now()
 	cleanBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
 	spec.fullURL = cleanBase + spec.fullURL
-	idempotent := spec.method == http.MethodGet
 	var out []byte
 	err := instrument.ClientSpan(ctx, "environment_management."+spec.op, func(spanCtx context.Context) error {
 		if a.disabled.Load() {
@@ -230,22 +229,31 @@ func (a *ControlPlaneHTTPAdapter) call(ctx context.Context, baseURL string, spec
 		if cleanBase == "" {
 			return instrument.FromExternal(errors.NewDownstreamUnavailableError(spec.integrationID + " base URL not configured: fail-closed"))
 		}
-		tok, tErr := a.resolveTokenForSpec(spanCtx, spec)
+		tok, tErr := a.callToken(spanCtx, spec)
 		if tErr != nil {
 			return instrument.FromExternal(tErr)
 		}
-		if tok == "skip-static" {
-			tok = ""
-		}
-		execErr := a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
-			res, innerErr := executeBoundedHTTPJSON(execCtx, a.client, tok, spec)
-			out = res
-			return innerErr
+		attempt := 0
+		execErr := a.executor.Execute(spanCtx, spec.method == http.MethodGet, func(execCtx context.Context) error {
+			attempt++
+			return tracedAttempt(execCtx, attempt, spec, func(attemptCtx context.Context) error {
+				res, innerErr := executeBoundedHTTPJSON(attemptCtx, a.client, tok, spec)
+				out = res
+				return innerErr
+			})
 		})
 		return instrument.FromExternal(execErr)
 	}, attribute.String("app.feature", "environment-management"), attribute.String("app.role", "adapter"), attribute.String("integration.id", spec.integrationID))
 	recordControlPlaneMetric(spec, start, err)
 	return out, err
+}
+
+func (a *ControlPlaneHTTPAdapter) callToken(ctx context.Context, spec gcpHTTPCall) (string, error) {
+	tok, err := a.resolveTokenForSpec(ctx, spec)
+	if tok == "skip-static" {
+		tok = ""
+	}
+	return tok, err
 }
 
 func recordControlPlaneMetric(spec gcpHTTPCall, start time.Time, err error) {
@@ -953,8 +961,10 @@ func (a *ControlPlaneHTTPAdapter) RevokeFlowControls(ctx context.Context, flow c
 
 func (a *ControlPlaneHTTPAdapter) ExecuteStep(ctx context.Context, targetID, stepID string) error {
 	if a.argo != nil && (stepID == "argocd_canary_apply" || stepID == "argocd_automated_rollback") {
-		_, err := a.argo.TriggerSync(ctx, targetID, "HEAD", stepID == "argocd_automated_rollback", false)
-		return err
+		return instrument.ClientSpan(ctx, contracts.SpanMeshArgoSync, func(ctx context.Context) error {
+			_, err := a.argo.TriggerSync(ctx, targetID, "HEAD", stepID == "argocd_automated_rollback", false)
+			return instrument.FromExternal(err)
+		})
 	}
 	steps := resolveCloudBuildStepForID(targetID, stepID)
 	if len(steps) == 0 {
@@ -1073,17 +1083,23 @@ func (a *ControlPlaneHTTPAdapter) syncMeshPolicyForFlow(ctx context.Context, flo
 		ns := flow.TargetEnv
 		name := "flow-" + flow.ID
 		policies := a.k8s.Clientset().NetworkingV1().NetworkPolicies(ns)
-		if revoke {
-			if err := policies.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
-				return err
+		if err := instrument.ClientSpan(ctx, contracts.SpanMeshPolicySync, func(ctx context.Context) error {
+			if !revoke {
+				return instrument.FromExternal(upsertFlowNetworkPolicy(ctx, policies, flow, name))
 			}
-		} else if err := upsertFlowNetworkPolicy(ctx, policies, flow, name); err != nil {
+			if err := policies.Delete(ctx, name, metav1.DeleteOptions{}); err != nil && !k8serrors.IsNotFound(err) {
+				return instrument.FromExternal(err)
+			}
+			return nil
+		}); err != nil {
 			return err
 		}
 	}
 	if a.argo != nil {
-		_, err := a.argo.TriggerSync(ctx, "mesh-"+flow.TargetEnv, "HEAD", false, false)
-		return err
+		return instrument.ClientSpan(ctx, contracts.SpanMeshArgoSync, func(ctx context.Context) error {
+			_, err := a.argo.TriggerSync(ctx, "mesh-"+flow.TargetEnv, "HEAD", false, false)
+			return instrument.FromExternal(err)
+		})
 	}
 	return nil
 }

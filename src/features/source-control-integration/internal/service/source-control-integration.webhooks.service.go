@@ -130,7 +130,9 @@ func (s *SourceControlService) selectRepository(ctx context.Context, conn contra
 
 func (s *SourceControlService) verifyRawSignature(ctx context.Context, conn contracts.Connection, spec contracts.ProviderSpec, d contracts.WebhookDelivery) (contracts.Repository, bool) {
 	now := s.rt.Clock.Now()
-	if !rules.VerifyWebhookTimestamp(d.Headers, now, contracts.Seconds(s.cfg.WebhookReplayWindowSeconds)) {
+	if !s.check(ctx, contracts.SpanRulesPrefix+"webhook_timestamp", func() bool {
+		return rules.VerifyWebhookTimestamp(d.Headers, now, contracts.Seconds(s.cfg.WebhookReplayWindowSeconds))
+	}) {
 		return contracts.Repository{}, false
 	}
 	sig := rules.Signature{
@@ -154,8 +156,8 @@ func (s *SourceControlService) matchRepoSignature(ctx context.Context, conn cont
 	overlap := contracts.Seconds(s.cfg.WebhookSecretOverlapSeconds)
 	for _, repo := range repos {
 		for _, ref := range rules.WebhookSecretRefs(repo, sig.Now, overlap) {
-			secret, err := s.secrets.Resolve(ctx, conn.TenantID, ref)
-			if err == nil && rules.VerifySignature(sig, secret.Reveal()) {
+			secret, err := s.resolveSecret(ctx, conn.TenantID, ref)
+			if err == nil && s.check(ctx, contracts.SpanRulesPrefix+"webhook_signature", func() bool { return rules.VerifySignature(sig, secret.Reveal()) }) {
 				return repo, true
 			}
 		}
@@ -168,8 +170,8 @@ func (s *SourceControlService) matchConnSignature(ctx context.Context, conn cont
 	if ref == "" {
 		return false
 	}
-	secret, err := s.secrets.Resolve(ctx, conn.TenantID, ref)
-	return err == nil && rules.VerifySignature(sig, secret.Reveal())
+	secret, err := s.resolveSecret(ctx, conn.TenantID, ref)
+	return err == nil && s.check(ctx, contracts.SpanRulesPrefix+"webhook_signature", func() bool { return rules.VerifySignature(sig, secret.Reveal()) })
 }
 
 func (s *SourceControlService) rejectWebhook(ctx context.Context, d contracts.WebhookDelivery) error {
@@ -198,7 +200,9 @@ func (s *SourceControlService) IngestWebhook(ctx context.Context, d contracts.We
 
 func (s *SourceControlService) authenticateInbound(ctx context.Context, d contracts.WebhookDelivery) (inboundContext, contracts.WebhookEvent, error) {
 	var c inboundContext
-	if !rules.VerifyWebhookTimestamp(d.Headers, s.rt.Clock.Now(), contracts.Seconds(s.cfg.WebhookReplayWindowSeconds)) {
+	if !s.check(ctx, contracts.SpanRulesPrefix+"webhook_timestamp", func() bool {
+		return rules.VerifyWebhookTimestamp(d.Headers, s.rt.Clock.Now(), contracts.Seconds(s.cfg.WebhookReplayWindowSeconds))
+	}) {
 		return c, contracts.WebhookEvent{}, s.rejectWebhook(ctx, d)
 	}
 	conn, err := s.mapConnection(ctx, d)
@@ -338,7 +342,10 @@ func (s *SourceControlService) processInboxItem(ctx context.Context, item contra
 			return s.failInboxItem(ctx, item, err)
 		}
 		if shouldNotify && !stale && item.Event.SHA != "" && s.notifier != nil {
-			if err := s.notifier.Notify(ctx, item.TenantID, item.Event); err != nil {
+			if err := instrument.Span(ctx, contracts.SpanPortPrefix+"change_notifier.notify", func(ctx context.Context) error {
+				err := s.notifier.Notify(ctx, item.TenantID, item.Event)
+				return instrument.Originate(contracts.ErrorType(err), err)
+			}); err != nil {
 				return s.failInboxItem(ctx, item, err)
 			}
 		}
@@ -535,7 +542,7 @@ func (s *SourceControlService) markRepoInstallState(ctx context.Context, conn co
 	if err != nil || locked.State == targetState || locked.State == contracts.RepositoryRemoved {
 		return err
 	}
-	next, err := machines.TransitionRepository(locked.State, targetState)
+	next, err := s.machineStep(ctx, contracts.SpanMachinePrefix+"repository", locked.State, targetState, machines.TransitionRepository)
 	if err != nil {
 		return nil
 	}
@@ -562,7 +569,7 @@ func (s *SourceControlService) transitionConnInUnit(ctx context.Context, conn co
 	if err != nil || locked.State == targetState || machines.ConnectionTerminal(locked.State) {
 		return err
 	}
-	next, err := machines.TransitionConnection(locked.State, targetState)
+	next, err := s.machineStep(ctx, contracts.SpanMachinePrefix+"connection", locked.State, targetState, machines.TransitionConnection)
 	if err != nil {
 		return err
 	}

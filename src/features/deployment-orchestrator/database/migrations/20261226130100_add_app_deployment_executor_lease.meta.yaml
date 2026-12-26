@@ -1,0 +1,22 @@
+format: idp-migration-meta/1
+migration: "20261226130100"
+feature: deployment-orchestrator
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: deployment_orchestrator.application_deployments
+    mode: ACCESS_EXCLUSIVE
+    note: nullable column, metadata only
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Nullable executor lease; old code ignores it."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -17,9 +17,15 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	rbacQueries "internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/queries"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/recovery"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
+)
+
+const (
+	spanAcquireLeaderLease     = "redis.revocation.try_acquire_leader_lease"
+	spanProcessInvalidation    = "process " + constants.RBACInvalidationChannel
+	spanPublishInvalidationAck = "publish " + constants.RBACInvalidationAckChannel
 )
 
 type RedisRevocationAdapter struct {
@@ -67,14 +73,14 @@ func NewRedisSentinelRevocationAdapter(sentinelAddrs []string, masterName string
 }
 
 func (a *RedisRevocationAdapter) IsRevoked(ctx context.Context, subjectID string, jti string) (bool, error) {
-	return observability.RunTraced(ctx, "redis.revocation.is_revoked", func(ctx context.Context) (bool, error) {
+	return instrument.ClientSpanResult(ctx, "redis.revocation.is_revoked", func(ctx context.Context) (bool, error) {
 		if a.client == nil {
-			return false, fmt.Errorf("redis client is not configured")
+			return false, instrument.NewError("rbac.redis_unconfigured", "redis client is not configured")
 		}
 		if subjectID != "" {
 			count, err := a.client.Exists(ctx, rbacQueries.BuildRevocationSubKey(subjectID)).Result()
 			if err != nil {
-				return false, fmt.Errorf("redis revocation subject lookup failed: %w", err)
+				return false, instrument.FromExternal(fmt.Errorf("redis revocation subject lookup failed: %w", err))
 			}
 			if count > 0 {
 				return true, nil
@@ -83,7 +89,7 @@ func (a *RedisRevocationAdapter) IsRevoked(ctx context.Context, subjectID string
 		if jti != "" {
 			count, err := a.client.Exists(ctx, rbacQueries.BuildRevocationJTIKey(jti)).Result()
 			if err != nil {
-				return false, fmt.Errorf("redis revocation jti lookup failed: %w", err)
+				return false, instrument.FromExternal(fmt.Errorf("redis revocation jti lookup failed: %w", err))
 			}
 			if count > 0 {
 				return true, nil
@@ -94,48 +100,48 @@ func (a *RedisRevocationAdapter) IsRevoked(ctx context.Context, subjectID string
 }
 
 func (a *RedisRevocationAdapter) RevokeSubject(ctx context.Context, subjectID string) error {
-	return observability.WithSpan(ctx, "redis.revocation.revoke_subject", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "redis.revocation.revoke_subject", func(ctx context.Context) error {
 		if a.client == nil {
-			return fmt.Errorf("redis client is not configured")
+			return instrument.NewError("rbac.redis_unconfigured", "redis client is not configured")
 		}
 		ttl := time.Duration(rbacQueries.DefaultTTLSeconds) * time.Second
 		if err := a.client.Set(ctx, rbacQueries.BuildRevocationSubKey(subjectID), rbacQueries.RevokedSentinelValue, ttl).Err(); err != nil {
-			return fmt.Errorf("redis revoke subject failed: %w", err)
+			return instrument.FromExternal(fmt.Errorf("redis revoke subject failed: %w", err))
 		}
-		_ = a.client.Publish(ctx, constants.RBACInvalidationChannel, subjectID).Err()
+		recovery.Note(ctx, "invalidation_publish_skipped", instrument.FromExternal(a.client.Publish(ctx, constants.RBACInvalidationChannel, subjectID).Err()))
 		return nil
 	})
 }
 
 func (a *RedisRevocationAdapter) RevokeJTI(ctx context.Context, jti string) error {
-	return observability.WithSpan(ctx, "redis.revocation.revoke_jti", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "redis.revocation.revoke_jti", func(ctx context.Context) error {
 		if a.client == nil {
-			return fmt.Errorf("redis client is not configured")
+			return instrument.NewError("rbac.redis_unconfigured", "redis client is not configured")
 		}
 		ttl := time.Duration(rbacQueries.DefaultTTLSeconds) * time.Second
 		if err := a.client.Set(ctx, rbacQueries.BuildRevocationJTIKey(jti), rbacQueries.RevokedSentinelValue, ttl).Err(); err != nil {
-			return fmt.Errorf("redis revoke jti failed: %w", err)
+			return instrument.FromExternal(fmt.Errorf("redis revoke jti failed: %w", err))
 		}
 		return nil
 	})
 }
 
 func (a *RedisRevocationAdapter) PublishInvalidation(ctx context.Context, subjectID string) error {
-	return observability.WithSpan(ctx, "redis.revocation.publish_invalidation", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "redis.revocation.publish_invalidation", func(ctx context.Context) error {
 		if a.client == nil {
-			return fmt.Errorf("redis client is not configured")
+			return instrument.NewError("rbac.redis_unconfigured", "redis client is not configured")
 		}
 		if err := a.client.Publish(ctx, constants.RBACInvalidationChannel, subjectID).Err(); err != nil {
-			return fmt.Errorf("redis publish invalidation failed: %w", err)
+			return instrument.FromExternal(fmt.Errorf("redis publish invalidation failed: %w", err))
 		}
 		return nil
 	})
 }
 
 func (a *RedisRevocationAdapter) PublishInvalidationWithAck(ctx context.Context, subjectID string, expectedNodes int, ackTimeout time.Duration) (int, error) {
-	return observability.RunTracedClient(ctx, "redis.revocation.publish_invalidation_ack", func(ctx context.Context) (int, error) {
+	return instrument.ClientSpanResult(ctx, "redis.revocation.publish_invalidation_ack", func(ctx context.Context) (int, error) {
 		if a.client == nil {
-			return 0, fmt.Errorf("redis client is not configured")
+			return 0, instrument.NewError("rbac.redis_unconfigured", "redis client is not configured")
 		}
 		if ackTimeout <= 0 {
 			ackTimeout = 500 * time.Millisecond
@@ -146,7 +152,7 @@ func (a *RedisRevocationAdapter) PublishInvalidationWithAck(ctx context.Context,
 		ackSub := a.client.Subscribe(ctx, constants.RBACInvalidationAckChannel)
 		defer ackSub.Close()
 		if err := a.client.Publish(ctx, constants.RBACInvalidationChannel, subjectID).Err(); err != nil {
-			return 0, fmt.Errorf("redis publish invalidation failed: %w", err)
+			return 0, instrument.FromExternal(fmt.Errorf("redis publish invalidation failed: %w", err))
 		}
 		return awaitInvalidationAcks(ctx, ackSub.Channel(), subjectID, expectedNodes, ackTimeout)
 	})
@@ -159,7 +165,7 @@ func awaitInvalidationAcks(ctx context.Context, ch <-chan *redis.Message, subjec
 	for acks < expectedNodes {
 		select {
 		case <-ctx.Done():
-			return acks, ctx.Err()
+			return acks, instrument.FromExternal(ctx.Err())
 		case <-timer.C:
 			return acks, nil
 		case msg, ok := <-ch:
@@ -176,16 +182,15 @@ func awaitInvalidationAcks(ctx context.Context, ch <-chan *redis.Message, subjec
 
 func (a *RedisRevocationAdapter) TryAcquireLeaderLease(ctx context.Context, leaseKey string, ttl time.Duration) (bool, error) {
 	if a.client == nil {
-		return false, fmt.Errorf("redis client is not configured")
+		return false, instrument.NewError("rbac.redis_unconfigured", "redis client is not configured")
 	}
 	if ttl <= 0 {
 		ttl = 5 * time.Minute
 	}
-	acquired, err := a.client.SetNX(ctx, "rbac:lease:"+leaseKey, "1", ttl).Result()
-	if err != nil {
-		return false, err
-	}
-	return acquired, nil
+	return instrument.ClientSpanResult(ctx, spanAcquireLeaderLease, func(ctx context.Context) (bool, error) {
+		acquired, err := a.client.SetNX(ctx, "rbac:lease:"+leaseKey, "1", ttl).Result()
+		return acquired, instrument.FromExternal(err)
+	})
 }
 
 func (a *RedisRevocationAdapter) SubscribeInvalidation(ctx context.Context, onInvalidate func(subjectID string)) {
@@ -205,10 +210,19 @@ func (a *RedisRevocationAdapter) SubscribeInvalidation(ctx context.Context, onIn
 					return
 				}
 				if msg.Payload != "" && onInvalidate != nil {
-					onInvalidate(msg.Payload)
-					_ = a.client.Publish(launchCtx, constants.RBACInvalidationAckChannel, msg.Payload).Err()
+					a.processInvalidation(launchCtx, msg.Payload, onInvalidate)
 				}
 			}
 		}
 	})
+}
+
+func (a *RedisRevocationAdapter) processInvalidation(ctx context.Context, subjectID string, onInvalidate func(subjectID string)) {
+	err := instrument.ConsumerSpan(ctx, spanProcessInvalidation, func(ctx context.Context) error {
+		onInvalidate(subjectID)
+		return instrument.ClientSpan(ctx, spanPublishInvalidationAck, func(ctx context.Context) error {
+			return instrument.FromExternal(a.client.Publish(ctx, constants.RBACInvalidationAckChannel, subjectID).Err())
+		})
+	})
+	recovery.Note(ctx, "invalidation_ack_lost", err)
 }

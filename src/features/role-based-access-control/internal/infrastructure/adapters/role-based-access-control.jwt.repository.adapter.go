@@ -17,7 +17,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -49,19 +49,16 @@ func NewJWTTokenVerifierAdapter(secret string, issuer string) *JWTTokenVerifierA
 }
 
 func (a *JWTTokenVerifierAdapter) IssueToken(subject rbacContracts.Subject) (string, error) {
-	ctx := context.Background()
-	return observability.RunTraced(ctx, "jwt.token.sign", func(ctx context.Context) (string, error) {
-		if len(a.secretKey) == 0 {
-			return "", errors.NewUnauthorizedError("jwt signing secret is not configured")
-		}
-		claims := buildJWTClaims(subject, a.issuer)
-		token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
-		signed, err := token.SignedString(a.secretKey)
-		if err != nil {
-			return "", fmt.Errorf("failed to sign jwt token: %w", err)
-		}
-		return signed, nil
-	})
+	if len(a.secretKey) == 0 {
+		return "", errors.NewUnauthorizedError("jwt signing secret is not configured")
+	}
+	claims := buildJWTClaims(subject, a.issuer)
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	signed, err := token.SignedString(a.secretKey)
+	if err != nil {
+		return "", instrument.FromExternal(fmt.Errorf("failed to sign jwt token: %w", err))
+	}
+	return signed, nil
 }
 
 func buildJWTClaims(subject rbacContracts.Subject, issuer string) JWTClaims {
@@ -88,7 +85,7 @@ func buildJWTClaims(subject rbacContracts.Subject, issuer string) JWTClaims {
 }
 
 func (a *JWTTokenVerifierAdapter) VerifyToken(ctx context.Context, rawToken string) (*rbacContracts.Subject, error) {
-	return observability.RunTraced(ctx, "jwt.token.verify", func(ctx context.Context) (*rbacContracts.Subject, error) {
+	return instrument.SpanResult(ctx, "jwt.token.verify", func(ctx context.Context) (*rbacContracts.Subject, error) {
 		if len(a.secretKey) == 0 {
 			return nil, errors.NewUnauthorizedError("jwt signing secret is not configured")
 		}

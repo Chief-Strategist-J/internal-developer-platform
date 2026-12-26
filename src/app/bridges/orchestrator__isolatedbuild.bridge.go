@@ -19,9 +19,16 @@ import (
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	"internal-developer-platform/src/infra/clients/imagebuild"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
-const tenantHashLen = 16
+const (
+	tenantHashLen = 16
+
+	spanIsolatedSourceURL = "bridge.orchestrator_build.source_url"
+	spanIsolatedBuild     = "bridge.orchestrator_build.job_build"
+	spanIsolatedCleanup   = "bridge.orchestrator_build.job_delete"
+)
 
 var errSourceURLUnavailable = errors.New("short-lived source delivery is not configured")
 
@@ -42,7 +49,9 @@ func (b *OrchestratorIsolatedBuilder) FetchSource(ctx context.Context, in deploy
 	if b.SourceURL == nil {
 		return "", errSourceURLUnavailable
 	}
-	return b.SourceURL(ctx, in)
+	return instrument.ClientSpanResult(ctx, spanIsolatedSourceURL, func(ctx context.Context) (string, error) {
+		return b.SourceURL(ctx, in)
+	})
 }
 
 func tenantHash(tenantID string) string {
@@ -54,10 +63,12 @@ func (b *OrchestratorIsolatedBuilder) Build(ctx context.Context, in deploymentor
 	tag := imageRepository(cmpOr(in.ImagePrefix, b.Cfg.ImageRepositoryPrefix), in.ServiceName) + ":" + strings.ToLower(in.RunID)
 	spec := imagebuild.JobSpec{RunID: in.RunID, TenantHash: tenantHash(in.TenantID), Tag: tag, SourceURL: sourceURL, ContextDir: in.ContextDir, Dockerfile: in.Dockerfile, Target: in.Target}
 	img := deploymentorchestrator.BuiltImage{Repository: tag}
-	if err := b.Jobs.Submit(ctx, spec); err != nil {
-		return img, "", err
-	}
-	digest, err := b.Jobs.Await(ctx, in.RunID)
+	digest, err := instrument.ClientSpanResult(ctx, spanIsolatedBuild, func(ctx context.Context) (string, error) {
+		if err := b.Jobs.Submit(ctx, spec); err != nil {
+			return "", err
+		}
+		return b.Jobs.Await(ctx, in.RunID)
+	})
 	img.Digest = digest
 	return img, "", err
 }
@@ -68,7 +79,9 @@ func (b *OrchestratorIsolatedBuilder) Import(context.Context, deploymentorchestr
 
 func (b *OrchestratorIsolatedBuilder) Cleanup(ctx context.Context, _ string, img deploymentorchestrator.BuiltImage, _ bool) {
 	if runID := runIDFromTag(img.Repository); runID != "" {
-		_ = b.Jobs.Delete(ctx, runID)
+		_ = instrument.ClientSpan(ctx, spanIsolatedCleanup, func(ctx context.Context) error {
+			return b.Jobs.Delete(ctx, runID)
+		})
 	}
 }
 

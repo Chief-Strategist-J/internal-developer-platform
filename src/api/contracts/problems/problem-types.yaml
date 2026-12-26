@@ -344,7 +344,7 @@ problems:
     log_level: WARN
     client_action: "Use a new Idempotency-Key for distinct parameters"
   SCI_THROTTLED:
-    status: 429
+    status: 503
     title: "Provider rate limit reached"
     retryable: true
     log_level: WARN

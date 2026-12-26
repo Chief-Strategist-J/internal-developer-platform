@@ -166,6 +166,17 @@ func (a *DockerEngineAdapter) doRaw(ctx context.Context, r engineRequest) error 
 	}, attribute.String(contracts.AttrOperation, r.method+" "+r.path), attribute.String(contracts.AttrDockerHostID, r.target.HostID))
 }
 
+func (a *DockerEngineAdapter) stream(ctx context.Context, r engineRequest, read func(io.Reader) error) error {
+	return instrument.ClientSpan(ctx, contracts.SpanDockerEngine, func(c context.Context) error {
+		resp, err := a.send(c, r)
+		if err != nil {
+			return mapEngineError(err)
+		}
+		defer resp.Body.Close()
+		return read(resp.Body)
+	}, attribute.String(contracts.AttrOperation, r.method+" "+r.path), attribute.String(contracts.AttrDockerHostID, r.target.HostID))
+}
+
 func (a *DockerEngineAdapter) do(ctx context.Context, r engineRequest) error {
 	return mapEngineError(a.doRaw(ctx, r))
 }

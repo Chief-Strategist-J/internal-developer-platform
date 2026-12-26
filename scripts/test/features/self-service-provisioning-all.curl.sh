@@ -56,7 +56,8 @@ expect '.data.total_managed >= 1 and .data.orphaned_count == 0' "reconcile repor
 
 # Nothing writes the inventory table these read, so only the not-found paths are reachable.
 refused 404 GET "/api/v1/cloud-resources/${MISSING}"
-refused 404 DELETE "/api/v1/cloud-resources/${MISSING}"
+call 404 DELETE "/api/v1/cloud-resources/${MISSING}" "" '"1"'
+expect_problem
 for sub in relationships history tags terraform "metrics?window=PT1H"; do
   refused 404 GET "/api/v1/cloud-resources/${MISSING}/${sub}"
 done

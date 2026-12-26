@@ -17,7 +17,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"go.opentelemetry.io/otel/attribute"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"net/http"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -81,10 +84,26 @@ func (h *DeploymentStepsHandler) StepBindings(chain *middleware.StepChain) []orc
 		out = append(out, orchestration.StepBinding{
 			Contract: e.contract,
 			Roles:    []string{"orchestration-worker"},
-			Handler:  wrapWithM04Chain(chain, e.contract, e.fn),
+			Handler:  wrapWithM04Chain(chain, e.contract, tracedStep(e.contract, e.fn)),
 		})
 	}
 	return out
+}
+
+func tracedStep(contract string, fn orchestration.StepHandlerFunc) orchestration.StepHandlerFunc {
+	name := strings.Replace(strings.TrimSuffix(contract, "@v1"), ".", ".step.", 1)
+	return func(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
+		return instrument.SpanResult(ctx, name, func(ctx context.Context) (orchestration.StepOutcome, error) {
+			return fn(ctx, task)
+		}, attribute.String("app.saga.id", task.InstanceID), attribute.String("app.saga.step", task.StepID))
+	}
+}
+
+func invalidPayload(ctx context.Context, prefix string, err error) orchestration.StepOutcome {
+	_ = instrument.Span(ctx, "deployment-orchestrator.step.decode_payload", func(context.Context) error {
+		return instrument.FromExternal(err)
+	})
+	return invalidOutcome(prefix + err.Error())
 }
 
 func wrapWithM04Chain(chain *middleware.StepChain, contract string, fn orchestration.StepHandlerFunc) orchestration.StepHandlerFunc {
@@ -100,7 +119,7 @@ func wrapWithM04Chain(chain *middleware.StepChain, contract string, fn orchestra
 func (h *DeploymentStepsHandler) VerifyIdentity(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	req, err := decodeDeployRequest(task.Payload)
 	if err != nil {
-		return invalidOutcome(err.Error()), nil
+		return invalidPayload(ctx, "", err), nil
 	}
 	if h.deps.Identity == nil {
 		return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "identity-integration", Status: contracts.StageStatusPassed, Message: "identity gate not configured"}), nil
@@ -113,7 +132,7 @@ func (h *DeploymentStepsHandler) VerifyIdentity(ctx context.Context, task orches
 func (h *DeploymentStepsHandler) AssessImage(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	req, err := decodeDeployRequest(task.Payload)
 	if err != nil {
-		return invalidOutcome(err.Error()), nil
+		return invalidPayload(ctx, "", err), nil
 	}
 	if h.deps.Security == nil {
 		return h.failClosedGate(ctx, task, "image-security", "image-security bridge unavailable"), nil
@@ -126,7 +145,7 @@ func (h *DeploymentStepsHandler) AssessImage(ctx context.Context, task orchestra
 func (h *DeploymentStepsHandler) CheckPolicy(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	req, err := decodeDeployRequest(task.Payload)
 	if err != nil {
-		return invalidOutcome(err.Error()), nil
+		return invalidPayload(ctx, "", err), nil
 	}
 	if h.deps.Policy == nil {
 		return h.failClosedGate(ctx, task, "policy-as-code", "policy-as-code bridge unavailable"), nil
@@ -139,7 +158,7 @@ func (h *DeploymentStepsHandler) CheckPolicy(ctx context.Context, task orchestra
 func (h *DeploymentStepsHandler) EvaluatePreDeploy(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	var in contracts.DeployWorkflowInput
 	if err := json.Unmarshal(task.Payload, &in); err != nil {
-		return invalidOutcome("invalid workflow payload: " + err.Error()), nil
+		return invalidPayload(ctx, "invalid workflow payload: ", err), nil
 	}
 	if h.deps.Ecosystem == nil {
 		return marshalStagesOutcome(ctx, h.deps.Durability, task, stagesOutcomeSpec{succeeded: true}), nil
@@ -157,7 +176,7 @@ func (h *DeploymentStepsHandler) EvaluatePreDeploy(ctx context.Context, task orc
 func (h *DeploymentStepsHandler) ProvisionWorkload(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	req, err := decodeDeployRequest(task.Payload)
 	if err != nil {
-		return invalidOutcome(err.Error()), nil
+		return invalidPayload(ctx, "", err), nil
 	}
 	if h.deps.Rollout == nil {
 		return orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassTransient, AttemptsExhausted: true, Reason: "rollout executor unavailable"}, nil
@@ -191,7 +210,7 @@ func (h *DeploymentStepsHandler) succeededProvisionOutcome(ctx context.Context, 
 func (h *DeploymentStepsHandler) CompensateWorkload(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	req, err := decodeDeployRequest(task.Payload)
 	if err != nil {
-		return invalidOutcome(err.Error()), nil
+		return invalidPayload(ctx, "", err), nil
 	}
 	if h.deps.Lifecycle == nil {
 		return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "compensate-workload", Status: contracts.StageStatusPassed, Message: "no compensation lifecycle required"}), nil
@@ -205,7 +224,7 @@ func (h *DeploymentStepsHandler) CompensateWorkload(ctx context.Context, task or
 func (h *DeploymentStepsHandler) LookupWorkload(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	req, err := decodeDeployRequest(task.Payload)
 	if err != nil {
-		return invalidOutcome(err.Error()), nil
+		return invalidPayload(ctx, "", err), nil
 	}
 	if h.deps.Lifecycle == nil {
 		return orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassNotFound, Reason: "workload lookup unavailable"}, nil
@@ -224,7 +243,7 @@ func (h *DeploymentStepsHandler) LookupWorkload(ctx context.Context, task orches
 func (h *DeploymentStepsHandler) EvaluatePostDeploy(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	var in contracts.DeployWorkflowInput
 	if err := json.Unmarshal(task.Payload, &in); err != nil {
-		return invalidOutcome("invalid workflow payload: " + err.Error()), nil
+		return invalidPayload(ctx, "invalid workflow payload: ", err), nil
 	}
 	if h.deps.Ecosystem == nil {
 		return marshalStagesOutcome(ctx, h.deps.Durability, task, stagesOutcomeSpec{succeeded: true}), nil
@@ -243,7 +262,7 @@ type atomicStepRunOutcomeRepo interface {
 func (h *DeploymentStepsHandler) RecordOutcome(ctx context.Context, task orchestration.StepTask) (orchestration.StepOutcome, error) {
 	var outIn contracts.DeployWorkflowOutput
 	if err := json.Unmarshal(task.Payload, &outIn); err != nil {
-		return invalidOutcome("invalid outcome payload: " + err.Error()), nil
+		return invalidPayload(ctx, "invalid outcome payload: ", err), nil
 	}
 	now := time.Now().UTC()
 	outIn.Run.UpdatedAt = now
@@ -421,7 +440,7 @@ func mapErrToFailureClass(err error) orchestration.FailureClass {
 		return orchestration.PortErrorToFailureClass(portErr.Kind)
 	}
 	var appErr *sharedErrors.ApplicationError
-	if errors.As(err, &appErr) && appErr.StatusCode == http.StatusTooManyRequests {
+	if errors.As(err, &appErr) && appErr.CanonicalCode == "OVERLOADED" {
 		return orchestration.ClassThrottled
 	}
 	if errors.Is(err, context.DeadlineExceeded) || (appErr != nil && appErr.StatusCode == http.StatusGatewayTimeout) {

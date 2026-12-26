@@ -18,9 +18,10 @@ import (
 )
 
 type (
-	Module     = InfrastructureAsCodeModule
-	SCMTarget  = contracts.SCMTarget
-	SCMTargets = ports.SCMTargetPort
+	Module           = InfrastructureAsCodeModule
+	SCMTarget        = contracts.SCMTarget
+	SCMTargets       = ports.SCMTargetPort
+	ConnectorSecrets = ports.ConnectorSecretPort
 )
 
 const SCMServiceRef = contracts.SCMServiceRef

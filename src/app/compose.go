@@ -16,6 +16,9 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	infradb "internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/shared/constants"
+	authz "internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"log/slog"
 	"net/http"
 	"os"
@@ -62,6 +65,7 @@ import (
 )
 
 type PlatformServices struct {
+	OperationStatus            http.HandlerFunc
 	Registry                   *Registry
 	Bindings                   CapabilityBindings
 	RetentionLifecycle         kernel.Lifecycle
@@ -120,6 +124,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 		return nil, err
 	}
 	out := &PlatformServices{Bindings: bindings, RBACModule: rbacMod}
+	out.OperationStatus = rbacMW.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, middleware.OperationStatus(infradb.NewPostgresIdempotencyStore(db)))
 	if err := buildSecurityModules(db, cfg, mw, out); err != nil {
 		return nil, err
 	}
@@ -131,6 +136,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	buildOrchestratorModule(db, cfg, mw, out)
 	out.InfrastructureAsCodeModule = infrastructureascode.BuildModule(infrastructureascode.ModuleDeps{
 		DB: db, SCMTargets: iacSCMTargets(cfg, out), Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
+		ConnectorSecrets: bridges.NewIaCSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 	})
 	wirePostBuildBridges(cfg, out)
 	finalizeRegistry(db, out)
@@ -223,7 +229,7 @@ func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		return err
 	}
 	out.IncidentModule, err = incidentmanagement.BuildModule(incidentmanagement.ModuleDeps{
-		DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		DB: db, Broker: mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		Config: incidentmanagement.Config{
 			WebhookTokens: cfg.IncidentManagement.WebhookTokens, PagerTargets: cfg.IncidentManagement.PagerTargets,
 			ShutdownDeadline: time.Duration(cfg.Server.ShutdownDeadlineSeconds) * time.Second,
@@ -239,19 +245,20 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	regimeBaseline := platformregime.DefaultBaselinePolicyConfig()
 	out.RegimeModule = platformregime.BuildModule(platformregime.ModuleDeps{DB: db, Baseline: &regimeBaseline, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
-	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
+	out.PolicyModule = policyascode.BuildModule(policyascode.ModuleDeps{DB: db, Broker: mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.ImageSecModule = imagesecurity.BuildModule(imagesecurity.ModuleDeps{
-		DB: db, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
+		DB: db, Broker: mw.broker, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
 		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
 		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
 		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()),
+		SessionTokens:     out.RBACModule.SessionTokenProvider(),
 		Broker:            mw.broker, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.CatalogModule = servicecatalog.BuildModule(servicecatalog.ModuleDeps{
-		DB: db, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
+		DB: db, Broker: mw.broker, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
 	out.TemplatesModule = buildServiceTemplatesModule(db, cfg, mw)
@@ -330,7 +337,7 @@ func buildRollbackCostAndEnvModules(db *sql.DB, cfg *config.AppConfig, mw shared
 		DeployHistory: bridges.NewRollbackDeployHistoryBridge(deployRunProvider(out)),
 	})
 	out.CostAllocationModule = costallocation.BuildModule(costallocation.ModuleDeps{
-		DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
+		DB: db, Broker: mw.broker, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW, CatalogBridge: bridges.NewCostCatalogBridge(out.CatalogModule.BridgeProvider()),
 		OperatorTenantID: cfg.CostAllocation.OperatorTenantID,
 	})
 	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
@@ -354,7 +361,8 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 	}
 	imageSec := bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider())
 	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
-		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, AllowImageTags: strings.TrimSpace(cfg.Environment) != "" && isLocalKubeFallbackAllowed(cfg.Environment),
+		Broker: mw.broker,
+		DB:     db, Config: cfg, ResilienceCfg: mw.resCfg, AllowImageTags: strings.TrimSpace(cfg.Environment) != "" && isLocalKubeFallbackAllowed(cfg.Environment),
 		SecurityGate: imageSec, ImageGate: bridges.NewOrchestratorImageGate(imageSec),
 		PolicyGate:   bridges.NewOrchestratorPolicyBridge(out.PolicyModule.BridgeProvider()),
 		IdentityGate: bridges.NewOrchestratorIdentityBridge(out.IdentityModule.BridgeProvider()),
@@ -483,6 +491,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.SourceControlModule.RegisterRoutes(mux)
 	s.TemplatesModule.RegisterRoutes(mux)
+	mux.HandleFunc("GET "+constants.EndpointOperationByID, s.OperationStatus)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }
 

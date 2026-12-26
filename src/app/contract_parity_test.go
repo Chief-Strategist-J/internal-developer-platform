@@ -7,7 +7,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: OPENAPI, ARAZZO & PROBLEM CATALOG PARITY TES
   - Every 4xx/5xx error response uses application/problem+json and ProblemDetails schema.
   - Every operation carries operationId, summary, and description.
   - Problem types in problem-types.yaml align with runtime ApplicationError catalog entries.
-  - Arazzo workflow files under contracts/openapi/<feature>/v1/workflows/ parse cleanly.
+  - Arazzo workflow files under src/api/contracts/openapi/<feature>/v1/workflows/ parse cleanly.
 
 2. Invariants:
   - Every function <= 30 lines and <= 5 parameters; zero inline comments inside function bodies (C-01).
@@ -50,10 +50,10 @@ type openAPIDoc struct {
 
 func TestOpenAPI_PerFeatureSpecsAndProblemDetailsParity(t *testing.T) {
 	root := filepath.Join("..", "..")
-	v1Path := filepath.Join(root, "contracts", "openapi", "v1.yaml")
+	v1Path := filepath.Join(root, "src", "api", "contracts", "openapi", "v1.yaml")
 	validateOpenAPIFile(t, v1Path)
 	validateLocalSchemaRefs(t, v1Path, true)
-	specs, err := filepath.Glob(filepath.Join(root, "contracts", "openapi", "*", "v1", "openapi.yaml"))
+	specs, err := filepath.Glob(filepath.Join(root, "src", "api", "contracts", "openapi", "*", "v1", "openapi.yaml"))
 	if err != nil || len(specs) < 25 {
 		t.Fatalf("expected >= 25 per-feature openapi specs, got %d err=%v", len(specs), err)
 	}
@@ -191,7 +191,7 @@ func validateOpenAPIPathMethods(t *testing.T, path, route string, methods map[st
 
 func TestProblemTypesCatalog_MatchesRuntimeErrorsAndArazzoWorkflows(t *testing.T) {
 	root := filepath.Join("..", "..")
-	validateProblemCatalogFile(t, filepath.Join(root, "contracts", "problems", "problem-types.yaml"))
+	validateProblemCatalogFile(t, filepath.Join(root, "src", "api", "contracts", "problems", "problem-types.yaml"))
 	validateArazzoWorkflowFiles(t, root)
 }
 
@@ -219,7 +219,7 @@ func validateProblemCatalogFile(t *testing.T, path string) {
 
 func validateArazzoWorkflowFiles(t *testing.T, root string) {
 	t.Helper()
-	arazzoFiles, err := filepath.Glob(filepath.Join(root, "contracts", "openapi", "*", "v1", "workflows", "*.arazzo.yaml"))
+	arazzoFiles, err := filepath.Glob(filepath.Join(root, "src", "api", "contracts", "openapi", "*", "v1", "workflows", "*.arazzo.yaml"))
 	if err != nil || len(arazzoFiles) < 2 {
 		t.Fatalf("expected >= 2 arazzo workflow files, got %v err=%v", arazzoFiles, err)
 	}

@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261224140000"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: self_service_provisioning.gcp_connections
+    mode: access_exclusive
+    note: catalog-only column add, no table rewrite
+replica_impact:
+  wal: minimal
+  replay_lag: brief
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -122,7 +122,9 @@ func (a *GCPArtifactAnalysisAdapter) queryOccurrences(ctx context.Context, op, f
 		}
 		path := fmt.Sprintf("/v1/projects/%s/occurrences?filter=%s", url.PathEscape(a.projectID), url.QueryEscape(filter))
 		return mapCanonicalScannerErr(a.executor.Execute(adapterCtx, true, func(execCtx context.Context) error {
-			return a.doOccurrencesRequest(execCtx, path, &out)
+			return instrument.ClientSpan(execCtx, http.MethodGet+" "+gcpIntegrationID+" "+op, func(attemptCtx context.Context) error {
+				return a.doOccurrencesRequest(attemptCtx, path, &out)
+			})
 		}))
 	})
 	if err != nil {

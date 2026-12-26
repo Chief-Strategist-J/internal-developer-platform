@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const PLANS_PATH = "/api/v1/deployment-strategies/plans";
 const ROLLOUTS_PATH = "/api/v1/deployment-strategies/rollouts";
@@ -122,7 +123,7 @@ export class DeploymentStrategiesHttpAdapter {
 
   private async call<T>(token: string, path: string, body?: unknown): Promise<Result<T, Error>> {
     try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method: body ? "POST" : "GET",
         headers: {
           ...buildAuthHeaders(token),
@@ -130,7 +131,7 @@ export class DeploymentStrategiesHttpAdapter {
         },
         ...(body ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import { Badge, Box, Code, Drawer, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle, IconRefresh, IconRotateClockwise } from "@tabler/icons-react";
 import { AppButton } from "../../../../shared/ui/action-button";

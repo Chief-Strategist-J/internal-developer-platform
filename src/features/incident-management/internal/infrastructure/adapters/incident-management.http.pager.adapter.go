@@ -22,6 +22,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -52,11 +54,15 @@ func NewHTTPPager(cfg contracts.Config, transport http.RoundTripper) *HTTPPager 
 func (p *HTTPPager) Page(ctx context.Context, target contracts.Target, page contracts.Page) error {
 	switch target.Provider {
 	case contracts.ProviderPagerDuty:
-		return p.post(ctx, p.pagerDutyURL, "", pagerDutyBody(target.Key, page))
+		return instrument.ClientSpan(ctx, contracts.SpanPagerDuty, func(ctx context.Context) error {
+			return p.post(ctx, p.pagerDutyURL, "", pagerDutyBody(target.Key, page))
+		})
 	case contracts.ProviderOpsgenie:
-		return p.post(ctx, p.opsgenieURL, opsgenieKeyScheme+target.Key, opsgenieBody(page))
+		return instrument.ClientSpan(ctx, contracts.SpanOpsgenie, func(ctx context.Context) error {
+			return p.post(ctx, p.opsgenieURL, opsgenieKeyScheme+target.Key, opsgenieBody(page))
+		})
 	}
-	return contracts.ErrNoTarget
+	return instrument.Originate(contracts.ErrorType(contracts.ErrNoTarget), contracts.ErrNoTarget)
 }
 
 func pagerDutyBody(key string, page contracts.Page) map[string]any {
@@ -78,8 +84,8 @@ func opsgenieBody(page contracts.Page) map[string]any {
 	}
 }
 
-func pagerPortError(kind kernel.PortErrorKind, message string) error {
-	portErr := kernel.NewPortError(kind, message, nil)
+func pagerPortError(kind kernel.PortErrorKind, message string, cause error) error {
+	portErr := kernel.NewPortError(kind, message, cause)
 	return instrument.Originate(contracts.ErrorType(portErr), portErr)
 }
 
@@ -138,22 +144,22 @@ func isTimeoutError(err error) bool {
 
 func pagerTransportError(err error) error {
 	if !isDialError(err) && isTimeoutError(err) {
-		return pagerPortError(kernel.PortErrorUnknown, "pager request timed out")
+		return pagerPortError(kernel.PortErrorUnknown, "pager request timed out", err)
 	}
-	return pagerPortError(kernel.PortErrorUnavailable, "pager transport failed")
+	return pagerPortError(kernel.PortErrorUnavailable, "pager transport failed", err)
 }
 
 func (p *HTTPPager) post(ctx context.Context, url, authorization string, body any) error {
 	if ctx.Err() != nil {
-		return pagerPortError(kernel.PortErrorUnavailable, "pager context closed before send")
+		return pagerPortError(kernel.PortErrorUnavailable, "pager context closed before send", ctx.Err())
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
-		return pagerPortError(kernel.PortErrorInvalid, "pager payload encoding failed")
+		return pagerPortError(kernel.PortErrorInvalid, "pager payload encoding failed", err)
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(raw))
 	if err != nil {
-		return pagerPortError(kernel.PortErrorUnavailable, "pager request build failed")
+		return pagerPortError(kernel.PortErrorUnavailable, "pager request build failed", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	if authorization != "" {
@@ -164,6 +170,7 @@ func (p *HTTPPager) post(ctx context.Context, url, authorization string, body an
 		return pagerTransportError(err)
 	}
 	defer res.Body.Close()
+	instrument.SetAttrs(ctx, attribute.Int(instrument.AttrHTTPStatusCode, res.StatusCode))
 	if res.StatusCode >= http.StatusMultipleChoices {
 		return pagerStatusError(res)
 	}

@@ -11,15 +11,12 @@ import (
 	"fmt"
 	"strings"
 
-	"go.opentelemetry.io/otel/attribute"
-
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/infra/clients/backup"
 	"internal-developer-platform/src/infra/clients/cloudresource"
 	"internal-developer-platform/src/infra/clients/gateway"
 	"internal-developer-platform/src/infra/clients/rollouts"
-	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -140,76 +137,68 @@ func buildBackendPolicyConfig(cmd contracts.WorkloadProvisionCommand) gateway.GC
 	}
 }
 
-func stepValidateSpec(ctx context.Context, cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepValidateSpec, func(ctx context.Context) (ProvisionStep, error) {
-		if strings.TrimSpace(cmd.WorkloadName) == "" || strings.TrimSpace(cmd.Namespace) == "" {
-			return ProvisionStep{}, errors.NewValidationError(ErrInvalidCommandSpec)
-		}
-		return ProvisionStep{Name: StepValidateSpec, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepValidateSpec)))
+func stepValidateSpec(cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
+	if strings.TrimSpace(cmd.WorkloadName) == "" || strings.TrimSpace(cmd.Namespace) == "" {
+		return ProvisionStep{}, errors.NewValidationError(ErrInvalidCommandSpec)
+	}
+	return ProvisionStep{Name: StepValidateSpec, Passed: true}, nil
 }
 
-func stepApplyMutations(ctx context.Context, mutations rules.WorkloadMutations) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepApplyMutations, func(ctx context.Context) (ProvisionStep, error) {
-		if strings.TrimSpace(mutations.CPURequest) == "" || strings.TrimSpace(mutations.MemoryRequest) == "" {
-			return ProvisionStep{}, errors.NewValidationError(ErrInvalidMutations)
-		}
-		return ProvisionStep{Name: StepApplyMutations, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepApplyMutations)), attribute.String(AttrCPURequest, mutations.CPURequest))
+func stepApplyMutations(mutations rules.WorkloadMutations) (ProvisionStep, error) {
+	if strings.TrimSpace(mutations.CPURequest) == "" || strings.TrimSpace(mutations.MemoryRequest) == "" {
+		return ProvisionStep{}, errors.NewValidationError(ErrInvalidMutations)
+	}
+	return ProvisionStep{Name: StepApplyMutations, Passed: true}, nil
 }
 
-func stepVerifyQuota(ctx context.Context, cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepVerifyQuota, func(ctx context.Context) (ProvisionStep, error) {
-		if cmd.Replicas <= 0 {
-			return ProvisionStep{}, errors.NewValidationError(ErrInvalidReplicas)
-		}
-		return ProvisionStep{Name: StepVerifyQuota, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepVerifyQuota)))
+func stepVerifyQuota(cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
+	if cmd.Replicas <= 0 {
+		return ProvisionStep{}, errors.NewValidationError(ErrInvalidReplicas)
+	}
+	return ProvisionStep{Name: StepVerifyQuota, Passed: true}, nil
 }
 
-func stepGenerateK8sSpec(ctx context.Context, cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepGenerateK8sSpec, func(ctx context.Context) (ProvisionStep, error) {
-		if strings.TrimSpace(cmd.Image) == "" {
-			return ProvisionStep{}, errors.NewValidationError(ErrEmptyImageSpec)
-		}
-		return ProvisionStep{Name: StepGenerateK8sSpec, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepGenerateK8sSpec)))
+func stepGenerateK8sSpec(cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
+	if strings.TrimSpace(cmd.Image) == "" {
+		return ProvisionStep{}, errors.NewValidationError(ErrEmptyImageSpec)
+	}
+	return ProvisionStep{Name: StepGenerateK8sSpec, Passed: true}, nil
 }
 
-func stepSynthesizeRollout(ctx context.Context, cfg rollouts.RolloutManifestConfig, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepSynthesizeRollout, func(ctx context.Context) (ProvisionStep, error) {
-		gen := rollouts.NewRolloutManifestGenerator()
-		rolloutYAML, err := gen.GenerateRolloutYAML(cfg)
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		analysisGen := rollouts.NewAnalysisTemplateGenerator()
-		analysisYAML, err := analysisGen.GenerateAnalysisTemplateYAML(cfg)
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		bundle.RolloutYAML = rolloutYAML
-		bundle.AnalysisTemplateYAML = analysisYAML
-		bundle.ArgoCDIgnoreDifferencesJSON, _ = gen.GenerateArgoCDIgnoreDifferencesJSON()
-		return ProvisionStep{Name: StepSynthesizeCanaryRollout, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepSynthesizeCanaryRollout)))
+func stepSynthesizeRollout(cfg rollouts.RolloutManifestConfig, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
+	gen := rollouts.NewRolloutManifestGenerator()
+	rolloutYAML, err := gen.GenerateRolloutYAML(cfg)
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	analysisGen := rollouts.NewAnalysisTemplateGenerator()
+	analysisYAML, err := analysisGen.GenerateAnalysisTemplateYAML(cfg)
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	bundle.RolloutYAML = rolloutYAML
+	bundle.AnalysisTemplateYAML = analysisYAML
+	ignoreJSON, err := gen.GenerateArgoCDIgnoreDifferencesJSON()
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	bundle.ArgoCDIgnoreDifferencesJSON = ignoreJSON
+	return ProvisionStep{Name: StepSynthesizeCanaryRollout, Passed: true}, nil
 }
 
-func stepSynthesizeMesh(ctx context.Context, cfg rollouts.RolloutManifestConfig, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepSynthesizeMesh, func(ctx context.Context) (ProvisionStep, error) {
-		meshGen := rollouts.NewMeshRouterGenerator()
-		vsYAML, err := meshGen.GenerateVirtualServiceYAML(cfg)
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		drYAML, err := meshGen.GenerateDestinationRuleYAML(cfg)
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		bundle.VirtualServiceYAML = vsYAML
-		bundle.DestinationRuleYAML = drYAML
-		return ProvisionStep{Name: StepSynthesizeMeshRouting, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepSynthesizeMeshRouting)))
+func stepSynthesizeMesh(cfg rollouts.RolloutManifestConfig, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
+	meshGen := rollouts.NewMeshRouterGenerator()
+	vsYAML, err := meshGen.GenerateVirtualServiceYAML(cfg)
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	drYAML, err := meshGen.GenerateDestinationRuleYAML(cfg)
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	bundle.VirtualServiceYAML = vsYAML
+	bundle.DestinationRuleYAML = drYAML
+	return ProvisionStep{Name: StepSynthesizeMeshRouting, Passed: true}, nil
 }
 
 func synthesizeWorkloadIdentity(cmd contracts.WorkloadProvisionCommand, meta cloudresource.ResourceMetadata) (string, error) {
@@ -235,27 +224,19 @@ func synthesizeCloudSQL(cmd contracts.WorkloadProvisionCommand, meta cloudresour
 	})
 }
 
-func stepSynthesizeCloud(ctx context.Context, cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepSynthesizeCloud, func(ctx context.Context) (ProvisionStep, error) {
-		meta := buildResourceMetadata(cmd)
-		wiYAML, err := synthesizeWorkloadIdentity(cmd, meta)
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		sqlYAML, err := synthesizeCloudSQL(cmd, meta)
-		if err != nil {
-			return ProvisionStep{}, err
-		}
-		bundle.WorkloadIdentityYAML = wiYAML
-		bundle.DatabaseYAML = sqlYAML
-		return ProvisionStep{Name: StepSynthesizeCloudResources, Passed: true}, nil
-	}, attribute.String(AttrStepName, string(StepSynthesizeCloudResources)))
-}
-
-func stepSynthesizeGateway(ctx context.Context, cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
-	return observability.RunTraced(ctx, SpanStepSynthesizeGateway, func(ctx context.Context) (ProvisionStep, error) {
-		return synthesizeGatewayManifests(cmd, bundle)
-	}, attribute.String(AttrStepName, string(StepSynthesizeGatewayRouting)))
+func stepSynthesizeCloud(cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
+	meta := buildResourceMetadata(cmd)
+	wiYAML, err := synthesizeWorkloadIdentity(cmd, meta)
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	sqlYAML, err := synthesizeCloudSQL(cmd, meta)
+	if err != nil {
+		return ProvisionStep{}, err
+	}
+	bundle.WorkloadIdentityYAML = wiYAML
+	bundle.DatabaseYAML = sqlYAML
+	return ProvisionStep{Name: StepSynthesizeCloudResources, Passed: true}, nil
 }
 
 func synthesizeGatewayManifests(cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
@@ -291,13 +272,11 @@ func buildComputeSecurityPolicyConfig(cmd contracts.WorkloadProvisionCommand) ga
 	}
 }
 
-func stepSynthesizeBackup(ctx context.Context, cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
+func stepSynthesizeBackup(cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
 	if !cmd.BackupPlan.Enabled {
 		return ProvisionStep{Name: StepSynthesizeBackupPlan, Passed: true}, nil
 	}
-	return observability.RunTraced(ctx, SpanStepSynthesizeBackup, func(ctx context.Context) (ProvisionStep, error) {
-		return synthesizeBackupManifests(cmd, bundle)
-	}, attribute.String(AttrStepName, string(StepSynthesizeBackupPlan)))
+	return synthesizeBackupManifests(cmd, bundle)
 }
 
 func synthesizeBackupManifests(cmd contracts.WorkloadProvisionCommand, bundle *SynthesizedCanaryBundle) (ProvisionStep, error) {
@@ -327,34 +306,53 @@ func synthesizeBackupManifests(cmd contracts.WorkloadProvisionCommand, bundle *S
 	return ProvisionStep{Name: StepSynthesizeBackupPlan, Passed: true}, nil
 }
 
-func buildDAGSteps(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, bundle *SynthesizedCanaryBundle) []func() (ProvisionStep, error) {
+// StepTracer runs one workflow step; the service supplies it so the workflow stays free of tracing imports.
+type StepTracer func(ctx context.Context, name string, fn func(context.Context) error) error
+
+func runTraced(ctx context.Context, tracers []StepTracer, name string, fn func(context.Context) error) error {
+	if len(tracers) == 0 {
+		return fn(ctx)
+	}
+	return tracers[0](ctx, name, fn)
+}
+
+type dagStep struct {
+	span string
+	run  func() (ProvisionStep, error)
+}
+
+func buildDAGSteps(cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, bundle *SynthesizedCanaryBundle) []dagStep {
 	rolloutCfg := buildRolloutConfig(cmd)
-	return []func() (ProvisionStep, error){
-		func() (ProvisionStep, error) { return stepValidateSpec(ctx, cmd) },
-		func() (ProvisionStep, error) { return stepApplyMutations(ctx, mutations) },
-		func() (ProvisionStep, error) { return stepVerifyQuota(ctx, cmd) },
-		func() (ProvisionStep, error) { return stepGenerateK8sSpec(ctx, cmd) },
-		func() (ProvisionStep, error) { return stepSynthesizeRollout(ctx, rolloutCfg, bundle) },
-		func() (ProvisionStep, error) { return stepSynthesizeMesh(ctx, rolloutCfg, bundle) },
-		func() (ProvisionStep, error) { return stepSynthesizeCloud(ctx, cmd, bundle) },
-		func() (ProvisionStep, error) { return stepSynthesizeGateway(ctx, cmd, bundle) },
-		func() (ProvisionStep, error) { return stepSynthesizeBackup(ctx, cmd, bundle) },
+	return []dagStep{
+		{SpanStepValidateSpec, func() (ProvisionStep, error) { return stepValidateSpec(cmd) }},
+		{SpanStepApplyMutations, func() (ProvisionStep, error) { return stepApplyMutations(mutations) }},
+		{SpanStepVerifyQuota, func() (ProvisionStep, error) { return stepVerifyQuota(cmd) }},
+		{SpanStepGenerateK8sSpec, func() (ProvisionStep, error) { return stepGenerateK8sSpec(cmd) }},
+		{SpanStepSynthesizeRollout, func() (ProvisionStep, error) { return stepSynthesizeRollout(rolloutCfg, bundle) }},
+		{SpanStepSynthesizeMesh, func() (ProvisionStep, error) { return stepSynthesizeMesh(rolloutCfg, bundle) }},
+		{SpanStepSynthesizeCloud, func() (ProvisionStep, error) { return stepSynthesizeCloud(cmd, bundle) }},
+		{SpanStepSynthesizeGateway, func() (ProvisionStep, error) { return synthesizeGatewayManifests(cmd, bundle) }},
+		{SpanStepSynthesizeBackup, func() (ProvisionStep, error) { return stepSynthesizeBackup(cmd, bundle) }},
 	}
 }
 
-func ExecuteProvisionDAG(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) (ProvisionExecution, *SynthesizedCanaryBundle, error) {
+func ExecuteProvisionDAG(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, tracers ...StepTracer) (ProvisionExecution, *SynthesizedCanaryBundle, error) {
 	bundle := &SynthesizedCanaryBundle{}
 	steps := make([]ProvisionStep, 0, 9)
-	err := observability.WithSpan(ctx, SpanWorkloadDAGExecute, func(ctx context.Context) error {
-		for _, stepFunc := range buildDAGSteps(ctx, cmd, mutations, bundle) {
-			st, stepErr := stepFunc()
+	err := runTraced(ctx, tracers, SpanWorkloadDAGExecute, func(ctx context.Context) error {
+		for _, step := range buildDAGSteps(cmd, mutations, bundle) {
+			var st ProvisionStep
+			stepErr := runTraced(ctx, tracers, step.span, func(context.Context) (err error) {
+				st, err = step.run()
+				return err
+			})
 			if stepErr != nil {
 				return stepErr
 			}
 			steps = append(steps, st)
 		}
 		return nil
-	}, attribute.String(AttrWorkloadID, cmd.ID), attribute.String(AttrDAGName, DAGNameProvision))
+	})
 	if err != nil {
 		return ProvisionExecution{Steps: steps}, nil, err
 	}

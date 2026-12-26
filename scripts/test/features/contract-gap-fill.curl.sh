@@ -74,7 +74,7 @@ P=/v1/preview-edge-settings
 call 403 GET "${P}" "" "" developer
 call 200 GET "${P}"
 call 403 PUT "${P}" '{"dnsProjectId":"acme-dns-prod","dnsZone":"preview-acme-io","iapBackendService":"preview-edge-be"}' "" developer
-call 422 PUT "${P}" '{"dnsProjectId":"Not A Project","dnsZone":"preview acme io","iapBackendService":"x"}'
+call 400 PUT "${P}" '{"dnsProjectId":"Not A Project","dnsZone":"preview acme io","iapBackendService":"x"}'
 call 200 PUT "${P}" '{"dnsProjectId":"acme-dns-prod","dnsZone":"preview-acme-io","iapBackendService":"preview-edge-be"}'
 
 echo "== self-service-provisioning: GCP connection"

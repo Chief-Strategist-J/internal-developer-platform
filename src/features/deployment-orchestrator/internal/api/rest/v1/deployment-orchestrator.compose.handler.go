@@ -10,6 +10,7 @@ package restv1
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -165,7 +166,8 @@ func (h *DeploymentOrchestratorHandler) HandleGetComposeProjectLogs(w http.Respo
 		writeDomainError(w, r, err)
 		return
 	}
-	respondLogResult(w, r, pageReq, lines)
+	after := logPosition(pageReq, 0)
+	respondLogResult(w, r, pageReq, slices.DeleteFunc(lines, func(l contracts.LogLine) bool { return l.Sequence <= after }))
 }
 
 func parseTailParam(r *http.Request) (int, error) {

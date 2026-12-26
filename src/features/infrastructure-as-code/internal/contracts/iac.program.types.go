@@ -64,6 +64,16 @@ type CloudConnection struct {
 	ProjectID           string             `json:"projectId,omitempty"`
 	ServiceAccount      string             `json:"serviceAccount,omitempty"`
 	CredentialReference string             `json:"credentialReference,omitempty"`
+	AzureTenantID       string             `json:"azureTenantId,omitempty"`
+	ClientID            string             `json:"clientId,omitempty"`
+	SubscriptionID      string             `json:"subscriptionId,omitempty"`
+	BaseURL             string             `json:"baseUrl,omitempty"`
+	HealthPath          string             `json:"healthPath,omitempty"`
+	AllowedPrivateCIDR  string             `json:"allowedPrivateCidr,omitempty"`
+	CreatedBy           string             `json:"createdBy,omitempty"`
+	ChangedBy           string             `json:"changedBy,omitempty"`
+	ApprovedBy          string             `json:"approvedBy,omitempty"`
+	ApprovedAt          *time.Time         `json:"approvedAt,omitempty"`
 	DefaultRegion       string             `json:"defaultRegion"`
 	AllowedRegions      []string           `json:"allowedRegions"`
 	Identity            *CloudIdentityView `json:"identity,omitempty"`
@@ -82,6 +92,12 @@ type CreateCloudConnectionRequest struct {
 	ProjectID           string   `json:"projectId,omitempty"`
 	ServiceAccount      string   `json:"serviceAccount,omitempty"`
 	CredentialReference string   `json:"credentialReference,omitempty"`
+	AzureTenantID       string   `json:"azureTenantId,omitempty"`
+	ClientID            string   `json:"clientId,omitempty"`
+	SubscriptionID      string   `json:"subscriptionId,omitempty"`
+	BaseURL             string   `json:"baseUrl,omitempty"`
+	HealthPath          string   `json:"healthPath,omitempty"`
+	AllowedPrivateCIDR  string   `json:"allowedPrivateCidr,omitempty"`
 	DefaultRegion       string   `json:"defaultRegion"`
 	AllowedRegions      []string `json:"allowedRegions"`
 }
@@ -94,6 +110,12 @@ type UpdateCloudConnectionRequest struct {
 	ExternalIDReference *string  `json:"externalIdReference,omitempty"`
 	ServiceAccount      *string  `json:"serviceAccount,omitempty"`
 	CredentialReference *string  `json:"credentialReference,omitempty"`
+	AzureTenantID       *string  `json:"azureTenantId,omitempty"`
+	ClientID            *string  `json:"clientId,omitempty"`
+	SubscriptionID      *string  `json:"subscriptionId,omitempty"`
+	BaseURL             *string  `json:"baseUrl,omitempty"`
+	HealthPath          *string  `json:"healthPath,omitempty"`
+	AllowedPrivateCIDR  *string  `json:"allowedPrivateCidr,omitempty"`
 }
 
 type TerraformModuleRecord struct {
@@ -330,7 +352,6 @@ type WorkspaceStateMetadata struct {
 	OutputCount      int       `json:"outputCount"`
 	SizeBytes        int64     `json:"sizeBytes"`
 	ChecksumSHA256   string    `json:"checksumSha256"`
-	Encrypted        bool      `json:"encrypted"`
 	StoredAt         time.Time `json:"storedAt"`
 	LastRunID        string    `json:"lastRunId,omitempty"`
 	Locked           bool      `json:"locked"`
@@ -493,3 +514,10 @@ type CreateInfraTargetRequest struct {
 	Namespace     string `json:"namespace,omitempty"`
 	IsDefault     bool   `json:"isDefault,omitempty"`
 }
+
+// Nothing records these yet, so their endpoints say so instead of answering.
+const (
+	MsgVersionHistoryNotStored = "version history and input schemas are not stored yet"
+	MsgRunOutputNotStored      = "run logs and events are not stored yet"
+	MsgProjectStateNotStored   = "project resources and outputs are not stored yet"
+)

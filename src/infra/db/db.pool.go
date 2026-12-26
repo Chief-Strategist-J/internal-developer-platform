@@ -14,11 +14,15 @@ import (
 	"database/sql"
 	"database/sql/driver"
 	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"regexp"
 	"strings"
 	"sync"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"internal-developer-platform/src/infra/db/queries"
+	"internal-developer-platform/src/infra/observability"
 )
 
 type Exclusive func(ctx context.Context, fn func(context.Context))
@@ -38,20 +42,33 @@ func NewExclusive(pool *sql.DB, name string) Exclusive {
 	return func(ctx context.Context, fn func(context.Context)) {
 		conn, err := pool.Conn(ctx)
 		if err != nil {
+			reportExclusive(ctx, name, err)
 			return
 		}
 		defer func() { _ = conn.Close() }()
 		var held bool
 		if err := conn.QueryRowContext(ctx, queries.TryAdvisoryLockSQL, name).Scan(&held); err != nil || !held {
+			reportExclusive(ctx, name, err)
 			return
 		}
 		defer func() {
 			if _, err := conn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, name); err != nil {
+				reportExclusive(ctx, name, err)
 				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 			}
 		}()
 		fn(ctx)
 	}
+}
+
+func reportExclusive(ctx context.Context, name string, err error) {
+	if err == nil {
+		return
+	}
+	err = instrument.FromExternal(err)
+	observability.RecordError(trace.SpanFromContext(ctx), err)
+	instrument.Log(ctx, observability.LogLevelWarn, "exclusive lock failed",
+		observability.String("lock", name), observability.String("error", err.Error()))
 }
 
 var (
@@ -165,6 +182,9 @@ func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql
 }
 
 func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) error {
+	if err := applyTraceparent(ctx, tx); err != nil {
+		return err
+	}
 	if scope.TenantID != "" {
 		for _, setting := range []string{queries.SetTenantIDSessionSQL, queries.SetCurrentTenantSessionSQL} {
 			if _, err := tx.ExecContext(ctx, setting, scope.TenantID); err != nil {
@@ -178,4 +198,15 @@ func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) e
 		}
 	}
 	return nil
+}
+
+// Outbox tables default their headers from this setting, so events keep the trace that wrote them.
+func applyTraceparent(ctx context.Context, tx *sql.Tx) error {
+	carrier := map[string]string{}
+	instrument.InjectMap(ctx, carrier)
+	if carrier["traceparent"] == "" {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, queries.SetTraceparentSessionSQL, carrier["traceparent"])
+	return err
 }

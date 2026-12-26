@@ -14,6 +14,8 @@ package middleware
 import (
 	"context"
 	"sync"
+
+	"internal-developer-platform/src/infra/effect"
 )
 
 type idempotencyTrackerKey struct{}
@@ -26,18 +28,14 @@ type idempotencyTracker struct {
 
 func withIdempotencyTracker(ctx context.Context) (context.Context, *idempotencyTracker) {
 	t := &idempotencyTracker{}
-	return context.WithValue(ctx, idempotencyTrackerKey{}, t), t
+	ctx = context.WithValue(ctx, idempotencyTrackerKey{}, t)
+	return effect.With(ctx, t.markStarted), t
 }
 
-func MarkEffectStarted(ctx context.Context) {
-	if ctx == nil {
-		return
-	}
-	if t, ok := ctx.Value(idempotencyTrackerKey{}).(*idempotencyTracker); ok && t != nil {
-		t.mu.Lock()
-		t.effectStarted = true
-		t.mu.Unlock()
-	}
+func (t *idempotencyTracker) markStarted() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.effectStarted = true
 }
 
 func SetOperationID(ctx context.Context, opID string) {

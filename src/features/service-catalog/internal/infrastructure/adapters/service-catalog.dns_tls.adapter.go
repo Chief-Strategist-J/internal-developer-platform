@@ -13,10 +13,13 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
 
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
@@ -43,6 +46,7 @@ func (a *NetDNSVerifierAdapter) VerifyTXTRecord(ctx context.Context, recordName,
 		}
 		records, err := a.resolver.LookupTXT(lookupCtx, recordName)
 		if err != nil {
+			instrument.AddEvent(ctx, "error.recovered", attribute.String("error.message", err.Error()))
 			return false, nil
 		}
 		for _, r := range records {
@@ -69,21 +73,22 @@ func NewHTTPTLSCertIssuerAdapter(baseURL string, timeout time.Duration) *HTTPTLS
 func (a *HTTPTLSCertIssuerAdapter) RequestCertificate(ctx context.Context, dom catalogContracts.AppDomain, issuer, challenge string) (catalogContracts.Certificate, error) {
 	return instrument.ClientSpanResult(ctx, "tls.request_certificate", func(ctx context.Context) (catalogContracts.Certificate, error) {
 		if a.baseURL == "" {
-			return catalogContracts.Certificate{}, sharedErrors.NewDownstreamUnavailableError("tls certificate issuer url is not configured")
+			return catalogContracts.Certificate{}, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError("tls certificate issuer url is not configured"))
 		}
 		body, _ := json.Marshal(map[string]any{"hostname": dom.Hostname, "issuer": issuer, "challenge": challenge})
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.baseURL+"/certificates", bytes.NewReader(body))
 		if err != nil {
-			return catalogContracts.Certificate{}, sharedErrors.NewInternalError(err.Error())
+			return catalogContracts.Certificate{}, instrument.FromExternal(errors.Join(sharedErrors.NewInternalError("tls issuer request is invalid"), err))
 		}
 		req.Header.Set("Content-Type", "application/json")
+		instrument.InjectHTTPHeaders(ctx, req.Header)
 		resp, err := a.client.Do(req)
 		if err != nil {
-			return catalogContracts.Certificate{}, sharedErrors.NewDownstreamUnavailableError("tls issuer unreachable")
+			return catalogContracts.Certificate{}, instrument.FromExternal(errors.Join(sharedErrors.NewDownstreamUnavailableError("tls issuer unreachable"), err))
 		}
 		defer func() { _ = resp.Body.Close() }()
 		if resp.StatusCode >= 400 {
-			return catalogContracts.Certificate{}, sharedErrors.NewDownstreamUnavailableError("tls issuer returned non-success status")
+			return catalogContracts.Certificate{}, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError("tls issuer returned non-success status"))
 		}
 		now := time.Now().UTC()
 		return catalogContracts.Certificate{

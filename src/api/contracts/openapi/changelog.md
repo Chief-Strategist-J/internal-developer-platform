@@ -1,5 +1,18 @@
 # OpenAPI Changelog
 
+## [Unreleased]
+### Added
+- mesh: `/clusters/{clusterId}/mesh` overview, status, version, capabilities, control plane, namespaces, workloads, services, topology, namespace validate/enroll/unenroll and per-service reads (20 operations).
+- routing: gateways, virtual services, destination rules, service entries, egress gateways, namespace enrollment, app traffic policy and `/network-changes` (60 operations).
+- service-catalog: `/domains` with verify, DNS records, gateway attachment and certificate status (13 operations).
+- deployment-strategies: `/apps/{appId}/rollouts` with status, metrics, events, traffic and lifecycle actions (12 operations).
+- centralized-observability: `/clusters/{clusterId}/mesh/observability/*` and `/mesh/services/{id}/metrics|traces|logs` (14 operations).
+- deployment-orchestrator: optional `network` block on `POST /apps/{appId}/deployments`.
+- infrastructure-as-code: `GET /api/v1/cloud-connections/trust-setup`; cloud connections accept providers `AZURE` and `HTTP` and report 422 when the provider refuses a validation.
+- infrastructure-as-code: approvals (`GET /api/v1/cloud-connection-approvals`, `POST /api/v1/cloud-connections/{connectionId}/approve`) and allowed hosts (`/api/v1/cloud-connector-hosts`). Connections add `createdBy`, `changedBy`, `approvedBy`, `approvedAt`, `allowedPrivateCidr`; trust setup adds `httpAllowedPrivateCidrs`, `secretPathPrefix`. AWS, GCP and AZURE connections are unusable until approved; `externalIdReference` can no longer be patched.
+### Changed
+- infrastructure-as-code (breaking): new AWS connections use `WEB_IDENTITY_FEDERATION`; `ASSUME_ROLE` rows stay readable but cannot be validated. Connection status values are documented as `CONNECTED` and `INVALID`.
+
 ## [1.4.0] - 2026-12-16
 ### Added
 - kubernetes-workload-provisioning: `GET|PUT|DELETE /docker/settings` (per-tenant Docker overrides of request/pull timeout, log tail and label keys within server ceilings; effective values with source; allow-lists stay server-only).

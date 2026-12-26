@@ -1,0 +1,2267 @@
+feature: routing
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides:
+  - mesh-routing
+  - network-changes
+exposes:
+  - GatewayAttachment
+asks:
+  - capability: authz
+    reason: "Guards every route; enroll and production approval need PlatformAdmin"
+    fallback: fail-closed
+  - feature: mesh
+    capability: mesh-services
+    bridge: src/app/bridges/routing__mesh.bridge.go
+    reason: "Route destinations must exist with ready endpoints"
+    fallback: fail-closed
+  - feature: deployment-strategies
+    capability: rollout-host-owner
+    bridge: src/app/bridges/routing__strategies.bridge.go
+    reason: "A host owned by an active rollout is not managed here"
+    fallback: fail-closed
+  - feature: centralized-observability
+    capability: traffic-health
+    bridge: src/app/bridges/routing__observability.bridge.go
+    reason: "Verifies traffic after sync"
+    fallback: fail-closed
+
+events:
+  produces: []
+  consumes: []
+
+projections: []
+
+persistence:
+  schema: routing
+  role: svc_routing
+
+ports:
+  - name: repository
+    adapters: [postgres]
+  - name: network_change_repository
+    adapters: [postgres]
+  - name: manifest_repository
+    adapters: [gitops]
+  - name: gitops_sync
+    adapters: [argocd]
+  - name: mesh_service
+    adapters: [bridge]
+  - name: rollout_host_guard
+    adapters: [bridge]
+  - name: traffic_health
+    adapters: [bridge]
+
+integrations:
+  - routing-git-manifests
+  - routing-argocd
+
+lifecycles: []
+
+ingress:
+  rest: src/api/contracts/openapi/routing/v1/openapi.yaml
+
+tiers: []
+
+deviations: []
+waivers: []
+
+entities:
+  - entity: gateways
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: gateways
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateways_pk
+      - gateways_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateways_pk
+      - gateways_public_id_uk
+      - gateways_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateways_public_id_uk
+      - gateways_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateways_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: gateway_servers
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: gateway_servers
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_pk
+      - gateway_servers_public_id_uk
+      - gateway_servers_parent_fk
+      - gateway_servers_position_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_pk
+      - gateway_servers_public_id_uk
+      - gateway_servers_public_id_ck
+      - gateway_servers_parent_fk
+      - gateway_servers_position_uk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_public_id_uk
+      - gateway_servers_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: gateway_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_parent_fk
+      - gateway_servers_position_uk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_position_uk
+      mutability: mutable
+      data_class: internal
+    - name: port
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_port_ck
+      mutability: mutable
+      data_class: internal
+    - name: protocol
+      type: varchar(8)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_protocol_ck
+      mutability: mutable
+      data_class: internal
+    - name: tls_mode
+      type: varchar(16)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_servers_tls_mode_ck
+      mutability: mutable
+      data_class: internal
+    - name: tls_secret_name
+      type: varchar(253)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: gateway_server_hosts
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: gateway_server_hosts
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_server_hosts_pk
+      - gateway_server_hosts_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: server_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_server_hosts_pk
+      - gateway_server_hosts_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gateway_server_hosts_pk
+      - gateway_server_hosts_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: virtual_services
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: virtual_services
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_services_pk
+      - virtual_services_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_services_pk
+      - virtual_services_public_id_uk
+      - virtual_services_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_services_public_id_uk
+      - virtual_services_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_services_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: virtual_service_hosts
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: virtual_service_hosts
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_hosts_pk
+      - virtual_service_hosts_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: virtual_service_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_hosts_pk
+      - virtual_service_hosts_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_hosts_pk
+      - virtual_service_hosts_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: virtual_service_gateways
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: virtual_service_gateways
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_gateways_pk
+      - virtual_service_gateways_parent_fk
+      - virtual_service_gateways_gateway_fk
+      mutability: immutable
+      data_class: internal
+    - name: virtual_service_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_gateways_pk
+      - virtual_service_gateways_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_gateways_pk
+      - virtual_service_gateways_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: gateway_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_gateways_gateway_fk
+      mutability: mutable
+      data_class: internal
+  - entity: virtual_service_routes
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: virtual_service_routes
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_routes_pk
+      - virtual_service_routes_public_id_uk
+      - virtual_service_routes_parent_fk
+      - virtual_service_routes_position_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_routes_pk
+      - virtual_service_routes_public_id_uk
+      - virtual_service_routes_public_id_ck
+      - virtual_service_routes_parent_fk
+      - virtual_service_routes_position_uk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_routes_public_id_uk
+      - virtual_service_routes_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: virtual_service_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_routes_parent_fk
+      - virtual_service_routes_position_uk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - virtual_service_routes_position_uk
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: route_matches
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: route_matches
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_matches_pk
+      - route_matches_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: route_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_matches_pk
+      - route_matches_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_matches_pk
+      - route_matches_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: kind
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_matches_kind_ck
+      mutability: mutable
+      data_class: internal
+    - name: match_key
+      type: varchar(256)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: match_value
+      type: varchar(1024)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: route_destinations
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: route_destinations
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_destinations_pk
+      - route_destinations_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: route_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_destinations_pk
+      - route_destinations_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_destinations_pk
+      - route_destinations_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: port
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - route_destinations_port_ck
+      mutability: mutable
+      data_class: internal
+    - name: subset
+      type: varchar(63)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: weight
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - route_destinations_weight_ck
+      mutability: mutable
+      data_class: internal
+  - entity: destination_rules
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: destination_rules
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rules_pk
+      - destination_rules_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rules_pk
+      - destination_rules_public_id_uk
+      - destination_rules_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rules_public_id_uk
+      - destination_rules_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: lb_algorithm
+      type: varchar(16)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rules_lb_algorithm_ck
+      mutability: mutable
+      data_class: internal
+    - name: max_connections
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_consecutive_errors
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_interval_ms
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_base_ejection_ms
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_max_ejection_percent
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rules_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: destination_rule_subsets
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: destination_rule_subsets
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rule_subsets_pk
+      - destination_rule_subsets_public_id_uk
+      - destination_rule_subsets_parent_fk
+      - destination_rule_subsets_position_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rule_subsets_pk
+      - destination_rule_subsets_public_id_uk
+      - destination_rule_subsets_public_id_ck
+      - destination_rule_subsets_parent_fk
+      - destination_rule_subsets_position_uk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rule_subsets_public_id_uk
+      - destination_rule_subsets_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: destination_rule_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rule_subsets_parent_fk
+      - destination_rule_subsets_position_uk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - destination_rule_subsets_position_uk
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: subset_labels
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: subset_labels
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - subset_labels_pk
+      - subset_labels_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: subset_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - subset_labels_pk
+      - subset_labels_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - subset_labels_pk
+      - subset_labels_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: label_key
+      type: varchar(317)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: label_value
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: service_entries
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: service_entries
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entries_pk
+      - service_entries_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entries_pk
+      - service_entries_public_id_uk
+      - service_entries_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entries_public_id_uk
+      - service_entries_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: location
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entries_location_ck
+      mutability: mutable
+      data_class: internal
+    - name: resolution
+      type: varchar(8)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entries_resolution_ck
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entries_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: service_entry_hosts
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: service_entry_hosts
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_hosts_pk
+      - service_entry_hosts_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: service_entry_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_hosts_pk
+      - service_entry_hosts_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_hosts_pk
+      - service_entry_hosts_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: service_entry_ports
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: service_entry_ports
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_ports_pk
+      - service_entry_ports_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: service_entry_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_ports_pk
+      - service_entry_ports_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_ports_pk
+      - service_entry_ports_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: port
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_ports_port_ck
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: protocol
+      type: varchar(8)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_ports_protocol_ck
+      mutability: mutable
+      data_class: internal
+  - entity: service_entry_endpoints
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: service_entry_endpoints
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_endpoints_pk
+      - service_entry_endpoints_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: service_entry_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_endpoints_pk
+      - service_entry_endpoints_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_endpoints_pk
+      - service_entry_endpoints_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: address
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: port
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - service_entry_endpoints_port_ck
+      mutability: mutable
+      data_class: internal
+  - entity: egress_gateways
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: egress_gateways
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateways_pk
+      - egress_gateways_public_id_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateways_pk
+      - egress_gateways_public_id_uk
+      - egress_gateways_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateways_public_id_uk
+      - egress_gateways_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateways_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: egress_gateway_servers
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: egress_gateway_servers
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_servers_pk
+      - egress_gateway_servers_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: egress_gateway_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_servers_pk
+      - egress_gateway_servers_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_servers_pk
+      - egress_gateway_servers_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: port
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_servers_port_ck
+      mutability: mutable
+      data_class: internal
+    - name: protocol
+      type: varchar(8)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_servers_protocol_ck
+      mutability: mutable
+      data_class: internal
+  - entity: egress_gateway_hosts
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: egress_gateway_hosts
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_hosts_pk
+      - egress_gateway_hosts_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: egress_gateway_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_hosts_pk
+      - egress_gateway_hosts_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - egress_gateway_hosts_pk
+      - egress_gateway_hosts_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: namespace_enrollments
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: namespace_enrollments
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - namespace_enrollments_pk
+      - namespace_enrollments_public_id_uk
+      - namespace_enrollments_namespace_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - namespace_enrollments_pk
+      - namespace_enrollments_public_id_uk
+      - namespace_enrollments_public_id_ck
+      - namespace_enrollments_namespace_uk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - namespace_enrollments_public_id_uk
+      - namespace_enrollments_public_id_ck
+      - namespace_enrollments_namespace_uk
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - namespace_enrollments_namespace_uk
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - namespace_enrollments_namespace_uk
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: desired
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - namespace_enrollments_desired_ck
+      mutability: mutable
+      data_class: internal
+    - name: acknowledged_by
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: app_traffic_policies
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: app_traffic_policies
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_pk
+      - app_traffic_policies_public_id_uk
+      - app_traffic_policies_app_environment_uk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_pk
+      - app_traffic_policies_public_id_uk
+      - app_traffic_policies_public_id_ck
+      - app_traffic_policies_app_environment_uk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_public_id_uk
+      - app_traffic_policies_public_id_ck
+      - app_traffic_policies_app_environment_uk
+      mutability: immutable
+      data_class: internal
+    - name: app_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_app_environment_uk
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_app_environment_uk
+      mutability: mutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: namespace
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: timeout_ms
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: retry_attempts
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_retry_attempts_ck
+      mutability: mutable
+      data_class: internal
+    - name: per_try_timeout_ms
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: lb_algorithm
+      type: varchar(16)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policies_lb_algorithm_ck
+      mutability: mutable
+      data_class: internal
+    - name: max_connections
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: max_pending_requests
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: max_requests_per_connection
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_consecutive_errors
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_interval_ms
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_base_ejection_ms
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: outlier_max_ejection_percent
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: app_traffic_policy_retry_conditions
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: app_traffic_policy_retry_conditions
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policy_retry_conditions_pk
+      - app_traffic_policy_retry_conditions_parent_fk
+      mutability: immutable
+      data_class: internal
+    - name: policy_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policy_retry_conditions_pk
+      - app_traffic_policy_retry_conditions_parent_fk
+      mutability: mutable
+      data_class: internal
+    - name: position
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - app_traffic_policy_retry_conditions_pk
+      - app_traffic_policy_retry_conditions_position_ck
+      mutability: mutable
+      data_class: internal
+    - name: condition
+      type: varchar(64)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: network_changes
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: network_changes
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_pk
+      - network_changes_public_id_uk
+      - network_changes_rollback_fk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_pk
+      - network_changes_public_id_uk
+      - network_changes_public_id_ck
+      - network_changes_approver_ck
+      - network_changes_rollback_fk
+      mutability: immutable
+      data_class: internal
+    - name: public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_public_id_uk
+      - network_changes_public_id_ck
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: environment
+      type: varchar(31)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: resource_kind
+      type: varchar(32)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_kind_ck
+      mutability: mutable
+      data_class: internal
+    - name: resource_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: operation
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_operation_ck
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(24)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: manifest_before
+      type: text
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: manifest_after
+      type: text
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: plan_hash
+      type: varchar(64)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: expires_at
+      type: timestamptz
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: author_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_approver_ck
+      mutability: mutable
+      data_class: internal
+    - name: approver_id
+      type: varchar(128)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_approver_ck
+      mutability: mutable
+      data_class: internal
+    - name: approved_at
+      type: timestamptz
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: git_repository_ref
+      type: varchar(512)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: git_commit
+      type: varchar(64)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: pull_request_url
+      type: varchar(2048)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: failure_code
+      type: varchar(64)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: rollback_of
+      type: uuid
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - network_changes_rollback_fk
+      mutability: mutable
+      data_class: internal
+    - name: lease_owner
+      type: varchar(128)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: lease_expires_at
+      type: timestamptz
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: operation_ledger
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: operation_ledger
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - operation_ledger_pk
+      - operation_ledger_step_uk
+      - operation_ledger_change_fk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - operation_ledger_pk
+      - operation_ledger_step_uk
+      - operation_ledger_change_fk
+      mutability: immutable
+      data_class: internal
+    - name: change_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - operation_ledger_step_uk
+      - operation_ledger_change_fk
+      mutability: mutable
+      data_class: internal
+    - name: step
+      type: varchar(32)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - operation_ledger_step_uk
+      mutability: mutable
+      data_class: internal
+    - name: attempt
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - operation_ledger_step_uk
+      mutability: mutable
+      data_class: internal
+    - name: state
+      type: varchar(16)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - operation_ledger_state_ck
+      mutability: mutable
+      data_class: internal
+    - name: external_ref
+      type: varchar(512)
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: outbox
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: event-log
+    consistency_boundary: outbox
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - outbox_pk
+      mutability: immutable
+      data_class: internal
+    - name: id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - outbox_pk
+      mutability: immutable
+      data_class: internal
+    - name: aggregate_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: event_type
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: payload
+      type: jsonb
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: occurred_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: published_at
+      type: timestamptz
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal

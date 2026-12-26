@@ -69,12 +69,20 @@ const (
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
 		FROM image_security.runtime_digest_inventory
 		WHERE tenant_id = $1
-		ORDER BY updated_at DESC`
+		ORDER BY updated_at DESC, id`
+
+	PageRuntimeDigestInventory = `
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		FROM image_security.runtime_digest_inventory
+		WHERE tenant_id = $1
+		AND ($2 = '' OR (updated_at, id) < (SELECT updated_at, id FROM image_security.runtime_digest_inventory WHERE id::text = $2))
+		ORDER BY updated_at DESC, id DESC
+		LIMIT $3;`
 
 	ListAllRuntimeDigestInventory = `
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
 		FROM image_security.runtime_digest_inventory
-		ORDER BY updated_at DESC`
+		ORDER BY updated_at DESC, id`
 
 	FindRuntimeDigestInventoryByDigest = `
 		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
@@ -127,4 +135,16 @@ const (
 		INSERT INTO image_security.outbox (
 			tenant_id, id, aggregate_type, aggregate_id, event_type, schema_version, payload_json
 		) VALUES ($1, $2, $3, $4, $5, 'v1', $6::jsonb)`
+)
+
+const (
+	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text
+	FROM image_security.outbox
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_image_security', true), set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE image_security.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+
+	RelayFail = `UPDATE image_security.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2`
 )

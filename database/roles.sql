@@ -82,6 +82,7 @@ SELECT idp_shared.ensure_feature_roles('slo_management', 'slo_management');
 SELECT idp_shared.ensure_feature_roles('source_control_integration', 'source_control_integration');
 SELECT idp_shared.ensure_feature_roles('platform', 'platform');
 SELECT idp_shared.ensure_feature_roles('orchestration', 'orchestration');
+SELECT idp_shared.ensure_feature_roles('routing', 'routing');
 
 -- Roles of features that have not migrated to the full role model yet (DML grants live in their migrations).
 -- svc_platform_audit_trail_relay / svc_secrets_management_relay / svc_incident_management_worker are legacy cross-tenant

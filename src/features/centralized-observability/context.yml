@@ -6,6 +6,12 @@ ingress:
   rest: src/api/contracts/openapi/centralized-observability/v1/openapi.yaml
 
 ports:
+  - name: MeshMetrics
+    adapter: prometheus
+  - name: MeshTraceSearch
+    adapter: tempo
+  - name: MeshClusterLookup
+    adapter: kubernetes
   - name: LogStore
     adapter: loki
   - name: TraceStore

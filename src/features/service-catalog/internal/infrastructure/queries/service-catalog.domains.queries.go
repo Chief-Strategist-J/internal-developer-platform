@@ -12,8 +12,8 @@ package queries
 const (
 	InsertDomainOutbox = `
 		INSERT INTO service_catalog.outbox (
-			id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload
-		) VALUES ($1::uuid, $2, $3, $4, 1, $5, 'v1', $6::jsonb)`
+			id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers
+		) VALUES ($1::uuid, $2, $3, $4, 1, $5, 'v1', $6::jsonb, $7::jsonb)`
 
 	InsertDomainAsyncOp = `
 		INSERT INTO service_catalog.async_operations (
@@ -105,4 +105,16 @@ const (
 		JOIN service_catalog.app_domains d ON d.tenant_id = c.tenant_id AND d.id = c.domain_id
 		WHERE c.tenant_id = $1 AND d.app_id = $2 AND c.domain_id = $3
 		LIMIT 1`
+)
+
+const (
+	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
+	FROM service_catalog.outbox
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_service_catalog', true), set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE service_catalog.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2::uuid`
+
+	RelayFail = `UPDATE service_catalog.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid`
 )

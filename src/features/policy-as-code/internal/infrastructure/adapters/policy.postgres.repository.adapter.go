@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	stdErrors "errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -16,7 +17,7 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -26,24 +27,24 @@ const (
 )
 
 const (
-	SpanSavePolicy                     = "db.policy.save"
-	SpanGetPolicyByID                  = "db.policy.get_by_id"
-	SpanGetPolicyByPublicID            = "db.policy.get_by_public_id"
-	SpanListPoliciesKeyset             = "db.policy.list_keyset"
-	SpanListPolicies                   = "db.policy.list"
-	SpanListActiveCELPolicies          = "db.policy.list_active_cel"
-	SpanUpdatePolicy                   = "db.policy.update"
-	SpanUpdatePolicyLifecycle          = "db.policy.update_lifecycle"
-	SpanSoftDeletePolicy               = "db.policy.soft_delete"
-	SpanSaveException                  = "db.policy_exception.save"
-	SpanGetExceptionByID               = "db.policy_exception.get_by_id"
-	SpanGetActiveExceptionsForWorkload = "db.policy_exception.get_active_for_workload"
-	SpanUpdateExceptionStatus          = "db.policy_exception.update_status"
-	SpanReconcileExpiredExceptions     = "db.policy_exception.reconcile_expired"
-	SpanSaveViolation                  = "db.policy_violation.save"
-	SpanListActiveViolationsByPolicy   = "db.policy_violation.list_active_by_policy"
-	SpanCountActiveViolationsByPolicy  = "db.policy_violation.count_active_by_policy"
-	SpanResolveViolation               = "db.policy_violation.resolve"
+	SpanSavePolicy                     = "db.insert policies"
+	SpanGetPolicyByID                  = "db.select policies"
+	SpanGetPolicyByPublicID            = "db.select policies"
+	SpanListPoliciesKeyset             = "db.select policies"
+	SpanListPolicies                   = "db.select policies"
+	SpanListActiveCELPolicies          = "db.select policies"
+	SpanUpdatePolicy                   = "db.update policies"
+	SpanUpdatePolicyLifecycle          = "db.update policies"
+	SpanSoftDeletePolicy               = "db.update policies"
+	SpanSaveException                  = "db.insert policy_exceptions"
+	SpanGetExceptionByID               = "db.select policy_exceptions"
+	SpanGetActiveExceptionsForWorkload = "db.select policy_exceptions"
+	SpanUpdateExceptionStatus          = "db.update policy_exceptions"
+	SpanReconcileExpiredExceptions     = "db.update policy_exceptions"
+	SpanSaveViolation                  = "db.insert policy_violations"
+	SpanListActiveViolationsByPolicy   = "db.select policy_violations"
+	SpanCountActiveViolationsByPolicy  = "db.select policy_violations"
+	SpanResolveViolation               = "db.update policy_violations"
 
 	AttrTenantID         = "db.tenant_id"
 	AttrPolicyID         = "db.policy_id"
@@ -79,18 +80,15 @@ func NewPostgresPolicyRepositoryAdapter(db *sql.DB) *PostgresPolicyRepositoryAda
 }
 
 func (a *PostgresPolicyRepositoryAdapter) SavePolicy(ctx context.Context, policy contracts.PolicyRecord) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanSavePolicy, attribute.String(AttrTenantID, policy.TenantID), attribute.String(AttrPolicyID, policy.ID))
-	defer span.End()
-
-	if err := policy.Validate(); err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	if err := a.execInsertPolicy(ctx, policy); err != nil {
-		observability.RecordError(span, err)
-		return errors.NewConflictError(err.Error())
-	}
-	return nil
+	return instrument.ClientSpan(ctx, SpanSavePolicy, func(ctx context.Context) error {
+		if err := policy.Validate(); err != nil {
+			return err
+		}
+		if err := a.execInsertPolicy(ctx, policy); err != nil {
+			return conflictFrom(err)
+		}
+		return nil
+	}, attribute.String(AttrTenantID, policy.TenantID), attribute.String(AttrPolicyID, policy.ID))
 }
 
 // The column is a UUID but callers may send any correlation id; the same text always maps to the same UUID.
@@ -102,6 +100,26 @@ func correlationUUID(id string) string {
 }
 
 func (a *PostgresPolicyRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
+	return fromExternal(a.runTenantTx(ctx, tenantID, fn))
+}
+
+// Application errors keep their own identity; only driver and library errors get an origin stack here.
+func fromExternal(err error) error {
+	if _, ok := errors.AsApplicationError(err); ok {
+		return err
+	}
+	return instrument.FromExternal(err)
+}
+
+func conflictFrom(err error) error {
+	var origin *instrument.OriginError
+	if stdErrors.As(err, &origin) {
+		return errors.NewConflictError(origin.Message)
+	}
+	return errors.NewConflictError(err.Error())
+}
+
+func (a *PostgresPolicyRepositoryAdapter) runTenantTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: policyDBSchema, Role: policyDBRole, TenantID: tenantID})
 	if err != nil {
 		return err
@@ -110,7 +128,7 @@ func (a *PostgresPolicyRepositoryAdapter) withTenantTx(ctx context.Context, tena
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresPolicyRepositoryAdapter) execInsertPolicy(ctx context.Context, policy contracts.PolicyRecord) error {
@@ -128,35 +146,29 @@ func (a *PostgresPolicyRepositoryAdapter) execInsertPolicy(ctx context.Context, 
 }
 
 func (a *PostgresPolicyRepositoryAdapter) GetPolicyByID(ctx context.Context, tenantID string, id string) (*contracts.PolicyRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanGetPolicyByID, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
-	defer span.End()
-
-	if err := validateTenantAndID(tenantID, id); err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	record, err := a.querySinglePolicy(ctx, queries.FLOW_SELECT_POLICY_BY_ID, tenantID, id)
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return record, nil
+	return instrument.ClientSpanResult(ctx, SpanGetPolicyByID, func(ctx context.Context) (*contracts.PolicyRecord, error) {
+		if err := validateTenantAndID(tenantID, id); err != nil {
+			return nil, err
+		}
+		record, err := a.querySinglePolicy(ctx, queries.FLOW_SELECT_POLICY_BY_ID, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		return record, nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) GetPolicyByPublicID(ctx context.Context, tenantID string, publicID string) (*contracts.PolicyRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanGetPolicyByPublicID, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPublicID, publicID))
-	defer span.End()
-
-	if err := validateTenantAndID(tenantID, publicID); err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	record, err := a.querySinglePolicy(ctx, queries.FLOW_SELECT_POLICY_BY_PUBLIC_ID, tenantID, publicID)
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return record, nil
+	return instrument.ClientSpanResult(ctx, SpanGetPolicyByPublicID, func(ctx context.Context) (*contracts.PolicyRecord, error) {
+		if err := validateTenantAndID(tenantID, publicID); err != nil {
+			return nil, err
+		}
+		record, err := a.querySinglePolicy(ctx, queries.FLOW_SELECT_POLICY_BY_PUBLIC_ID, tenantID, publicID)
+		if err != nil {
+			return nil, err
+		}
+		return record, nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPublicID, publicID))
 }
 
 func validateTenantAndID(tenantID, id string) error {
@@ -194,31 +206,27 @@ func mapPolicyDBError(err error) error {
 }
 
 func (a *PostgresPolicyRepositoryAdapter) ListPoliciesKeyset(ctx context.Context, filter contracts.KeysetFilterCriteria) ([]contracts.PolicyRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanListPoliciesKeyset, attribute.String(AttrTenantID, filter.TenantID))
-	defer span.End()
-
-	if strings.TrimSpace(filter.TenantID) == "" {
-		err := errors.NewValidationError(ErrEmptyTenantIDMsg)
-		observability.RecordError(span, err)
-		return nil, err
-	}
-
-	limit := normalizePageLimit(filter.PageSize)
-	var records []contracts.PolicyRecord
-	err := a.withTenantTx(ctx, filter.TenantID, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_POLICIES_KEYSET, filter.TenantID, filter.CursorID, limit)
-		if err != nil {
-			return err
+	return instrument.ClientSpanResult(ctx, SpanListPoliciesKeyset, func(ctx context.Context) ([]contracts.PolicyRecord, error) {
+		if strings.TrimSpace(filter.TenantID) == "" {
+			err := errors.NewValidationError(ErrEmptyTenantIDMsg)
+			return nil, err
 		}
-		defer rows.Close()
-		records, err = scanPolicyRows(rows)
-		return err
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return records, nil
+		limit := normalizePageLimit(filter.PageSize)
+		var records []contracts.PolicyRecord
+		err := a.withTenantTx(ctx, filter.TenantID, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_POLICIES_KEYSET, filter.TenantID, filter.CursorID, limit)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			records, err = scanPolicyRows(rows)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return records, nil
+	}, attribute.String(AttrTenantID, filter.TenantID))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) ListPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
@@ -230,30 +238,26 @@ func (a *PostgresPolicyRepositoryAdapter) ListActiveCELPolicies(ctx context.Cont
 }
 
 func (a *PostgresPolicyRepositoryAdapter) listPoliciesByQuery(ctx context.Context, spanName, query, tenantID string) ([]contracts.PolicyRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, spanName, attribute.String(AttrTenantID, tenantID))
-	defer span.End()
-
-	if strings.TrimSpace(tenantID) == "" {
-		err := errors.NewValidationError(ErrEmptyTenantIDMsg)
-		observability.RecordError(span, err)
-		return nil, err
-	}
-
-	var records []contracts.PolicyRecord
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, query, tenantID)
-		if err != nil {
-			return err
+	return instrument.ClientSpanResult(ctx, spanName, func(ctx context.Context) ([]contracts.PolicyRecord, error) {
+		if strings.TrimSpace(tenantID) == "" {
+			err := errors.NewValidationError(ErrEmptyTenantIDMsg)
+			return nil, err
 		}
-		defer rows.Close()
-		records, err = scanPolicyRows(rows)
-		return err
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return records, nil
+		var records []contracts.PolicyRecord
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			rows, err := tx.QueryContext(ctx, query, tenantID)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			records, err = scanPolicyRows(rows)
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return records, nil
+	}, attribute.String(AttrTenantID, tenantID))
 }
 
 // textArray keeps a nil list from being written as NULL.
@@ -282,30 +286,27 @@ func scanPolicyRows(rows *sql.Rows) ([]contracts.PolicyRecord, error) {
 }
 
 func (a *PostgresPolicyRepositoryAdapter) UpdatePolicy(ctx context.Context, policy contracts.PolicyRecord, expectedVersion int64) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanUpdatePolicy, attribute.String(AttrTenantID, policy.TenantID), attribute.String(AttrPolicyID, policy.ID))
-	defer span.End()
-
-	if err := policy.Validate(); err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	err := a.withTenantTx(ctx, policy.TenantID, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_POLICY,
-			policy.Name, policy.Description, policy.RuleExpression, policy.Exceptable,
-			policy.DetectionPair, time.Now().UTC(), policy.TenantID, policy.ID, expectedVersion,
-			string(policy.Severity),
-			textArray(policy.AppliesToProviders), textArray(policy.AppliesToTiers), nullableJSON(policy.Rule),
-		)
-		if execErr != nil {
-			return execErr
+	return instrument.ClientSpan(ctx, SpanUpdatePolicy, func(ctx context.Context) error {
+		if err := policy.Validate(); err != nil {
+			return err
 		}
-		return checkRowsAffected(res, ErrPolicyConflictMsg)
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	return nil
+		err := a.withTenantTx(ctx, policy.TenantID, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_POLICY,
+				policy.Name, policy.Description, policy.RuleExpression, policy.Exceptable,
+				policy.DetectionPair, time.Now().UTC(), policy.TenantID, policy.ID, expectedVersion,
+				string(policy.Severity),
+				textArray(policy.AppliesToProviders), textArray(policy.AppliesToTiers), nullableJSON(policy.Rule),
+			)
+			if execErr != nil {
+				return execErr
+			}
+			return checkRowsAffected(res, ErrPolicyConflictMsg)
+		})
+		if err != nil {
+			return err
+		}
+		return nil
+	}, attribute.String(AttrTenantID, policy.TenantID), attribute.String(AttrPolicyID, policy.ID))
 }
 
 func checkRowsAffected(res sql.Result, conflictMsg string) error {
@@ -320,88 +321,80 @@ func checkRowsAffected(res sql.Result, conflictMsg string) error {
 }
 
 func (a *PostgresPolicyRepositoryAdapter) UpdatePolicyLifecycle(ctx context.Context, tenantID string, id string, newState contracts.PolicyLifecycleState, expectedVersion int64) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanUpdatePolicyLifecycle, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
-	defer span.End()
-
-	existing, err := a.GetPolicyByID(ctx, tenantID, id)
-	if err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		var valid int
-		if qErr := tx.QueryRowContext(ctx, queries.FLOW_VERIFY_STATE_TRANSITION, string(existing.LifecycleState), string(newState)).Scan(&valid); qErr != nil {
-			return errors.NewValidationError(ErrIllegalStateTransitionMsg)
+	return instrument.ClientSpan(ctx, SpanUpdatePolicyLifecycle, func(ctx context.Context) error {
+		existing, err := a.GetPolicyByID(ctx, tenantID, id)
+		if err != nil {
+			return err
 		}
-		res, uErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_POLICY_LIFECYCLE, string(newState), time.Now().UTC(), tenantID, id, expectedVersion)
-		if uErr != nil {
-			return uErr
+		err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			var valid int
+			if qErr := tx.QueryRowContext(ctx, queries.FLOW_VERIFY_STATE_TRANSITION, string(existing.LifecycleState), string(newState)).Scan(&valid); qErr != nil {
+				if qErr != sql.ErrNoRows {
+					return qErr
+				}
+				return errors.NewValidationError(ErrIllegalStateTransitionMsg)
+			}
+			res, uErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_POLICY_LIFECYCLE, string(newState), time.Now().UTC(), tenantID, id, expectedVersion)
+			if uErr != nil {
+				return uErr
+			}
+			return checkRowsAffected(res, ErrPolicyConflictMsg)
+		})
+		if err != nil {
+			return err
 		}
-		return checkRowsAffected(res, ErrPolicyConflictMsg)
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	return nil
+		return nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) SoftDeletePolicy(ctx context.Context, tenantID string, id string, expectedVersion int64) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanSoftDeletePolicy, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
-	defer span.End()
-
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(ctx, queries.FLOW_SOFT_DELETE_POLICY, time.Now().UTC(), tenantID, id, expectedVersion)
-		if execErr != nil {
-			return execErr
+	return instrument.ClientSpan(ctx, SpanSoftDeletePolicy, func(ctx context.Context) error {
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.FLOW_SOFT_DELETE_POLICY, time.Now().UTC(), tenantID, id, expectedVersion)
+			if execErr != nil {
+				return execErr
+			}
+			return checkRowsAffected(res, ErrPolicyConflictMsg)
+		})
+		if err != nil {
+			return err
 		}
-		return checkRowsAffected(res, ErrPolicyConflictMsg)
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	return nil
+		return nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) SaveException(ctx context.Context, exception contracts.PolicyExceptionRecord) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanSaveException, attribute.String(AttrTenantID, exception.TenantID), attribute.String(AttrPolicyID, exception.PolicyID))
-	defer span.End()
-
-	if err := exception.Validate(); err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	err := a.withTenantTx(ctx, exception.TenantID, func(tx *sql.Tx) error {
-		_, execErr := tx.ExecContext(ctx, queries.FLOW_INSERT_EXCEPTION,
-			exception.ID, exception.PublicID, exception.TenantID, exception.PolicyID,
-			exception.WorkloadID, exception.Namespace, exception.ApproverID, exception.Justification,
-			string(exception.Status), exception.ExpiresAt, correlationUUID(exception.CorrelationID),
-			exception.Version, exception.CreatedAt, exception.UpdatedAt,
-		)
-		return execErr
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return errors.NewConflictError(err.Error())
-	}
-	return nil
+	return instrument.ClientSpan(ctx, SpanSaveException, func(ctx context.Context) error {
+		if err := exception.Validate(); err != nil {
+			return err
+		}
+		err := a.withTenantTx(ctx, exception.TenantID, func(tx *sql.Tx) error {
+			_, execErr := tx.ExecContext(ctx, queries.FLOW_INSERT_EXCEPTION,
+				exception.ID, exception.PublicID, exception.TenantID, exception.PolicyID,
+				exception.WorkloadID, exception.Namespace, exception.ApproverID, exception.Justification,
+				string(exception.Status), exception.ExpiresAt, correlationUUID(exception.CorrelationID),
+				exception.Version, exception.CreatedAt, exception.UpdatedAt,
+			)
+			return execErr
+		})
+		if err != nil {
+			return conflictFrom(err)
+		}
+		return nil
+	}, attribute.String(AttrTenantID, exception.TenantID), attribute.String(AttrPolicyID, exception.PolicyID))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) GetExceptionByID(ctx context.Context, tenantID string, id string) (*contracts.PolicyExceptionRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanGetExceptionByID, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
-	defer span.End()
-
-	if err := validateTenantAndID(tenantID, id); err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	record, err := a.querySingleException(ctx, tenantID, id)
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return record, nil
+	return instrument.ClientSpanResult(ctx, SpanGetExceptionByID, func(ctx context.Context) (*contracts.PolicyExceptionRecord, error) {
+		if err := validateTenantAndID(tenantID, id); err != nil {
+			return nil, err
+		}
+		record, err := a.querySingleException(ctx, tenantID, id)
+		if err != nil {
+			return nil, err
+		}
+		return record, nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) querySingleException(ctx context.Context, tenantID, id string) (*contracts.PolicyExceptionRecord, error) {
@@ -421,28 +414,25 @@ func (a *PostgresPolicyRepositoryAdapter) querySingleException(ctx context.Conte
 }
 
 func (a *PostgresPolicyRepositoryAdapter) GetActiveExceptionsForWorkload(ctx context.Context, tenantID string, namespace string, workloadID string) ([]contracts.PolicyExceptionRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanGetActiveExceptionsForWorkload, attribute.String(AttrTenantID, tenantID), attribute.String(AttrNamespace, namespace), attribute.String(AttrWorkloadID, workloadID))
-	defer span.End()
-
-	if err := validateWorkloadQueryParams(tenantID, namespace, workloadID); err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	var records []contracts.PolicyExceptionRecord
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.FLOW_SELECT_ACTIVE_EXCEPTIONS_FOR_WORKLOAD, tenantID, namespace, workloadID, time.Now().UTC())
-		if qErr != nil {
-			return qErr
+	return instrument.ClientSpanResult(ctx, SpanGetActiveExceptionsForWorkload, func(ctx context.Context) ([]contracts.PolicyExceptionRecord, error) {
+		if err := validateWorkloadQueryParams(tenantID, namespace, workloadID); err != nil {
+			return nil, err
 		}
-		defer rows.Close()
-		records, qErr = scanExceptionRows(rows)
-		return qErr
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return records, nil
+		var records []contracts.PolicyExceptionRecord
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			rows, qErr := tx.QueryContext(ctx, queries.FLOW_SELECT_ACTIVE_EXCEPTIONS_FOR_WORKLOAD, tenantID, namespace, workloadID, time.Now().UTC())
+			if qErr != nil {
+				return qErr
+			}
+			defer rows.Close()
+			records, qErr = scanExceptionRows(rows)
+			return qErr
+		})
+		if err != nil {
+			return nil, err
+		}
+		return records, nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrNamespace, namespace), attribute.String(AttrWorkloadID, workloadID))
 }
 
 func validateWorkloadQueryParams(tenantID, namespace, workloadID string) error {
@@ -474,52 +464,44 @@ func scanExceptionRows(rows *sql.Rows) ([]contracts.PolicyExceptionRecord, error
 }
 
 func (a *PostgresPolicyRepositoryAdapter) UpdateExceptionStatus(ctx context.Context, tenantID string, id string, newStatus contracts.ExceptionStatus, expectedVersion int64) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanUpdateExceptionStatus, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
-	defer span.End()
-
-	if err := validateTenantAndID(tenantID, id); err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_EXCEPTION_STATUS, string(newStatus), time.Now().UTC(), tenantID, id, expectedVersion)
-		if execErr != nil {
-			return execErr
+	return instrument.ClientSpan(ctx, SpanUpdateExceptionStatus, func(ctx context.Context) error {
+		if err := validateTenantAndID(tenantID, id); err != nil {
+			return err
 		}
-		return checkRowsAffected(res, ErrExceptionConflictMsg)
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	return nil
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.FLOW_UPDATE_EXCEPTION_STATUS, string(newStatus), time.Now().UTC(), tenantID, id, expectedVersion)
+			if execErr != nil {
+				return execErr
+			}
+			return checkRowsAffected(res, ErrExceptionConflictMsg)
+		})
+		if err != nil {
+			return err
+		}
+		return nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, id))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) ReconcileExpiredExceptions(ctx context.Context, tenantID string, now time.Time) (int, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanReconcileExpiredExceptions,
-		attribute.String(AttrTenantID, tenantID),
-	)
-	defer span.End()
-
-	if strings.TrimSpace(tenantID) == "" {
-		err := errors.NewValidationError(ErrEmptyTenantIDMsg)
-		observability.RecordError(span, err)
-		return 0, err
-	}
-	var rowsAffected int64
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(ctx, queries.FLOW_RECONCILE_EXPIRED_EXCEPTIONS, now, tenantID, now)
-		if execErr != nil {
-			return execErr
+	return instrument.ClientSpanResult(ctx, SpanReconcileExpiredExceptions, func(ctx context.Context) (int, error) {
+		if strings.TrimSpace(tenantID) == "" {
+			err := errors.NewValidationError(ErrEmptyTenantIDMsg)
+			return 0, err
 		}
-		rowsAffected, execErr = res.RowsAffected()
-		return execErr
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return 0, err
-	}
-	return int(rowsAffected), nil
+		var rowsAffected int64
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.FLOW_RECONCILE_EXPIRED_EXCEPTIONS, now, tenantID, now)
+			if execErr != nil {
+				return execErr
+			}
+			rowsAffected, execErr = res.RowsAffected()
+			return execErr
+		})
+		if err != nil {
+			return 0, err
+		}
+		return int(rowsAffected), nil
+	}, attribute.String(AttrTenantID, tenantID))
 }
 
 type rowScanner interface {
@@ -566,18 +548,15 @@ func scanExceptionRecord(scanner rowScanner) (*contracts.PolicyExceptionRecord, 
 }
 
 func (a *PostgresPolicyRepositoryAdapter) SaveViolation(ctx context.Context, v contracts.PolicyViolationRecord) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanSaveViolation, violationSpanAttrs(v)...)
-	defer span.End()
-
-	if err := v.Validate(); err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	if err := a.execInsertViolation(ctx, v); err != nil {
-		observability.RecordError(span, err)
-		return errors.NewConflictError(err.Error())
-	}
-	return nil
+	return instrument.ClientSpan(ctx, SpanSaveViolation, func(ctx context.Context) error {
+		if err := v.Validate(); err != nil {
+			return err
+		}
+		if err := a.execInsertViolation(ctx, v); err != nil {
+			return conflictFrom(err)
+		}
+		return nil
+	}, violationSpanAttrs(v)...)
 }
 
 func violationSpanAttrs(v contracts.PolicyViolationRecord) []attribute.KeyValue {
@@ -606,24 +585,22 @@ func (a *PostgresPolicyRepositoryAdapter) execInsertViolation(ctx context.Contex
 }
 
 func (a *PostgresPolicyRepositoryAdapter) ListActiveViolationsByPolicy(ctx context.Context, tenantID string, policyID string) ([]contracts.PolicyViolationRecord, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanListActiveViolationsByPolicy, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, policyID))
-	defer span.End()
-
-	var result []contracts.PolicyViolationRecord
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.FLOW_SELECT_ACTIVE_VIOLATIONS_BY_POLICY, tenantID, policyID)
-		if qErr != nil {
-			return mapPolicyDBError(qErr)
+	return instrument.ClientSpanResult(ctx, SpanListActiveViolationsByPolicy, func(ctx context.Context) ([]contracts.PolicyViolationRecord, error) {
+		var result []contracts.PolicyViolationRecord
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			rows, qErr := tx.QueryContext(ctx, queries.FLOW_SELECT_ACTIVE_VIOLATIONS_BY_POLICY, tenantID, policyID)
+			if qErr != nil {
+				return mapPolicyDBError(qErr)
+			}
+			defer rows.Close()
+			result, qErr = scanViolationRows(rows)
+			return qErr
+		})
+		if err != nil {
+			return nil, err
 		}
-		defer rows.Close()
-		result, qErr = scanViolationRows(rows)
-		return qErr
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return nil, err
-	}
-	return result, nil
+		return result, nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, policyID))
 }
 
 func scanViolationRows(rows *sql.Rows) ([]contracts.PolicyViolationRecord, error) {
@@ -642,36 +619,32 @@ func scanViolationRows(rows *sql.Rows) ([]contracts.PolicyViolationRecord, error
 }
 
 func (a *PostgresPolicyRepositoryAdapter) CountActiveViolationsByPolicy(ctx context.Context, tenantID string, policyID string) (int, error) {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanCountActiveViolationsByPolicy, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, policyID))
-	defer span.End()
-
-	var count int
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		return tx.QueryRowContext(ctx, queries.FLOW_COUNT_ACTIVE_VIOLATIONS_BY_POLICY, tenantID, policyID).Scan(&count)
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return 0, err
-	}
-	return count, nil
+	return instrument.ClientSpanResult(ctx, SpanCountActiveViolationsByPolicy, func(ctx context.Context) (int, error) {
+		var count int
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			return tx.QueryRowContext(ctx, queries.FLOW_COUNT_ACTIVE_VIOLATIONS_BY_POLICY, tenantID, policyID).Scan(&count)
+		})
+		if err != nil {
+			return 0, err
+		}
+		return count, nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrPolicyID, policyID))
 }
 
 func (a *PostgresPolicyRepositoryAdapter) ResolveViolation(ctx context.Context, tenantID string, violationID string, expectedVersion int64) error {
-	ctx, span := observability.GetTracer().StartSpan(ctx, SpanResolveViolation, attribute.String(AttrTenantID, tenantID), attribute.String(AttrViolationID, violationID))
-	defer span.End()
-
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		res, execErr := tx.ExecContext(ctx, queries.FLOW_RESOLVE_VIOLATION, time.Now().UTC(), tenantID, violationID, expectedVersion)
-		if execErr != nil {
-			return mapPolicyDBError(execErr)
+	return instrument.ClientSpan(ctx, SpanResolveViolation, func(ctx context.Context) error {
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			res, execErr := tx.ExecContext(ctx, queries.FLOW_RESOLVE_VIOLATION, time.Now().UTC(), tenantID, violationID, expectedVersion)
+			if execErr != nil {
+				return mapPolicyDBError(execErr)
+			}
+			return checkRowsAffected(res, "violation conflict or not found")
+		})
+		if err != nil {
+			return err
 		}
-		return checkRowsAffected(res, "violation conflict or not found")
-	})
-	if err != nil {
-		observability.RecordError(span, err)
-		return err
-	}
-	return nil
+		return nil
+	}, attribute.String(AttrTenantID, tenantID), attribute.String(AttrViolationID, violationID))
 }
 
 func scanViolationRecord(scanner rowScanner) (*contracts.PolicyViolationRecord, error) {

@@ -32,6 +32,12 @@ ports:
     adapters: [postgres]
   - name: sweeper
     adapters: [postgres]
+  - name: cluster_registry
+    adapters: [postgres]
+  - name: cloud_discovery
+    adapters: [postgres]
+  - name: cloud_provider
+    adapters: [http]
 roles:
   - rules
   - machine
@@ -39,7 +45,7 @@ roles:
   - queries
 lifecycles: [sweeper]
 ingress:
-  rest: contracts/openapi/v1.yaml
+  rest: src/api/contracts/openapi/v1.yaml
 tiers: []
 deviations: []
 waivers: []

@@ -199,7 +199,7 @@ lifecycles:
 ingress:
   rest:
     base_path: "/api/v1/source-control"
-    openapi: "contracts/openapi/source-control-integration/v1/openapi.yaml"
+    openapi: "src/api/contracts/openapi/source-control-integration/v1/openapi.yaml"
     auth: rbac
     resource: source-control
   webhooks:

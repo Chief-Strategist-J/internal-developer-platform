@@ -149,6 +149,15 @@ func ValidateCreateAppDeployment(req contracts.CreateDeploymentRequest, env cont
 	if req.Runtime.Replicas < 0 {
 		return sharedErrors.NewValidationError("runtime.replicas must be non-negative")
 	}
+	if env.RequiresApproval {
+		return sharedErrors.NewRuleViolationError("APPROVAL_UNAVAILABLE", "this environment requires approval and the platform cannot verify deployment approvals yet")
+	}
+	if err := ValidateAppRuntime(req.Runtime); err != nil {
+		return err
+	}
+	if err := ValidateDeploymentNetwork(req.Network, env.Target.Type); err != nil {
+		return err
+	}
 	return ValidateTargetStrategyPair(env.Target.Type, req.Strategy.Type)
 }
 

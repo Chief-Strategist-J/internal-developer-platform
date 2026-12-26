@@ -25,15 +25,16 @@ import (
 )
 
 const (
-	buildWorkerName     = "deployment-orchestrator-build-worker"
-	buildWorkerSpan     = "deployment-orchestrator.lifecycle.build_worker.tick"
-	buildWorkerFailLog  = "build worker iteration error"
-	buildWorkerRunLog   = "build worker run error"
-	buildWorkerDoneLog  = "build worker advanced runs"
-	buildWorkerPanicLog = "build worker panic recovered"
-	advancedAttrKey     = "advanced"
-	panicTypeAttrKey    = "panic_type"
-	runIDAttrKey        = "run_id"
+	buildWorkerName      = "deployment-orchestrator-build-worker"
+	buildWorkerSpan      = "deployment-orchestrator.lifecycle.build_worker.run"
+	buildWorkerPanicSpan = "deployment-orchestrator.lifecycle.build_worker.panic"
+	buildWorkerFailLog   = "build worker iteration error"
+	buildWorkerRunLog    = "build worker run error"
+	buildWorkerDoneLog   = "build worker advanced runs"
+	buildWorkerPanicLog  = "build worker panic recovered"
+	advancedAttrKey      = "advanced"
+	panicTypeAttrKey     = "panic_type"
+	runIDAttrKey         = "run_id"
 )
 
 var errBuildWorkerStopTimeout = errors.New("build worker did not stop within the shutdown timeout")
@@ -116,7 +117,11 @@ func (l *BuildWorkerLifecycle) runLoop(loopCtx context.Context) {
 
 func (l *BuildWorkerLifecycle) recoverPanic(ctx context.Context) {
 	if r := recover(); r != nil {
-		instrument.Log(ctx, observability.LogLevelError, buildWorkerPanicLog, observability.String(panicTypeAttrKey, fmt.Sprintf("%T", r)))
+		panicType := fmt.Sprintf("%T", r)
+		_ = instrument.Span(ctx, buildWorkerPanicSpan, func(context.Context) error {
+			return instrument.NewError(panicType, buildWorkerPanicLog)
+		})
+		instrument.Log(ctx, observability.LogLevelError, buildWorkerPanicLog, observability.String(panicTypeAttrKey, panicType))
 	}
 }
 

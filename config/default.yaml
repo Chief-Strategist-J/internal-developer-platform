@@ -53,7 +53,7 @@ kubernetes:
       small: { cpu: "2", memory: "4Gi", pods: "20", persistentvolumeclaims: "5", requests_storage: "50Gi", services_loadbalancers: "1", ephemeral_storage: "10Gi" }
       medium: { cpu: "8", memory: "16Gi", pods: "60", persistentvolumeclaims: "20", requests_storage: "200Gi", services_loadbalancers: "2", ephemeral_storage: "40Gi" }
       large: { cpu: "32", memory: "64Gi", pods: "200", persistentvolumeclaims: "60", requests_storage: "1000Gi", services_loadbalancers: "5", ephemeral_storage: "100Gi" }
-  docker: # source: contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (Docker host API); the six tenant-editable keys are defaults that docker_settings rows override within the *_max / *_ceiling bounds
+  docker: # source: src/api/contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (Docker host API); the six tenant-editable keys are defaults that docker_settings rows override within the *_max / *_ceiling bounds
     enabled: true # decision: kill switch for the whole Docker host API
     engine_api_version: "1.44" # source: Docker Engine API is backward compatible; 1.44 is served by engines 25 to 29 (server-only)
     request_timeout_seconds: 30 # decision: budget of one engine call (tenant-editable)
@@ -393,6 +393,17 @@ api:
 
 # Infrastructure as Code (cfg.iac.*): defaults are the provisional defaults of docs/features/infrastructure-as-code/overview.md (Q-C01..Q-C14, D-IAC-*, D-COST-*).
 iac:
+  connectors:
+    enabled: true
+    identity_token_dir: /var/run/secrets/idp-connectors # projected volume in deploy/k8s/base/apps/deployment.yaml
+    gcp_sts_url: "https://sts.googleapis.com/v1/token" # source: Google Cloud STS v1 token
+    gcp_iam_credentials_url: "https://iamcredentials.googleapis.com" # source: IAM Service Account Credentials API
+    azure_login_url: "https://login.microsoftonline.com" # source: Microsoft identity platform
+    azure_management_url: "https://management.azure.com" # source: Azure Resource Manager
+    azure_management_api_version: "2022-12-01" # source: Subscriptions - Get REST reference
+    max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
+    request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+    http_allowed_private_cidrs: [] # server-admin only; empty refuses every private address
   engine: opentofu
   terraform_version: "1.9.0" # decision: default pinned OpenTofu/Terraform program runtime version
   kill_switch: { engine: false, pricing: false, scm: false, state: false, publisher: false, regions: false }
@@ -964,15 +975,40 @@ deployment_orchestrator:
   max_build_args: 64 # source: OpenAPI TriggerBuildRequest.buildArgs maxProperties
   max_build_tags: 16 # source: OpenAPI TriggerBuildRequest.tags maxItems
   max_app_environments: 32 # decision: environments per application cap
+  protected_namespaces: [default, istio-system, idp-builds, ingress-nginx, local-path-storage] # decision: platform namespaces, added to the built-in reserved list
   default_environment_name: "default" # decision: initial environment fallback
   default_log_tail: 100 # source: OpenAPI getComposeProjectLogs tail default
   max_log_tail: 5000 # source: OpenAPI getComposeProjectLogs tail maximum
   async_operation_path_prefix: "/api/v1/operations/"
 
+routing:
+  enabled: true # kill switch (I-15); unset values below still fail closed
+  retry_max_attempts: 3 # decision: integration-policy.yml retry.max_attempts
+  request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+  max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
+  change_expiry_seconds: 0 # no source yet: changes fail closed until set
+  approval_required_environments: ["production"] # decision: only production needs approval
+  gitops_repository_url: "" # no source yet
+  gitops_ref: "" # no source yet
+  manifest_path: "" # no source yet: a path under deploy/ of the GitOps repository
+  argo_application_name: "" # no source yet
+  sync_timeout_seconds: 0 # no source yet
+  verify_timeout_seconds: 0 # no source yet
+  max_error_ratio: 0 # no source yet: verification fails closed until set
+  max_p99_latency_ms: 0 # no source yet: verification fails closed until set
+  apply_lease_seconds: 0 # no source yet
+
 service_catalog:
   enabled: true
   dns_verify_timeout_seconds: 10 # decision: standard DNS TXT/CNAME lookup deadline
   dns_record_prefix: "_idp-challenge" # decision: TXT verification record prefix
+  dns:
+    enabled: true # kill switch (I-15); unset values below still fail closed
+    retry_max_attempts: 3 # decision: integration-policy.yml retry.max_attempts
+    request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
+    max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
+    cloud_dns_base_url: "https://dns.googleapis.com" # source: gcp.cloud_dns_base_url
+    route53_base_url: "" # no source yet: Route 53 calls fail closed until set
   acme_issuer_url: "" # ACME / cert-manager directory endpoint when external issuer enabled
   acme_issuer_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
   cert_renewal_window_days: 30 # decision: standard ACME 30-day renewal window
@@ -1036,3 +1072,20 @@ service_templates:
   default_cpu_limit: ""
   default_memory_request: ""
   default_memory_limit: ""
+
+mesh: # source: deploy/mesh/istio-operator.yaml, image-security-admission-policy.yaml, kubernetes.cluster_info read budgets
+  cluster_ids: ["default", "local"] # the platform's own cluster, same ids as cluster information
+  control_plane_namespace: "istio-system"
+  control_plane_selector: "app=istiod"
+  gateway_selector: "istio=ingressgateway"
+  proxy_container_name: "istio-proxy"
+  cluster_domain: "cluster.local"
+  injection_label_key: "istio-injection"
+  injection_label_value: "enabled"
+  protected_namespaces: ["kube-system", "kube-public", "kube-node-lease", "istio-system", "idp"]
+  approval_environments: ["production"]
+  request_timeout_seconds: 10
+  max_items: 500
+  default_window_seconds: 300
+  max_window_seconds: 3600
+  max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147)

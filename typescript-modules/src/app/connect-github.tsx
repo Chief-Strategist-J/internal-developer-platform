@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { Popover, Stack, Text } from "@mantine/core";
 import { IconBrandGithub } from "@tabler/icons-react";
 import { SecretsManagementHttpAdapter, type SecretModel } from "../features/secrets-management/index";

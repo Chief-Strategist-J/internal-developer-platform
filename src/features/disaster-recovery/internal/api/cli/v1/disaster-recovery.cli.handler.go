@@ -14,6 +14,7 @@ import (
 
 	drContracts "internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -167,22 +168,28 @@ type cliHTTPRequest struct {
 }
 
 func (h *DisasterRecoveryCLIHandler) doRequest(ctx context.Context, r cliHTTPRequest) error {
+	return instrument.ClientSpan(ctx, r.Method+drContracts.SpanCLIRequest, func(spanCtx context.Context) error {
+		return h.sendRequest(spanCtx, r)
+	})
+}
+
+func (h *DisasterRecoveryCLIHandler) sendRequest(ctx context.Context, r cliHTTPRequest) error {
 	req, err := buildCLIHTTPRequest(ctx, r)
 	if err != nil {
 		return err
 	}
 	resp, err := h.httpClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("HTTP request failed: %w", err)
+		return instrument.NewError("unavailable", "HTTP request failed", err)
 	}
 	defer resp.Body.Close()
 	respBytes, err := io.ReadAll(io.LimitReader(resp.Body, 4*1024*1024))
 	if err != nil {
-		return fmt.Errorf("failed to read response: %w", err)
+		return instrument.NewError("unavailable", "failed to read response", err)
 	}
 	printCLIResponse(resp.StatusCode, respBytes)
 	if resp.StatusCode >= 400 {
-		return fmt.Errorf("command returned failure HTTP %d", resp.StatusCode)
+		return instrument.NewError("rejected", fmt.Sprintf("command returned failure HTTP %d", resp.StatusCode))
 	}
 	return nil
 }
@@ -194,12 +201,12 @@ func buildCLIHTTPRequest(ctx context.Context, r cliHTTPRequest) (*http.Request, 
 	}
 	req, err := http.NewRequestWithContext(ctx, r.Method, r.URL, bodyReader)
 	if err != nil {
-		return nil, fmt.Errorf("failed to create HTTP request: %w", err)
+		return nil, instrument.NewError("internal", "failed to create HTTP request", err)
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("x-tenant-id", r.TenantID)
 	req.Header.Set("x-api-version", "v1")
-	req.Header.Set("traceparent", fmt.Sprintf("00-%032x-%016x-01", time.Now().UnixNano(), time.Now().UnixNano()&0xFFFFFFFFFFFFFFF))
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	if r.Token != "" {
 		req.Header.Set("Authorization", "Bearer "+r.Token)
 	}

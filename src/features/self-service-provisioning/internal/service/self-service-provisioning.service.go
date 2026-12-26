@@ -14,7 +14,6 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
-	"time"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -22,7 +21,9 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/ids"
 )
 
 type SelfServiceProvisioningService struct {
@@ -63,7 +64,7 @@ func (s *SelfServiceProvisioningService) SetGovernancePort(port ports.Provisioni
 func (s *SelfServiceProvisioningService) ProvisionCluster(ctx context.Context, spec contracts.ClusterSpec) (*contracts.ClusterRecord, error) {
 	return observability.RunTraced(ctx, "self_service.service.provision_cluster", func(ctx context.Context) (*contracts.ClusterRecord, error) {
 		if s.clusterPort == nil {
-			err := fmt.Errorf("cluster provisioner port is not configured")
+			err := instrument.NewError("internal", "cluster provisioner port is not configured")
 			observability.GetLogger().Error(ctx, "provision cluster failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
@@ -137,7 +138,7 @@ func (s *SelfServiceProvisioningService) finalizeProvisionSuccess(ctx context.Co
 func (s *SelfServiceProvisioningService) GetCluster(ctx context.Context, clusterID string) (*contracts.ClusterRecord, error) {
 	return observability.RunTraced(ctx, "self_service.service.get_cluster", func(ctx context.Context) (*contracts.ClusterRecord, error) {
 		if s.clusterPort == nil {
-			err := fmt.Errorf("cluster provisioner port is not configured")
+			err := instrument.NewError("internal", "cluster provisioner port is not configured")
 			observability.GetLogger().Error(ctx, "get cluster failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
@@ -169,7 +170,11 @@ func (s *SelfServiceProvisioningService) ListClusters(ctx context.Context, tenan
 				continue
 			}
 			rec, getErr := s.clusterPort.GetCluster(ctx, intent.OutcomeID)
-			if getErr == nil && rec != nil {
+			if getErr != nil {
+				recordRecovered(ctx, "cluster_skipped", getErr)
+				continue
+			}
+			if rec != nil {
 				seen[intent.OutcomeID] = true
 				clusters = append(clusters, *rec)
 			}
@@ -181,7 +186,7 @@ func (s *SelfServiceProvisioningService) ListClusters(ctx context.Context, tenan
 func (s *SelfServiceProvisioningService) ValidateClusterPosture(ctx context.Context, clusterID string) (*contracts.ClusterPostureReport, error) {
 	return observability.RunTraced(ctx, "self_service.service.validate_posture", func(ctx context.Context) (*contracts.ClusterPostureReport, error) {
 		if s.clusterPort == nil {
-			err := fmt.Errorf("cluster provisioner port is not configured")
+			err := instrument.NewError("internal", "cluster provisioner port is not configured")
 			observability.GetLogger().Error(ctx, "validate posture failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
@@ -200,7 +205,7 @@ func (s *SelfServiceProvisioningService) ValidateClusterPosture(ctx context.Cont
 func (s *SelfServiceProvisioningService) ProvisionWorkloadIdentity(ctx context.Context, spec contracts.WorkloadIdentitySpec) (*contracts.ResourceManifestResult, error) {
 	return observability.RunTraced(ctx, "self_service.service.provision_workload_identity", func(ctx context.Context) (*contracts.ResourceManifestResult, error) {
 		if s.cloudResourcePort == nil {
-			err := fmt.Errorf("cloud resource provisioner port is not configured")
+			err := instrument.NewError("internal", "cloud resource provisioner port is not configured")
 			observability.GetLogger().Error(ctx, "provision workload identity failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
@@ -229,7 +234,7 @@ func (s *SelfServiceProvisioningService) executeProvisionWorkloadIdentity(ctx co
 func (s *SelfServiceProvisioningService) ReconcileLedger(ctx context.Context, activeWorkloadIDs []string) (*contracts.LedgerReconciliationReport, error) {
 	return observability.RunTraced(ctx, "self_service.service.reconcile_ledger", func(ctx context.Context) (*contracts.LedgerReconciliationReport, error) {
 		if s.cloudResourcePort == nil {
-			err := fmt.Errorf("cloud resource provisioner port is not configured")
+			err := instrument.NewError("internal", "cloud resource provisioner port is not configured")
 			observability.GetLogger().Error(ctx, "reconcile ledger failed: port not configured", observability.String("error", err.Error()))
 			return nil, err
 		}
@@ -267,7 +272,7 @@ func (s *SelfServiceProvisioningService) recordIntentBeforeEffect(ctx context.Co
 	if tenantID == "" {
 		return "", attempt, errors.NewValidationError("tenant scope is required")
 	}
-	intentID := fmt.Sprintf("ssp-%s-%d", resourceKind, time.Now().UnixNano())
+	intentID := fmt.Sprintf("ssp-%s-%s", resourceKind, ids.Hex(13))
 	sum := sha256.Sum256([]byte(intentID + ":" + tenantID + ":" + targetID))
 	publicID := "sspi_" + hex.EncodeToString(sum[:13])
 	err := s.ledgerPort.RecordIntent(ctx, contracts.ProvisioningIntent{
@@ -317,14 +322,18 @@ func (s *SelfServiceProvisioningService) commitReservation(ctx context.Context, 
 	if s.reservationPort == nil || reservationID == "" {
 		return
 	}
-	_ = s.reservationPort.Commit(ctx, reservationID)
+	if err := s.reservationPort.Commit(ctx, reservationID); err != nil {
+		recordRecovered(ctx, "reservation_commit_failed", err)
+	}
 }
 
 func (s *SelfServiceProvisioningService) releaseReservation(ctx context.Context, reservationID string) {
 	if s.reservationPort == nil || reservationID == "" {
 		return
 	}
-	_ = s.reservationPort.Release(ctx, reservationID)
+	if err := s.reservationPort.Release(ctx, reservationID); err != nil {
+		recordRecovered(ctx, "reservation_release_failed", err)
+	}
 }
 
 type approvalPinContextKey struct{}
@@ -355,13 +364,15 @@ func (s *SelfServiceProvisioningService) verifyApprovalIfPresent(ctx context.Con
 }
 
 func (s *SelfServiceProvisioningService) RunSweeper(ctx context.Context) (*contracts.SweeperReport, error) {
-	if s.governancePort == nil {
-		return &contracts.SweeperReport{
-			UntrackedIntents: make([]string, 0),
-			DuplicateTargets: make([]string, 0),
-		}, nil
-	}
-	return s.governancePort.RunSweeper(ctx)
+	return instrument.SpanResult(ctx, "self_service.service.run_sweeper", func(ctx context.Context) (*contracts.SweeperReport, error) {
+		if s.governancePort == nil {
+			return &contracts.SweeperReport{
+				UntrackedIntents: make([]string, 0),
+				DuplicateTargets: make([]string, 0),
+			}, nil
+		}
+		return s.governancePort.RunSweeper(ctx)
+	})
 }
 
 type clusterUnregisterer interface {

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Group, Paper, SimpleGrid, Text, ThemeIcon } from "@mantine/core";
 import {
   IconAlertTriangle, IconGitBranch, IconPlugConnected, IconRocket, IconShieldCheck, IconTerminal2

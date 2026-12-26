@@ -92,6 +92,7 @@ type RouteCheckRequest struct {
 	BreakGlassTier0Prod    bool
 	BreakGlassDualAuth     bool
 	BreakGlassTTLSeconds   int
+	AuthenticationOnly     bool
 }
 
 type Authorizer interface {

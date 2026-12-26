@@ -31,6 +31,7 @@ import {
   IaCSourceControlPanel,
   summarizeIaCScmAvailability
 } from "./iac-source-control.panel";
+import { allPages } from "../../../shared/utils.pages";
 
 export * from "./iac-source-control.panel";
 
@@ -82,7 +83,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     setScmBusy(true);
     const [connRes, repoRes] = await Promise.all([
       scmApi.connections(token),
-      scmApi.repositoriesPage(token, { serviceRef: IAC_SERVICE_REF, limit: 100 })
+      allPages((cursor) => scmApi.repositoriesPage(token, { serviceRef: IAC_SERVICE_REF, cursor, limit: 100 }))
     ]);
     setScmBusy(false);
     const nextConns = connRes.success ? connRes.data : [];
@@ -159,7 +160,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       return;
     }
     setLoadingRemote(true);
-    const res = await scmApi.remoteRepositoriesPage(token, connectionId, { limit: 100 });
+    const res = await allPages((cursor) => scmApi.remoteRepositoriesPage(token, connectionId, { cursor, limit: 100 }));
     setLoadingRemote(false);
     setRemoteRepos(res.success ? res.data.items : []);
   }, [scmApi, scmConnections, token]);

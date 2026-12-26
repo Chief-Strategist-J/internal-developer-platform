@@ -16,6 +16,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/lib/pq"
@@ -118,14 +119,14 @@ func (a *PostgresAdapter) begin(ctx context.Context, scope db.FeatureTxScope) (*
 	return db.BeginFeatureTx(ctx, a.db, scope)
 }
 
-func finishTx(tx *sql.Tx, err error) error {
+func finishTx(ctx context.Context, tx *sql.Tx, err error) error {
 	if err != nil {
 		if rbErr := tx.Rollback(); rbErr != nil {
 			return errors.Join(err, mapError(rbErr))
 		}
 		return err
 	}
-	return mapError(tx.Commit())
+	return mapError(effect.Commit(ctx, tx))
 }
 
 func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) error) error {
@@ -137,7 +138,7 @@ func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) 
 		if err != nil {
 			return fmt.Errorf("begin audit unit of work: %w", mapError(err))
 		}
-		return finishTx(tx, fn(context.WithValue(ctx, txKey{}, tx)))
+		return finishTx(ctx, tx, fn(context.WithValue(ctx, txKey{}, tx)))
 	})
 }
 
@@ -161,7 +162,7 @@ func (a *PostgresAdapter) withTenantTx(ctx context.Context, tenantID string, fn 
 	if err != nil {
 		return mapError(err)
 	}
-	return finishTx(tx, fn(tx))
+	return finishTx(ctx, tx, fn(tx))
 }
 
 func insertOutbox(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {
@@ -188,6 +189,11 @@ func mapError(err error) error {
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return kernel.NewPortError(kernel.PortErrorUnavailable, "audit store timed out", context.DeadlineExceeded)
+	}
+	var port *kernel.PortError
+	var domain *contracts.DomainError
+	if errors.As(err, &port) || errors.As(err, &domain) {
+		return err
 	}
 	var pqErr *pq.Error
 	if !errors.As(err, &pqErr) {
@@ -230,7 +236,7 @@ func (a *PostgresAdapter) Append(ctx context.Context, tx *sql.Tx, ev contracts.A
 	if tx == nil && ev.Tier == contracts.Tier0 {
 		return contracts.ErrTxRequired
 	}
-	_, err := traced(ctx, a.timeout, "db.insert audit_outbox", func(ctx context.Context) (struct{}, error) {
+	_, err := traced(ctx, a.timeout, dbSpan{"append_outbox", "db.insert audit_outbox"}, func(ctx context.Context) (struct{}, error) {
 		if tx != nil {
 			return struct{}{}, insertOutbox(ctx, tx, ev)
 		}
@@ -245,7 +251,7 @@ func scanEvents(rows *sql.Rows) ([]contracts.AuditEvent, error) {
 	for rows.Next() {
 		var r contracts.Row
 		if err := rows.Scan(&r.ID, &r.TenantID, &r.EventType, &r.Tier, &r.Payload, &r.Headers, &r.OccurredAtNS); err != nil {
-			return nil, err
+			return nil, mapError(err)
 		}
 		ev, err := contracts.FromRow(r)
 		if err != nil {
@@ -253,7 +259,7 @@ func scanEvents(rows *sql.Rows) ([]contracts.AuditEvent, error) {
 		}
 		out = append(out, ev)
 	}
-	return out, rows.Err()
+	return out, mapError(rows.Err())
 }
 
 func scanPending(rows *sql.Rows) ([]contracts.PendingEvent, error) {
@@ -276,9 +282,9 @@ func scanPending(rows *sql.Rows) ([]contracts.PendingEvent, error) {
 func (a *PostgresAdapter) ClaimPending(ctx context.Context, limit int) ([]contracts.PendingEvent, error) {
 	tx, ok := ctxTx(ctx)
 	if !ok {
-		return nil, errors.New("claim pending requires a unit of work")
+		return nil, instrument.NewError(instrument.ErrorTypeServer, "claim pending requires a unit of work")
 	}
-	return traced(ctx, a.timeout, "db.select audit_outbox", func(ctx context.Context) ([]contracts.PendingEvent, error) {
+	return traced(ctx, a.timeout, dbSpan{"claim_pending", "db.select audit_outbox"}, func(ctx context.Context) ([]contracts.PendingEvent, error) {
 		rows, err := tx.QueryContext(ctx, queries.FlowClaimPendingAuditOutbox, limit)
 		if err != nil {
 			return nil, mapError(err)
@@ -287,16 +293,25 @@ func (a *PostgresAdapter) ClaimPending(ctx context.Context, limit int) ([]contra
 	})
 }
 
-func traced[T any](ctx context.Context, timeout time.Duration, name string, fn func(ctx context.Context) (T, error)) (T, error) {
+type dbSpan struct {
+	op        string
+	statement string
+}
+
+func traced[T any](ctx context.Context, timeout time.Duration, span dbSpan, fn func(ctx context.Context) (T, error)) (out T, err error) {
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	return instrument.ClientSpanResult(ctx, name, fn)
+	err = instrument.HelperSpan(ctx, contracts.SpanRepositoryPrefix+span.op, func(ctx context.Context) (inner error) {
+		out, inner = instrument.ClientSpanResult(ctx, span.statement, fn)
+		return inner
+	})
+	return out, err
 }
 
 func (a *PostgresAdapter) MarkPublished(ctx context.Context, tenantID, eventID string) error {
 	tx, ok := ctxTx(ctx)
 	if !ok {
-		return errors.New("mark published requires a unit of work")
+		return instrument.NewError(instrument.ErrorTypeServer, "mark published requires a unit of work")
 	}
 	return a.updateOutbox(ctx, tx, queries.FlowMarkAuditOutboxPublished, tenantID, eventID)
 }
@@ -304,13 +319,13 @@ func (a *PostgresAdapter) MarkPublished(ctx context.Context, tenantID, eventID s
 func (a *PostgresAdapter) MarkFailed(ctx context.Context, tenantID, eventID string) error {
 	tx, ok := ctxTx(ctx)
 	if !ok {
-		return errors.New("mark failed requires a unit of work")
+		return instrument.NewError(instrument.ErrorTypeServer, "mark failed requires a unit of work")
 	}
 	return a.updateOutbox(ctx, tx, queries.FlowMarkAuditOutboxFailed, tenantID, eventID)
 }
 
 func (a *PostgresAdapter) updateOutbox(ctx context.Context, tx *sql.Tx, query, tenantID, eventID string) error {
-	_, err := traced(ctx, a.timeout, "db.update audit_outbox", func(ctx context.Context) (struct{}, error) {
+	_, err := traced(ctx, a.timeout, dbSpan{"mark_outbox", "db.update audit_outbox"}, func(ctx context.Context) (struct{}, error) {
 		_, e := tx.ExecContext(ctx, query, tenantID, eventID)
 		return struct{}{}, mapError(e)
 	})
@@ -320,12 +335,12 @@ func (a *PostgresAdapter) updateOutbox(ctx context.Context, tx *sql.Tx, query, t
 func (a *PostgresAdapter) PruneOutbox(ctx context.Context, retention time.Duration) (int64, error) {
 	tx, ok := ctxTx(ctx)
 	if !ok {
-		return 0, errors.New("prune outbox requires a unit of work")
+		return 0, instrument.NewError(instrument.ErrorTypeServer, "prune outbox requires a unit of work")
 	}
-	return a.prune(ctx, tx, "db.call audit_outbox_prune", queries.FlowPruneAuditOutbox, retention)
+	return a.prune(ctx, tx, dbSpan{"prune_outbox", "db.call audit_outbox_prune"}, queries.FlowPruneAuditOutbox, retention)
 }
 
-func (a *PostgresAdapter) prune(ctx context.Context, tx *sql.Tx, span, query string, retention time.Duration) (int64, error) {
+func (a *PostgresAdapter) prune(ctx context.Context, tx *sql.Tx, span dbSpan, query string, retention time.Duration) (int64, error) {
 	return traced(ctx, a.timeout, span, func(ctx context.Context) (int64, error) {
 		var removed int64
 		err := tx.QueryRowContext(ctx, query, fmt.Sprintf("%d microseconds", retention.Microseconds())).Scan(&removed)
@@ -336,17 +351,19 @@ func (a *PostgresAdapter) prune(ctx context.Context, tx *sql.Tx, span, query str
 func (a *PostgresAdapter) PruneProcessed(ctx context.Context, retention time.Duration) (int64, error) {
 	tx, ok := ctxTx(ctx)
 	if !ok {
-		return 0, errors.New("prune processed events requires a unit of work")
+		return 0, instrument.NewError(instrument.ErrorTypeServer, "prune processed events requires a unit of work")
 	}
-	return a.prune(ctx, tx, "db.call processed_events_prune", queries.FlowPruneProcessedEvents, retention)
+	return a.prune(ctx, tx, dbSpan{"prune_processed", "db.call processed_events_prune"}, queries.FlowPruneProcessedEvents, retention)
 }
 
 func (a *PostgresAdapter) RunTenant(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
-	return a.withTenantTx(ctx, tenantID, fn)
+	return instrument.ClientSpan(ctx, "db.tx audit_inbox", func(ctx context.Context) error {
+		return a.withTenantTx(ctx, tenantID, fn)
+	})
 }
 
 func (a *PostgresAdapter) MarkProcessed(ctx context.Context, tx *sql.Tx, ev contracts.InboundEvent) (bool, error) {
-	return traced(ctx, a.timeout, "db.insert processed_events", func(ctx context.Context) (bool, error) {
+	return traced(ctx, a.timeout, dbSpan{"mark_processed", "db.insert processed_events"}, func(ctx context.Context) (bool, error) {
 		if _, err := tx.ExecContext(ctx, queries.FlowSetCurrentTenantIfUnset, ev.TenantID); err != nil {
 			return false, mapError(err)
 		}
@@ -362,13 +379,13 @@ func (a *PostgresAdapter) MarkProcessed(ctx context.Context, tx *sql.Tx, ev cont
 func (a *PostgresAdapter) Insert(ctx context.Context, ev contracts.AuditEvent) (bool, error) {
 	tx, ok := ctxTx(ctx)
 	if !ok {
-		return false, errors.New("insert audit event requires a unit of work")
+		return false, instrument.NewError(instrument.ErrorTypeServer, "insert audit event requires a unit of work")
 	}
 	row, err := contracts.ToRow(ev)
 	if err != nil {
 		return false, err
 	}
-	return traced(ctx, a.timeout, "db.insert audit_events", func(ctx context.Context) (bool, error) {
+	return traced(ctx, a.timeout, dbSpan{"insert_event", "db.insert audit_events"}, func(ctx context.Context) (bool, error) {
 		link, e := nextLink(ctx, tx, ev, row)
 		if e != nil {
 			return false, mapError(e)
@@ -379,7 +396,7 @@ func (a *PostgresAdapter) Insert(ctx context.Context, ev contracts.AuditEvent) (
 			return false, mapError(e)
 		}
 		n, e := res.RowsAffected()
-		return n > 0, e
+		return n > 0, mapError(e)
 	})
 }
 
@@ -393,7 +410,7 @@ func eventArgs(ev contracts.AuditEvent, row contracts.Row) []any {
 }
 
 func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
-	return traced(ctx, a.timeout, "db.select audit_events", func(ctx context.Context) (out []contracts.AuditEvent, err error) {
+	return traced(ctx, a.timeout, dbSpan{"list_by_tenant", "db.select audit_events"}, func(ctx context.Context) (out []contracts.AuditEvent, err error) {
 		err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
 			if cErr := requireCursorRow(ctx, tx, tenantID, afterID); cErr != nil {
 				return cErr
@@ -413,13 +430,12 @@ func requireCursorRow(ctx context.Context, tx *sql.Tx, tenantID, afterID string)
 	if afterID == "" {
 		return nil
 	}
-	var found int
-	err := tx.QueryRowContext(ctx, queries.FlowAuditEventExists, tenantID, afterID).Scan(&found)
-	if errors.Is(err, sql.ErrNoRows) {
-		return contracts.ErrCursorNotFound
-	}
-	if err != nil {
+	return instrument.ClientSpan(ctx, "db.select audit_events", func(ctx context.Context) error {
+		var found int
+		err := tx.QueryRowContext(ctx, queries.FlowAuditEventExists, tenantID, afterID).Scan(&found)
+		if errors.Is(err, sql.ErrNoRows) {
+			return contracts.ErrCursorNotFound
+		}
 		return mapError(err)
-	}
-	return nil
+	})
 }

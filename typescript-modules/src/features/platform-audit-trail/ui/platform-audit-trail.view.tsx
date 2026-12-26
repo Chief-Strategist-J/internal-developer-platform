@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, Stack, Table } from "@mantine/core";
 import { IconFileText, IconRefresh } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";

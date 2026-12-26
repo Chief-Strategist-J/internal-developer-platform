@@ -42,6 +42,16 @@ spec:
               value: production
             - name: BACKEND_URL
               value: http://platform-api:8080
+            - name: OIDC_ISSUER_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: internal-developer-platform-config
+                  key: OIDC_ISSUER_URL
+            - name: OIDC_TENANT_ID
+              valueFrom:
+                configMapKeyRef:
+                  name: internal-developer-platform-config
+                  key: OIDC_TENANT_ID
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
               valueFrom:
                 configMapKeyRef:

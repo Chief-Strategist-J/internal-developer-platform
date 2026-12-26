@@ -25,42 +25,47 @@ WHERE tenant_id = $1 AND id = $2;`
 SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
 FROM deployment_strategies.rollout_plans
 WHERE tenant_id = $1
-ORDER BY id ASC
+ORDER BY created_at ASC, id ASC
 LIMIT 100;`
 
 	QueryListPlansPageByTenant = `
 SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
 FROM deployment_strategies.rollout_plans
-WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
-ORDER BY id ASC
+WHERE tenant_id = $1 AND ($2 = '' OR (created_at, id) > (SELECT c.created_at, c.id FROM deployment_strategies.rollout_plans c WHERE c.tenant_id = $1 AND c.id = $2))
+ORDER BY created_at ASC, id ASC
 LIMIT $3;`
 
 	QueryInsertExecution = `
 INSERT INTO deployment_strategies.rollout_executions (
-    id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW(), $13);`
+    id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id, app_public_id, environment, namespace, cluster_public_id
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, NOW(), NOW(), $13,
+    NULLIF($14, ''), NULLIF($15, ''), NULLIF($16, ''), NULLIF($17, ''));`
 
 	QueryGetExecutionByID = `
-SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
+SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id,
+    COALESCE(app_public_id, ''), COALESCE(environment, ''), COALESCE(namespace, ''), COALESCE(cluster_public_id, '')
 FROM deployment_strategies.rollout_executions
 WHERE tenant_id = $1 AND id = $2;`
 
 	QueryListExecutionsByTenant = `
-SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
+SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id,
+    COALESCE(app_public_id, ''), COALESCE(environment, ''), COALESCE(namespace, ''), COALESCE(cluster_public_id, '')
 FROM deployment_strategies.rollout_executions
 WHERE tenant_id = $1
-ORDER BY id ASC
+ORDER BY created_at ASC, id ASC
 LIMIT 100;`
 
 	QueryListExecutionsPageByTenant = `
-SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
+SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id,
+    COALESCE(app_public_id, ''), COALESCE(environment, ''), COALESCE(namespace, ''), COALESCE(cluster_public_id, '')
 FROM deployment_strategies.rollout_executions
-WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
-ORDER BY id ASC
+WHERE tenant_id = $1 AND ($2 = '' OR (created_at, id) > (SELECT c.created_at, c.id FROM deployment_strategies.rollout_executions c WHERE c.tenant_id = $1 AND c.id = $2))
+ORDER BY created_at ASC, id ASC
 LIMIT $3;`
 
 	QueryGetActiveExecutionForWorkload = `
-SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id
+SELECT id, public_id, tenant_id, plan_id, workload_id, target_image, status, current_step_index, current_weight_pct, error_message, correlation_id, version, created_at, updated_at, deploy_run_id,
+    COALESCE(app_public_id, ''), COALESCE(environment, ''), COALESCE(namespace, ''), COALESCE(cluster_public_id, '')
 FROM deployment_strategies.rollout_executions
 WHERE tenant_id = $1 AND workload_id = $2 AND status NOT IN ('COMPLETED', 'ABORTED')
 LIMIT 1;`

@@ -14,7 +14,10 @@ import (
 	"crypto/rand"
 	"encoding/binary"
 	"fmt"
+	"maps"
+	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/shared/dockerfiles"
@@ -25,20 +28,33 @@ type Instant = time.Time
 type Span = time.Duration
 
 const (
-	FeatureName         = "source-control-integration"
-	IntegrationLocalGit = FeatureName + "-local-git"
-	SchemaVersion       = "v1"
-	VisibilityEvents    = "integration"
-	TraceparentHeader   = "traceparent"
-	SpanServicePrefix   = FeatureName + ".service."
-	SpanAPIPrefix       = FeatureName + ".api."
-	SpanSchema          = FeatureName + ".schema.from_api"
-	SpanRelayRun        = FeatureName + ".lifecycle.outbox_relay.run"
-	SpanRelayEvent      = FeatureName + ".service.relay_event"
-	SpanPollRun         = FeatureName + ".lifecycle.ci_reconciler.run"
-	SpanProvider        = FeatureName + ".provider."
-	idBytes             = 16
-	secondsPerDay       = 86400
+	FeatureName          = "source-control-integration"
+	IntegrationLocalGit  = FeatureName + "-local-git"
+	SchemaVersion        = "v1"
+	VisibilityEvents     = "integration"
+	TraceparentHeader    = "traceparent"
+	SpanServicePrefix    = FeatureName + ".service."
+	SpanAPIPrefix        = FeatureName + ".api."
+	SpanSchema           = FeatureName + ".schema.from_api"
+	SpanAdapterPrefix    = FeatureName + ".adapter.github."
+	SpanPortPrefix       = FeatureName + ".port."
+	SpanRulesPrefix      = FeatureName + ".rules."
+	SpanMachinePrefix    = FeatureName + ".machine."
+	SpanCacheGet         = "cache.get tree"
+	SpanReconcileItem    = FeatureName + ".lifecycle.ci_reconciler.item"
+	EventStateTransition = "state.transition"
+	EventCacheHit        = "cache.hit"
+	EventCacheMiss       = "cache.miss"
+	SpanRelayRun         = FeatureName + ".lifecycle.outbox_relay.run"
+	SpanRelayEvent       = FeatureName + ".service.relay_event"
+	SpanPollRun          = FeatureName + ".lifecycle.ci_reconciler.run"
+	SpanProvider         = FeatureName + ".provider."
+	SpanPublishPrefix    = "publish "
+	SpanGitExecPrefix    = FeatureName + ".gitexec."
+	SpanGitExecStatus    = SpanGitExecPrefix + "status"
+	SpanDNSLookup        = FeatureName + ".netguard.dns_lookup"
+	idBytes              = 16
+	secondsPerDay        = 86400
 )
 
 const (
@@ -486,12 +502,23 @@ type Organization struct {
 }
 
 type RemoteRepository struct {
-	Owner         string `json:"owner"`
-	Name          string `json:"name"`
-	FullName      string `json:"fullName"`
-	DefaultBranch string `json:"defaultBranch"`
-	Private       bool   `json:"private"`
-	HTMLURL       string `json:"htmlUrl,omitempty"`
+	Owner         string   `json:"owner"`
+	Name          string   `json:"name"`
+	FullName      string   `json:"fullName"`
+	DefaultBranch string   `json:"defaultBranch"`
+	Private       bool     `json:"private"`
+	HTMLURL       string   `json:"htmlUrl,omitempty"`
+	Capabilities  []string `json:"-"`
+}
+
+type SkippedRepositories map[string][]string
+
+func (s SkippedRepositories) Warnings() []string {
+	var out []string
+	for _, reason := range slices.Sorted(maps.Keys(s)) {
+		out = append(out, "skipped ("+reason+"): "+strings.Join(s[reason], ", "))
+	}
+	return out
 }
 
 type BranchDetail struct {

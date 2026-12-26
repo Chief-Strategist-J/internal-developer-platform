@@ -85,7 +85,8 @@ func locationAttrs() []attribute.KeyValue {
 
 type CodeLocationProcessor struct{}
 
-func (CodeLocationProcessor) OnStart(_ context.Context, s sdktrace.ReadWriteSpan) {
+func (CodeLocationProcessor) OnStart(parent context.Context, s sdktrace.ReadWriteSpan) {
+	trackLedger(parent, s.SpanContext().SpanID())
 	for _, kv := range s.Attributes() {
 		if kv.Key == attrFunction {
 			return
@@ -94,6 +95,8 @@ func (CodeLocationProcessor) OnStart(_ context.Context, s sdktrace.ReadWriteSpan
 	s.SetAttributes(locationAttrs()...)
 }
 
-func (CodeLocationProcessor) OnEnd(sdktrace.ReadOnlySpan)      {}
+func (CodeLocationProcessor) OnEnd(s sdktrace.ReadOnlySpan) {
+	spanLedgers.Delete(s.SpanContext().SpanID())
+}
 func (CodeLocationProcessor) Shutdown(context.Context) error   { return nil }
 func (CodeLocationProcessor) ForceFlush(context.Context) error { return nil }

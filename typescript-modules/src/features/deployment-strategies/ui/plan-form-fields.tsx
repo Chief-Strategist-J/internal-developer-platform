@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { SimpleGrid } from "@mantine/core";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { LabelWithHint } from "../../../shared/ui/info-hint";

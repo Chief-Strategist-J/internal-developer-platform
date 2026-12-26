@@ -10087,6 +10087,25 @@ components:
           type: string
           maxLength: 128
           description: Required when the environment is approval-protected.
+        network:
+          type: object
+          additionalProperties: false
+          required:
+          - meshEnabled
+          description: Network intent. Kubernetes targets only; a DOCKER target answers 422.
+          properties:
+            meshEnabled:
+              type: boolean
+            domainId:
+              type: string
+              pattern: ^dom_[0-9a-f]{26}$
+            path:
+              type: string
+              pattern: ^/[A-Za-z0-9._~/-]*$
+              maxLength: 256
+            gatewayId:
+              type: string
+              pattern: ^mgw_[0-9a-f]{26}$
     DeploymentDiff:
       type: object
       additionalProperties: false

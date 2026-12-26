@@ -10,6 +10,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 )
@@ -19,6 +20,7 @@ type ProgramOutboxEvent struct {
 	AggregateID string
 	EventType   string
 	Payload     map[string]any
+	At          time.Time
 }
 
 type DeleteInfraTargetInput struct {
@@ -36,12 +38,10 @@ type ProgramRepositoryPort interface {
 	UpdateConnection(ctx context.Context, c contracts.CloudConnection, expectedVer int64, evt ProgramOutboxEvent) (contracts.CloudConnection, error)
 	ListModules(ctx context.Context, tenantID, provider, lastID string, limit int) ([]contracts.TerraformModuleRecord, error)
 	GetModule(ctx context.Context, tenantID, modID string) (contracts.TerraformModuleRecord, error)
-	ListModuleVersions(ctx context.Context, tenantID, modID string) ([]contracts.TerraformModuleVersionRecord, error)
 	CreateTemplate(ctx context.Context, tpl contracts.InfrastructureTemplate, ver contracts.TemplateVersionRecord, evt ProgramOutboxEvent) (contracts.InfrastructureTemplate, error)
 	ListTemplates(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.InfrastructureTemplate, error)
 	GetTemplate(ctx context.Context, tenantID, tplID string) (contracts.InfrastructureTemplate, error)
 	UpdateTemplate(ctx context.Context, tpl contracts.InfrastructureTemplate, expectedVer int64, evt ProgramOutboxEvent) (contracts.InfrastructureTemplate, error)
-	ListTemplateVersions(ctx context.Context, tenantID, tplID string) ([]contracts.TemplateVersionRecord, error)
 	CreateProject(ctx context.Context, p contracts.InfrastructureProject, evt ProgramOutboxEvent) (contracts.InfrastructureProject, error)
 	ListProjects(ctx context.Context, tenantID, status, lastID string, limit int) ([]contracts.InfrastructureProject, error)
 	GetProject(ctx context.Context, tenantID, projID string) (contracts.InfrastructureProject, error)
@@ -75,8 +75,8 @@ type ProgramRepositoryPort interface {
 
 type CloudConnectionVerifierPort interface {
 	ValidateConnection(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudIdentityView, error)
-	ListQuotas(ctx context.Context, conn contracts.CloudConnection, region string) ([]contracts.CloudQuotaItem, error)
-	ListServices(ctx context.Context, conn contracts.CloudConnection) ([]contracts.CloudServiceItem, error)
+	PrivateRanges() []string
+	TrustSetup(ctx context.Context) ([]contracts.TrustSetup, error)
 }
 
 type TFPlanPolicyCheckPort interface {

@@ -13,6 +13,7 @@ import (
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -40,7 +41,7 @@ func (h *AutomatedRollbackHandler) HandleCreateReason(w http.ResponseWriter, r *
 		var body contracts.RollbackReason
 		if status, code, dErr := middleware.DecodeStrictJSON(r, &body); dErr != nil {
 			middleware.WriteProblem(w, r, boundedStatus(status), boundedCode(code), invalidBodyDetail)
-			return sharederrors.NewValidationError(invalidBodyDetail)
+			return instrument.Originate(errKindValidation, sharederrors.NewValidationError(invalidBodyDetail))
 		}
 		out, created, err := h.svc.CreateReason(ctx, sub.TenantID, sub.ID, body)
 		if err != nil {

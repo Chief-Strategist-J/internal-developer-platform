@@ -22,6 +22,7 @@ import (
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -48,7 +49,7 @@ type drBridgeProviderImpl struct {
 
 func (b *drBridgeProviderImpl) IsWorkloadFenced(ctx context.Context, tenantID, workloadID string) (bool, error) {
 	if b.svc == nil {
-		return true, errors.NewInternalError("disaster recovery bridge service uninitialized: fail-closed fencing enforced")
+		return true, instrument.Originate("internal", errors.NewInternalError("disaster recovery bridge service uninitialized: fail-closed fencing enforced"))
 	}
 	epoch, err := b.svc.GetFencingEpoch(ctx, workloadID)
 	if err != nil {

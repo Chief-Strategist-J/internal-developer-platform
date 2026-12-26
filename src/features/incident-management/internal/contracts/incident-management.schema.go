@@ -11,7 +11,10 @@ package contracts
 
 import (
 	"encoding/json"
+	"errors"
 	"strings"
+
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func DecodeWebhook(body []byte, cfg Config) (Webhook, error) {
@@ -20,7 +23,7 @@ func DecodeWebhook(body []byte, cfg Config) (Webhook, error) {
 	}
 	var hook Webhook
 	if err := json.Unmarshal(body, &hook); err != nil {
-		return Webhook{}, ErrInvalid
+		return Webhook{}, instrument.Originate("validation", errors.Join(ErrInvalid, err))
 	}
 	if hook.Version != WebhookVersion || len(hook.Alerts) == 0 || len(hook.Alerts) > cfg.MaxAlerts {
 		return Webhook{}, ErrInvalid

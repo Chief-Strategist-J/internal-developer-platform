@@ -55,6 +55,25 @@ type AppCatalogRepositoryPort interface {
 	ResolveAppName(ctx context.Context, tenantID, appID string) (string, bool, error)
 }
 
+type ExecutableDeployment struct {
+	TenantID   string
+	ID         string
+	Superseded bool
+	Expired    bool
+}
+
+type AppExecutionRepositoryPort interface {
+	ListExecutableAppDeployments(ctx context.Context, deadlineSeconds, limit int) ([]ExecutableDeployment, error)
+	ClaimAppDeployment(ctx context.Context, tenantID, depID string, leaseSeconds int) (bool, error)
+	SaveAppDeploymentProgress(ctx context.Context, dep contracts.ApplicationDeployment, evt OutboxEvent) error
+}
+
+type AppWorkloadPort interface {
+	ApplyAppWorkload(ctx context.Context, req contracts.DeployRequest) error
+	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
+	ObserveRollout(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+}
+
 type DockerContainerWorkload struct {
 	HostID        string
 	ContainerID   string

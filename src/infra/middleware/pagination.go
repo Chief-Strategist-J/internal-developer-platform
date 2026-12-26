@@ -160,7 +160,7 @@ func findCursorStartIndex[T any](items []T, idFn func(T) string, lastID string) 
 			return i + 1
 		}
 	}
-	return len(items)
+	return -1
 }
 
 func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filterHash string) ([]T, *http.Request, error) {
@@ -169,6 +169,9 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 		return nil, r, err
 	}
 	startIdx := findCursorStartIndex(items, idFn, pageReq.LastID)
+	if startIdx < 0 {
+		return nil, r, appErrors.NewCursorInvalidError("The row this cursor points at no longer exists. Restart the listing without a cursor.")
+	}
 	endIdx := startIdx + min(pageReq.Limit, len(items)-startIdx)
 	paged := append([]T{}, items[startIdx:endIdx]...)
 	hasMore := endIdx < len(items)

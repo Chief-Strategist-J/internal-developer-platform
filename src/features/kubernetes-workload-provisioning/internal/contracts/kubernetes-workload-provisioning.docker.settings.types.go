@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: DOCKER SETTINGS CONTRACTS (V.3 role 04)
 
  1. Role:
     - Typed DTOs of GET/PUT/DELETE /api/v1/docker/settings: tenant overrides, effective values with their source, server ceilings and server-only values.
-    - Field names mirror contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (DockerSettings schemas).
+    - Field names mirror src/api/contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (DockerSettings schemas).
  2. Invariants:
     - A nil override means the server default applies; engine API version, response bound and the endpoint allow-lists are never tenant-editable and the allow-lists are never returned.
     - Zero inline comments below this header.

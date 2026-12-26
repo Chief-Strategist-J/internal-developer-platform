@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: dev
 resources:
   - ../../base
+  - ../../base/security-secrets/dev
 secretGenerator:
   - name: platform-credentials
     literals:
@@ -15,6 +16,28 @@ secretGenerator:
 generatorOptions:
   disableNameSuffixHash: true
 patches:
+  - target:
+      kind: Deployment
+      name: otel-collector
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: otel-collector
+      spec:
+        template:
+          spec:
+            containers:
+              - name: otel-collector
+                env:
+                  - name: TRACE_BASELINE_SAMPLING_PERCENT
+                    value: "100"
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: postgres-credentials
   - patch: |-
       $patch: delete
       apiVersion: external-secrets.io/v1beta1

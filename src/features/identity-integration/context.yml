@@ -22,18 +22,22 @@ projections:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: oidc-idp
-    adapters: [http, memory]
+    adapters: [http]
   - name: directory-scim
-    adapters: [http, memory]
+    adapters: [http]
   - name: gcp-wif
-    adapters: [http, memory]
+    adapters: [http]
+  - name: jwks
+    adapters: [http]
+  - name: git-host
+    adapters: [http]
 
 lifecycles:
   - name: directory-reconciliation-sync
 
-tiers: [rules, machine, workflow, postgres, rest, lifecycle]
+tiers: [rules, machine, postgres, rest, lifecycle]
 
 integrations:
   - identity-oidc-provider

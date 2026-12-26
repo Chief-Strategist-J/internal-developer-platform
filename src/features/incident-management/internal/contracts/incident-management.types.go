@@ -15,11 +15,13 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -27,6 +29,10 @@ const (
 	FeatureName       = "incident-management"
 	SpanServicePrefix = FeatureName + ".service."
 	SpanWorkerRun     = FeatureName + ".lifecycle.worker.run"
+	SpanDeliveryItem  = SpanServicePrefix + "process_delivery"
+	SpanEscalateItem  = SpanServicePrefix + "escalate_incident"
+	SpanPagerDuty     = "POST pagerduty enqueue"
+	SpanOpsgenie      = "POST opsgenie create_alert"
 
 	StateDeclared     = "declared"
 	StatePaged        = "on_call_paged"
@@ -458,6 +464,20 @@ func kindErrorType(kind kernel.PortErrorKind) string {
 	return string(kind)
 }
 
+func statusErrorType(status int) string {
+	switch {
+	case status == http.StatusUnauthorized || status == http.StatusForbidden:
+		return "denied"
+	case status == http.StatusNotFound:
+		return string(kernel.PortErrorNotFound)
+	case status == http.StatusConflict || status == http.StatusPreconditionFailed:
+		return string(kernel.PortErrorConflict)
+	case status >= http.StatusInternalServerError:
+		return string(kernel.PortErrorInternal)
+	}
+	return "validation"
+}
+
 func ErrorType(err error) string {
 	var port *kernel.PortError
 	if errors.As(err, &port) {
@@ -465,6 +485,9 @@ func ErrorType(err error) string {
 	}
 	var de *DomainError
 	if !errors.As(err, &de) {
+		if app, ok := sharedErrors.AsApplicationError(err); ok {
+			return statusErrorType(app.StatusCode)
+		}
 		return string(kernel.PortErrorInternal)
 	}
 	return kindErrorType(de.Kind)

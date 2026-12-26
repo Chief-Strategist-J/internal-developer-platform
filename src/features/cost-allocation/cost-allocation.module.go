@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION MODULE (V.3 role 15, X-05, G
    - Assembles repository adapter, service, handler and router and conforms to kernel.Module. The
      Postgres adapter is the only repository.
 2. Invariants:
-   - Pure construction: zero goroutines, tickers or connections (G-11). No events or lifecycles are declared.
+   - Pure construction: zero goroutines, tickers or connections (G-11). The only lifecycle is the outbox relay.
    - Zero inline comments below this header.
 */
 
@@ -16,6 +16,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	stderrors "errors"
 	"net/http"
 	"time"
 
@@ -23,13 +24,17 @@ import (
 	"internal-developer-platform/src/features/cost-allocation/internal/domain/rules"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/cost-allocation/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
 
 type ModuleDeps struct {
+	Broker                *messaging.Publisher
 	DB                    *sql.DB
 	Config                *config.AppConfig
 	RBACMiddleware        *middleware.RBACMiddleware
@@ -44,6 +49,7 @@ type CostAllocationModule struct {
 	router        *restv1.CostAllocationRouter
 	routes        []kernel.Route
 	catalogBridge CatalogLabelBridge
+	lifecycles    []kernel.Lifecycle
 }
 
 func newCloudID(prefix string) string {
@@ -84,7 +90,7 @@ func BuildModule(deps ModuleDeps) *CostAllocationModule {
 	cfgVals, billing := cloudCostConfigFromApp(deps.Config)
 	cloudSvc := service.NewCloudCostService(adapters.NewPostgresCloudCostAdapter(deps.DB), billing, cfgVals, time.Now, newCloudID)
 	router.SetCloudHandler(restv1.NewCloudCostHandler(cloudSvc, cfgVals.ForecastDefaultDay, cfgVals.ForecastMaxDays))
-	return &CostAllocationModule{svc: svc, cloudSvc: cloudSvc, router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge}
+	return &CostAllocationModule{svc: svc, cloudSvc: cloudSvc, router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge, lifecycles: relayLifecycles(deps.DB, deps.Broker)}
 }
 
 func (m *CostAllocationModule) BridgeProvider() CostBridgeProvider {
@@ -97,10 +103,11 @@ type costBridgeProvider struct {
 
 func (p *costBridgeProvider) CheckAllocationRunExists(ctx context.Context, runID string) (bool, error) {
 	_, err := p.svc.GetRun(ctx, runID)
-	if err != nil {
+	var appErr *errors.ApplicationError
+	if stderrors.As(err, &appErr) && appErr.StatusCode == http.StatusNotFound {
 		return false, nil
 	}
-	return true, nil
+	return err == nil, err
 }
 
 func (p *costBridgeProvider) ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error) {
@@ -130,9 +137,19 @@ func (m *CostAllocationModule) EventHandlers() []kernel.EventHandler {
 }
 
 func (m *CostAllocationModule) Lifecycles() []kernel.Lifecycle {
-	return nil
+	return m.lifecycles
 }
 
 func (m *CostAllocationModule) Provides() []string {
 	return nil
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "cost-allocation", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
+	})}
 }

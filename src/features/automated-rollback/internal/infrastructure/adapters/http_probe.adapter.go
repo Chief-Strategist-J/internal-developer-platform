@@ -16,6 +16,8 @@ import (
 	"net/http"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -65,22 +67,28 @@ func (a *HTTPProbeAdapter) RunProbes(ctx context.Context, _, _, _ string) (contr
 
 func (a *HTTPProbeAdapter) probeOnce(ctx context.Context) bool {
 	if err := validateOutboundURL(a.settings.URL); err != nil {
+		instrument.AddEvent(ctx, contracts.EventErrorRecovered, attribute.String(contracts.AttrRecoveryKind, probeFailedKind))
 		return false
 	}
 	var ok bool
-	_ = a.executor.Execute(ctx, true, func(execCtx context.Context) error {
+	err := a.executor.Execute(ctx, true, func(execCtx context.Context) error {
 		req, err := http.NewRequestWithContext(execCtx, http.MethodGet, a.settings.URL, nil)
 		if err != nil {
-			return err
+			return instrument.FromExternal(err)
 		}
 		instrument.InjectHTTPHeaders(execCtx, req.Header)
 		resp, doErr := a.client.Do(req)
 		if doErr != nil {
-			return doErr
+			return instrument.FromExternal(doErr)
 		}
 		defer func() { _ = resp.Body.Close() }()
 		ok = resp.StatusCode >= http.StatusOK && resp.StatusCode < http.StatusMultipleChoices
 		return nil
 	})
+	if err != nil {
+		instrument.AddEvent(ctx, contracts.EventErrorRecovered, attribute.String(contracts.AttrRecoveryKind, probeFailedKind))
+	}
 	return ok
 }
+
+const probeFailedKind = "probe_counted_failed"

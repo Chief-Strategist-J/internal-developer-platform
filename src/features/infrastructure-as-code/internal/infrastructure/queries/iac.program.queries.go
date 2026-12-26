@@ -10,28 +10,36 @@ package queries
 
 const (
 	InsertProgramOutboxSQL = `
-		INSERT INTO infrastructure_as_code.outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at)
-		VALUES ($1, $2, $3, $4, $5::jsonb, $6)
+		INSERT INTO infrastructure_as_code.outbox (tenant_id, id, aggregate_id, event_type, payload, occurred_at, trace_context)
+		VALUES ($1, $2, $3, $4, $5::jsonb, $6, $7)
 		ON CONFLICT (tenant_id, id) DO NOTHING`
 
 	InsertCloudConnSQL = `
 		INSERT INTO infrastructure_as_code.cloud_connections (
 			tenant_id, id, name, provider, auth_type, status, account_id, role_arn, external_id_ref,
 			gcp_project_id, service_account, credential_ref, default_region, allowed_regions_json,
-			identity_json, version, created_at, updated_at
-		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,NULLIF($15,'null')::jsonb,$16,$17,$18)`
+			identity_json, version, created_at, updated_at,
+			azure_tenant_id, azure_client_id, azure_subscription_id, base_url, health_path, allowed_private_cidr,
+			created_by, changed_by, approved_by, approved_at
+		) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14::jsonb,NULLIF($15,'null')::jsonb,$16,$17,$18,NULLIF($19,''),NULLIF($20,''),NULLIF($21,''),NULLIF($22,''),NULLIF($23,''),NULLIF($24,'')::cidr,NULLIF($25,''),NULLIF($26,''),NULLIF($27,''),$28)`
 
 	SelectCloudConnSQL = `
 		SELECT tenant_id, id, name, provider, auth_type, status, account_id, role_arn, external_id_ref,
 		       gcp_project_id, service_account, credential_ref, default_region, allowed_regions_json,
-		       identity_json, version, created_at, updated_at
+		       identity_json, version, created_at, updated_at,
+		       COALESCE(azure_tenant_id, ''), COALESCE(azure_client_id, ''), COALESCE(azure_subscription_id, ''),
+		       COALESCE(base_url, ''), COALESCE(health_path, ''), COALESCE(allowed_private_cidr::text, ''),
+		       COALESCE(created_by, ''), COALESCE(changed_by, ''), COALESCE(approved_by, ''), approved_at
 		FROM infrastructure_as_code.cloud_connections
 		WHERE tenant_id = $1 AND id = $2 LIMIT 1`
 
 	ListCloudConnsSQL = `
 		SELECT tenant_id, id, name, provider, auth_type, status, account_id, role_arn, external_id_ref,
 		       gcp_project_id, service_account, credential_ref, default_region, allowed_regions_json,
-		       identity_json, version, created_at, updated_at
+		       identity_json, version, created_at, updated_at,
+		       COALESCE(azure_tenant_id, ''), COALESCE(azure_client_id, ''), COALESCE(azure_subscription_id, ''),
+		       COALESCE(base_url, ''), COALESCE(health_path, ''), COALESCE(allowed_private_cidr::text, ''),
+		       COALESCE(created_by, ''), COALESCE(changed_by, ''), COALESCE(approved_by, ''), approved_at
 		FROM infrastructure_as_code.cloud_connections
 		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
 		ORDER BY id ASC LIMIT $3`
@@ -40,7 +48,10 @@ const (
 		UPDATE infrastructure_as_code.cloud_connections
 		SET name = $4, default_region = $5, allowed_regions_json = $6::jsonb,
 		    role_arn = $7, external_id_ref = $8, service_account = $9, credential_ref = $10,
-		    status = $11, identity_json = NULLIF($12,'null')::jsonb, version = version + 1, updated_at = $13
+		    status = $11, identity_json = NULLIF($12,'null')::jsonb, version = version + 1, updated_at = $13,
+		    azure_tenant_id = NULLIF($14,''), azure_client_id = NULLIF($15,''), azure_subscription_id = NULLIF($16,''),
+		    base_url = NULLIF($17,''), health_path = NULLIF($18,''), allowed_private_cidr = NULLIF($19,'')::cidr,
+		    changed_by = NULLIF($20,''), approved_by = NULLIF($21,''), approved_at = $22
 		WHERE tenant_id = $1 AND id = $2 AND version = $3
 		RETURNING version`
 
@@ -158,7 +169,7 @@ const (
 		SELECT tenant_id, var_key, value_type, sensitive, COALESCE(plain_value,''), secret_ref, description, updated_at, updated_by
 		FROM infrastructure_as_code.workspace_variables
 		WHERE tenant_id = $1 AND workspace_id = $2
-		ORDER BY var_key ASC`
+		ORDER BY var_key ASC, workspace_id`
 
 	DeleteWorkspaceVarsSQL = `
 		DELETE FROM infrastructure_as_code.workspace_variables
@@ -214,12 +225,13 @@ const (
 		       retry_of_run_id, failure_json, applied_count, failed_count, queued_at, started_at, finished_at, cancel_requested_at, version
 		FROM infrastructure_as_code.terraform_program_runs
 		WHERE tenant_id = $1 AND project_id = $2
-		ORDER BY queued_at DESC LIMIT 200`
+		ORDER BY queued_at DESC, id LIMIT 200`
 
 	UpdateProgRunSQL = `
 		UPDATE infrastructure_as_code.terraform_program_runs
 		SET status = $3, cancel_requested_at = $4, finished_at = $5, version = version + 1
-		WHERE tenant_id = $1 AND id = $2`
+		WHERE tenant_id = $1 AND id = $2
+  AND status NOT IN ('SUCCEEDED', 'PARTIAL', 'FAILED', 'BLOCKED', 'CANCELLED')`
 
 	InsertDriftReportSQL = `
 		INSERT INTO infrastructure_as_code.drift_reports (

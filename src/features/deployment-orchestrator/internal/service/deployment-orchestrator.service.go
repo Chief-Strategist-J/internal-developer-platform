@@ -21,7 +21,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/config"
@@ -57,6 +56,9 @@ type DeploymentOrchestratorService struct {
 	appAudit        ports.AppAuditPort
 	appCfg          config.DeploymentOrchestratorConfig
 	allowImageTags  bool
+	execRepo        ports.AppExecutionRepositoryPort
+	workloads       ports.AppWorkloadPort
+	execLimits      contracts.AppExecutionLimits
 }
 
 func NewDeploymentOrchestratorService(
@@ -92,29 +94,33 @@ func (s *DeploymentOrchestratorService) WithInventory(inventory ports.WorkloadIn
 }
 
 func (s *DeploymentOrchestratorService) ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error) {
-	if s.inventory == nil && s.dockerRuntime == nil {
-		return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("workload inventory is disabled")
-	}
-	var out contracts.WorkloadInventory
-	if s.inventory != nil {
-		k8sInv, err := s.inventory.ListWorkloads(ctx, tenantID)
-		if err != nil && s.dockerRuntime == nil {
-			return contracts.WorkloadInventory{}, err
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_workloads.service", func(ctx context.Context) (contracts.WorkloadInventory, error) {
+		if s.inventory == nil && s.dockerRuntime == nil {
+			return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("workload inventory is disabled")
 		}
-		out = k8sInv
-	}
-	if s.dockerRuntime != nil {
-		out.Workloads = appendDockerWorkloads(ctx, s.dockerRuntime, tenantID, out.Workloads)
-	}
-	if out.ScannedAt.IsZero() {
-		out.ScannedAt = time.Now().UTC()
-	}
-	return out, nil
+		var out contracts.WorkloadInventory
+		if s.inventory != nil {
+			k8sInv, err := s.inventory.ListWorkloads(ctx, tenantID)
+			if err != nil && s.dockerRuntime == nil {
+				return contracts.WorkloadInventory{}, err
+			}
+			recovered(ctx, "cluster_inventory_omitted", err)
+			out = k8sInv
+		}
+		if s.dockerRuntime != nil {
+			out.Workloads = appendDockerWorkloads(ctx, s.dockerRuntime, tenantID, out.Workloads)
+		}
+		if out.ScannedAt.IsZero() {
+			out.ScannedAt = time.Now().UTC()
+		}
+		return out, nil
+	})
 }
 
 func appendDockerWorkloads(ctx context.Context, dr ports.DockerRuntimePort, tenantID string, base []contracts.Workload) []contracts.Workload {
 	items, err := dr.ListAllDockerWorkloads(ctx, tenantID)
 	if err != nil {
+		recovered(ctx, "docker_inventory_omitted", err)
 		return base
 	}
 	for _, c := range items {
@@ -173,7 +179,7 @@ func newInitialRun(req contracts.DeployRequest) contracts.DeploymentRun {
 }
 
 func (s *DeploymentOrchestratorService) failRun(ctx context.Context, run *contracts.DeploymentRun, status contracts.RunStatus, reason string, err error) (contracts.DeploymentRun, error) {
-	if transErr := machines.Transition(run, status); transErr != nil {
+	if transErr := transition(ctx, run, status); transErr != nil {
 		return *run, fmt.Errorf("%w (transition failed: %v)", err, transErr)
 	}
 	run.FailureReason = reason
@@ -226,7 +232,7 @@ func (s *DeploymentOrchestratorService) validateRequest(ctx context.Context, raw
 		return contracts.DeployRequest{}, err
 	}
 	policy.TagAllowed = allowed
-	return rules.NormalizeAndValidateWith(raw, policy)
+	return applyRequestRules(ctx, raw, policy)
 }
 
 func (s *DeploymentOrchestratorService) tagPermitted(ctx context.Context, req contracts.DeployRequest, allowed bool) (bool, error) {
@@ -273,11 +279,23 @@ func (s *DeploymentOrchestratorService) executeViaProcessEngine(ctx context.Cont
 		}
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, execErr.Error(), execErr)
 	}
-	var wfOut contracts.DeployWorkflowOutput
-	if len(rawOut) == 0 || json.Unmarshal(rawOut, &wfOut) != nil || wfOut.Run.ID == "" {
+	wfOut := decodeWorkflowOutput(ctx, rawOut)
+	if wfOut.Run.ID == "" {
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, "empty orchestration workflow output", sharedErrors.NewInternalError("empty workflow output"))
 	}
 	return wfOut.Run, mapWorkflowOutputError(wfOut)
+}
+
+func decodeWorkflowOutput(ctx context.Context, raw []byte) contracts.DeployWorkflowOutput {
+	var out contracts.DeployWorkflowOutput
+	if len(raw) == 0 {
+		return out
+	}
+	if err := json.Unmarshal(raw, &out); err != nil {
+		recovered(ctx, "workflow_output_unreadable", instrument.FromExternal(err))
+		return contracts.DeployWorkflowOutput{}
+	}
+	return out
 }
 
 func mapWorkflowOutputError(out contracts.DeployWorkflowOutput) error {
@@ -302,7 +320,7 @@ func mapWorkflowOutputError(out contracts.DeployWorkflowOutput) error {
 }
 
 func (s *DeploymentOrchestratorService) executeDeploymentPipeline(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
-	if err := machines.Transition(&run, contracts.RunStatusCheckingGates); err != nil {
+	if err := transition(ctx, &run, contracts.RunStatusCheckingGates); err != nil {
 		return contracts.DeploymentRun{}, err
 	}
 	gateStages, blockedReason, gateErr := s.gates.RunPreDeployGates(ctx, run.ID, req)
@@ -313,17 +331,17 @@ func (s *DeploymentOrchestratorService) executeDeploymentPipeline(ctx context.Co
 	if blockedReason != "" {
 		return s.failRun(ctx, &run, contracts.RunStatusBlocked, blockedReason, sharedErrors.NewForbiddenError(blockedReason))
 	}
-	if err := transitionToDeploying(&run); err != nil {
+	if err := transitionToDeploying(ctx, &run); err != nil {
 		return run, err
 	}
 	return s.executeRolloutAndFinalize(ctx, run, req)
 }
 
-func transitionToDeploying(run *contracts.DeploymentRun) error {
-	if err := machines.Transition(run, contracts.RunStatusProvisioning); err != nil {
+func transitionToDeploying(ctx context.Context, run *contracts.DeploymentRun) error {
+	if err := transition(ctx, run, contracts.RunStatusProvisioning); err != nil {
 		return err
 	}
-	return machines.Transition(run, contracts.RunStatusDeploying)
+	return transition(ctx, run, contracts.RunStatusDeploying)
 }
 
 func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
@@ -336,10 +354,11 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 	}
 	run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusPassed, Message: "kubernetes namespace, deployment, and service reconciled", DurationMs: rolloutDuration})
 	if s.ecosystem != nil {
-		postStages, _ := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
+		postStages, postErr := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
+		recovered(ctx, "post_deploy_checks_skipped", postErr)
 		run.Stages = append(run.Stages, postStages...)
 	}
-	if transErr := machines.Transition(&run, contracts.RunStatusReady); transErr != nil {
+	if transErr := transition(ctx, &run, contracts.RunStatusReady); transErr != nil {
 		return run, transErr
 	}
 	run.EndpointURL = endpointURL
@@ -348,24 +367,28 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {
-	if strings.TrimSpace(tenantID) == "" {
-		return nil, sharedErrors.NewValidationError("tenant_id is required")
-	}
-	run, err := s.repo.GetRunByID(ctx, tenantID, runID)
-	if err != nil {
-		return nil, err
-	}
-	if run == nil {
-		return nil, sharedErrors.NewNotFoundError("deployment run not found")
-	}
-	return run, nil
+	return instrument.SpanResult(ctx, "deployment-orchestrator.get_run.service", func(ctx context.Context) (*contracts.DeploymentRun, error) {
+		if strings.TrimSpace(tenantID) == "" {
+			return nil, sharedErrors.NewValidationError("tenant_id is required")
+		}
+		run, err := s.repo.GetRunByID(ctx, tenantID, runID)
+		if err != nil {
+			return nil, err
+		}
+		if run == nil {
+			return nil, sharedErrors.NewNotFoundError("deployment run not found")
+		}
+		return run, nil
+	})
 }
 
-func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID string) ([]contracts.DeploymentRun, error) {
-	if strings.TrimSpace(tenantID) == "" {
-		return nil, sharedErrors.NewValidationError("tenant_id is required")
-	}
-	return s.repo.ListRuns(ctx, tenantID)
+func (s *DeploymentOrchestratorService) ListRuns(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.DeploymentRun, error) {
+	return instrument.SpanResult(ctx, "deployment-orchestrator.list_runs.service", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
+		if strings.TrimSpace(tenantID) == "" {
+			return nil, sharedErrors.NewValidationError("tenant_id is required")
+		}
+		return s.repo.ListRuns(ctx, tenantID, afterID, limit)
+	})
 }
 
 func generateRunID() string {

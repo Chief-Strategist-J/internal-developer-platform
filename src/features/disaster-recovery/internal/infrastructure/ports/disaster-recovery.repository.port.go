@@ -17,6 +17,7 @@ type DRPlanStorePort interface {
 	GetPlanByID(ctx context.Context, tenantID string, id string) (*contracts.DRPlanRecord, error)
 	GetPlanByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.DRPlanRecord, error)
 	ListPlans(ctx context.Context, tenantID string) ([]contracts.DRPlanRecord, error)
+	PagePlans(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.DRPlanRecord, error)
 	UpdatePlan(ctx context.Context, plan contracts.DRPlanRecord) error
 
 	SaveIncident(ctx context.Context, inc contracts.DRIncidentRecord) error
@@ -26,6 +27,8 @@ type DRPlanStorePort interface {
 	SaveFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error
 	GetFailoverOpByID(ctx context.Context, tenantID string, id string) (*contracts.DRFailoverOperationRecord, error)
 	UpdateFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error
+	ClaimFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error
+	AbortFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error
 
 	SaveFailbackOp(ctx context.Context, op contracts.DRFailbackOperationRecord) error
 	GetFailbackOpByID(ctx context.Context, tenantID string, id string) (*contracts.DRFailbackOperationRecord, error)

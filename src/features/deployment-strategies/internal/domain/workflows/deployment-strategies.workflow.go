@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
-	"internal-developer-platform/src/features/deployment-strategies/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/shared/errors"
@@ -27,7 +26,15 @@ import (
 
 const CanaryDrainRPSQuery = `sum(rate(istio_requests_total{destination_workload_suffix="canary"}[1m]))`
 
+type Observer interface {
+	Step(ctx context.Context, step string, fn func(context.Context) error) error
+	Rule(ctx context.Context, table string, fn func() error) error
+	Transition(ctx context.Context, from, to contracts.RolloutStatus) error
+	Recovered(ctx context.Context, kind string, err error)
+}
+
 type CanaryRolloutWorkflow struct {
+	observer     Observer
 	traffic      ports.TrafficPort
 	orchestrator ports.OrchestratorPort
 	analysis     ports.AnalysisPort
@@ -42,8 +49,10 @@ func NewCanaryRolloutWorkflow(
 	analysis ports.AnalysisPort,
 	repo ports.RepositoryPort,
 	drGuard ports.DRGuardPort,
+	observer Observer,
 ) *CanaryRolloutWorkflow {
 	return &CanaryRolloutWorkflow{
+		observer:     observer,
 		traffic:      traffic,
 		orchestrator: orchestrator,
 		analysis:     analysis,
@@ -61,23 +70,32 @@ func (w *CanaryRolloutWorkflow) SetPolicy(policy contracts.CanaryPolicyConfig) {
 }
 
 func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tenantID, executionID string, now time.Time) error {
-	exec, plan, err := w.loadAndFenceCheck(ctx, tenantID, executionID)
+	var exec *contracts.RolloutExecution
+	var plan *contracts.RolloutPlan
+	err := w.observer.Step(ctx, "load_and_fence", func(ctx context.Context) (stepErr error) {
+		exec, plan, stepErr = w.loadAndFenceCheck(ctx, tenantID, executionID)
+		return stepErr
+	})
 	if err != nil {
 		return err
 	}
 	if exec.CurrentStepIndex >= len(plan.Steps) {
-		return w.promoteRollout(ctx, tenantID, exec)
+		return w.observer.Step(ctx, "promote", func(ctx context.Context) error { return w.promoteRollout(ctx, tenantID, exec) })
 	}
 	currentStep := plan.Steps[exec.CurrentStepIndex]
-	if err := w.routeCanaryTraffic(ctx, tenantID, exec, currentStep.WeightPct); err != nil {
+	if err := w.observer.Step(ctx, "route_traffic", func(ctx context.Context) error {
+		return w.routeCanaryTraffic(ctx, tenantID, exec, currentStep.WeightPct)
+	}); err != nil {
 		return err
 	}
-	if err := w.evaluateStepMetrics(ctx, tenantID, exec, plan, now); err != nil {
+	if err := w.observer.Step(ctx, "analyze", func(ctx context.Context) error {
+		return w.evaluateStepMetrics(ctx, tenantID, exec, plan, now)
+	}); err != nil {
 		return err
 	}
 	nextIndex := exec.CurrentStepIndex + 1
 	if nextIndex >= len(plan.Steps) {
-		return w.promoteRollout(ctx, tenantID, exec)
+		return w.observer.Step(ctx, "promote", func(ctx context.Context) error { return w.promoteRollout(ctx, tenantID, exec) })
 	}
 	return w.updateStatus(ctx, exec, contracts.RolloutStatusRoutingStep, nextIndex, currentStep.WeightPct)
 }
@@ -96,7 +114,7 @@ func (w *CanaryRolloutWorkflow) loadAndFenceCheck(ctx context.Context, tenantID,
 	}
 	fenced, fenceErr := w.drGuard.IsWorkloadFenced(ctx, tenantID, exec.WorkloadID)
 	if fenceErr != nil {
-		return nil, nil, w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("disaster recovery fencing check failed closed: %v", fenceErr))
+		return nil, nil, w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("disaster recovery fencing check failed closed: %v", fenceErr), fenceErr)
 	}
 	if fenced {
 		return nil, nil, w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("disaster recovery fencing active for workload %s", exec.WorkloadID))
@@ -105,7 +123,7 @@ func (w *CanaryRolloutWorkflow) loadAndFenceCheck(ctx context.Context, tenantID,
 }
 
 func (w *CanaryRolloutWorkflow) routeCanaryTraffic(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, weightPct int) error {
-	if err := machines.ValidateTransition(exec.Status, contracts.RolloutStatusRoutingStep); err != nil {
+	if err := w.observer.Transition(ctx, exec.Status, contracts.RolloutStatusRoutingStep); err != nil {
 		return err
 	}
 	if err := w.updateStatus(ctx, exec, contracts.RolloutStatusRoutingStep, exec.CurrentStepIndex, exec.CurrentWeightPct); err != nil {
@@ -114,15 +132,15 @@ func (w *CanaryRolloutWorkflow) routeCanaryTraffic(ctx context.Context, tenantID
 	exec.Status = contracts.RolloutStatusRoutingStep
 	exec.Version++
 
-	health, err := w.orchestrator.GetCanaryHealth(ctx, tenantID, exec.WorkloadID)
+	health, err := w.orchestrator.GetCanaryHealth(ctx, exec.Scope(), exec.WorkloadID)
 	if err != nil {
-		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("failed to get pod health: %v", err))
+		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("failed to get pod health: %v", err), err)
 	}
-	if err := rules.ValidateCanaryReadiness(health); err != nil {
-		return w.abortRollout(ctx, tenantID, exec, err.Error())
+	if err := w.observer.Rule(ctx, "canary_readiness", func() error { return rules.ValidateCanaryReadiness(health) }); err != nil {
+		return w.abortRollout(ctx, tenantID, exec, err.Error(), err)
 	}
-	if err := w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, weightPct); err != nil {
-		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("failed to shift traffic weight: %v", err))
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, weightPct); err != nil {
+		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("failed to shift traffic weight: %v", err), err)
 	}
 	return nil
 }
@@ -134,7 +152,7 @@ type analysisEval struct {
 }
 
 func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, plan *contracts.RolloutPlan, now time.Time) error {
-	if err := machines.ValidateTransition(exec.Status, contracts.RolloutStatusAnalyzing); err != nil {
+	if err := w.observer.Transition(ctx, exec.Status, contracts.RolloutStatusAnalyzing); err != nil {
 		return err
 	}
 	weightPct := plan.Steps[exec.CurrentStepIndex].WeightPct
@@ -148,7 +166,7 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 	metricQuery := "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100"
 	samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, metricQuery, 1*time.Minute)
 	if err != nil {
-		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err))
+		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err), err)
 	}
 	return w.verifySamplesAndRecord(ctx, exec, plan, analysisEval{query: metricQuery, samples: samples, now: now})
 }
@@ -158,14 +176,19 @@ func (w *CanaryRolloutWorkflow) verifySamplesAndRecord(ctx context.Context, exec
 	if minSamples <= 0 {
 		minSamples = w.policy.MinSamples
 	}
-	verdict, measuredVal, evalErr := rules.EvaluateMetricThreshold(eval.samples, plan.FailureThreshold, minSamples)
+	var verdict contracts.AnalysisVerdict
+	var measuredVal float64
+	evalErr := w.observer.Rule(ctx, "metric_threshold", func() (ruleErr error) {
+		verdict, measuredVal, ruleErr = rules.EvaluateMetricThreshold(eval.samples, plan.FailureThreshold, minSamples)
+		return ruleErr
+	})
 	if err := w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
 		Query: eval.query, MeasuredValue: measuredVal, ThresholdValue: plan.FailureThreshold, Verdict: verdict,
 	}, eval.now); err != nil {
-		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("analysis record failed: %v", err))
+		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("analysis record failed: %v", err), err)
 	}
 	if evalErr != nil {
-		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("metric analysis inconclusive: %v", evalErr))
+		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("metric analysis inconclusive: %v", evalErr), evalErr)
 	}
 	if verdict == contracts.AnalysisVerdictFail {
 		return w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("metric analysis failure: measured %.2f%% exceeds threshold %.2f%%", measuredVal, plan.FailureThreshold))
@@ -201,38 +224,68 @@ func (w *CanaryRolloutWorkflow) updateStatus(ctx context.Context, exec *contract
 	})
 }
 
-func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
+func (w *CanaryRolloutWorkflow) abortRollout(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string, cause ...error) error {
+	return w.observer.Step(ctx, "abort", func(ctx context.Context) error {
+		return w.compensate(ctx, tenantID, exec, reason, cause...)
+	})
+}
+
+func (w *CanaryRolloutWorkflow) compensate(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string, cause ...error) error {
+	if err := w.teardown(ctx, tenantID, exec, reason); err != nil {
+		return withCauses(err, cause...)
+	}
+	return withCauses(errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason)), cause...)
+}
+
+func (w *CanaryRolloutWorkflow) teardown(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
 	if exec.Status != contracts.RolloutStatusInitializing {
 		if err := w.awaitCanaryDrain(ctx, tenantID, exec, reason); err != nil {
 			return err
 		}
 	}
-	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
-	_ = w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0)
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
+		w.observer.Recovered(ctx, "zero_traffic", err)
+	}
+	if err := w.orchestrator.ScaleCanaryReplicas(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
+		w.observer.Recovered(ctx, "scale_canary_down", err)
+	}
 	if saveErr := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 		TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborted,
 		StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: reason, ExpectedVersion: exec.Version,
 	}); saveErr != nil {
-		return errors.NewInternalError(fmt.Sprintf("rollout aborted (%s) and status save failed", reason), saveErr)
+		return withCauses(errors.NewInternalError(fmt.Sprintf("rollout aborted (%s) and status save failed", reason), saveErr), saveErr)
 	}
-	return errors.NewInternalError(fmt.Sprintf("rollout aborted: %s", reason))
+	return nil
+}
+
+func withCauses(err error, cause ...error) error {
+	for _, c := range cause {
+		err = fmt.Errorf("%w: %w", err, c)
+	}
+	return err
 }
 
 func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID string, exec *contracts.RolloutExecution, reason string) error {
-	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
+		w.observer.Recovered(ctx, "zero_traffic", err)
+	}
 	if err := waitWithContext(ctx, w.policy.AbortDrain); err != nil {
-		_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+		if err := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 			TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborting,
 			StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: reason + " (drain interrupted)", ExpectedVersion: exec.Version,
-		})
+		}); err != nil {
+			w.observer.Recovered(ctx, "persist_aborting", err)
+		}
 		return errors.NewInternalError(fmt.Sprintf("rollout abort drain interrupted: %s", reason))
 	}
 	if !w.waitForZeroCanaryRPS(ctx, tenantID, exec.WorkloadID) {
 		drainMsg := fmt.Sprintf("%s (P0-03 drain timeout: active canary RPS > 0)", reason)
-		_ = w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+		if err := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 			TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborting,
 			StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: drainMsg, ExpectedVersion: exec.Version,
-		})
+		}); err != nil {
+			w.observer.Recovered(ctx, "persist_aborting", err)
+		}
 		return errors.NewInternalError(fmt.Sprintf("rollout abort held before pod teardown: %s", drainMsg))
 	}
 	return nil
@@ -284,7 +337,7 @@ func waitWithContext(ctx context.Context, d time.Duration) error {
 }
 
 func (w *CanaryRolloutWorkflow) promoteRollout(ctx context.Context, tenantID string, exec *contracts.RolloutExecution) error {
-	if err := machines.ValidateTransition(exec.Status, contracts.RolloutStatusPromoting); err != nil {
+	if err := w.observer.Transition(ctx, exec.Status, contracts.RolloutStatusPromoting); err != nil {
 		return err
 	}
 	if err := w.updateStatus(ctx, exec, contracts.RolloutStatusPromoting, exec.CurrentStepIndex, 100); err != nil {
@@ -293,14 +346,18 @@ func (w *CanaryRolloutWorkflow) promoteRollout(ctx context.Context, tenantID str
 	exec.Status = contracts.RolloutStatusPromoting
 	exec.Version++
 
-	if err := w.orchestrator.PromoteStableRevision(ctx, tenantID, exec.WorkloadID, exec.TargetImage); err != nil {
-		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("promotion failed: %v", err))
+	if err := w.orchestrator.PromoteStableRevision(ctx, exec.Scope(), exec.WorkloadID, exec.TargetImage); err != nil {
+		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("promotion failed: %v", err), err)
 	}
 
-	_ = w.traffic.SetTrafficWeight(ctx, tenantID, exec.WorkloadID, 0)
-	_ = w.orchestrator.ScaleCanaryReplicas(ctx, tenantID, exec.WorkloadID, 0)
+	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
+		w.observer.Recovered(ctx, "zero_traffic", err)
+	}
+	if err := w.orchestrator.ScaleCanaryReplicas(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
+		w.observer.Recovered(ctx, "scale_canary_down", err)
+	}
 
-	if err := machines.ValidateTransition(exec.Status, contracts.RolloutStatusCompleted); err != nil {
+	if err := w.observer.Transition(ctx, exec.Status, contracts.RolloutStatusCompleted); err != nil {
 		return err
 	}
 	return w.updateStatus(ctx, exec, contracts.RolloutStatusCompleted, exec.CurrentStepIndex, 100)

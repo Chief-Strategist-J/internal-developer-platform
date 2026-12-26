@@ -6,7 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: COST ALLOCATION REST ROUTER (V.3 role 01, AP
      idempotency middleware when supplied. Reads need infrastructure:read, everything that changes state needs
      infrastructure:write.
 2. Invariants:
-   - Zero business logic; route paths stay in step with contracts/openapi/v1.yaml.
+   - Zero business logic; route paths stay in step with src/api/contracts/openapi/v1.yaml.
    - Zero inline comments below this header.
 */
 
@@ -15,7 +15,9 @@ package restv1
 import (
 	"net/http"
 
+	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
@@ -98,13 +100,13 @@ func (r *CostAllocationRouter) RegisterRoutes(mux *http.ServeMux) {
 }
 
 func (r *CostAllocationRouter) registerCloudRoutes(mux *http.ServeMux) {
-	mux.HandleFunc(constants.EndpointCloudCostsOverview, r.guardRead(r.cloudHandler.HandleGetOverview))
-	mux.HandleFunc(constants.EndpointCloudCostsAccounts, r.guardRead(r.cloudHandler.HandleListByAccount))
-	mux.HandleFunc(constants.EndpointCloudCostsProjects, r.guardRead(r.cloudHandler.HandleListByProject))
-	mux.HandleFunc(constants.EndpointCloudCostsResources, r.guardRead(r.cloudHandler.HandleListByResource))
-	mux.HandleFunc(constants.EndpointCloudCostsServices, r.guardRead(r.cloudHandler.HandleListByService))
-	mux.HandleFunc(constants.EndpointCloudCostsTrends, r.guardRead(r.cloudHandler.HandleGetTrend))
-	mux.HandleFunc(constants.EndpointCloudCostsForecasts, r.guardRead(r.cloudHandler.HandleGetForecast))
+	mux.HandleFunc(constants.EndpointCloudCostsOverview, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"get_cloud_overview", r.cloudHandler.HandleGetOverview)))
+	mux.HandleFunc(constants.EndpointCloudCostsAccounts, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"list_cloud_by_account", r.cloudHandler.HandleListByAccount)))
+	mux.HandleFunc(constants.EndpointCloudCostsProjects, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"list_cloud_by_project", r.cloudHandler.HandleListByProject)))
+	mux.HandleFunc(constants.EndpointCloudCostsResources, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"list_cloud_by_resource", r.cloudHandler.HandleListByResource)))
+	mux.HandleFunc(constants.EndpointCloudCostsServices, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"list_cloud_by_service", r.cloudHandler.HandleListByService)))
+	mux.HandleFunc(constants.EndpointCloudCostsTrends, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"get_cloud_trend", r.cloudHandler.HandleGetTrend)))
+	mux.HandleFunc(constants.EndpointCloudCostsForecasts, r.guardRead(instrument.TracedHandler(contracts.SpanAPIPrefix+"get_cloud_forecast", r.cloudHandler.HandleGetForecast)))
 	r.registerBudgetRoutes(mux)
 }
 
@@ -119,8 +121,8 @@ func (r *CostAllocationRouter) guardRead(h http.HandlerFunc) http.HandlerFunc {
 }
 
 func (r *CostAllocationRouter) registerBudgetRoutes(mux *http.ServeMux) {
-	listH := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleListBudgets))
-	createH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgets, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleCreateBudget)))
+	listH := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, instrument.TracedHandler(contracts.SpanAPIPrefix+"list_budgets", r.cloudHandler.HandleListBudgets)))
+	createH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgets, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, instrument.TracedHandler(contracts.SpanAPIPrefix+"create_budget", r.cloudHandler.HandleCreateBudget))))
 	mux.HandleFunc(constants.EndpointCloudCostsBudgets, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
@@ -131,8 +133,8 @@ func (r *CostAllocationRouter) registerBudgetRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	})
-	patchH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgetByID, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleUpdateBudget)))
-	delH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgetByID, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleDeleteBudget)))
+	patchH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgetByID, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, instrument.TracedHandler(contracts.SpanAPIPrefix+"update_budget", r.cloudHandler.HandleUpdateBudget))))
+	delH := r.guard(authz.ActionWrite, r.wrapUnsafe(constants.EndpointCloudCostsBudgetByID, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, instrument.TracedHandler(contracts.SpanAPIPrefix+"delete_budget", r.cloudHandler.HandleDeleteBudget))))
 	mux.HandleFunc(constants.EndpointCloudCostsBudgetByID, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodPatch:

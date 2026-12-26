@@ -24,34 +24,31 @@ import (
 	"internal-developer-platform/src/shared/errors"
 )
 
-func resolvePrincipalTenant(w http.ResponseWriter, r *http.Request) (string, bool) {
+func resolvePrincipalTenant(w http.ResponseWriter, r *http.Request) (string, error) {
 	if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
-		writeDomainError(w, r, err)
-		return "", false
+		return "", writeDomainError(w, r, err)
 	}
 	sub := middleware.GetSubjectFromContext(r.Context())
 	if sub == nil || strings.TrimSpace(sub.TenantID) == "" {
-		writeDomainError(w, r, errors.NewUnauthorizedError("authenticated tenant context is required"))
-		return "", false
+		return "", writeDomainError(w, r, errors.NewUnauthorizedError("authenticated tenant context is required"))
 	}
-	return sub.TenantID, true
+	return sub.TenantID, nil
 }
 
 func (h *ImageSecurityHandler) HandleCreateRegistry(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.create_registry.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		var req contracts.CreateRegistryRequest
-		if !decodeClosedJSON(w, reqCtx, &req) {
-			return nil
+		if err := decodeClosedJSON(w, reqCtx, &req); err != nil {
+			return err
 		}
 		created, err := h.svc.CreateRegistry(ctx, tenantID, req)
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		setSpanHeader(w, reqCtx)
 		middleware.WriteVersionedSuccessEnvelope(w, reqCtx, http.StatusCreated, created, created.Version)
@@ -62,22 +59,20 @@ func (h *ImageSecurityHandler) HandleCreateRegistry(w http.ResponseWriter, r *ht
 func (h *ImageSecurityHandler) HandleListRegistries(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.list_registries.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		regType := strings.TrimSpace(r.URL.Query().Get("type"))
 		pageReq, err := middleware.ParsePageRequest(reqCtx, middleware.BuildFilterHash("type="+regType))
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		items, err := h.svc.ListRegistries(ctx, contracts.RegistryListFilter{
 			TenantID: tenantID, Type: regType, LastID: pageReq.LastID, Limit: pageReq.Limit,
 		})
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		paged, pagedReq := middleware.FinalizeCursorPage(reqCtx, pageReq, items, func(x contracts.Registry) string { return x.ID })
 		setSpanHeader(w, pagedReq)
@@ -89,14 +84,13 @@ func (h *ImageSecurityHandler) HandleListRegistries(w http.ResponseWriter, r *ht
 func (h *ImageSecurityHandler) HandleGetRegistry(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.get_registry.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		reg, err := h.svc.GetRegistry(ctx, tenantID, r.PathValue("registryId"))
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		setSpanHeader(w, reqCtx)
 		middleware.WriteVersionedSuccessEnvelope(w, reqCtx, http.StatusOK, reg, reg.Version)
@@ -107,18 +101,17 @@ func (h *ImageSecurityHandler) HandleGetRegistry(w http.ResponseWriter, r *http.
 func (h *ImageSecurityHandler) HandleUpdateRegistry(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.update_registry.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		var req contracts.UpdateRegistryRequest
-		if !decodeClosedJSON(w, reqCtx, &req) {
-			return nil
+		if err := decodeClosedJSON(w, reqCtx, &req); err != nil {
+			return err
 		}
 		updated, err := h.svc.UpdateRegistry(ctx, tenantID, r.PathValue("registryId"), r.Header.Get(constants.HeaderIfMatch), req)
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		setSpanHeader(w, reqCtx)
 		middleware.WriteVersionedSuccessEnvelope(w, reqCtx, http.StatusOK, updated, updated.Version)
@@ -129,13 +122,12 @@ func (h *ImageSecurityHandler) HandleUpdateRegistry(w http.ResponseWriter, r *ht
 func (h *ImageSecurityHandler) HandleDeleteRegistry(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.delete_registry.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		if err := h.svc.DeleteRegistry(ctx, tenantID, r.PathValue("registryId"), r.Header.Get(constants.HeaderIfMatch)); err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		setSpanHeader(w, reqCtx)
 		w.WriteHeader(http.StatusNoContent)
@@ -146,14 +138,13 @@ func (h *ImageSecurityHandler) HandleDeleteRegistry(w http.ResponseWriter, r *ht
 func (h *ImageSecurityHandler) HandleTestRegistry(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.test_registry.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		res, err := h.svc.TestRegistry(ctx, tenantID, r.PathValue("registryId"))
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		setSpanHeader(w, reqCtx)
 		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, res)
@@ -164,19 +155,17 @@ func (h *ImageSecurityHandler) HandleTestRegistry(w http.ResponseWriter, r *http
 func (h *ImageSecurityHandler) HandleListImages(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.list_images.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		filter, err := extractImageFilter(reqCtx, tenantID)
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		pageReq, err := buildImagePageReq(reqCtx, filter)
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		filter.LastID, filter.Limit = pageReq.LastID, pageReq.Limit
 		return h.writeImagePage(w, reqCtx, pageReq, filter)
@@ -200,8 +189,7 @@ func buildImagePageReq(r *http.Request, f contracts.ImageListFilter) (middleware
 func (h *ImageSecurityHandler) writeImagePage(w http.ResponseWriter, r *http.Request, pageReq middleware.PageRequest, filter contracts.ImageListFilter) error {
 	items, err := h.svc.ListImages(r.Context(), filter)
 	if err != nil {
-		writeDomainError(w, r, err)
-		return nil
+		return writeDomainError(w, r, err)
 	}
 	paged, pagedReq := middleware.FinalizeCursorPage(r, pageReq, items, func(x contracts.RegistryImage) string { return x.ID })
 	setSpanHeader(w, pagedReq)
@@ -212,14 +200,13 @@ func (h *ImageSecurityHandler) writeImagePage(w http.ResponseWriter, r *http.Req
 func (h *ImageSecurityHandler) HandleGetImage(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "image-security.get_image.handler", func(ctx context.Context) error {
 		reqCtx := r.WithContext(ctx)
-		tenantID, ok := resolvePrincipalTenant(w, reqCtx)
-		if !ok {
-			return nil
+		tenantID, err := resolvePrincipalTenant(w, reqCtx)
+		if err != nil {
+			return err
 		}
 		img, err := h.svc.GetImage(ctx, tenantID, r.PathValue("imageId"))
 		if err != nil {
-			writeDomainError(w, reqCtx, err)
-			return nil
+			return writeDomainError(w, reqCtx, err)
 		}
 		setSpanHeader(w, reqCtx)
 		middleware.WriteSuccessEnvelope(w, reqCtx, http.StatusOK, img)

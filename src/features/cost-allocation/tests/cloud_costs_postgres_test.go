@@ -22,6 +22,7 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/app/apptest"
 	costallocation "internal-developer-platform/src/features/cost-allocation"
 	"internal-developer-platform/src/features/cost-allocation/internal/contracts"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/adapters"
@@ -104,7 +105,7 @@ func buildCloudModuleMux(t *testing.T, pool *sql.DB, cfg *config.AppConfig) http
 		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mod.RegisterRoutes(mux)
-	return middlewaretest.As(mux)
+	return apptest.As(mux)
 }
 
 func doCloudReq(h http.Handler, method, path, tenant string, body any) (*httptest.ResponseRecorder, types.ApiResponse) {

@@ -19,13 +19,13 @@ asks: []
 events:
   produces:
     - type: role-based-access-control.permission.granted.v1
-      schema: contracts/asyncapi/role-based-access-control/v1/permission.granted.json
+      schema: src/api/contracts/asyncapi/role-based-access-control/v1/permission.granted.json
       retention: 90d
     - type: role-based-access-control.permission.denied.v1
-      schema: contracts/asyncapi/role-based-access-control/v1/permission.denied.json
+      schema: src/api/contracts/asyncapi/role-based-access-control/v1/permission.denied.json
       retention: 90d
     - type: role-based-access-control.subject.revoked.v1
-      schema: contracts/asyncapi/role-based-access-control/v1/subject.revoked.json
+      schema: src/api/contracts/asyncapi/role-based-access-control/v1/subject.revoked.json
       retention: 90d
   consumes: []
 
@@ -55,6 +55,12 @@ ports:
     adapters: [postgres]
   - name: sidecar-pdp
     adapters: [http]
+  - name: ticket-verifier
+    adapters: [http]
+  - name: siem-alert
+    adapters: [http]
+  - name: oidc-introspector
+    adapters: [http]
 
 lifecycles:
   - name: invalidation-listener
@@ -69,7 +75,7 @@ lifecycles:
     roles: [worker]
 
 ingress:
-  rest: contracts/openapi/role-based-access-control/v1/openapi.yaml
+  rest: src/api/contracts/openapi/role-based-access-control/v1/openapi.yaml
 
 tiers: [rules, machine]
 

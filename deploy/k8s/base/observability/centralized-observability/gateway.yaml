@@ -66,7 +66,7 @@ processors:
       - name: baseline
         type: probabilistic
         probabilistic:
-          sampling_percentage: 5
+          sampling_percentage: ${env:TRACE_BASELINE_SAMPLING_PERCENT}
   deltatocumulative: {}
   batch/traces:
     send_batch_size: 1000

@@ -17,6 +17,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
@@ -50,7 +51,7 @@ var (
 func mapPGError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) && pqErr.Code == "23505" && pqErr.Constraint == contracts.ActiveRolloutConstraint {
-		return contracts.ErrRolloutAlreadyRollingBack
+		return instrument.Originate("conflict", contracts.ErrRolloutAlreadyRollingBack)
 	}
 	mapped := db.MapPostgresError(err, naturalConstraints, ruleByConstraint)
 	if mapped != nil {
@@ -67,6 +68,35 @@ func NewPostgresRepositoryAdapter(pool *sql.DB) *PostgresRepositoryAdapter {
 	return &PostgresRepositoryAdapter{db: pool}
 }
 
+func dbAttrs(operation, statement string) []attribute.KeyValue {
+	return []attribute.KeyValue{
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", operation),
+		attribute.String("db.query.text", statement),
+	}
+}
+
+func commitTx(ctx context.Context, tx *sql.Tx) error {
+	return instrument.ClientSpan(ctx, "db.commit automated_rollback", func(context.Context) error {
+		return mapPGError(effect.Commit(ctx, tx))
+	}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "COMMIT"))
+}
+
+func affectedRows(res sql.Result) (int64, error) {
+	rows, err := res.RowsAffected()
+	if err != nil {
+		return 0, instrument.FromExternal(err)
+	}
+	return rows, nil
+}
+
+func upsertTenantRef(ctx context.Context, tx *sql.Tx, tenantID string) error {
+	return instrument.ClientSpan(ctx, "db.upsert automated_rollback.tenant_ref", func(dctx context.Context) error {
+		_, err := tx.ExecContext(dctx, queries.QueryUpsertTenantRef, tenantID)
+		return mapPGError(err)
+	}, dbAttrs("UPSERT", queries.QueryUpsertTenantRef)...)
+}
+
 func sanitizeUUID(val string) string {
 	if _, err := uuid.Parse(val); err != nil {
 		return uuid.New().String()
@@ -76,17 +106,23 @@ func sanitizeUUID(val string) string {
 
 func (a *PostgresRepositoryAdapter) beginTx(ctx context.Context, tenantID string) (*sql.Tx, error) {
 	if strings.TrimSpace(tenantID) == "" {
-		return nil, sharederrors.NewForbiddenError("tenant context is required for repository transaction")
+		return nil, instrument.Originate("denied", sharederrors.NewForbiddenError("tenant context is required for repository transaction"))
 	}
-	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
+	return a.begin(ctx, db.FeatureTxScope{
 		Schema:   "automated_rollback",
 		Role:     "svc_automated_rollback",
 		TenantID: tenantID,
 	})
-	if err != nil {
-		return nil, instrument.FromExternal(err)
-	}
-	return tx, nil
+}
+
+func (a *PostgresRepositoryAdapter) begin(ctx context.Context, scope db.FeatureTxScope) (*sql.Tx, error) {
+	return instrument.ClientSpanResult(ctx, "db.begin automated_rollback", func(context.Context) (*sql.Tx, error) {
+		tx, err := db.BeginFeatureTx(ctx, a.db, scope)
+		if err != nil {
+			return nil, instrument.FromExternal(err)
+		}
+		return tx, nil
+	}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "BEGIN"))
 }
 
 func wrapRepoOp(ctx context.Context, op, table, tenantID string, fn func(context.Context) error) error {
@@ -116,8 +152,8 @@ func (a *PostgresRepositoryAdapter) GetServiceFreeze(ctx context.Context, tenant
 				return scanErr
 			}
 			out = rec
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
+			return mapPGError(effect.Commit(dctx, tx))
+		}, dbAttrs("SELECT", queries.QueryGetServiceFreeze)...)
 	})
 	return out, err
 }
@@ -139,7 +175,7 @@ func scanFreezeRow(row *sql.Row) (*contracts.ServiceFreeze, error) {
 	}
 	f.BreakerState = contracts.BreakerState(breaker)
 	if unmarshalErr := json.Unmarshal(shasJSON, &f.RolledBackSHAs); unmarshalErr != nil {
-		return nil, sharederrors.NewInternalError("corrupt rolled_back_shas payload", unmarshalErr)
+		return nil, instrument.Originate("internal", sharederrors.NewInternalError("corrupt rolled_back_shas payload", unmarshalErr))
 	}
 	return &f, nil
 }
@@ -156,16 +192,16 @@ func (a *PostgresRepositoryAdapter) SaveRollbackAndFreeze(ctx context.Context, e
 		if err := a.execSaveTx(ctx, tx, event, freeze, eventType); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return commitTx(ctx, tx)
 	}, attribute.String("tenant.id", event.TenantID))
 }
 
 func (a *PostgresRepositoryAdapter) execSaveTx(ctx context.Context, tx *sql.Tx, event contracts.RollbackEvent, freeze contracts.ServiceFreeze, eventType string) error {
 	if err := wrapRepoOp(ctx, "save", "automated_rollback.rollback_events", event.TenantID, func(rctx context.Context) error {
+		if err := upsertTenantRef(rctx, tx, event.TenantID); err != nil {
+			return err
+		}
 		return instrument.ClientSpan(rctx, "db.insert automated_rollback.rollback_events", func(dctx context.Context) error {
-			if _, err := tx.ExecContext(dctx, queries.QueryUpsertTenantRef, event.TenantID); err != nil {
-				return mapPGError(err)
-			}
 			_, err := tx.ExecContext(dctx, queries.QueryInsertRollbackEvent,
 				event.TenantID, event.ID, event.PublicID, event.ServiceName, event.RolloutID,
 				event.AbortedSHA, event.TargetSHA, string(event.Mode), string(event.Status),
@@ -175,7 +211,7 @@ func (a *PostgresRepositoryAdapter) execSaveTx(ctx context.Context, tx *sql.Tx, 
 				nullableText(event.DeployRunID), event.ImageDigest,
 			)
 			return mapPGError(err)
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "INSERT"))
+		}, dbAttrs("INSERT", queries.QueryInsertRollbackEvent)...)
 	}); err != nil {
 		return err
 	}
@@ -191,40 +227,49 @@ func upsertFreezeTx(ctx context.Context, tx *sql.Tx, freeze contracts.ServiceFre
 	return instrument.ClientSpan(ctx, "db.upsert automated_rollback.service_freezes", func(dctx context.Context) error {
 		shasJSON, err := json.Marshal(freeze.RolledBackSHAs)
 		if err != nil {
-			return sharederrors.NewInternalError("marshal rolled_back_shas failed", err)
+			return instrument.Originate("internal", sharederrors.NewInternalError("marshal rolled_back_shas failed", err))
 		}
-		existing, err := scanFreezeRow(tx.QueryRowContext(dctx, queries.QueryGetServiceFreeze, freeze.TenantID, freeze.ServiceName))
+		existing, err := instrument.ClientSpanResult(dctx, "db.select automated_rollback.service_freezes", func(sctx context.Context) (*contracts.ServiceFreeze, error) {
+			return scanFreezeRow(tx.QueryRowContext(sctx, queries.QueryGetServiceFreeze, freeze.TenantID, freeze.ServiceName))
+		}, dbAttrs("SELECT", queries.QueryGetServiceFreeze)...)
 		if err != nil {
 			return err
 		}
 		instrument.Snapshot(dctx, "repository", instrument.SnapshotField{Key: "table", Value: "automated_rollback.service_freezes", Class: instrument.DataClassInternal})
 		if existing == nil {
-			_, err = tx.ExecContext(dctx, queries.QueryInsertServiceFreeze,
-				freeze.TenantID, freeze.ID, freeze.ServiceName, freeze.FrozenUntilNewSHA, freeze.LastRolledBackSHA,
-				shasJSON, freeze.RollbackCountInWindow, freeze.WindowStartedAt, string(freeze.BreakerState),
-				freeze.LastResetBy, freeze.LastResetReason, sanitizeUUID(freeze.CorrelationID),
-				freeze.Version, freeze.CreatedAt, freeze.UpdatedAt,
-			)
-			return mapPGError(err)
+			return instrument.ClientSpan(dctx, "db.insert automated_rollback.service_freezes", func(ictx context.Context) error {
+				_, iErr := tx.ExecContext(ictx, queries.QueryInsertServiceFreeze,
+					freeze.TenantID, freeze.ID, freeze.ServiceName, freeze.FrozenUntilNewSHA, freeze.LastRolledBackSHA,
+					shasJSON, freeze.RollbackCountInWindow, freeze.WindowStartedAt, string(freeze.BreakerState),
+					freeze.LastResetBy, freeze.LastResetReason, sanitizeUUID(freeze.CorrelationID),
+					freeze.Version, freeze.CreatedAt, freeze.UpdatedAt,
+				)
+				return mapPGError(iErr)
+			}, dbAttrs("INSERT", queries.QueryInsertServiceFreeze)...)
 		}
 		return updateFreezeCASTx(dctx, tx, freeze, shasJSON)
 	}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPSERT"))
 }
 
 func updateFreezeCASTx(ctx context.Context, tx *sql.Tx, freeze contracts.ServiceFreeze, shasJSON []byte) error {
-	res, err := tx.ExecContext(ctx, queries.QueryUpdateServiceFreezeCAS,
-		freeze.FrozenUntilNewSHA, freeze.LastRolledBackSHA, shasJSON, freeze.RollbackCountInWindow,
-		freeze.WindowStartedAt, string(freeze.BreakerState), freeze.LastResetBy, freeze.LastResetReason,
-		freeze.UpdatedAt, freeze.TenantID, freeze.ID, freeze.Version,
-	)
-	if err != nil {
-		return mapPGError(err)
-	}
-	rows, _ := res.RowsAffected()
-	if rows == 0 {
-		return sharederrors.NewConflictError("concurrent service freeze modification detected")
-	}
-	return nil
+	return instrument.ClientSpan(ctx, "db.update automated_rollback.service_freezes", func(dctx context.Context) error {
+		res, err := tx.ExecContext(dctx, queries.QueryUpdateServiceFreezeCAS,
+			freeze.FrozenUntilNewSHA, freeze.LastRolledBackSHA, shasJSON, freeze.RollbackCountInWindow,
+			freeze.WindowStartedAt, string(freeze.BreakerState), freeze.LastResetBy, freeze.LastResetReason,
+			freeze.UpdatedAt, freeze.TenantID, freeze.ID, freeze.Version,
+		)
+		if err != nil {
+			return mapPGError(err)
+		}
+		rows, err := affectedRows(res)
+		if err != nil {
+			return err
+		}
+		if rows == 0 {
+			return instrument.Originate("conflict", sharederrors.NewConflictError("concurrent service freeze modification detected"))
+		}
+		return nil
+	}, dbAttrs("UPDATE", queries.QueryUpdateServiceFreezeCAS)...)
 }
 
 func (a *PostgresRepositoryAdapter) GetRollbackByPublicID(ctx context.Context, tenantID, publicID string) (*contracts.RollbackEvent, error) {
@@ -241,8 +286,8 @@ func (a *PostgresRepositoryAdapter) GetRollbackByPublicID(ctx context.Context, t
 				return scanErr
 			}
 			out = ev
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
+			return mapPGError(effect.Commit(dctx, tx))
+		}, dbAttrs("SELECT", queries.QueryGetRollbackByPublicID)...)
 	})
 	return out, err
 }
@@ -259,7 +304,7 @@ func scanRollbackRow(scanner interface{ Scan(...any) error }) (*contracts.Rollba
 		&pageStr, &outcomeStr, &stableAt, &syncedAt, &outcomeAt, &runID, &ev.ImageDigest,
 	)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil, sharederrors.NewNotFoundError("rollback event not found")
+		return nil, instrument.Originate("not_found", sharederrors.NewNotFoundError("rollback event not found"))
 	}
 	if err != nil {
 		return nil, mapPGError(err)
@@ -285,6 +330,14 @@ func nullTimePtr(t sql.NullTime) *time.Time {
 }
 
 func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID string) ([]contracts.RollbackEvent, error) {
+	return a.queryRollbacks(ctx, tenantID, queries.QueryListRollbacksByTenant, tenantID)
+}
+
+func (a *PostgresRepositoryAdapter) PageRollbacks(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.RollbackEvent, error) {
+	return a.queryRollbacks(ctx, tenantID, queries.QueryPageRollbacksByTenant, tenantID, lastID, limit)
+}
+
+func (a *PostgresRepositoryAdapter) queryRollbacks(ctx context.Context, tenantID, query string, args ...any) ([]contracts.RollbackEvent, error) {
 	var out []contracts.RollbackEvent
 	err := wrapRepoOp(ctx, "list_rollbacks", "automated_rollback.rollback_events", tenantID, func(ctx context.Context) error {
 		tx, txErr := a.beginTx(ctx, tenantID)
@@ -293,7 +346,7 @@ func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID 
 		}
 		defer func() { _ = tx.Rollback() }()
 		return instrument.ClientSpan(ctx, "db.select automated_rollback.rollback_events", func(dctx context.Context) error {
-			rows, qErr := tx.QueryContext(dctx, queries.QueryListRollbacksByTenant, tenantID)
+			rows, qErr := tx.QueryContext(dctx, query, args...)
 			if qErr != nil {
 				return mapPGError(qErr)
 			}
@@ -303,8 +356,8 @@ func (a *PostgresRepositoryAdapter) ListRollbacks(ctx context.Context, tenantID 
 				return qErr
 			}
 			instrument.Snapshot(dctx, "repository", instrument.SnapshotField{Key: "rows", Value: len(out), Class: instrument.DataClassInternal})
-			return tx.Commit()
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
+			return mapPGError(effect.Commit(dctx, tx))
+		}, dbAttrs("SELECT", query)...)
 	})
 	return out, err
 }
@@ -341,7 +394,7 @@ func (a *PostgresRepositoryAdapter) UpdateRollbackStatus(ctx context.Context, ev
 		}); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return commitTx(ctx, tx)
 	}, attribute.String("tenant.id", event.TenantID))
 }
 
@@ -356,13 +409,16 @@ func (a *PostgresRepositoryAdapter) execUpdateRollbackTx(ctx context.Context, tx
 			if execErr != nil {
 				return mapPGError(execErr)
 			}
-			rows, _ := res.RowsAffected()
+			rows, rErr := affectedRows(res)
+			if rErr != nil {
+				return rErr
+			}
 			instrument.Snapshot(dctx, "repository", instrument.SnapshotField{Key: "rows_affected", Value: rows, Class: instrument.DataClassInternal})
 			if rows == 0 {
-				return sharederrors.NewConflictError("concurrent rollback status conflict")
+				return instrument.Originate("conflict", sharederrors.NewConflictError("concurrent rollback status conflict"))
 			}
 			return nil
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
+		}, dbAttrs("UPDATE", queries.QueryUpdateRollbackStatusCAS)...)
 	})
 }
 
@@ -383,19 +439,17 @@ func (a *PostgresRepositoryAdapter) ResetServiceBreaker(ctx context.Context, fre
 		}); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return commitTx(ctx, tx)
 	}, attribute.String("tenant.id", freeze.TenantID))
 }
 
 func (a *PostgresRepositoryAdapter) execResetBreakerTx(ctx context.Context, tx *sql.Tx, freeze contracts.ServiceFreeze) error {
 	return wrapRepoOp(ctx, "reset_breaker", "automated_rollback.service_freezes", freeze.TenantID, func(rctx context.Context) error {
-		return instrument.ClientSpan(rctx, "db.update automated_rollback.service_freezes", func(dctx context.Context) error {
-			shasJSON, mErr := json.Marshal(freeze.RolledBackSHAs)
-			if mErr != nil {
-				return sharederrors.NewInternalError("marshal rolled_back_shas failed", mErr)
-			}
-			return updateFreezeCASTx(dctx, tx, freeze, shasJSON)
-		}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "UPDATE"))
+		shasJSON, mErr := json.Marshal(freeze.RolledBackSHAs)
+		if mErr != nil {
+			return instrument.Originate("internal", sharederrors.NewInternalError("marshal rolled_back_shas failed", mErr))
+		}
+		return updateFreezeCASTx(rctx, tx, freeze, shasJSON)
 	})
 }
 
@@ -411,7 +465,7 @@ func (a *PostgresRepositoryAdapter) AppendOutboxEvent(ctx context.Context, tenan
 		if err := appendOutboxTx(ctx, tx, outboxEntry{tenantID: tenantID, aggregateID: aggregateID, eventType: eventType, payload: payload}); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return commitTx(ctx, tx)
 	}, attribute.String("tenant.id", tenantID))
 }
 
@@ -426,29 +480,26 @@ func appendOutboxTx(ctx context.Context, tx *sql.Tx, entry outboxEntry) error {
 	return instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "automated-rollback", Role: "outbox", Op: "append", MinDepth: instrument.D3,
 	}, func(octx context.Context) error {
+		carrier := map[string]string{}
+		instrument.InjectMap(octx, carrier)
 		envelope := map[string]any{
-			"traceparent": fmtTraceparent(octx),
-			"eventType":   entry.eventType,
-			"payload":     entry.payload,
+			contracts.OutboxEnvelopeTraceKey: carrier[contracts.OutboxEnvelopeTraceKey],
+			contracts.OutboxEnvelopeStateKey: carrier[contracts.OutboxEnvelopeStateKey],
+			"eventType":                      entry.eventType,
+			"payload":                        entry.payload,
 		}
 		body, err := json.Marshal(envelope)
 		if err != nil {
-			return sharederrors.NewInternalError("marshal outbox payload failed", err)
+			return instrument.Originate("internal", sharederrors.NewInternalError("marshal outbox payload failed", err))
 		}
 		eventID := uuid.NewString()
-		_, err = tx.ExecContext(octx, queries.QueryInsertOutboxEvent, eventID, entry.tenantID, entry.aggregateID, entry.eventType, body)
-		if err != nil {
-			return mapPGError(err)
+		if err := instrument.ClientSpan(octx, "db.insert automated_rollback.outbox", func(dctx context.Context) error {
+			_, xErr := tx.ExecContext(dctx, queries.QueryInsertOutboxEvent, eventID, entry.tenantID, entry.aggregateID, entry.eventType, body)
+			return mapPGError(xErr)
+		}, dbAttrs("INSERT", queries.QueryInsertOutboxEvent)...); err != nil {
+			return err
 		}
 		instrument.AddEvent(octx, "outbox.appended", attribute.String("event.type", entry.eventType), attribute.String("event.id", eventID))
 		return nil
 	})
-}
-
-func fmtTraceparent(ctx context.Context) string {
-	tid, sid := instrument.TraceID(ctx), instrument.SpanID(ctx)
-	if tid == "" || sid == "" {
-		return ""
-	}
-	return "00-" + tid + "-" + sid + "-01"
 }

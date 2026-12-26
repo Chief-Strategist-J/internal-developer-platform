@@ -86,17 +86,53 @@ func (s *AuditService) prepare(ctx context.Context, ev contracts.AuditEvent) (co
 	if err != nil {
 		return ev, err
 	}
-	res := s.redactor.Redact(data)
-	redacted, _ := res.Payload.(map[string]any)
+	redacted, dlp := s.redact(ctx, data)
 	if ev.Data, err = contracts.EventDataFromMap(redacted); err != nil {
 		return ev, err
 	}
-	if ev.Traceparent == "" {
-		ev.Traceparent = traceparentOf(ctx)
-	}
-	ev.Redacted = res.DLP
-	ev.Tier = rules.ClassifyTier(ev)
-	return contracts.NormalizeAndValidate(ev, s.limits.MaxPayloadBytes)
+	ev.Redacted = dlp
+	ev.Tier = classify(ctx, ev)
+	return s.validate(ctx, ev)
+}
+
+func classify(ctx context.Context, ev contracts.AuditEvent) (tier contracts.Tier) {
+	instrument.Step(ctx, contracts.SpanRulesClassifyTier, func(ctx context.Context) string {
+		tier = rules.ClassifyTier(ev)
+		instrument.AddEvent(ctx, contracts.EventRuleDecision, attribute.Int(contracts.AttrTier, int(tier)))
+		return ""
+	})
+	return tier
+}
+
+func (s *AuditService) appendOutbox(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleOutbox, Op: contracts.OpAppend, MinDepth: instrument.D3}
+	return instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		if ev.Traceparent == "" {
+			ev.Traceparent = traceparentOf(ctx)
+		}
+		return s.outbox.Append(ctx, tx, ev)
+	}, attribute.String(contracts.AttrEventID, ev.ID), attribute.String(contracts.AttrEventType, ev.Type))
+}
+
+func (s *AuditService) redact(ctx context.Context, data map[string]any) (redacted map[string]any, dlp bool) {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleRules, Op: contracts.OpRedaction, MinDepth: instrument.D2}
+	_ = instrument.WrapRole(ctx, spec, func(ctx context.Context) error {
+		res := s.redactor.Redact(data)
+		redacted, _ = res.Payload.(map[string]any)
+		dlp = res.DLP
+		instrument.AddEvent(ctx, contracts.EventRuleDecision, attribute.Bool(contracts.AttrRedacted, dlp))
+		return nil
+	})
+	return redacted, dlp
+}
+
+func (s *AuditService) validate(ctx context.Context, ev contracts.AuditEvent) (out contracts.AuditEvent, err error) {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleSchema, Op: contracts.OpValidate, MinDepth: instrument.D2}
+	err = instrument.WrapRole(ctx, spec, func(context.Context) (vErr error) {
+		out, vErr = contracts.NormalizeAndValidate(ev, s.limits.MaxPayloadBytes)
+		return vErr
+	}, attribute.Int(contracts.AttrTier, int(ev.Tier)))
+	return out, err
 }
 
 func (s *AuditService) Record(ctx context.Context, tx *sql.Tx, ev contracts.AuditEvent) error {
@@ -106,7 +142,7 @@ func (s *AuditService) Record(ctx context.Context, tx *sql.Tx, ev contracts.Audi
 		}
 		prepared, err := s.prepare(ctx, ev)
 		if err == nil {
-			err = s.outbox.Append(ctx, tx, prepared)
+			err = s.appendOutbox(ctx, tx, prepared)
 		}
 		if err != nil {
 			return portErr(err)
@@ -118,7 +154,7 @@ func (s *AuditService) Record(ctx context.Context, tx *sql.Tx, ev contracts.Audi
 
 func (s *AuditService) relayOne(ctx context.Context, p contracts.PendingEvent) error {
 	return instrument.Span(ctx, contracts.SpanRelayEvent, func(ctx context.Context) error {
-		observability.LinkAuditOrigin(ctx, map[string]string{contracts.TraceparentHeader: p.Traceparent})
+		instrument.AddLink(ctx, map[string]string{contracts.TraceparentHeader: p.Traceparent})
 		if p.DecodeErr != nil {
 			return p.DecodeErr
 		}
@@ -214,16 +250,34 @@ func (s *AuditService) ListByTenant(ctx context.Context, tenantID, afterID strin
 
 func (s *AuditService) Consume(ctx context.Context, in contracts.InboundEvent) error {
 	return s.observe(ctx, contracts.OpConsume, func(ctx context.Context) error {
-		ev, err := contracts.AuditEventFromInbound(in)
+		ev, err := fromInbound(ctx, in)
 		if err != nil {
 			return portErr(err)
 		}
 		return portErr(s.inbox.RunTenant(ctx, ev.TenantID, func(tx *sql.Tx) error {
 			fresh, err := s.inbox.MarkProcessed(ctx, tx, in)
-			if err != nil || !fresh {
+			if err != nil {
 				return err
 			}
+			if !fresh {
+				recordIdempotency(ctx, contracts.IdempotencyReplay)
+				return nil
+			}
+			recordIdempotency(ctx, contracts.IdempotencyNew)
 			return s.Record(ctx, tx, ev)
 		}))
 	})
+}
+
+func recordIdempotency(ctx context.Context, outcome string) {
+	instrument.AddEvent(ctx, contracts.EventIdempotencyCheck, attribute.String(contracts.AttrIdempotencyOutcome, outcome))
+}
+
+func fromInbound(ctx context.Context, in contracts.InboundEvent) (ev contracts.AuditEvent, err error) {
+	spec := instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: contracts.RoleSchema, Op: contracts.OpFromEvent, MinDepth: instrument.D2}
+	err = instrument.WrapRole(ctx, spec, func(context.Context) (vErr error) {
+		ev, vErr = contracts.AuditEventFromInbound(in)
+		return vErr
+	})
+	return ev, err
 }

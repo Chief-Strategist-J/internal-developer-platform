@@ -4,6 +4,8 @@
 #        scripts/run/dev.sh debug <service> <command> [args...]   (run `dev.sh debug` for the list)
 #        scripts/run/dev.sh urls                                  (Grafana and Argo CD addresses and passwords)
 #        scripts/run/dev.sh replay-dead-letters
+#        scripts/run/dev.sh mesh-install|mesh-status|mesh-uninstall   (Istio; settings in .env.example)
+#        scripts/run/dev.sh keycloak-install|keycloak-uninstall       (local sign-in; settings in .env.keycloak.local)
 set -Eeuo pipefail
 
 log_info() { echo -e "\033[1;34m[INFO]\033[0m $1"; }
@@ -96,7 +98,271 @@ show_cluster_urls() {
   echo "ArgoCD admin password: ${argocd_pass:-(argocd-initial-admin-secret not found)}"
 }
 
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+
+die() { log_error "$1"; exit 1; }
+
+# Tool settings are the .env.example sections below "# --- tool settings: <tool>"; an exported value wins.
+tool_setting_lines() {
+  sed -n "/^# --- tool settings: $1\$/,/^# --- end tool settings: $1\$/ s/^\([A-Z][A-Z0-9_]*=.*\)/\1/p" "${REPO_ROOT}/.env.example"
+}
+
+tool_setting_names() { tool_setting_lines "$1" | cut -d= -f1; }
+
+load_tool_defaults() {
+  local name value
+  while IFS='=' read -r name value; do
+    [[ -z "${value}" || -n "${!name:-}" ]] || export "${name}=${value}"
+  done < <(tool_setting_lines "$1")
+}
+
+mesh_istioctl() {
+  local dir="${REPO_ROOT}/bin/mesh/istio-${ISTIO_VERSION}"
+  local name="istio-${ISTIO_VERSION}-${ISTIO_PLATFORM}.tar.gz" work
+  ISTIOCTL="${dir}/istio-${ISTIO_VERSION}/bin/istioctl"
+  [[ -x "${ISTIOCTL}" ]] && return 0
+  work="$(mktemp -d)"
+  log_info "Downloading ${name}..."
+  curl -fsSL -o "${work}/${name}" "${ISTIO_RELEASE_BASE_URL}/${ISTIO_VERSION}/${name}"
+  echo "${ISTIO_ARCHIVE_SHA256}  ${work}/${name}" | sha256sum -c --quiet - || die "checksum mismatch for ${name}"
+  mkdir -p "${dir}"
+  tar -xzf "${work}/${name}" -C "${dir}" "istio-${ISTIO_VERSION}/bin/istioctl"
+  rm -rf "${work}"
+}
+
+mesh_install() (
+  local operator="${REPO_ROOT}/deploy/mesh/istio-operator.yaml"
+  load_tool_defaults mesh
+  [[ "$(grep -c ":${ISTIO_VERSION}@sha256:" "${operator}")" == 3 ]] || die "the image digests in ${operator} do not match ISTIO_VERSION ${ISTIO_VERSION}"
+  mesh_istioctl
+  log_info "Installing Istio ${ISTIO_VERSION} into context $(kubectl config current-context)..."
+  "${ISTIOCTL}" install -f "${operator}" --readiness-timeout "${ISTIO_READY_TIMEOUT}" -y
+  kubectl -n "${ISTIO_NAMESPACE}" wait --for=condition=Available deployment --all --timeout="${ISTIO_READY_TIMEOUT}"
+  kubectl -n "${ISTIO_CNI_NAMESPACE}" rollout status daemonset/istio-cni-node --timeout="${ISTIO_READY_TIMEOUT}"
+)
+
+mesh_status() (
+  load_tool_defaults mesh
+  kubectl -n "${ISTIO_NAMESPACE}" get deployments,pods,services
+  kubectl -n "${ISTIO_CNI_NAMESPACE}" get daemonset/istio-cni-node
+  kubectl get namespaces -l istio-injection=enabled
+  kubectl -n "${ISTIO_NAMESPACE}" top pods 2>/dev/null || true
+)
+
+# Sidecars stay in running pods until those are restarted, so labelled namespaces are restarted here.
+mesh_remove_injection() {
+  local ns
+  for ns in $(kubectl get namespaces -l istio-injection=enabled -o jsonpath='{.items[*].metadata.name}'); do
+    kubectl label namespace "${ns}" istio-injection- >/dev/null
+    log_info "Restarting workloads in ${ns} to drop their sidecars..."
+    kubectl -n "${ns}" rollout restart deployment,statefulset,daemonset 2>/dev/null || true
+  done
+}
+
+# Uninstall deletes the Istio CRDs, and with them every object of those kinds, so it refuses while any exist.
+mesh_require_unused() {
+  local crd used=""
+  for crd in $(kubectl get crd -o name | grep '\.istio\.io$' || true); do
+    crd="${crd#*/}"
+    [[ -z "$(kubectl get "${crd}" -A -o name)" ]] || used+=" ${crd}"
+  done
+  [[ -z "${used}" ]] || die "objects still exist for${used}; delete them first, uninstalling would destroy them"
+}
+
+mesh_uninstall() (
+  load_tool_defaults mesh
+  mesh_require_unused
+  mesh_istioctl
+  mesh_remove_injection
+  "${ISTIOCTL}" uninstall --purge -y
+  kubectl delete namespace "${ISTIO_NAMESPACE}" --ignore-not-found
+)
+
+load_keycloak_settings() {
+  local env_file="${KEYCLOAK_ENV_FILE:-${REPO_ROOT}/.env.keycloak.local}"
+  ENV_FILE="${env_file}"
+  if [[ -f "${env_file}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "${env_file}"
+    set +a
+  fi
+  load_tool_defaults keycloak
+}
+
+# A real Keycloak and SMTP catcher for local sign-in; the platform API must be running (dev.sh backend).
+keycloak_install() (
+for tool in docker curl jq openssl; do
+  command -v "${tool}" >/dev/null || die "${tool} is required"
+done
+load_keycloak_settings
+
+missing=()
+while read -r name; do
+  [[ -n "${!name:-}" ]] || missing+=("${name}")
+done < <(tool_setting_names keycloak)
+if [[ -z "${RBAC_BOOTSTRAP_SECRET:-}" && -n "${DEV_NAMESPACE:-}" ]]; then
+  RBAC_BOOTSTRAP_SECRET="$(kubectl -n "${DEV_NAMESPACE}" get secret platform-credentials -o 'jsonpath={.data.RBAC_BOOTSTRAP_SECRET}' | base64 -d)"
+fi
+[[ -n "${RBAC_BOOTSTRAP_SECRET:-}" ]] || missing+=("RBAC_BOOTSTRAP_SECRET (or DEV_NAMESPACE to read it from the cluster)")
+(( ${#missing[@]} == 0 )) || die "set these in ${ENV_FILE}: ${missing[*]}"
+[[ "${IDP_MAPPING_CREATOR}" != "${IDP_MAPPING_APPROVER}" ]] || die "IDP_MAPPING_CREATOR and IDP_MAPPING_APPROVER must differ"
+
+KEYCLOAK_URL="${KEYCLOAK_URL%/}"
+KEYCLOAK_PORT="${KEYCLOAK_URL##*:}"
+[[ "${KEYCLOAK_PORT}" =~ ^[0-9]+$ ]] || die "KEYCLOAK_URL must end with a port, such as http://host:port"
+ISSUER="${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}"
+API="${PLATFORM_API_URL%/}"
+
+running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
+
+start_container() {
+  local name="$1"
+  shift
+  if running "${name}"; then return 0; fi
+  if docker inspect "${name}" >/dev/null 2>&1; then
+    docker start "${name}" >/dev/null
+  else
+    docker run -d --name "${name}" --network "${KEYCLOAK_NETWORK}" "$@" >/dev/null
+  fi
+}
+
+docker network inspect "${KEYCLOAK_NETWORK}" >/dev/null 2>&1 || docker network create "${KEYCLOAK_NETWORK}" >/dev/null
+
+log_info "Starting the SMTP catcher and Keycloak..."
+start_container "${MAILPIT_CONTAINER}" \
+  -p "${LOCAL_BIND_ADDRESS}:${MAILPIT_UI_PORT}:${MAILPIT_UI_PORT}" \
+  -e "MP_SMTP_BIND_ADDR=0.0.0.0:${MAILPIT_SMTP_PORT}" \
+  -e "MP_UI_BIND_ADDR=0.0.0.0:${MAILPIT_UI_PORT}" \
+  "${MAILPIT_IMAGE}"
+# -e NAME without a value keeps the admin password out of the process list.
+export KC_BOOTSTRAP_ADMIN_USERNAME="${KEYCLOAK_ADMIN_USERNAME}" KC_BOOTSTRAP_ADMIN_PASSWORD="${KEYCLOAK_ADMIN_PASSWORD}"
+start_container "${KEYCLOAK_CONTAINER}" \
+  -p "${LOCAL_BIND_ADDRESS}:${KEYCLOAK_PORT}:${KEYCLOAK_PORT}" \
+  -e KC_BOOTSTRAP_ADMIN_USERNAME -e KC_BOOTSTRAP_ADMIN_PASSWORD \
+  -e "KC_HTTP_PORT=${KEYCLOAK_PORT}" -e "KC_HOSTNAME=${KEYCLOAK_URL}" \
+  "${KEYCLOAK_IMAGE}" start-dev
+
+deadline=$(( SECONDS + KEYCLOAK_START_TIMEOUT_SECONDS ))
+until curl -fsS -o /dev/null "${KEYCLOAK_URL}/realms/master/.well-known/openid-configuration" 2>/dev/null; do
+  running "${KEYCLOAK_CONTAINER}" || die "Keycloak stopped; see: docker logs ${KEYCLOAK_CONTAINER}"
+  (( SECONDS < deadline )) || die "Keycloak was not ready in ${KEYCLOAK_START_TIMEOUT_SECONDS}s; see: docker logs ${KEYCLOAK_CONTAINER}"
+  sleep 2
+done
+
+admin_token="$(printf '%s' "${KEYCLOAK_ADMIN_PASSWORD}" | curl -fsS "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
+  -d grant_type=password -d client_id=admin-cli --data-urlencode "username=${KEYCLOAK_ADMIN_USERNAME}" \
+  --data-urlencode password@- | jq -er .access_token)" || die "Keycloak admin sign-in failed"
+
+# call METHOD URL TOKEN [JSON] [header...]
+call() {
+  local method="$1" url="$2" token="$3" body="${4:-}" header
+  shift "$(( $# < 4 ? $# : 4 ))"
+  local args=(-sS --fail-with-body -X "${method}" -H 'Content-Type: application/json')
+  for header in "$@"; do args+=(-H "${header}"); done
+  [[ -z "${body}" ]] || args+=(--data-binary @-)
+  printf '%s' "${body}" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "${token}") "${url}"
+}
+
+admin="${KEYCLOAK_URL}/admin/realms"
+realm_json="$(jq -n --arg realm "${KEYCLOAK_REALM}" --arg alg "${KEYCLOAK_ID_TOKEN_ALG}" --arg group "${KEYCLOAK_GROUP}" \
+  --arg host "${MAILPIT_CONTAINER}" --arg port "${MAILPIT_SMTP_PORT}" --arg from "${KEYCLOAK_SMTP_FROM}" \
+  '{realm: $realm, enabled: true, registrationAllowed: true, resetPasswordAllowed: true, verifyEmail: true, loginWithEmailAllowed: true,
+    registrationEmailAsUsername: true, defaultSignatureAlgorithm: $alg,
+    groups: [{name: $group}], defaultGroups: ["/" + $group],
+    smtpServer: {host: $host, port: $port, from: $from, auth: "false", ssl: "false", starttls: "false"}}')"
+if call GET "${admin}/${KEYCLOAK_REALM}" "${admin_token}" >/dev/null 2>&1; then
+  log_info "Realm ${KEYCLOAK_REALM} exists; left as it is."
+else
+  call POST "${admin}" "${admin_token}" "${realm_json}" >/dev/null
+  log_info "Created realm ${KEYCLOAK_REALM}."
+fi
+
+# The default group puts every self-registered user into the mapped group.
+client_json="$(jq -n --arg id "${KEYCLOAK_CLIENT_ID}" --arg redirect "${PORTAL_REDIRECT_URI}" --arg logout "${PORTAL_POST_LOGOUT_URI}" \
+  '{clientId: $id, protocol: "openid-connect", publicClient: true, standardFlowEnabled: true,
+    implicitFlowEnabled: false, directAccessGrantsEnabled: false, redirectUris: [$redirect],
+    attributes: {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": $logout},
+    protocolMappers: [{name: "groups", protocol: "openid-connect", protocolMapper: "oidc-group-membership-mapper",
+      config: {"claim.name": "groups", "full.path": "false", "id.token.claim": "true", "access.token.claim": "true"}}]}')"
+found="$(call GET "${admin}/${KEYCLOAK_REALM}/clients?clientId=$(jq -rn --arg v "${KEYCLOAK_CLIENT_ID}" '$v|@uri')" "${admin_token}" | jq length)"
+if [[ "${found}" == "0" ]]; then
+  call POST "${admin}/${KEYCLOAK_REALM}/clients" "${admin_token}" "${client_json}" >/dev/null
+  log_info "Created client ${KEYCLOAK_CLIENT_ID}."
+else
+  log_info "Client ${KEYCLOAK_CLIENT_ID} exists; left as it is."
+fi
+
+platform_token() {
+  jq -n --arg sub "$1" --arg tenant "${OIDC_TENANT_ID}" --arg role "${IDP_ADMIN_ROLE}" --argjson ttl "${IDP_TOKEN_TTL_SECONDS}" \
+    '{subjectId: $sub, tenantId: $tenant, roles: [$role], ttlSeconds: $ttl}' |
+    curl -sS --fail-with-body -H 'Content-Type: application/json' \
+      -H @<(printf 'X-Bootstrap-Secret: %s\n' "${RBAC_BOOTSTRAP_SECRET}") --data-binary @- "${API}/api/v1/auth/token" |
+    jq -er '.data.accessToken // .data.token // .accessToken // .token'
+}
+
+idem() { echo "Idempotency-Key: keycloak-setup-$(openssl rand -hex 16)"; }
+
+creator="$(platform_token "${IDP_MAPPING_CREATOR}")" || die "no platform token from ${API}; is the API running?"
+jwks_uri="$(curl -fsS "${ISSUER}/.well-known/openid-configuration" | jq -er .jwks_uri)"
+
+# shortcut: reads the first page only; follow the cursor if a tenant ever has more issuers or mappings than one page.
+registered="$(call GET "${API}/api/v1/identity/issuers" "${creator}" | jq -r --arg url "${ISSUER}" 'first(.data[] | select(.issuerUrl == $url) | .clientId) // ""')"
+if [[ -z "${registered}" ]]; then
+  issuer_json="$(jq -n --arg tenant "${OIDC_TENANT_ID}" --arg url "${ISSUER}" --arg client "${KEYCLOAK_CLIENT_ID}" \
+    --arg jwks "${jwks_uri}" --arg alg "${KEYCLOAK_ID_TOKEN_ALG}" \
+    '{tenantId: $tenant, issuerUrl: $url, clientId: $client, jwksUri: $jwks, allowedAlgs: [$alg]}')"
+  call POST "${API}/api/v1/identity/issuers" "${creator}" "${issuer_json}" "$(idem)" >/dev/null
+  log_info "Registered the issuer with the platform."
+elif [[ "${registered}" != "${KEYCLOAK_CLIENT_ID}" ]]; then
+  die "${ISSUER} is already registered with client ${registered}"
+fi
+
+find_mapping() {
+  call GET "${API}/api/v1/identity/group-mappings" "${creator}" |
+    jq -c --arg group "${KEYCLOAK_GROUP}" --arg role "${IDP_GROUP_ROLE}" --arg scope "${IDP_GROUP_SCOPE}" \
+      'first(.data[] | select(.groupId == $group and .roleName == $role and .scope == $scope and (.status == "APPROVED" or .status == "PENDING_APPROVAL"))) // empty'
+}
+
+mapping="$(find_mapping)"
+if [[ -z "${mapping}" ]]; then
+  mapping_json="$(jq -n --arg tenant "${OIDC_TENANT_ID}" --arg group "${KEYCLOAK_GROUP}" --arg role "${IDP_GROUP_ROLE}" --arg scope "${IDP_GROUP_SCOPE}" \
+    '{tenantId: $tenant, groupId: $group, roleName: $role, scope: $scope}')"
+  mapping="$(call POST "${API}/api/v1/identity/group-mappings" "${creator}" "${mapping_json}" "$(idem)" | jq -c .data)"
+fi
+if [[ "$(jq -r .status <<<"${mapping}")" == "PENDING_APPROVAL" ]]; then
+  approver="$(platform_token "${IDP_MAPPING_APPROVER}")"
+  approve_json="$(jq -c --arg tenant "${OIDC_TENANT_ID}" '{tenantId: $tenant, id: .id, expectedVersion: .version}' <<<"${mapping}")"
+  call POST "${API}/api/v1/identity/group-mappings:approve" "${approver}" "${approve_json}" "$(idem)" >/dev/null
+  log_info "Approved the mapping ${KEYCLOAK_GROUP} -> ${IDP_GROUP_ROLE}."
+fi
+
+cat <<EOF
+
+Ready. Put these in typescript-modules/.env.local (or export them), then run: scripts/run/dev.sh portal
+  OIDC_ISSUER_URL=${ISSUER}
+  OIDC_TENANT_ID=${OIDC_TENANT_ID}
+  BACKEND_URL=${API}
+Password reset mail: the SMTP catcher web page on port ${MAILPIT_UI_PORT}.
+A new account stays PENDING_APPROVAL until it is approved in the portal; it gets its role at the sign-in after that.
+To apply changed realm or client settings, remove the ${KEYCLOAK_CONTAINER} container and run this again.
+EOF
+)
+
+keycloak_uninstall() (
+  load_keycloak_settings
+  [[ -n "${KEYCLOAK_CONTAINER:-}" && -n "${MAILPIT_CONTAINER:-}" && -n "${KEYCLOAK_NETWORK:-}" ]] ||
+    die "set KEYCLOAK_CONTAINER, MAILPIT_CONTAINER and KEYCLOAK_NETWORK in ${ENV_FILE}"
+  docker rm -f "${KEYCLOAK_CONTAINER}" "${MAILPIT_CONTAINER}"
+  docker network rm "${KEYCLOAK_NETWORK}"
+)
+
 case "${1:-}" in
+  mesh-install) mesh_install; exit 0 ;;
+  mesh-status) mesh_status; exit 0 ;;
+  mesh-uninstall) mesh_uninstall; exit 0 ;;
+  keycloak-install) keycloak_install; exit 0 ;;
+  keycloak-uninstall) keycloak_uninstall; exit 0 ;;
   debug) shift; debug_cmd "$@"; exit 0 ;;
   urls) show_cluster_urls; exit 0 ;;
   replay-dead-letters)
@@ -136,13 +402,13 @@ case "${MODE}" in
     ;;
 esac
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 NAMESPACE="${DEV_NAMESPACE:-dev}"
 ARGOCD_NAMESPACE="${ARGOCD_NAMESPACE:-argocd}"
 BINARY="${REPO_ROOT}/bin/idp-dev"
 CHILD_PIDS=()
 PROBE_POSTGRES='\x00\x00\x00\x08\x04\xd2\x16\x2f'
 PROBE_REDIS='PING\r\n'
+PROBE_NATS='PING\r\n'
 PROBE_HTTP='GET / HTTP/1.0\r\n\r\n'
 
 cleanup_children() {
@@ -353,7 +619,7 @@ start_cluster_if_stopped() {
 load_runtime_config() {
   local env_file="${REPO_ROOT}/.env" name line value flags
   local -a names
-  mapfile -t names < <(sed -n 's/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "${REPO_ROOT}/.env.example")
+  mapfile -t names < <(sed -n '/^# --- tool settings: /q; s/^\([A-Z][A-Z0-9_]*\)=.*/\1/p' "${REPO_ROOT}/.env.example")
   for name in "${names[@]}"; do
     [[ -z "${!name:-}" ]] || continue
     if line="$(grep -m1 "^${name}=" "${env_file}" 2>/dev/null)"; then
@@ -418,6 +684,10 @@ prepare_local_dependencies() {
   if [[ -z "${REDIS_ADDR:-}" ]]; then
     local_dependency "Redis" "${NAMESPACE}" "redis" 6379 6379 1 "${PROBE_REDIS}"
     export REDIS_ADDR="127.0.0.1:6379"
+  fi
+  if [[ -z "${MESSAGING_URL:-}" ]]; then
+    local_dependency "NATS" "${NAMESPACE}" "nats" 4222 4222 0 "${PROBE_NATS}"
+    if port_listening 4222; then export MESSAGING_URL="nats://127.0.0.1:4222"; fi
   fi
   # The server does not start without these while observability is switched on.
   local loki_port="${LOCAL_LOKI_PORT:-3100}" tempo_port="${LOCAL_TEMPO_PORT:-3200}"
@@ -487,6 +757,7 @@ update_cluster() {
     log_error "No local cluster node found. Run 'idp install' first."
     return 1
   fi
+  mesh_install
   if BINARY="${stamp}" want_new_build typescript-modules/src; then
     rm -f "${stamp}"
     docker rmi "${api}" "${portal}" >/dev/null 2>&1 || true
@@ -592,6 +863,24 @@ prepare_backend() {
   fi
 }
 
+# Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
+ensure_tenant_key() {
+  local api="http://127.0.0.1:${PORT}" tenant="${DEV_TENANT_ID:-tenant-fintech}" token status i
+  for ((i = 0; i < 60; i++)); do
+    curl -sf -m 2 -o /dev/null "${api}/healthz" && break
+    sleep 1
+  done
+  token="$(curl -sS -m 15 -H 'Content-Type: application/json' -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
+    -d "{\"subjectId\":\"dev-script\",\"tenantId\":\"${tenant}\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":60}" \
+    "${api}/api/v1/auth/token" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p')"
+  status="$(curl -sS -m 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
+    -H "Idempotency-Key: dev-tenant-key-$(date +%s%N)" -d "{\"keyUri\":\"${SECRETS_KEY_URI:-dev://${tenant}}\"}" "${api}/api/v1/secrets/tenant-key")"
+  case "${status}" in
+    200|201|409) ;;
+    *) echo "[WARN] Could not register the encryption key for ${tenant} (HTTP ${status}); saving secrets will fail." >&2 ;;
+  esac
+}
+
 prepare_portal() {
   [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
@@ -631,9 +920,19 @@ if [[ "${MODE}" == "cluster" ]]; then
   update_cluster
 elif [[ "${MODE}" == "deps" ]]; then
   prepare_local_dependencies
+  # A caller that starts its own server reads these from the file.
+  if [[ -n "${DEV_ENV_FILE:-}" ]]; then
+    (
+      umask 077
+      for name in IMAGE_SECURITY_TRIVY_BINARY IMAGE_SECURITY_SCANNER_URL ARGOCD_SERVER_URL ARGOCD_TOKEN SSL_CERT_FILE; do
+        [[ -z "${!name:-}" ]] || printf 'export %s=%q\n' "${name}" "${!name}"
+      done >"${DEV_ENV_FILE}"
+    )
+  fi
   trap - EXIT INT TERM # leave the port forwards running for the caller
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
+  ensure_tenant_key &
   exec "${BINARY}"
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
@@ -644,6 +943,7 @@ else
   prepare_backend
   "${BINARY}" &
   CHILD_PIDS+=("$!")
+  ensure_tenant_key
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
   npm run dev

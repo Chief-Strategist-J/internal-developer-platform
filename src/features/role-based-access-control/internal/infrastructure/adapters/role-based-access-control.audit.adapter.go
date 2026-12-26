@@ -16,6 +16,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"net/http"
 	"net/url"
 	"strings"
@@ -27,7 +28,7 @@ import (
 	rbacQueries "internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -46,7 +47,7 @@ type auditInsertSpec struct {
 }
 
 func (a *PostgresRBACAuditOutboxAdapter) EnqueueAuditEvent(ctx context.Context, event rbacContracts.RBACAuditEvent) error {
-	return observability.WithSpan(ctx, "postgres.rbac_audit_outbox.enqueue", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "postgres.rbac_audit_outbox.enqueue", func(ctx context.Context) error {
 		if a.db == nil {
 			return errors.NewInternalError("database connection is nil for rbac audit outbox")
 		}
@@ -83,7 +84,7 @@ func execAuditInsert(ctx context.Context, tx *sql.Tx, spec auditInsertSpec) erro
 		ev.Decision, ev.Reason, ev.ViolationCode, spec.occurredAt, spec.publicID,
 	)
 	if err != nil {
-		return fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err)
+		return instrument.FromExternal(fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err))
 	}
 	return nil
 }
@@ -95,20 +96,20 @@ func (a *PostgresRBACAuditOutboxAdapter) enqueueAuditInNewTx(ctx context.Context
 		TenantID: spec.event.TenantID,
 	})
 	if beginErr != nil {
-		return fmt.Errorf("failed to begin rbac audit outbox transaction: %w", beginErr)
+		return instrument.FromExternal(fmt.Errorf("failed to begin rbac audit outbox transaction: %w", beginErr))
 	}
 	defer featureTx.Rollback()
 	if err := execAuditInsert(ctx, featureTx, spec); err != nil {
 		return err
 	}
-	if err := featureTx.Commit(); err != nil {
-		return fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err)
+	if err := effect.Commit(ctx, featureTx); err != nil {
+		return instrument.FromExternal(fmt.Errorf("failed to enqueue rbac audit outbox event: %w", err))
 	}
 	return nil
 }
 
 func (a *PostgresRBACAuditOutboxAdapter) ListPendingAuditEvents(ctx context.Context, limit int) ([]rbacContracts.RBACAuditEvent, error) {
-	return observability.RunTraced(ctx, "postgres.rbac_audit_outbox.list_pending", func(ctx context.Context) ([]rbacContracts.RBACAuditEvent, error) {
+	return instrument.ClientSpanResult(ctx, "postgres.rbac_audit_outbox.list_pending", func(ctx context.Context) ([]rbacContracts.RBACAuditEvent, error) {
 		if a.db == nil {
 			return nil, errors.NewInternalError("database connection is nil for rbac audit outbox")
 		}
@@ -117,19 +118,19 @@ func (a *PostgresRBACAuditOutboxAdapter) ListPendingAuditEvents(ctx context.Cont
 		}
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "role_based_access_control", Role: rbacDBRole, Platform: true})
 		if err != nil {
-			return nil, fmt.Errorf("failed to begin rbac audit outbox tx: %w", err)
+			return nil, instrument.FromExternal(fmt.Errorf("failed to begin rbac audit outbox tx: %w", err))
 		}
 		defer func() { _ = tx.Rollback() }()
 		rows, err := tx.QueryContext(ctx, rbacQueries.FLOW_LIST_PENDING_RBAC_AUDIT_OUTBOX, limit)
 		if err != nil {
-			return nil, fmt.Errorf("failed to list pending rbac audit outbox events: %w", err)
+			return nil, instrument.FromExternal(fmt.Errorf("failed to list pending rbac audit outbox events: %w", err))
 		}
 		defer rows.Close()
 		events, scanErr := scanRBACPendingAuditEvents(rows)
 		if scanErr != nil {
 			return nil, scanErr
 		}
-		return events, tx.Commit()
+		return events, instrument.FromExternal(effect.Commit(ctx, tx))
 	})
 }
 
@@ -139,28 +140,28 @@ func scanRBACPendingAuditEvents(rows *sql.Rows) ([]rbacContracts.RBACAuditEvent,
 		var ev rbacContracts.RBACAuditEvent
 		var res, act string
 		if err := rows.Scan(&ev.ID, &ev.TenantID, &ev.SubjectID, &res, &act, &ev.Decision, &ev.Reason, &ev.ViolationCode, &ev.OccurredAt); err != nil {
-			return nil, fmt.Errorf("failed to scan rbac audit outbox event: %w", err)
+			return nil, instrument.FromExternal(fmt.Errorf("failed to scan rbac audit outbox event: %w", err))
 		}
 		ev.Resource, ev.Action = rbacContracts.Resource(res), rbacContracts.Action(act)
 		events = append(events, ev)
 	}
-	return events, rows.Err()
+	return events, instrument.FromExternal(rows.Err())
 }
 
 func (a *PostgresRBACAuditOutboxAdapter) MarkAuditEventPublished(ctx context.Context, id string) error {
-	return observability.WithSpan(ctx, "postgres.rbac_audit_outbox.mark_published", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "postgres.rbac_audit_outbox.mark_published", func(ctx context.Context) error {
 		if a.db == nil {
 			return errors.NewInternalError("database connection is nil for rbac audit outbox")
 		}
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "role_based_access_control", Role: rbacDBRole, Platform: true})
 		if err != nil {
-			return fmt.Errorf("failed to begin rbac audit publish tx: %w", err)
+			return instrument.FromExternal(fmt.Errorf("failed to begin rbac audit publish tx: %w", err))
 		}
 		defer func() { _ = tx.Rollback() }()
 		if _, err := tx.ExecContext(ctx, rbacQueries.FLOW_MARK_RBAC_AUDIT_OUTBOX_PUBLISHED, id, time.Now().UTC()); err != nil {
-			return fmt.Errorf("failed to mark rbac audit outbox event published: %w", err)
+			return instrument.FromExternal(fmt.Errorf("failed to mark rbac audit outbox event published: %w", err))
 		}
-		return tx.Commit()
+		return instrument.FromExternal(effect.Commit(ctx, tx))
 	}, attribute.String("event.id", id))
 }
 
@@ -203,7 +204,7 @@ type ticketTarget struct {
 }
 
 func (a *HTTPBreakGlassTicketAdapter) VerifyTicketApproval(ctx context.Context, ticketID string) (bool, error) {
-	return observability.RunTraced(ctx, "http.rbac.verify_breakglass_ticket", func(ctx context.Context) (bool, error) {
+	return instrument.ClientSpanResult(ctx, "http.rbac.verify_breakglass_ticket", func(ctx context.Context) (bool, error) {
 		target, err := a.resolveTicketTarget(ticketID)
 		if err != nil {
 			return false, err
@@ -247,13 +248,14 @@ func (a *HTTPBreakGlassTicketAdapter) resolveTicketTarget(ticketID string) (tick
 func (a *HTTPBreakGlassTicketAdapter) doTicketRequest(ctx context.Context, target ticketTarget) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target.url, nil)
 	if err != nil {
-		return nil, fmt.Errorf("failed to build ticket verification request: %w", err)
+		return nil, instrument.FromExternal(fmt.Errorf("failed to build ticket verification request: %w", err))
 	}
 	req.Header.Set("Authorization", target.authHeader)
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	req.Header.Set("Accept", "application/json")
 	resp, err := a.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("ticket verification request failed: %w", err)
+		return nil, instrument.FromExternal(fmt.Errorf("ticket verification request failed: %w", err))
 	}
 	return resp, nil
 }
@@ -262,14 +264,14 @@ func decodeTicketApproval(resp *http.Response, isPagerDuty bool) (bool, error) {
 	if isPagerDuty {
 		var pdResp pagerDutyIncidentResponse
 		if err := json.NewDecoder(resp.Body).Decode(&pdResp); err != nil {
-			return false, fmt.Errorf("failed to decode pagerduty incident response: %w", err)
+			return false, instrument.FromExternal(fmt.Errorf("failed to decode pagerduty incident response: %w", err))
 		}
 		status := strings.ToLower(strings.TrimSpace(pdResp.Incident.Status))
 		return status == "triggered" || status == "acknowledged", nil
 	}
 	var jiraResp jiraIssueResponse
 	if err := json.NewDecoder(resp.Body).Decode(&jiraResp); err != nil {
-		return false, fmt.Errorf("failed to decode jira issue response: %w", err)
+		return false, instrument.FromExternal(fmt.Errorf("failed to decode jira issue response: %w", err))
 	}
 	status := strings.ToLower(strings.TrimSpace(jiraResp.Fields.Status.Name))
 	return status == "approved" || status == "in progress" || status == "active" || status == "open" || status == "escalated", nil
@@ -290,29 +292,30 @@ func NewHTTPSIEMAlertAdapter(webhookURL string, apiToken string) *HTTPSIEMAlertA
 }
 
 func (a *HTTPSIEMAlertAdapter) EmitSecurityAlert(ctx context.Context, event rbacContracts.RBACAuditEvent) error {
-	return observability.WithSpan(ctx, "http.rbac.emit_siem_alert", func(ctx context.Context) error {
+	return instrument.ClientSpan(ctx, "http.rbac.emit_siem_alert", func(ctx context.Context) error {
 		if a.webhookURL == "" {
-			return fmt.Errorf("siem webhook URL is not configured")
+			return instrument.NewError("rbac.siem_unconfigured", "siem webhook URL is not configured")
 		}
 		payload, err := json.Marshal(event)
 		if err != nil {
-			return fmt.Errorf("failed to marshal siem alert event: %w", err)
+			return instrument.FromExternal(fmt.Errorf("failed to marshal siem alert event: %w", err))
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.webhookURL, bytes.NewReader(payload))
 		if err != nil {
-			return fmt.Errorf("failed to build siem alert request: %w", err)
+			return instrument.FromExternal(fmt.Errorf("failed to build siem alert request: %w", err))
 		}
 		req.Header.Set("Content-Type", "application/json")
+		instrument.InjectHTTPHeaders(ctx, req.Header)
 		if a.apiToken != "" {
 			req.Header.Set("Authorization", "Bearer "+a.apiToken)
 		}
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
-			return fmt.Errorf("siem alert dispatch failed: %w", err)
+			return instrument.FromExternal(fmt.Errorf("siem alert dispatch failed: %w", err))
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-			return fmt.Errorf("siem webhook returned status %d", resp.StatusCode)
+			return instrument.NewError("rbac.siem_status", fmt.Sprintf("siem webhook returned status %d", resp.StatusCode))
 		}
 		return nil
 	}, attribute.String("event.id", event.ID), attribute.String("decision", event.Decision))
@@ -335,7 +338,7 @@ func NewHTTPOIDCIntrospectorAdapter(endpoint string, clientID string, clientSecr
 }
 
 func (a *HTTPOIDCIntrospectorAdapter) IntrospectToken(ctx context.Context, rawToken string) (bool, error) {
-	return observability.RunTraced(ctx, "http.rbac.oidc_introspect", func(ctx context.Context) (bool, error) {
+	return instrument.ClientSpanResult(ctx, "http.rbac.oidc_introspect", func(ctx context.Context) (bool, error) {
 		if a.endpoint == "" {
 			return false, errors.NewDownstreamUnavailableError("oidc introspection endpoint is not configured")
 		}
@@ -345,7 +348,7 @@ func (a *HTTPOIDCIntrospectorAdapter) IntrospectToken(ctx context.Context, rawTo
 		}
 		resp, err := a.httpClient.Do(req)
 		if err != nil {
-			return false, fmt.Errorf("oidc introspect request failed: %w", err)
+			return false, instrument.FromExternal(fmt.Errorf("oidc introspect request failed: %w", err))
 		}
 		defer resp.Body.Close()
 		return decodeIntrospectResponse(resp)
@@ -357,9 +360,10 @@ func (a *HTTPOIDCIntrospectorAdapter) buildIntrospectRequest(ctx context.Context
 	form.Set("token", rawToken)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, a.endpoint, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, fmt.Errorf("failed to build oidc introspect request: %w", err)
+		return nil, instrument.FromExternal(fmt.Errorf("failed to build oidc introspect request: %w", err))
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	if a.clientID != "" {
 		req.SetBasicAuth(a.clientID, a.clientSecret)
 	}
@@ -368,13 +372,13 @@ func (a *HTTPOIDCIntrospectorAdapter) buildIntrospectRequest(ctx context.Context
 
 func decodeIntrospectResponse(resp *http.Response) (bool, error) {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
-		return false, fmt.Errorf("oidc introspect returned status %d", resp.StatusCode)
+		return false, instrument.NewError("rbac.oidc_status", fmt.Sprintf("oidc introspect returned status %d", resp.StatusCode))
 	}
 	var payload struct {
 		Active bool `json:"active"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&payload); err != nil {
-		return false, fmt.Errorf("failed to decode oidc introspect response: %w", err)
+		return false, instrument.FromExternal(fmt.Errorf("failed to decode oidc introspect response: %w", err))
 	}
 	return payload.Active, nil
 }

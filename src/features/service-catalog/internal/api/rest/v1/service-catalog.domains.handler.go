@@ -9,6 +9,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE CATALOG APP DOMAINS & SSL HANDLER (V
 package restv1
 
 import (
+	"context"
 	"net/http"
 	"strings"
 
@@ -19,8 +20,14 @@ import (
 	"internal-developer-platform/src/shared/errors"
 )
 
+func checkPrincipal(r *http.Request, bodyTenant string) error {
+	return instrument.SpanWithDepth(r.Context(), catalogContracts.SpanSchemaPrefix+"principal", instrument.D2, func(context.Context) error {
+		return middleware.VerifyPrincipalMatch(r, bodyTenant)
+	})
+}
+
 func resolveDomainTenant(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if err := middleware.VerifyPrincipalMatch(r, ""); err != nil {
+	if err := checkPrincipal(r, ""); err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusForbidden)
 		return "", false
 	}
@@ -33,9 +40,15 @@ func resolveDomainTenant(w http.ResponseWriter, r *http.Request) (string, bool) 
 }
 
 func decodeClosedDomainJSON[T any](w http.ResponseWriter, r *http.Request, dst *T) bool {
-	if status, code, err := middleware.DecodeStrictJSON(r, dst); err != nil {
+	var status int
+	var code string
+	var decodeErr error
+	if err := instrument.SpanWithDepth(r.Context(), catalogContracts.SpanSchemaPrefix+"decode", instrument.D2, func(context.Context) error {
+		status, code, decodeErr = middleware.DecodeStrictJSON(r, dst)
+		return instrument.FromExternal(decodeErr)
+	}); err != nil {
 		w.Header().Set("X-Span-Id", instrument.SpanID(r.Context()))
-		middleware.WriteProblem(w, r, status, code, err.Error())
+		middleware.WriteProblem(w, r, status, code, decodeErr.Error())
 		return false
 	}
 	return true
@@ -53,7 +66,7 @@ func (h *ServiceCatalogHandler) ListAppDomains(w http.ResponseWriter, r *http.Re
 	}
 	q := r.URL.Query()
 	env, status := strings.TrimSpace(q.Get("environment")), strings.TrimSpace(q.Get("status"))
-	pageReq, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("app="+r.PathValue("appId"), "env="+env, "s="+status))
+	pageReq, err := parseTracedPage(r, middleware.BuildFilterHash("app="+r.PathValue("appId"), "env="+env, "s="+status))
 	if err != nil {
 		writeDomainErr(w, r, err)
 		return

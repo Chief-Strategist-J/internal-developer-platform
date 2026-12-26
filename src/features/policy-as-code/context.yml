@@ -43,7 +43,7 @@ integrations:
 lifecycles: []
 
 ingress:
-  rest: contracts/openapi/policy-as-code/v1/openapi.yaml
+  rest: src/api/contracts/openapi/policy-as-code/v1/openapi.yaml
 
 tiers: [rules, machine, workflow]
 

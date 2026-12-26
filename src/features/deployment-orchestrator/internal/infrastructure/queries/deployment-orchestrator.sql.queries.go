@@ -77,8 +77,9 @@ const (
 		       strategy_id, rolled_back_from_run_id, rollback_reason
 		FROM deployment_orchestrator.deployment_runs
 		WHERE tenant_id = $1
-		ORDER BY created_at DESC
-		LIMIT 50`
+		  AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM deployment_orchestrator.deployment_runs WHERE tenant_id = $1 AND id = $2))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3`
 
 	SelectReadyPlatformBuild = `
 		SELECT EXISTS (
@@ -246,4 +247,13 @@ const (
 		LEFT JOIN deployment_orchestrator.outbox o
 		       ON o.tenant_id = p.tenant_id AND o.aggregate_id = p.run_id
 		WHERE o.id IS NULL`
+)
+
+const (
+	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelayTenantScope = `SELECT set_config('role', 'svc_deployment_orchestrator', true), set_config('app.current_tenant_id', $1, true)`
+	RelaySelect      = `SELECT id, tenant_id, event_type, 'deployment/' || aggregate_id, payload::text, occurred_at, headers::text FROM deployment_orchestrator.outbox WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayMark        = `UPDATE deployment_orchestrator.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2`
+	RelayFail        = `UPDATE deployment_orchestrator.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
 )

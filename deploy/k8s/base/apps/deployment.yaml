@@ -61,7 +61,7 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: postgres-credentials
-                  key: POSTGRES_PASSWORD
+                  key: GATEWAY_PASSWORD
             - name: DATABASE_URL
               value: postgres://idp_gateway:$(DATABASE_PASSWORD)@postgres.dev.svc:5432/idp_db?sslmode=require
           volumeMounts:
@@ -72,6 +72,9 @@ spec:
               mountPath: /app/config
             - name: tmp
               mountPath: /tmp
+            - name: connector-identity
+              mountPath: /var/run/secrets/idp-connectors
+              readOnly: true
           resources:
             limits:
               cpu: "1000m"
@@ -108,3 +111,15 @@ spec:
                 path: feature-flags.yaml
         - name: tmp
           emptyDir: {}
+        - name: connector-identity
+          projected:
+            sources:
+              - serviceAccountToken:
+                  path: aws
+                  audience: sts.amazonaws.com
+              - serviceAccountToken:
+                  path: gcp
+                  audience: https://sts.googleapis.com
+              - serviceAccountToken:
+                  path: azure
+                  audience: api://AzureADTokenExchange

@@ -30,7 +30,7 @@ DR_PLAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
   }")
 
 echo "${DR_PLAN_RESP}"
-if echo "${DR_PLAN_RESP}" | grep -q "201 Created" && echo "${DR_PLAN_RESP}" | grep -q "fintech-ledger-dr-plan-${DR_RUN}"; then
+if grep -q "201 Created" <<<"${DR_PLAN_RESP}" && grep -q "fintech-ledger-dr-plan-${DR_RUN}" <<<"${DR_PLAN_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully created Disaster Recovery plan in PostgreSQL"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for DR plan"
@@ -48,7 +48,7 @@ DR_LIST_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${DR_LIST_RESP}"
-if echo "${DR_LIST_RESP}" | grep -q "200 OK" && echo "${DR_LIST_RESP}" | grep -q "fintech-ledger-dr-plan-${DR_RUN}"; then
+if grep -q "200 OK" <<<"${DR_LIST_RESP}" && grep -q "fintech-ledger-dr-plan-${DR_RUN}" <<<"${DR_LIST_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully listed Disaster Recovery plans from PostgreSQL"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with DR plan in list"
@@ -64,7 +64,7 @@ DR_READY_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/a
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${DR_READY_RESP}"
-if echo "${DR_READY_RESP}" | grep -q "200 OK" && echo "${DR_READY_RESP}" | grep -q "overallStatus"; then
+if grep -q "200 OK" <<<"${DR_READY_RESP}" && grep -q "overallStatus" <<<"${DR_READY_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully probed DR readiness and updated PostgreSQL status"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for DR readiness check"
@@ -89,7 +89,7 @@ DR_INC_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   }")
 
 echo "${DR_INC_RESP}"
-if echo "${DR_INC_RESP}" | grep -q "202 Accepted" && echo "${DR_INC_RESP}" | grep -q "PENDING_APPROVAL"; then
+if grep -q "202 Accepted" <<<"${DR_INC_RESP}" && grep -q "PENDING_APPROVAL" <<<"${DR_INC_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully declared DR incident (PENDING_APPROVAL)"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 202 Accepted for DR incident declaration"
@@ -111,7 +111,7 @@ FENCE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/
   }')
 
 echo "${FENCE_RESP}"
-if echo "${FENCE_RESP}" | grep -q "200 OK" && echo "${FENCE_RESP}" | grep -q "DR_REPLICA"; then
+if grep -q "200 OK" <<<"${FENCE_RESP}" && grep -q "DR_REPLICA" <<<"${FENCE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully fenced dataset epoch and persisted in PostgreSQL"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for dataset fencing"
@@ -127,7 +127,7 @@ EPOCH_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${EPOCH_RESP}"
-if echo "${EPOCH_RESP}" | grep -q "200 OK" && echo "${EPOCH_RESP}" | grep -q "DR_REPLICA"; then
+if grep -q "200 OK" <<<"${EPOCH_RESP}" && grep -q "DR_REPLICA" <<<"${EPOCH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully retrieved current fencing epoch from PostgreSQL"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for fencing epoch retrieval"
@@ -151,7 +151,7 @@ DRILL_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/
   }")
 
 echo "${DRILL_RESP}"
-if echo "${DRILL_RESP}" | grep -q "200 OK" && echo "${DRILL_RESP}" | grep -q "true"; then
+if grep -q "200 OK" <<<"${DRILL_RESP}" && grep -q "true" <<<"${DRILL_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully executed DR drill and generated evidence bundle"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for DR drill execution"
@@ -170,7 +170,7 @@ RPO_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${RPO_RESP}"
-if echo "${RPO_RESP}" | grep -q "200 OK" && echo "${RPO_RESP}" | grep -q "withinSla"; then
+if grep -q "200 OK" <<<"${RPO_RESP}" && grep -q "withinSla" <<<"${RPO_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully queried live RPO replication metrics"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for live RPO query"
@@ -186,7 +186,7 @@ GET_DRILL_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/a
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${GET_DRILL_RESP}"
-if echo "${GET_DRILL_RESP}" | grep -q "200 OK" && echo "${GET_DRILL_RESP}" | grep -q "${DRILL_RUN_ID}"; then
+if grep -q "200 OK" <<<"${GET_DRILL_RESP}" && grep -q "${DRILL_RUN_ID}" <<<"${GET_DRILL_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully retrieved drill run report by ID"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for drill run query"
@@ -202,7 +202,7 @@ GET_EVID_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/ap
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${GET_EVID_RESP}"
-if echo "${GET_EVID_RESP}" | grep -q "200 OK" && echo "${GET_EVID_RESP}" | grep -q "sha256-"; then
+if grep -q "200 OK" <<<"${GET_EVID_RESP}" && grep -q "sha256-" <<<"${GET_EVID_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully retrieved immutable evidence bundle with SHA-256 checksum"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for evidence bundle query"
@@ -229,7 +229,7 @@ RESTORE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
   }")
 
 echo "${RESTORE_RESP}"
-if echo "${RESTORE_RESP}" | grep -q "202 Accepted" && echo "${RESTORE_RESP}" | grep -q "RESTORE"; then
+if grep -q "202 Accepted" <<<"${RESTORE_RESP}" && grep -q "RESTORE" <<<"${RESTORE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully initiated DR backup restore (202 Accepted)"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 202 Accepted for backup restore initiation"
@@ -247,7 +247,7 @@ GET_RESTORE_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}
   -H "X-Tenant-ID: ${DR_TENANT_ID}")
 
 echo "${GET_RESTORE_RESP}"
-if echo "${GET_RESTORE_RESP}" | grep -q "200 OK" && echo "${GET_RESTORE_RESP}" | grep -q "${RESTORE_OP_ID}"; then
+if grep -q "200 OK" <<<"${GET_RESTORE_RESP}" && grep -q "${RESTORE_OP_ID}" <<<"${GET_RESTORE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully retrieved restore operation status by ID"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for restore operation query"
@@ -272,7 +272,7 @@ BREAKGLASS_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   }")
 
 echo "${BREAKGLASS_RESP}"
-if echo "${BREAKGLASS_RESP}" | grep -q "200 OK" && echo "${BREAKGLASS_RESP}" | grep -q "DR_EMERGENCY_OPERATOR"; then
+if grep -q "200 OK" <<<"${BREAKGLASS_RESP}" && grep -q "DR_EMERGENCY_OPERATOR" <<<"${BREAKGLASS_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully activated emergency break-glass role via two-person quorum"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for breakglass activation"

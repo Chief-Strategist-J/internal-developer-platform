@@ -42,7 +42,11 @@ ports:
   - name: publisher
     adapters: [webhook]
   - name: cloud-connection
-    adapters: [http]
+    adapters: [connector]
+  - name: connector-secret
+    adapters: [secrets-bridge]
+  - name: cloud-inventory
+    adapters: []
   - name: program-repository
     adapters: [postgres]
 roles:
@@ -56,7 +60,7 @@ lifecycles:
   - name: outbox-relay
     roles: [api, worker]
 ingress:
-  rest: contracts/openapi/infrastructure-as-code/v1/openapi.yaml
+  rest: src/api/contracts/openapi/infrastructure-as-code/v1/openapi.yaml
 tiers: [rules, machine, workflow]
 deviations:
   - rule: F-04
@@ -815,7 +819,7 @@ entities:
         mutability: immutable
         data_class: internal
     invariants:
-      - text: "Cloud connections restrict providers to AWS and GCP under FORCE RLS"
+      - text: "Cloud connections restrict providers to AWS, GCP, AZURE and HTTP under FORCE RLS"
         enforced_by: iac_conn_provider_ck
   - entity: terraform_workspaces
     owner_feature: infrastructure-as-code

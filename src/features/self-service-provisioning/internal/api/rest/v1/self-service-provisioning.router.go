@@ -12,9 +12,18 @@ import (
 	"net/http"
 
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
+)
+
+const (
+	spanHandlerCloudRead           = "self_service.handler.cloud_read"
+	spanHandlerCloudAction         = "self_service.handler.cloud_action"
+	spanHandlerCloudResourceList   = "self_service.handler.cloud_resource_list"
+	spanHandlerCloudResourceGet    = "self_service.handler.cloud_resource_get"
+	spanHandlerCloudResourceDelete = "self_service.handler.cloud_resource_delete"
 )
 
 type SelfServiceProvisioningRouter struct {
@@ -117,7 +126,7 @@ func (r *SelfServiceProvisioningRouter) registerCloudResourcesRoot(mux *http.Ser
 		mux.HandleFunc(constants.EndpointCloudResources, methodOnlyHandler(http.MethodPost, createRes))
 		return
 	}
-	listRes := r.guard(authz.ActionRead, r.cloudHandler.HandleListCloudResources)
+	listRes := r.guard(authz.ActionRead, instrument.TracedHandler(spanHandlerCloudResourceList, r.cloudHandler.HandleListCloudResources))
 	mux.HandleFunc(constants.EndpointCloudResources, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:
@@ -131,16 +140,16 @@ func (r *SelfServiceProvisioningRouter) registerCloudResourcesRoot(mux *http.Ser
 }
 
 func (r *SelfServiceProvisioningRouter) sspGet(pattern string, mux *http.ServeMux, h http.HandlerFunc) {
-	mux.HandleFunc(pattern, r.guard(authz.ActionRead, methodOnlyHandler(http.MethodGet, h)))
+	mux.HandleFunc(pattern, r.guard(authz.ActionRead, methodOnlyHandler(http.MethodGet, instrument.TracedHandler(spanHandlerCloudRead, h))))
 }
 
 func (r *SelfServiceProvisioningRouter) sspPost(pattern string, mux *http.ServeMux, h http.HandlerFunc) {
-	mux.HandleFunc(pattern, r.guard(authz.ActionWrite, r.wrapIdemp(pattern, methodOnlyHandler(http.MethodPost, h))))
+	mux.HandleFunc(pattern, r.guard(authz.ActionWrite, r.wrapIdemp(pattern, methodOnlyHandler(http.MethodPost, instrument.TracedHandler(spanHandlerCloudAction, h)))))
 }
 
 func (r *SelfServiceProvisioningRouter) registerCloudResourceRoutes(mux *http.ServeMux) {
-	getOne := r.guard(authz.ActionRead, r.cloudHandler.HandleGetCloudResource)
-	delOne := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResourceByID, r.cloudHandler.HandleDeleteCloudResource))
+	getOne := r.guard(authz.ActionRead, instrument.TracedHandler(spanHandlerCloudResourceGet, r.cloudHandler.HandleGetCloudResource))
+	delOne := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointCloudResourceByID, instrument.TracedHandler(spanHandlerCloudResourceDelete, r.cloudHandler.HandleDeleteCloudResource)))
 	mux.HandleFunc(constants.EndpointCloudResourceByID, func(w http.ResponseWriter, req *http.Request) {
 		switch req.Method {
 		case http.MethodGet:

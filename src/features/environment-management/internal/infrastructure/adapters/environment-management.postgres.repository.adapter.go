@@ -17,6 +17,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"github.com/google/uuid"
@@ -85,18 +86,20 @@ func (a *PostgresRepositoryAdapter) withTenantTxScoped(ctx context.Context, tena
 	if err := fn(tx); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
+	if err := effect.Commit(ctx, tx); err != nil {
 		return sharedErrors.NewInternalError("database commit failed", err)
 	}
 	return nil
 }
 
 func (a *PostgresRepositoryAdapter) SaveProject(ctx context.Context, rec contracts.TenantProjectRecord, fromStatus contracts.OnboardingStatus, reason string) error {
-	if rec.PublicID == "" {
-		rec.PublicID = generatePublicID("tproj")
-	}
-	return a.withTenantTx(ctx, rec.TenantID, func(tx *sql.Tx) error {
-		return upsertProjectAndTransition(ctx, tx, rec, fromStatus, reason)
+	return instrument.ClientSpan(ctx, "db.upsert environment_management.tenant_projects", func(ctx context.Context) error {
+		if rec.PublicID == "" {
+			rec.PublicID = generatePublicID("tproj")
+		}
+		return a.withTenantTx(ctx, rec.TenantID, func(tx *sql.Tx) error {
+			return upsertProjectAndTransition(ctx, tx, rec, fromStatus, reason)
+		})
 	})
 }
 
@@ -117,43 +120,55 @@ func upsertProjectAndTransition(ctx context.Context, tx *sql.Tx, rec contracts.T
 }
 
 func (a *PostgresRepositoryAdapter) GetProject(ctx context.Context, tenantID string, gcpProjectID string) (*contracts.TenantProjectRecord, error) {
-	var rec contracts.TenantProjectRecord
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		row := tx.QueryRowContext(ctx, queries.QueryGetTenantProject, tenantID, gcpProjectID)
-		scanned, scanErr := scanTenantProject(row)
-		if errors.Is(scanErr, sql.ErrNoRows) {
-			return nil
-		}
-		if scanErr != nil {
-			return mapPGError(scanErr)
-		}
-		rec = scanned
-		return nil
-	})
-	if err != nil || rec.ID == "" {
-		return nil, err
-	}
-	return &rec, nil
-}
-
-func (a *PostgresRepositoryAdapter) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
-	out := make([]contracts.TenantProjectRecord, 0)
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, queryErr := tx.QueryContext(ctx, queries.QueryListTenantProjects, tenantID)
-		if queryErr != nil {
-			return mapPGError(queryErr)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			rec, scanErr := scanTenantProject(rows)
+	return instrument.ClientSpanResult(ctx, "db.select environment_management.tenant_projects", func(ctx context.Context) (*contracts.TenantProjectRecord, error) {
+		var rec contracts.TenantProjectRecord
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			row := tx.QueryRowContext(ctx, queries.QueryGetTenantProject, tenantID, gcpProjectID)
+			scanned, scanErr := scanTenantProject(row)
+			if errors.Is(scanErr, sql.ErrNoRows) {
+				return nil
+			}
 			if scanErr != nil {
 				return mapPGError(scanErr)
 			}
-			out = append(out, rec)
+			rec = scanned
+			return nil
+		})
+		if err != nil || rec.ID == "" {
+			return nil, err
 		}
-		return rows.Err()
+		return &rec, nil
 	})
-	return out, err
+}
+
+func (a *PostgresRepositoryAdapter) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
+	return a.queryProjects(ctx, queries.QueryListTenantProjects, tenantID)
+}
+
+func (a *PostgresRepositoryAdapter) PageProjects(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.TenantProjectRecord, error) {
+	return a.queryProjects(ctx, queries.QueryPageTenantProjects, tenantID, lastID, limit)
+}
+
+func (a *PostgresRepositoryAdapter) queryProjects(ctx context.Context, query, tenantID string, extra ...any) ([]contracts.TenantProjectRecord, error) {
+	return instrument.ClientSpanResult(ctx, "db.select environment_management.tenant_projects", func(ctx context.Context) ([]contracts.TenantProjectRecord, error) {
+		out := make([]contracts.TenantProjectRecord, 0)
+		err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			rows, queryErr := tx.QueryContext(ctx, query, append([]any{tenantID}, extra...)...)
+			if queryErr != nil {
+				return mapPGError(queryErr)
+			}
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				rec, scanErr := scanTenantProject(rows)
+				if scanErr != nil {
+					return mapPGError(scanErr)
+				}
+				out = append(out, rec)
+			}
+			return rows.Err()
+		})
+		return out, err
+	})
 }
 
 func scanTenantProject(s rowScanner) (contracts.TenantProjectRecord, error) {
@@ -168,6 +183,8 @@ func scanTenantProject(s rowScanner) (contracts.TenantProjectRecord, error) {
 	}
 	rec.Mode = contracts.OnboardingMode(modeStr)
 	rec.Status = contracts.OnboardingStatus(statusStr)
-	_ = json.Unmarshal(apisRaw, &rec.EnabledAPIs)
+	if err := decodeStored(apisRaw, &rec.EnabledAPIs); err != nil {
+		return contracts.TenantProjectRecord{}, err
+	}
 	return rec, nil
 }

@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Box, Group, Paper, SimpleGrid, Skeleton, Stack } from "@mantine/core";
 
 export function StatusBandSkeleton() {

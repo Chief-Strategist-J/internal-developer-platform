@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/workflows"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -62,11 +63,17 @@ func (s *InfrastructureAsCodeService) newRun(who contracts.Principal, mod contra
 	}
 }
 
-func (s *InfrastructureAsCodeService) prepare(who contracts.Principal, in contracts.CreateInput) (prepared, error) {
+func (s *InfrastructureAsCodeService) prepare(ctx context.Context, who contracts.Principal, in contracts.CreateInput) (prepared, error) {
 	if err := requirePrincipal(who); err != nil {
 		return prepared{}, err
 	}
-	mod, class, cross, err := s.validate(in)
+	var mod contracts.Module
+	var class string
+	var cross bool
+	err := ruled(ctx, "request", func() (err error) {
+		mod, class, cross, err = s.validate(in)
+		return err
+	})
 	if err != nil {
 		return prepared{}, err
 	}
@@ -100,9 +107,16 @@ func (s *InfrastructureAsCodeService) costFor(ctx context.Context, run contracts
 	for _, r := range doc.Resources {
 		in.EgressGB += r.EgressGB
 	}
-	cross, _ := rules.CheckCrossCloud(s.deps.Policy, run.Cloud, run.Inputs)
-	res := rules.CostGate(s.deps.Policy, in, cross)
-	return res, nil
+	var res contracts.CostResult
+	err = ruled(ctx, "cost_gate", func() error {
+		cross, err := rules.CheckCrossCloud(s.deps.Policy, run.Cloud, run.Inputs)
+		if err != nil {
+			return err
+		}
+		res = rules.CostGate(s.deps.Policy, in, cross)
+		return nil
+	})
+	return res, err
 }
 
 func (s *InfrastructureAsCodeService) fillPrices(ctx context.Context, run contracts.Run, in *rules.CostInput) error {
@@ -125,11 +139,21 @@ func (s *InfrastructureAsCodeService) fillPrices(ctx context.Context, run contra
 }
 
 func (s *InfrastructureAsCodeService) Preview(ctx context.Context, who contracts.Principal, in contracts.CreateInput) (contracts.PlanPreview, error) {
-	prep, err := s.prepare(who, in)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"preview", func(ctx context.Context) (contracts.PlanPreview, error) {
+		return s.preview(ctx, who, in)
+	})
+}
+
+func (s *InfrastructureAsCodeService) preview(ctx context.Context, who contracts.Principal, in contracts.CreateInput) (contracts.PlanPreview, error) {
+	prep, err := s.prepare(ctx, who, in)
 	if err != nil {
 		return contracts.PlanPreview{}, err
 	}
-	cfg, err := rules.RenderStackConfig(s.deps.Policy, prep.run, prep.module)
+	var cfg string
+	err = ruled(ctx, "generate", func() (err error) {
+		cfg, err = rules.RenderStackConfig(s.deps.Policy, prep.run, prep.module)
+		return err
+	})
 	if err != nil {
 		return contracts.PlanPreview{}, sharederrors.NewRuleViolationError(rules.RuleInputs, "generated config rejected")
 	}
@@ -144,7 +168,13 @@ func (s *InfrastructureAsCodeService) Preview(ctx context.Context, who contracts
 func (s *InfrastructureAsCodeService) assemble(ctx context.Context, prep prepared, res contracts.PlanResult) (contracts.PlanPreview, error) {
 	sum := rules.Summarize(res.Summary.Doc)
 	sum.Hash = res.Summary.Hash
-	pol := rules.EvaluatePlan(s.deps.Policy, prep.run, prep.module, res.Summary.Doc)
+	var pol contracts.PolicyResult
+	if err := ruled(ctx, "policy", func() error {
+		pol = rules.EvaluatePlan(s.deps.Policy, prep.run, prep.module, res.Summary.Doc)
+		return nil
+	}); err != nil {
+		return contracts.PlanPreview{}, err
+	}
 	cost, err := s.costFor(ctx, prep.run, prep.module, res.Summary.Doc)
 	if err != nil {
 		return contracts.PlanPreview{}, err
@@ -153,10 +183,16 @@ func (s *InfrastructureAsCodeService) assemble(ctx context.Context, prep prepare
 }
 
 func (s *InfrastructureAsCodeService) CreateRun(ctx context.Context, who contracts.Principal, in contracts.CreateInput, key string) (contracts.Run, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"create_run", func(ctx context.Context) (contracts.Run, error) {
+		return s.createRun(ctx, who, in, key)
+	})
+}
+
+func (s *InfrastructureAsCodeService) createRun(ctx context.Context, who contracts.Principal, in contracts.CreateInput, key string) (contracts.Run, error) {
 	if key == "" {
 		return contracts.Run{}, sharederrors.NewIdempotencyKeyMissingError("Idempotency-Key is required")
 	}
-	prep, err := s.prepare(who, in)
+	prep, err := s.prepare(ctx, who, in)
 	if err != nil {
 		return contracts.Run{}, err
 	}
@@ -173,14 +209,14 @@ func (s *InfrastructureAsCodeService) persistNew(ctx context.Context, run contra
 	if err != nil {
 		return run, translate(err)
 	}
-	if err = rules.BudgetExhausted(s.deps.Policy, run.Operation, budget, current); err != nil {
+	if err = ruled(ctx, "budget", func() error { return rules.BudgetExhausted(s.deps.Policy, run.Operation, budget, current) }); err != nil {
 		return run, err
 	}
 	stack, err := s.deps.Repo.GetStack(ctx, run.TenantID, run.StackKey)
 	if err != nil {
 		return run, translate(err)
 	}
-	if err = rules.CheckStackFree(stack); err != nil {
+	if err = ruled(ctx, "stack_free", func() error { return rules.CheckStackFree(stack) }); err != nil {
 		return run, err
 	}
 	ev := s.newEvent(run.TenantID, run.PublicID, contracts.EventRunRequested, map[string]any{"stackKey": run.StackKey, "operation": run.Operation})

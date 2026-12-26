@@ -40,13 +40,13 @@ RB_CREATE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   -d '{"serviceName":"payments-curl","rolloutId":"rollout-curl-1","abortedSha":"abcdef12","targetSha":"12345678","mode":"CANARY_ABORT","reason":"error ratio spike","quarantinePod":true}')
 RB_ELAPSED_MS=$(( $(date +%s%3N) - RB_START_MS ))
 echo "${RB_CREATE_RESP}"
-if echo "${RB_CREATE_RESP}" | grep -q "202 Accepted" && echo "${RB_CREATE_RESP}" | grep -q "rbevt_" && echo "${RB_CREATE_RESP}" | grep -qi "X-Trace-Id: ${RB_TRACE_ID}"; then
+if grep -q "202 Accepted" <<<"${RB_CREATE_RESP}" && grep -q "rbevt_" <<<"${RB_CREATE_RESP}" && grep -qi "X-Trace-Id: ${RB_TRACE_ID}" <<<"${RB_CREATE_RESP}"; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/automated-rollback/rollbacks returned 202 Accepted + X-Trace-Id=${RB_TRACE_ID}"
 else
   echo -e "\033[1;31m[FAIL]\033[0m Expected 202 Accepted with rbevt_ publicId and X-Trace-Id=${RB_TRACE_ID}"
   exit 1
 fi
-if echo "${RB_CREATE_RESP}" | grep -q '"status":"ABORTING"' && [ "${RB_ELAPSED_MS}" -lt $((RB_DRAIN_SECONDS * 1000)) ]; then
+if grep -q '"status":"ABORTING"' <<<"${RB_CREATE_RESP}" && [ "${RB_ELAPSED_MS}" -lt $((RB_DRAIN_SECONDS * 1000)) ]; then
   echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/automated-rollback/rollbacks answered ABORTING in ${RB_ELAPSED_MS}ms, before the ${RB_DRAIN_SECONDS}s drain"
 else
   echo -e "\033[1;31m[FAIL]\033[0m Expected status ABORTING in under ${RB_DRAIN_SECONDS}s, got ${RB_ELAPSED_MS}ms"
@@ -57,7 +57,7 @@ RB_PUB_ID=$(echo "${RB_CREATE_RESP}" | grep -o 'rbevt_[0-9a-f]\{24,32\}' | head 
 if curl --noproxy "*" -s -o /dev/null -w "%{http_code}" "http://127.0.0.1:3200/ready" 2>/dev/null | grep -qE "200|404"; then
   RB_TEMPO_RESP=""
   RB_TEMPO_FOUND=0
-  for delay in 1 1 2 3; do
+  for delay in 1 2 3 5 8; do
     RB_TEMPO_RESP="$(curl --noproxy "*" -s "http://127.0.0.1:3200/api/traces/${RB_TRACE_ID}" || true)"
     if [[ "${RB_TEMPO_RESP}" == *"automated-rollback"* ]]; then
       RB_TEMPO_FOUND=1

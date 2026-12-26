@@ -56,9 +56,16 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres -d idp_db"
           --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7.4-bookworm
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgres://postgres:ci_password@127.0.0.1:5432/idp_db?sslmode=disable
       DB_PASSWORD: ci_password
+      MESSAGING_URL: nats://127.0.0.1:4222
     steps:
       - name: Checkout Code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
@@ -74,6 +81,9 @@ jobs:
 
       - name: Apply Database Roles & Feature Migrations
         run: bash scripts/migrate/migrate.sh
+
+      - name: Start NATS JetStream
+        run: docker run -d -p 4222:4222 nats:2.11-alpine -js
 
       - name: Full Test Suite
         run: go test -v -race -timeout 300s ./...
