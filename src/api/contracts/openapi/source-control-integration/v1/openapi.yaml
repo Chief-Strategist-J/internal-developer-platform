@@ -565,7 +565,7 @@ paths:
               $ref: '#/components/schemas/SyncRepositoriesRequest'
       responses:
         '200':
-          description: Synced repositories envelope. Repositories skipped for missing permissions are listed with the reason in meta.page.warnings, with meta.page.partial true.
+          description: Synced repositories envelope. Repositories skipped for missing permissions, or left for the next sync because the request deadline was near, are listed with the reason in meta.page.warnings, with meta.page.partial true.
           content:
             application/json:
               schema:

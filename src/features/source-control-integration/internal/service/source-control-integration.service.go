@@ -13,6 +13,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/shared/snapshot"
@@ -23,6 +24,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 type Deps struct {
@@ -118,7 +120,8 @@ func originateSecret(err error) error {
 		return nil
 	}
 	cause := fmt.Errorf("%w: %w", contracts.ErrSecretUnresolved, err)
-	if sharederrors.IsNotFoundError(err) {
+	var port *kernel.PortError
+	if sharederrors.IsNotFoundError(err) || errors.As(err, &port) && port.Kind == kernel.PortErrorNotFound {
 		cause = fmt.Errorf("%w: %v", contracts.ErrSecretUnresolved, err)
 	}
 	return instrument.Originate(contracts.ErrorType(contracts.ErrSecretUnresolved), cause)

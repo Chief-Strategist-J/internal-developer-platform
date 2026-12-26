@@ -17,6 +17,7 @@ import (
 	"slices"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
+	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
 )
 
@@ -188,16 +189,18 @@ func (s *SourceControlService) unregistered(ctx context.Context, cmd contracts.S
 	return slices.DeleteFunc(slices.Clone(remote), func(r contracts.RemoteRepository) bool { return names[r.Owner+"/"+r.Name] }), err
 }
 
-func (s *SourceControlService) registerAll(ctx context.Context, cmd contracts.SyncRepositoriesCommand, purposes []string, remote []contracts.RemoteRepository) ([]contracts.Repository, contracts.SkippedRepositories, error) {
-	var synced []contracts.Repository
-	omitted := contracts.SkippedRepositories{}
+func (s *SourceControlService) registerAll(ctx context.Context, cmd contracts.SyncRepositoriesCommand, purposes []string, remote []contracts.RemoteRepository) (synced []contracts.Repository, omitted contracts.SkippedRepositories, err error) {
+	omitted = contracts.SkippedRepositories{}
 	pending, err := s.unregistered(ctx, cmd, remote)
 	if err != nil {
 		return nil, nil, err
 	}
 	var skipped error
 	known := len(remote) - len(pending)
-	for _, item := range pending {
+	for i, item := range pending {
+		if s.leftForNextSync(ctx, omitted, pending[i:]) {
+			return synced, omitted, nil
+		}
 		repo, err := s.registerListed(ctx, listedRepository(cmd, purposes, item), item)
 		switch {
 		case err == nil:
@@ -215,6 +218,17 @@ func (s *SourceControlService) registerAll(ctx context.Context, cmd contracts.Sy
 		return nil, omitted, skipped
 	}
 	return synced, omitted, nil
+}
+
+// leftForNextSync stops registration while the request can still answer; saved repositories are committed and the next sync skips them.
+func (s *SourceControlService) leftForNextSync(ctx context.Context, omitted contracts.SkippedRepositories, rest []contracts.RemoteRepository) bool {
+	if !rules.NearDeadline(ctx, s.rt.Clock, s.cfg.VerifyTimeoutSeconds) {
+		return false
+	}
+	for _, item := range rest {
+		omitted[contracts.SkipRequestDeadline] = append(omitted[contracts.SkipRequestDeadline], item.Owner+"/"+item.Name)
+	}
+	return true
 }
 
 func listedRepository(cmd contracts.SyncRepositoriesCommand, purposes []string, item contracts.RemoteRepository) contracts.RegisterRepository {
