@@ -21,10 +21,14 @@ const (
 
 var meshName = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$`)
 
+type MeshLimits struct {
+	MaxWindow    time.Duration
+	SampleWindow time.Duration
+	MaxItems     int
+}
+
 type MeshSettings struct {
 	ClusterIDs         []string
-	MaxWindow          time.Duration
-	MaxItems           int
 	DefaultStepSeconds int
 	MaxStepSeconds     int
 }
@@ -124,4 +128,9 @@ type MeshLogLine struct {
 	Level     string    `json:"level"`
 	Message   string    `json:"message"`
 	TraceID   string    `json:"traceId,omitempty"`
+}
+
+type MeshTrafficSample struct {
+	ErrorRatio   float64
+	P99LatencyMs float64
 }

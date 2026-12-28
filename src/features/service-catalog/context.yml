@@ -14,9 +14,43 @@ asks:
     fallback: fail-closed
   - deployment-orchestrator
   - secrets-management
+  - feature: routing
+    capability: gateway-attachment
+    bridge: src/app/bridges/catalog__routing.bridge.go
+    reason: "Attaches a verified domain to a mesh gateway"
+    fallback: fail-closed
+  - feature: infrastructure-as-code
+    capability: cloud-credential
+    bridge: src/app/bridges/catalog__cloudconnection.bridge.go
+    reason: "Federated credential of an approved cloud connection for DNS changes"
+    fallback: fail-closed
 
 events:
-  produces: []
+  produces:
+    - type: service_catalog.domain.created
+      schema: src/api/contracts/asyncapi/service-catalog/v1/domain.created.json
+      retention: 7d
+    - type: service_catalog.domain.updated
+      schema: src/api/contracts/asyncapi/service-catalog/v1/domain.updated.json
+      retention: 7d
+    - type: service_catalog.domain.deleted
+      schema: src/api/contracts/asyncapi/service-catalog/v1/domain.deleted.json
+      retention: 7d
+    - type: service_catalog.domain.gateway_attached
+      schema: src/api/contracts/asyncapi/service-catalog/v1/domain.gateway_attached.json
+      retention: 7d
+    - type: service_catalog.domain.gateway_detached
+      schema: src/api/contracts/asyncapi/service-catalog/v1/domain.gateway_detached.json
+      retention: 7d
+    - type: service_catalog.dns_record.created
+      schema: src/api/contracts/asyncapi/service-catalog/v1/dns_record.created.json
+      retention: 7d
+    - type: service_catalog.dns_record.updated
+      schema: src/api/contracts/asyncapi/service-catalog/v1/dns_record.updated.json
+      retention: 7d
+    - type: service_catalog.dns_record.deleted
+      schema: src/api/contracts/asyncapi/service-catalog/v1/dns_record.deleted.json
+      retention: 7d
   consumes: []
 
 projections: []
@@ -62,6 +96,7 @@ integrations:
 
 lifecycles:
   - name: service-catalog-outbox-relay
+  - name: service-catalog-dns-reconcile
 
 ingress:
   rest: src/api/contracts/openapi/service-catalog/v1/openapi.yaml

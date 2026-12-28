@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 
 	"internal-developer-platform/src/features/routing/internal/contracts"
 )
@@ -18,17 +19,20 @@ var (
 	namePattern  = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 	hostPattern  = regexp.MustCompile(`^(\*\.)?[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?(\.[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?)*$`)
 	labelPattern = regexp.MustCompile(`^[A-Za-z0-9]([A-Za-z0-9_./-]{0,251}[A-Za-z0-9])?$`)
-	textPattern  = regexp.MustCompile(`^[\x20-\x7e]{1,1024}$`)
+	idPattern    = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$`)
+	textPattern  = regexp.MustCompile(`^[\x20-\x7e]+$`)
 
 	protocols  = []string{"HTTP", "HTTPS", "TLS", "TCP", "GRPC", "HTTP2"}
 	tlsModes   = []string{"", "SIMPLE", "MUTUAL", "PASSTHROUGH"}
 	algorithms = []string{"", "ROUND_ROBIN", "LEAST_REQUEST", "RANDOM", "PASSTHROUGH"}
 	matchKinds = []string{"URI_PREFIX", "HOST", "METHOD", "HEADER"}
-	retryOn    = []string{"connect-failure", "refused-stream", "reset", "unavailable", "cancelled", "retriable-status-codes",
-		"gateway-error", "5xx", "retriable-4xx", "deadline-exceeded", "resource-exhausted"}
+	retryOn    = []string{
+		"connect-failure", "refused-stream", "reset", "unavailable", "cancelled", "retriable-status-codes",
+		"gateway-error", "5xx", "retriable-4xx", "deadline-exceeded", "resource-exhausted",
+	}
 )
 
-const maxPort, percent = 65535, 100
+const maxPort, percent, maxText = 65535, 100, 1024
 
 type findings []contracts.Finding
 
@@ -56,7 +60,7 @@ func Validate(resource contracts.Resource) []contracts.Finding {
 	f.need(namePattern.MatchString(head.Namespace), "namespace", "invalid namespace")
 	f.need(namePattern.MatchString(head.Name), "name", "invalid name")
 	f.need(namePattern.MatchString(head.Environment), "environment", "invalid environment")
-	f.need(head.ClusterID != "", "clusterId", "clusterId is required")
+	f.need(idPattern.MatchString(head.ClusterID), "clusterId", "invalid clusterId")
 	switch r := resource.(type) {
 	case *contracts.Gateway:
 		f.gateway(r)
@@ -96,7 +100,7 @@ func (f *findings) virtualService(v *contracts.VirtualService) {
 func (f *findings) route(route contracts.Route) {
 	f.need(route.Name == "" || namePattern.MatchString(route.Name), "routes.name", "invalid route name")
 	for _, m := range route.Matches {
-		f.need(slices.Contains(matchKinds, m.Kind) && textPattern.MatchString(m.Value), "routes.matches", "invalid match")
+		f.need(slices.Contains(matchKinds, m.Kind) && validText(m.Value), "routes.matches", "invalid match")
 		f.need(m.Kind != "HEADER" || labelPattern.MatchString(m.Key), "routes.matches.key", "a header match needs a header name")
 	}
 	total := 0
@@ -175,12 +179,28 @@ func (f *findings) policy(p *contracts.AppTrafficPolicy) {
 
 func ValidSettings(s contracts.DeliverySettings) []contracts.Finding {
 	f := &findings{}
-	f.need(s.GitRepositoryURL != "" && textPattern.MatchString(s.GitRepositoryURL), "gitRepositoryUrl", "a repository URL is required")
+	f.need(validText(s.GitRepositoryURL), "gitRepositoryUrl", "a repository URL is required")
 	f.need(labelPattern.MatchString(s.GitRef), "gitRef", "a branch is required")
-	f.need(labelPattern.MatchString(s.ManifestPath), "manifestPath", "a relative manifest path is required")
+	f.need(labelPattern.MatchString(s.ManifestPath) && !strings.Contains(s.ManifestPath, ".."), "manifestPath", "a relative manifest path is required")
 	f.need(namePattern.MatchString(s.ArgoApplicationName), "argoApplicationName", "an Argo CD application is required")
 	f.need(min(s.ChangeExpirySeconds, s.SyncTimeoutSeconds, s.VerifyTimeoutSecs, s.MaxP99LatencyMs) > 0, "timeouts",
 		"expiry, sync timeout, verify timeout and latency limit must be positive")
 	f.need(s.MaxErrorRatio > 0 && s.MaxErrorRatio <= 1, "maxErrorRatio", "the error ratio must be above 0 and at most 1")
 	return append([]contracts.Finding{}, *f...)
+}
+
+func validText(value string) bool { return len(value) <= maxText && textPattern.MatchString(value) }
+
+func ValidPlatform(s contracts.PlatformSettings) []contracts.Finding {
+	f := &findings{}
+	f.need(s.ApplyLeaseSeconds == nil || *s.ApplyLeaseSeconds > 0, "applyLeaseSeconds", "must be positive")
+	if s.EgressGatewaySelector != nil {
+		key, value, found := strings.Cut(*s.EgressGatewaySelector, "=")
+		f.need(found && labelPattern.MatchString(key) && labelPattern.MatchString(value), "egressGatewaySelector", "must be one key=value label")
+	}
+	return *f
+}
+
+func ValidGitHost(host string) bool {
+	return hostPattern.MatchString(host) && !strings.HasPrefix(host, "*.")
 }

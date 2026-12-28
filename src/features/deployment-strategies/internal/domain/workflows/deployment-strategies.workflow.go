@@ -24,7 +24,17 @@ import (
 	"internal-developer-platform/src/shared/errors"
 )
 
-const CanaryDrainRPSQuery = `sum(rate(istio_requests_total{destination_workload_suffix="canary"}[1m]))`
+const (
+	canaryDrainRPSFormat = `sum(rate(istio_requests_total{destination_workload_namespace=%[1]q,destination_workload=%[2]q,destination_workload_suffix="canary"}[1m]))`
+	errorRateFormat      = `sum(rate(http_requests_total{namespace=%[1]q,service=%[2]q,status=~"5.."}[1m])) / sum(rate(http_requests_total{namespace=%[1]q,service=%[2]q}[1m])) * 100`
+)
+
+func scopedQuery(format string, exec *contracts.RolloutExecution) (string, error) {
+	if exec.Scope() == "" || exec.WorkloadID == "" {
+		return "", errors.NewInternalError("rollout has no namespace or workload to scope its metric query")
+	}
+	return fmt.Sprintf(format, exec.Scope(), exec.WorkloadID), nil
+}
 
 type Observer interface {
 	Step(ctx context.Context, step string, fn func(context.Context) error) error
@@ -163,7 +173,10 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 	exec.CurrentWeightPct = weightPct
 	exec.Version++
 
-	metricQuery := "sum(rate(http_requests_total{status=~'5..'}[1m])) / sum(rate(http_requests_total[1m])) * 100"
+	metricQuery, err := scopedQuery(errorRateFormat, exec)
+	if err != nil {
+		return w.abortRollout(ctx, tenantID, exec, err.Error(), err)
+	}
 	samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, metricQuery, 1*time.Minute)
 	if err != nil {
 		return w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err), err)
@@ -244,7 +257,7 @@ func (w *CanaryRolloutWorkflow) teardown(ctx context.Context, tenantID string, e
 		}
 	}
 	if err := w.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
-		w.observer.Recovered(ctx, "zero_traffic", err)
+		return err
 	}
 	if err := w.orchestrator.ScaleCanaryReplicas(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
 		w.observer.Recovered(ctx, "scale_canary_down", err)
@@ -278,7 +291,7 @@ func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID s
 		}
 		return errors.NewInternalError(fmt.Sprintf("rollout abort drain interrupted: %s", reason))
 	}
-	if !w.waitForZeroCanaryRPS(ctx, tenantID, exec.WorkloadID) {
+	if !w.waitForZeroCanaryRPS(ctx, tenantID, exec) {
 		drainMsg := fmt.Sprintf("%s (P0-03 drain timeout: active canary RPS > 0)", reason)
 		if err := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 			TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborting,
@@ -291,9 +304,14 @@ func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID s
 	return nil
 }
 
-func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenantID, workloadID string) bool {
+func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenantID string, exec *contracts.RolloutExecution) bool {
+	drainQuery, err := scopedQuery(canaryDrainRPSFormat, exec)
+	if err != nil {
+		w.observer.Recovered(ctx, "drain_scope", err)
+		return false
+	}
 	if w.policy.AbortMax <= 0 {
-		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, workloadID, CanaryDrainRPSQuery, 1*time.Minute)
+		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, drainQuery, 1*time.Minute)
 		return err == nil && isZeroRPS(samples)
 	}
 	pollInterval := 25 * time.Millisecond
@@ -303,7 +321,7 @@ func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenant
 	deadlineCtx, cancel := context.WithTimeout(ctx, w.policy.AbortMax)
 	defer cancel()
 	for {
-		samples, err := w.analysis.QueryMetricSamples(deadlineCtx, tenantID, workloadID, CanaryDrainRPSQuery, 1*time.Minute)
+		samples, err := w.analysis.QueryMetricSamples(deadlineCtx, tenantID, exec.WorkloadID, drainQuery, 1*time.Minute)
 		if err == nil && isZeroRPS(samples) {
 			return true
 		}

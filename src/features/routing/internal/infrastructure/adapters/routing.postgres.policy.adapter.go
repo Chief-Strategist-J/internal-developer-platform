@@ -10,6 +10,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 
 	"internal-developer-platform/src/features/routing/internal/contracts"
 	"internal-developer-platform/src/features/routing/internal/infrastructure/queries"
@@ -29,14 +30,16 @@ type policyRow struct {
 
 func (p *policyRow) targets() []any {
 	v, b, o := &p.policy, &p.breaker, &p.outlier
-	return []any{&p.rowID, &v.ID, &v.AppID, &v.Environment, &v.ClusterID, &v.Namespace, &v.Host, &v.Version, &v.CreatedAt, &v.UpdatedAt,
+	return []any{
+		&p.rowID, &v.ID, &v.AppID, &v.Environment, &v.ClusterID, &v.Namespace, &v.Host, &v.Version, &v.CreatedAt, &v.UpdatedAt,
 		&v.TimeoutMs, &p.attempts, &p.perTry, &v.LbAlgorithm, &b.MaxConnections, &b.MaxPendingRequests, &b.MaxRequestsPerConnection,
-		&o.ConsecutiveErrors, &o.IntervalMs, &o.BaseEjectionMs, &o.MaxEjectionPercent}
+		&o.ConsecutiveErrors, &o.IntervalMs, &o.BaseEjectionMs, &o.MaxEjectionPercent,
+	}
 }
 
 func (p *policyRow) assemble(conditions []string) contracts.AppTrafficPolicy {
 	out := p.policy
-	out.Name, out.State = out.AppID, contracts.StateActive
+	out.Name, out.State = strings.ReplaceAll(out.ID, "_", "-"), contracts.StateActive
 	if p.attempts.Valid {
 		out.Retries = &contracts.Retries{Attempts: int(p.attempts.Int64), PerTryTimeoutMs: p.perTry, RetryOn: conditions}
 	}

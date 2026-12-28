@@ -30,6 +30,7 @@ import { ConnectInfra } from "./connect-infra";
 import { FeatureStatus, FeatureStatusBadge, useFeatureChecks } from "./feature-status";
 import { FeatureDef, FEATURES, settingSpecs } from "./flows";
 import { MasterDataPage } from "./master-data";
+import { buildNetworkConsoles, createNetworkApps, NETWORK_NAV } from "./network-consoles";
 import { observe } from "./observe";
 import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
@@ -62,6 +63,7 @@ const NAV = [
   { id: ROLLBACK, name: "Rollback", category: "Delivery", planned: false },
   ...DELIVERY_ITEMS.slice(2),
   ...LISTED.filter((f) => f.category !== "Delivery"),
+  ...NETWORK_NAV,
   { id: CONNECTORS, name: "Connectors", category: "Infrastructure", planned: false },
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
@@ -166,6 +168,7 @@ export default function DeveloperPortalPage() {
       deploy: observe(new DeploymentOrchestratorController(deployState, new DeploymentOrchestratorHttpAdapter(backendUrl)), done)
     };
   }, [backendUrl, epoch]);
+  const network = useMemo(() => createNetworkApps(backendUrl), [backendUrl, epoch]);
   const appsRef = useRef(apps);
   appsRef.current = apps;
 
@@ -177,7 +180,7 @@ export default function DeveloperPortalPage() {
   const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
   const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
   const runOptions = readyRunOptions(apps.deployState.runs);
-  const needsRuns = selected === "deployment-strategies" || selected === "automated-rollback";
+  const needsRuns = selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
   useEffect(() => {
     if (token && needsRuns) void apps.deploy.fetchRuns(authHeaders(token)["X-Tenant-ID"] ?? "", token);
   }, [apps, token, needsRuns]);
@@ -308,6 +311,7 @@ export default function DeveloperPortalPage() {
     ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
     ...buildSecurityOpsConsoles(consoleProps)
   };
+  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions });
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
@@ -401,7 +405,7 @@ export default function DeveloperPortalPage() {
         <AuthNotice />
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <Box key={epoch} w="100%">
-            {selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : def
+            {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : def
               ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
               : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
           </Box>

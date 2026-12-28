@@ -12,7 +12,6 @@ import (
 	"errors"
 	"strconv"
 	"strings"
-	"time"
 
 	"sigs.k8s.io/yaml"
 
@@ -173,7 +172,9 @@ func destinations(list []contracts.RouteDestination) []object {
 	return out
 }
 
-func duration(ms int) string { return (time.Duration(ms) * time.Millisecond).String() }
+func duration(ms int) string { return strconv.FormatFloat(float64(ms)/msPerSecond, 'f', -1, 64) + "s" }
+
+const msPerSecond = 1000
 
 func set(target object, key string, value int) {
 	if value > 0 {

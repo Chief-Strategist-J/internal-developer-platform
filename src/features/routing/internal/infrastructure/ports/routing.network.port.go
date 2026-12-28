@@ -7,6 +7,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/routing/internal/contracts"
 )
@@ -45,7 +46,16 @@ type SettingsRepositoryPort interface {
 	SaveSettings(ctx context.Context, tenantID string, settings contracts.DeliverySettings) error
 }
 
+type PlatformRepositoryPort interface {
+	Platform(ctx context.Context) (contracts.PlatformSettings, error)
+	SavePlatform(ctx context.Context, scope contracts.Scope, settings contracts.PlatformSettings) error
+	Hosts(ctx context.Context) ([]contracts.GitHost, error)
+	AddHost(ctx context.Context, scope contracts.Scope, host string) error
+	RemoveHost(ctx context.Context, scope contracts.Scope, host string) error
+}
+
 type RoutingRepositoryPort interface {
+	PlatformRepositoryPort
 	ResourceRepositoryPort
 	ChangeRepositoryPort
 	SettingsRepositoryPort
@@ -61,9 +71,10 @@ type Step struct {
 }
 
 type Manifest struct {
-	Path    string
-	Content []byte
-	Message string
+	Path         string
+	Content      []byte
+	Message      string
+	AllowedHosts []string
 }
 
 type ManifestRepositoryPort interface {
@@ -89,6 +100,7 @@ type ServiceRef struct {
 
 type MeshServicePort interface {
 	ReadyEndpoints(ctx context.Context, service ServiceRef) (int, error)
+	NamespaceAccess(ctx context.Context, service ServiceRef) error
 }
 
 type RolloutHostGuardPort interface {
@@ -107,4 +119,9 @@ type TrafficHealthPort interface {
 type GatewayRuntimePort interface {
 	Status(ctx context.Context, namespace, name string) (contracts.GatewayStatus, error)
 	Addresses(ctx context.Context) ([]contracts.GatewayAddress, error)
+}
+
+type ClockPort interface {
+	Now() time.Time
+	After(seconds int) time.Time
 }

@@ -16,13 +16,19 @@ var transitions = map[string][]string{
 	contracts.ChangeStateValidating:       {contracts.ChangeStateInvalid, contracts.ChangeStatePlanned},
 	contracts.ChangeStatePlanned:          {contracts.ChangeStateAwaitingApproval, contracts.ChangeStateApproved},
 	contracts.ChangeStateAwaitingApproval: {contracts.ChangeStateApproved, contracts.ChangeStateExpired},
-	contracts.ChangeStateApproved:         {contracts.ChangeStateCommitting},
-	contracts.ChangeStateCommitting: {contracts.ChangeStateAwaitingSync, contracts.ChangeStateFailed,
-		contracts.ChangeStatePendingConfirmation},
-	contracts.ChangeStateAwaitingSync: {contracts.ChangeStateVerifying, contracts.ChangeStateFailed,
-		contracts.ChangeStatePendingConfirmation},
-	contracts.ChangeStateVerifying: {contracts.ChangeStateSucceeded, contracts.ChangeStateFailed,
-		contracts.ChangeStatePendingConfirmation},
+	contracts.ChangeStateApproved:         {contracts.ChangeStateCommitting, contracts.ChangeStateExpired},
+	contracts.ChangeStateCommitting: {
+		contracts.ChangeStateAwaitingSync, contracts.ChangeStateFailed,
+		contracts.ChangeStatePendingConfirmation,
+	},
+	contracts.ChangeStateAwaitingSync: {
+		contracts.ChangeStateVerifying, contracts.ChangeStateFailed,
+		contracts.ChangeStatePendingConfirmation,
+	},
+	contracts.ChangeStateVerifying: {
+		contracts.ChangeStateSucceeded, contracts.ChangeStateFailed,
+		contracts.ChangeStatePendingConfirmation,
+	},
 	contracts.ChangeStateSucceeded: {contracts.ChangeStateRolledBack},
 	contracts.ChangeStateFailed:    {contracts.ChangeStateRolledBack},
 }

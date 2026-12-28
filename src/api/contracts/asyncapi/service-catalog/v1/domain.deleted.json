@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "service_catalog.domain.deleted",
+  "description": "A domain was removed. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "domainId"
+  ],
+  "properties": {
+    "domainId": {
+      "type": "string"
+    }
+  }
+}

@@ -1,7 +1,7 @@
 /*
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY MESH ROUTES (V.3 role 01)
 
- - Fourteen read routes under /clusters/{clusterId}/mesh, behind the same guard as the other observability routes.
+  - Fourteen read routes under /clusters/{clusterId}/mesh, behind the same guard as the other observability routes.
 */
 package restv1
 
@@ -14,8 +14,7 @@ import (
 	"internal-developer-platform/src/shared/kernel"
 )
 
-func (r *ObservabilityRouter) meshHandlers() map[string]http.HandlerFunc {
-	h := r.mesh
+func (h *MeshObservabilityHandler) Handlers() map[string]http.HandlerFunc {
 	service := h.Series(contracts.SignalService)
 	return map[string]http.HandlerFunc{
 		constants.EndpointNetMeshObsOverview:        h.Series(contracts.SignalOverview),
@@ -37,7 +36,7 @@ func (r *ObservabilityRouter) meshHandlers() map[string]http.HandlerFunc {
 
 func (r *ObservabilityRouter) meshRoutes() []kernel.Route {
 	out := []kernel.Route{}
-	for pattern, handler := range r.meshHandlers() {
+	for pattern, handler := range r.mesh.Handlers() {
 		out = append(out, kernel.Route{Method: http.MethodGet, Pattern: pattern, Handler: r.guard(instrument.TracedHandler(spanPrefix+"mesh.handler", handler))})
 	}
 	return out

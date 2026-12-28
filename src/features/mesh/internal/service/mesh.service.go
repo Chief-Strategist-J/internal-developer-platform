@@ -24,20 +24,18 @@ type Settings struct {
 	ControlPlaneSelector  string
 	GatewaySelector       string
 	ClusterDomain         string
-	DefaultWindowSeconds  int
-	MaxWindowSeconds      int
 	Policy                rules.Policy
 }
 
 type MeshService struct {
 	cluster   ports.MeshClusterPort
 	telemetry ports.MeshTelemetryPort
-	audit     ports.MeshAuditPort
+	store     ports.MeshStorePort
 	settings  Settings
 }
 
-func NewMeshService(cluster ports.MeshClusterPort, telemetry ports.MeshTelemetryPort, audit ports.MeshAuditPort, settings Settings) *MeshService {
-	return &MeshService{cluster: cluster, telemetry: telemetry, audit: audit, settings: settings}
+func NewMeshService(cluster ports.MeshClusterPort, telemetry ports.MeshTelemetryPort, store ports.MeshStorePort, settings Settings) *MeshService {
+	return &MeshService{cluster: cluster, telemetry: telemetry, store: store, settings: settings}
 }
 
 type view struct {

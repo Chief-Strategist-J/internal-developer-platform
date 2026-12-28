@@ -11,9 +11,10 @@ package bridges
 import (
 	"context"
 	"errors"
-	"internal-developer-platform/src/shared/kernel"
 	"sync/atomic"
 	"time"
+
+	"internal-developer-platform/src/shared/kernel"
 
 	"go.opentelemetry.io/otel/attribute"
 

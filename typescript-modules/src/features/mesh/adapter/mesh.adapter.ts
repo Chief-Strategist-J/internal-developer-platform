@@ -8,6 +8,7 @@ import { newIdempotencyKey } from "../../../shared/utils.keys";
 export interface MeshApiPort {
   read(path: string, token: string): Promise<Result<unknown, Error>>;
   post(path: string, token: string, body?: unknown, idempotent?: boolean): Promise<Result<unknown, Error>>;
+  put(path: string, token: string, body: unknown): Promise<Result<unknown, Error>>;
 }
 
 type Envelope = { data?: unknown; detail?: string; title?: string; traceId?: string } | null;
@@ -36,10 +37,18 @@ export class MeshHttpAdapter implements MeshApiPort {
     }
   }
 
-  public async post(path: string, token: string, body?: unknown, idempotent = false): Promise<Result<unknown, Error>> {
+  public post(path: string, token: string, body?: unknown, idempotent = false): Promise<Result<unknown, Error>> {
+    return this.send("POST", path, token, body, idempotent);
+  }
+
+  public put(path: string, token: string, body: unknown): Promise<Result<unknown, Error>> {
+    return this.send("PUT", path, token, body, false);
+  }
+
+  private async send(method: string, path: string, token: string, body: unknown, idempotent: boolean): Promise<Result<unknown, Error>> {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
-        method: "POST",
+        method,
         headers: {
           Authorization: `Bearer ${token}`,
           traceparent: traceparent(),

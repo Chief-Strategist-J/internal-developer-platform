@@ -32,9 +32,10 @@ var _ ports.MeshClusterPort = (*KubernetesClusterAdapter)(nil)
 
 type ClusterOptions struct {
 	ProxyContainer string
-	MaxItems       int
-	Timeout        time.Duration
+	Limits         ports.MeshLimitsPort
 }
+
+type maxItemsKey struct{}
 
 type KubernetesClusterAdapter struct {
 	client   kubernetes.Interface
@@ -51,9 +52,13 @@ func (a *KubernetesClusterAdapter) call(ctx context.Context, operation string, o
 	if a.client == nil || a.dynamic == nil {
 		return instrument.FromExternal(kernel.NewPortError(kernel.PortErrorUnavailable, "kubernetes is not configured", nil))
 	}
+	limits, err := a.opts.Limits.Limits(ctx)
+	if err != nil {
+		return err
+	}
 	return instrument.ClientSpan(ctx, contracts.SpanKubernetes+operation, func(ctx context.Context) error {
 		return a.executor.Execute(ctx, true, func(opCtx context.Context) error {
-			bounded, cancel := context.WithTimeout(opCtx, a.opts.Timeout)
+			bounded, cancel := context.WithTimeout(context.WithValue(opCtx, maxItemsKey{}, limits.MaxItems), time.Duration(limits.RequestTimeoutSeconds)*time.Second)
 			defer cancel()
 			return toPortError(op(bounded))
 		})
@@ -80,14 +85,15 @@ func toPortError(err error) error {
 	return instrument.FromExternal(kernel.NewPortError(kind, "kubernetes API request failed", err))
 }
 
-func (a *KubernetesClusterAdapter) listOptions(selector string) metav1.ListOptions {
-	return metav1.ListOptions{LabelSelector: selector, Limit: int64(a.opts.MaxItems)}
+func listOptions(ctx context.Context, selector string) metav1.ListOptions {
+	limit, _ := ctx.Value(maxItemsKey{}).(int)
+	return metav1.ListOptions{LabelSelector: selector, Limit: int64(limit)}
 }
 
 func (a *KubernetesClusterAdapter) Deployments(ctx context.Context, namespace, selector string) ([]ports.ClusterDeployment, error) {
 	var out []ports.ClusterDeployment
 	err := a.call(ctx, "list_deployments", func(ctx context.Context) error {
-		list, err := a.client.AppsV1().Deployments(namespace).List(ctx, a.listOptions(selector))
+		list, err := a.client.AppsV1().Deployments(namespace).List(ctx, listOptions(ctx, selector))
 		if err != nil {
 			return err
 		}
@@ -107,7 +113,7 @@ func (a *KubernetesClusterAdapter) Deployments(ctx context.Context, namespace, s
 func (a *KubernetesClusterAdapter) Namespaces(ctx context.Context) (ports.ListResult[ports.ClusterNamespace], error) {
 	var out ports.ListResult[ports.ClusterNamespace]
 	err := a.call(ctx, "list_namespaces", func(ctx context.Context) error {
-		list, err := a.client.CoreV1().Namespaces().List(ctx, a.listOptions(""))
+		list, err := a.client.CoreV1().Namespaces().List(ctx, listOptions(ctx, ""))
 		if err != nil {
 			return err
 		}
@@ -136,7 +142,7 @@ func (a *KubernetesClusterAdapter) Namespace(ctx context.Context, name string) (
 func (a *KubernetesClusterAdapter) Pods(ctx context.Context, namespace string) (ports.ListResult[ports.ClusterPod], error) {
 	var out ports.ListResult[ports.ClusterPod]
 	err := a.call(ctx, "list_pods", func(ctx context.Context) error {
-		list, err := a.client.CoreV1().Pods(namespace).List(ctx, a.listOptions(""))
+		list, err := a.client.CoreV1().Pods(namespace).List(ctx, listOptions(ctx, ""))
 		if err != nil {
 			return err
 		}
@@ -172,7 +178,7 @@ func (a *KubernetesClusterAdapter) toPod(p *corev1.Pod) ports.ClusterPod {
 func (a *KubernetesClusterAdapter) Services(ctx context.Context, namespace string) (ports.ListResult[ports.ClusterService], error) {
 	var out ports.ListResult[ports.ClusterService]
 	err := a.call(ctx, "list_services", func(ctx context.Context) error {
-		list, err := a.client.CoreV1().Services(namespace).List(ctx, a.listOptions(""))
+		list, err := a.client.CoreV1().Services(namespace).List(ctx, listOptions(ctx, ""))
 		if err != nil {
 			return err
 		}
@@ -212,7 +218,7 @@ func toService(s *corev1.Service) ports.ClusterService {
 func (a *KubernetesClusterAdapter) Endpoints(ctx context.Context, namespace, service string) ([]ports.ClusterEndpoint, error) {
 	var out []ports.ClusterEndpoint
 	err := a.call(ctx, "list_endpoints", func(ctx context.Context) error {
-		list, err := a.client.DiscoveryV1().EndpointSlices(namespace).List(ctx, a.listOptions(discoveryv1.LabelServiceName+"="+service))
+		list, err := a.client.DiscoveryV1().EndpointSlices(namespace).List(ctx, listOptions(ctx, discoveryv1.LabelServiceName+"="+service))
 		if err != nil {
 			return err
 		}
@@ -248,7 +254,7 @@ func (a *KubernetesClusterAdapter) IstioObjects(ctx context.Context, resource, n
 	var out []ports.ClusterObject
 	gvr := schema.GroupVersionResource{Group: contracts.IstioGroup, Version: contracts.IstioVersion, Resource: resource}
 	err := a.call(ctx, "list_istio_objects", func(ctx context.Context) error {
-		list, err := a.dynamic.Resource(gvr).Namespace(namespace).List(ctx, a.listOptions(""))
+		list, err := a.dynamic.Resource(gvr).Namespace(namespace).List(ctx, listOptions(ctx, ""))
 		if k8serrors.IsNotFound(err) {
 			return nil
 		}

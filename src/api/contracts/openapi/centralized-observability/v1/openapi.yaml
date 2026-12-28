@@ -1194,6 +1194,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -1289,8 +1291,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -1331,6 +1345,8 @@ paths:
         schema:
           type: string
           pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -1430,8 +1446,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -1477,6 +1505,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -1572,8 +1602,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -1619,6 +1661,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -1714,8 +1758,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -1761,6 +1817,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -1856,8 +1914,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -1903,6 +1973,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -1998,8 +2070,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2045,6 +2129,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -2140,8 +2226,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2192,6 +2290,8 @@ paths:
         required: false
         schema:
           type: string
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope; paging is in meta.page
@@ -2265,8 +2365,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2295,6 +2407,8 @@ paths:
           type: string
           minLength: 1
           maxLength: 128
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -2347,8 +2461,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2402,6 +2528,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -2497,8 +2625,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2557,6 +2697,8 @@ paths:
         required: false
         schema:
           type: string
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope; paging is in meta.page
@@ -2620,8 +2762,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2674,6 +2828,8 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope
@@ -2769,8 +2925,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2828,6 +2996,8 @@ paths:
         required: false
         schema:
           type: string
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope; paging is in meta.page
@@ -2901,8 +3071,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:
@@ -2978,6 +3160,8 @@ paths:
         required: false
         schema:
           type: string
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/Traceparent'
       responses:
         '200':
           description: Success envelope; paging is in meta.page
@@ -3047,8 +3231,20 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Deadline exceeded
           content:
             application/problem+json:
               schema:

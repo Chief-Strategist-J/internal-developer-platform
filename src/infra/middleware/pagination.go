@@ -35,6 +35,8 @@ import (
 
 type pageMetaContextKey struct{}
 
+type nextOperationsContextKey struct{}
+
 type PageRequest struct {
 	Limit      int
 	LastID     string
@@ -55,6 +57,21 @@ func WithPageMeta(r *http.Request, page *types.PageMeta) *http.Request {
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), pageMetaContextKey{}, page))
+}
+
+func WithNextOperations(r *http.Request, ops []string) *http.Request {
+	if r == nil || len(ops) == 0 {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), nextOperationsContextKey{}, ops))
+}
+
+func nextOperationsFromContext(ctx context.Context) []string {
+	if ctx == nil {
+		return nil
+	}
+	ops, _ := ctx.Value(nextOperationsContextKey{}).([]string)
+	return ops
 }
 
 func pageMetaFromContext(ctx context.Context) *types.PageMeta {

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "service_catalog.dns_record.deleted",
+  "description": "A DNS record was removed. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "recordId",
+    "domainId",
+    "state"
+  ],
+  "properties": {
+    "recordId": {
+      "type": "string"
+    },
+    "domainId": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string",
+      "enum": [
+        "PENDING",
+        "APPLIED",
+        "FAILED",
+        "DELETE_PENDING"
+      ]
+    }
+  }
+}

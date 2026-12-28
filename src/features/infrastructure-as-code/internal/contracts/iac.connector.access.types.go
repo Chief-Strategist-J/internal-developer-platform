@@ -32,6 +32,20 @@ type AllowedHostRequest struct {
 	Host string `json:"host"`
 }
 
+type CloudSession struct {
+	Provider        string `json:"provider"`
+	ProjectID       string `json:"projectId"`
+	SessionToken    string `json:"-"`
+	AccessKeyID     string `json:"-"`
+	SecretAccessKey string `json:"-"`
+}
+
+func (c CloudSession) String() string {
+	return "CloudSession(" + c.Provider + " " + c.ProjectID + " credentials redacted)"
+}
+
+func (c CloudSession) GoString() string { return c.String() }
+
 type ApproveConnectionRequest struct {
 	TenantID string `json:"tenantId"`
 }

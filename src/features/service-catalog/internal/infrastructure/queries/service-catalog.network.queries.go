@@ -9,8 +9,8 @@ const (
 	InsertNetworkDomain = `
 		INSERT INTO service_catalog.app_domains (
 			tenant_id, id, app_id, hostname, environment, target_port, status, verification_json, primary_domain,
-			redirect_to_https, dns_provider, dns_zone_ref, cloud_connection_public_id, version, created_at, updated_at
-		) VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,NULLIF($13,''),$14,$15,$15)`
+			redirect_to_https, dns_provider, dns_zone_ref, cloud_connection_public_id, version
+		) VALUES ($1,$2,NULLIF($3,''),$4,$5,$6,$7,$8::jsonb,$9,$10,$11,$12,NULLIF($13,''),$14)`
 
 	SelectNetworkDomain = `SELECT ` + networkDomainColumns + `
 		FROM service_catalog.app_domains d WHERE d.tenant_id = $1 AND d.id = $2`
@@ -24,7 +24,7 @@ const (
 		UPDATE service_catalog.app_domains SET
 			target_port = $3, status = $4, verification_json = $5::jsonb, primary_domain = $6, redirect_to_https = $7,
 			dns_provider = NULLIF($8,''), dns_zone_ref = NULLIF($9,''), cloud_connection_public_id = NULLIF($10,''),
-			gateway_public_id = NULLIF($11,''), version = version + 1, updated_at = now()
+			gateway_public_id = NULLIF($11,''), version = version + 1
 		WHERE tenant_id = $1 AND id = $2 AND version = $12
 		RETURNING version, updated_at`
 

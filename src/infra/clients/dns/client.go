@@ -7,7 +7,10 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
+
+	"golang.org/x/time/rate"
 
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -35,6 +38,10 @@ type Credential struct {
 	Token     string
 	AccessKey string
 	SecretKey string
+
+	Account           string
+	Region            string
+	RequestsPerSecond int
 }
 
 type Record struct {
@@ -48,13 +55,14 @@ type transport struct {
 	settings Settings
 	http     *http.Client
 	executor *resilience.ResilienceExecutor
+	limiters *sync.Map
 }
 
 func newTransport(s Settings) transport {
 	s.BaseURL = strings.TrimRight(s.BaseURL, "/")
 	res := resilience.DefaultResilienceConfig()
 	res.IntegrationID, res.Provider, res.MaxRetries = s.Integration, s.Integration, s.MaxRetries
-	return transport{settings: s, http: resilience.NewGuardedHTTPClient(s.Timeout, nil), executor: resilience.NewResilienceExecutor(res)}
+	return transport{settings: s, http: resilience.NewGuardedHTTPClient(s.Timeout, nil), executor: resilience.NewResilienceExecutor(res), limiters: &sync.Map{}}
 }
 
 type kernelRetry struct{ err error }
@@ -65,7 +73,21 @@ func (k *kernelRetry) Unwrap() []error {
 	return []error{k.err, &kernel.PortError{Retryable: true}}
 }
 
-func (t transport) do(ctx context.Context, idempotent bool, build func(context.Context) (*http.Request, error)) ([]byte, error) {
+func (t transport) wait(ctx context.Context, cred Credential) error {
+	if cred.RequestsPerSecond <= 0 {
+		return ErrUnavailable
+	}
+	limit := rate.Limit(cred.RequestsPerSecond)
+	stored, _ := t.limiters.LoadOrStore(cred.Account, rate.NewLimiter(limit, 1))
+	limiter := stored.(*rate.Limiter)
+	limiter.SetLimit(limit)
+	if limiter.Wait(ctx) != nil {
+		return ErrRateLimited
+	}
+	return nil
+}
+
+func (t transport) do(ctx context.Context, cred Credential, idempotent bool, build func(context.Context) (*http.Request, error)) ([]byte, error) {
 	if t.settings.BaseURL == "" || t.settings.Timeout <= 0 || t.settings.MaxResponseBytes <= 0 {
 		return nil, ErrUnavailable
 	}
@@ -73,6 +95,9 @@ func (t transport) do(ctx context.Context, idempotent bool, build func(context.C
 	err := t.executor.Execute(ctx, idempotent, func(ctx context.Context) error {
 		req, err := build(ctx)
 		if err != nil {
+			return err
+		}
+		if err := t.wait(ctx, cred); err != nil {
 			return err
 		}
 		instrument.InjectHTTPHeaders(ctx, req.Header)

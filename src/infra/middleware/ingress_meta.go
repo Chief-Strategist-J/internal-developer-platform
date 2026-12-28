@@ -99,6 +99,13 @@ func extractPageAndStart(r *http.Request) (*types.PageMeta, time.Time) {
 	return pageMetaFromContext(r.Context()), startTime
 }
 
+func requestContext(r *http.Request) context.Context {
+	if r == nil {
+		return nil
+	}
+	return r.Context()
+}
+
 func ExtractIngressMetadata(r *http.Request) utils.IngressMetadata {
 	reqID := extractHeaderValue(r, constants.HeaderXRequestID)
 	if reqID == "" {
@@ -123,6 +130,7 @@ func ExtractIngressMetadata(r *http.Request) utils.IngressMetadata {
 		APIVersion:     extractHeaderValue(r, constants.HeaderXAPIVersion),
 		IfMatch:        extractHeaderValue(r, constants.HeaderIfMatch),
 		Page:           pageMeta,
+		Next:           nextOperationsFromContext(requestContext(r)),
 		StartTime:      startTime,
 	}
 }

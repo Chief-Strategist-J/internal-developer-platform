@@ -10,12 +10,13 @@ package tests
 
 import (
 	"context"
+	"database/sql"
 	"net/http"
 	"os"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
+	_ "github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -41,14 +42,16 @@ func realService(t *testing.T) (*service.MeshService, *k8sclient.KubernetesClien
 	require.NoError(t, err)
 	dyn, err := k8sclient.NewDynamicClientFromConfig(kubeconfig, "")
 	require.NoError(t, err)
-	timeout := time.Duration(cfg.Mesh.RequestTimeoutSeconds) * time.Second
+	pool, err := sql.Open("postgres", os.Getenv("DATABASE_URL"))
+	require.NoError(t, err)
+	store := adapters.NewPostgresRepositoryAdapter(pool)
 	cluster := adapters.NewKubernetesClusterAdapter(client.Clientset(), dyn, resilience.DefaultResilienceConfig(),
-		adapters.ClusterOptions{ProxyContainer: cfg.Mesh.ProxyContainerName, MaxItems: cfg.Mesh.MaxItems, Timeout: timeout})
+		adapters.ClusterOptions{ProxyContainer: cfg.Mesh.ProxyContainerName, Limits: store})
 	telemetry, err := adapters.NewPrometheusTelemetryAdapter(adapters.PrometheusOptions{
-		URL: os.Getenv("PROMETHEUS_URL"), Timeout: timeout, MaxResponseBytes: cfg.Mesh.MaxResponseBytes,
+		URL: os.Getenv("PROMETHEUS_URL"), Limits: store, MaxResponseBytes: cfg.Mesh.MaxResponseBytes,
 	}, resilience.DefaultResilienceConfig())
 	require.NoError(t, err)
-	return service.NewMeshService(cluster, telemetry, adapters.LogAuditAdapter{}, testSettings(cfg)), client, cfg
+	return service.NewMeshService(cluster, telemetry, store, testSettings(cfg)), client, cfg
 }
 
 func testSettings(cfg *config.AppConfig) service.Settings {
@@ -56,7 +59,6 @@ func testSettings(cfg *config.AppConfig) service.Settings {
 	return service.Settings{
 		ClusterIDs: m.ClusterIDs, ControlPlaneNamespace: m.ControlPlaneNamespace, ControlPlaneSelector: m.ControlPlaneSelector,
 		GatewaySelector: m.GatewaySelector, ClusterDomain: m.ClusterDomain,
-		DefaultWindowSeconds: m.DefaultWindowSeconds, MaxWindowSeconds: m.MaxWindowSeconds,
 		Policy: rules.Policy{
 			InjectionKey: m.InjectionLabelKey, InjectionValue: m.InjectionLabelValue,
 
@@ -140,7 +142,7 @@ func TestMeshEnroll_RealCluster(t *testing.T) {
 func TestMeshRoutes_RegisterWithoutConflict(t *testing.T) {
 	cfg, err := config.LoadConfig("../../../../config/default.yaml")
 	require.NoError(t, err)
-	module, err := mesh.BuildModule(mesh.ModuleDeps{Config: cfg, ResilienceCfg: resilience.DefaultResilienceConfig()})
+	module, err := mesh.BuildModule(mesh.ModuleDeps{DB: &sql.DB{}, Config: cfg, ResilienceCfg: resilience.DefaultResilienceConfig()})
 	require.NoError(t, err)
 	require.NotPanics(t, func() { module.RegisterRoutes(http.NewServeMux()) })
 }

@@ -2168,6 +2168,8 @@ paths:
                         type: boolean
                       redirectToHttps:
                         type: boolean
+                      verification:
+                        $ref: '#/components/schemas/DomainVerification'
                       version:
                         type: integer
                         format: int64
@@ -2325,6 +2327,8 @@ paths:
                           type: boolean
                         redirectToHttps:
                           type: boolean
+                        verification:
+                          $ref: '#/components/schemas/DomainVerification'
                         version:
                           type: integer
                           format: int64
@@ -2459,6 +2463,8 @@ paths:
                         type: boolean
                       redirectToHttps:
                         type: boolean
+                      verification:
+                        $ref: '#/components/schemas/DomainVerification'
                       version:
                         type: integer
                         format: int64
@@ -2640,6 +2646,8 @@ paths:
                         type: boolean
                       redirectToHttps:
                         type: boolean
+                      verification:
+                        $ref: '#/components/schemas/DomainVerification'
                       version:
                         type: integer
                         format: int64
@@ -2939,6 +2947,8 @@ paths:
                         type: boolean
                       redirectToHttps:
                         type: boolean
+                      verification:
+                        $ref: '#/components/schemas/DomainVerification'
                       version:
                         type: integer
                         format: int64
@@ -3092,6 +3102,7 @@ paths:
                           - APPLIED
                           - FAILED
                           - DELETE_PENDING
+                          - PENDING_CONFIRMATION
                         version:
                           type: integer
                           format: int64
@@ -3954,8 +3965,112 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/dns-settings:
+    get:
+      operationId: getDnsSettings
+      summary: Get DNS settings
+      description: Get the DNS settings of the tenant. Requires read on service-catalog.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DnsSettingsEnvelope'
+        '401': &dnsProblem
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403': *dnsProblem
+        '404': *dnsProblem
+    put:
+      operationId: putDnsSettings
+      summary: Save DNS settings
+      description: Create or replace the DNS settings. Requires the PlatformAdmin role. Send If-Match to replace.
+      tags:
+      - service-catalog
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      - name: If-Match
+        in: header
+        required: false
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DnsSettings'
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DnsSettingsEnvelope'
+        '400': *dnsProblem
+        '401': *dnsProblem
+        '403': *dnsProblem
+        '412': *dnsProblem
+        '422': *dnsProblem
 components:
   schemas:
+    DnsSettings:
+      type: object
+      additionalProperties: false
+      required:
+      - requestsPerSecond
+      - route53SigningRegion
+      - reconcileAfterSeconds
+      - reconcileBatchSize
+      properties:
+        requestsPerSecond:
+          type: integer
+          minimum: 1
+        route53SigningRegion:
+          type: string
+          pattern: ^[a-z]{2}(-[a-z]+)+-[0-9]$
+        reconcileAfterSeconds:
+          type: integer
+          minimum: 1
+        reconcileBatchSize:
+          type: integer
+          minimum: 1
+        version:
+          type: integer
+          format: int64
+          readOnly: true
+    DnsSettingsEnvelope:
+      type: object
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          $ref: '#/components/schemas/DnsSettings'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
     PageMeta:
       type: object
       additionalProperties: false

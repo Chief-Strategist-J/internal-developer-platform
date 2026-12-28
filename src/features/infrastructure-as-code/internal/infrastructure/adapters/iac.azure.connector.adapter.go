@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AZURE CONNECTOR (V.3 role 11)
  1. Role:
     - client_credentials with a federated client assertion, then a read of the subscription.
  2. Invariants:
-    - The access token is discarded after the check.
+    - The access token is never stored or logged.
 */
 package adapters
 

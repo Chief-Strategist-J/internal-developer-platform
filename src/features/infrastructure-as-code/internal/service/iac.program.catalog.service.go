@@ -277,6 +277,9 @@ func (s *InfrastructureAsCodeService) listConnectionQuotas(ctx context.Context, 
 	if err != nil {
 		return nil, err
 	}
+	if err := rules.RequireUsable(cur); err != nil {
+		return nil, err
+	}
 	if s.deps.Inventory == nil {
 		return nil, sharederrors.NewDownstreamUnavailableError("cloud inventory is not available")
 	}
@@ -292,6 +295,9 @@ func (s *InfrastructureAsCodeService) ListConnectionServices(ctx context.Context
 func (s *InfrastructureAsCodeService) listConnectionServices(ctx context.Context, who contracts.Principal, connID string) ([]contracts.CloudServiceItem, error) {
 	cur, err := s.GetConnection(ctx, who, connID)
 	if err != nil {
+		return nil, err
+	}
+	if err := rules.RequireUsable(cur); err != nil {
 		return nil, err
 	}
 	if s.deps.Inventory == nil {

@@ -23,6 +23,7 @@ const (
 	RecordApplied       = "APPLIED"
 	RecordFailed        = "FAILED"
 	RecordDeletePending = "DELETE_PENDING"
+	RecordUnconfirmed   = "PENDING_CONFIRMATION"
 
 	recordTypeA     = "A"
 	recordTypeAAAA  = "AAAA"
@@ -160,6 +161,13 @@ func validRecordValue(recordType, value string) bool {
 	return false
 }
 
+func SettledState(desired contracts.DNSRecord, existing []contracts.DNSRecord) string {
+	if len(existing) == 1 && existing[0].TTL == desired.TTL && SameValues(existing[0].Values, desired.Values) {
+		return RecordApplied
+	}
+	return RecordPending
+}
+
 func OwnedAtProvider(prev contracts.DNSRecord) bool {
 	return prev.State != RecordFailed && prev.Version > 1
 }
@@ -168,10 +176,10 @@ func CanOverwrite(prev, desired contracts.DNSRecord, existing []contracts.DNSRec
 	if OwnedAtProvider(prev) || len(existing) == 0 {
 		return true
 	}
-	return len(existing) == 1 && sameValues(existing[0].Values, desired.Values)
+	return len(existing) == 1 && SameValues(existing[0].Values, desired.Values)
 }
 
-func sameValues(a, b []string) bool {
+func SameValues(a, b []string) bool {
 	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
 }
 

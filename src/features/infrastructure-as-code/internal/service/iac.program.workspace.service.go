@@ -651,15 +651,8 @@ func (s *InfrastructureAsCodeService) createInfraTarget(ctx context.Context, who
 	if err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
-	env, err := repo.GetEnvironment(ctx, who.TenantID, req.EnvironmentID)
+	env, conn, err := usableEnvironment(ctx, repo, who.TenantID, req.EnvironmentID)
 	if err != nil {
-		return contracts.InfrastructureTarget{}, err
-	}
-	conn, err := repo.GetConnection(ctx, who.TenantID, env.ConnectionID)
-	if err != nil {
-		return contracts.InfrastructureTarget{}, err
-	}
-	if err := rules.RequireUsable(conn); err != nil {
 		return contracts.InfrastructureTarget{}, err
 	}
 	now := s.deps.Now().UTC()
@@ -670,6 +663,18 @@ func (s *InfrastructureAsCodeService) createInfraTarget(ctx context.Context, who
 	}
 	evt := ports.ProgramOutboxEvent{ID: s.deps.NewID("evt_"), AggregateID: tgt.TargetID, EventType: "iac.infra_target.created", Payload: map[string]any{"targetId": tgt.TargetID}}
 	return repo.CreateInfraTarget(ctx, tgt, evt)
+}
+
+func usableEnvironment(ctx context.Context, repo ports.ProgramRepositoryPort, tenantID, envID string) (contracts.InfrastructureEnvironment, contracts.CloudConnection, error) {
+	env, err := repo.GetEnvironment(ctx, tenantID, envID)
+	if err != nil {
+		return env, contracts.CloudConnection{}, err
+	}
+	conn, err := repo.GetConnection(ctx, tenantID, env.ConnectionID)
+	if err != nil {
+		return env, conn, err
+	}
+	return env, conn, rules.RequireUsable(conn)
 }
 
 func (s *InfrastructureAsCodeService) ListInfraTargets(ctx context.Context, who contracts.Principal, appID, lastID string, limit int) ([]contracts.InfrastructureTarget, error) {

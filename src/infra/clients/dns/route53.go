@@ -18,7 +18,6 @@ const (
 	route53ZonePath  = "/2013-04-01/hostedzone/"
 	sigAlgorithm     = "AWS4-HMAC-SHA256"
 	sigService       = "route53"
-	sigRegion        = "us-east-1"
 	sigTerminator    = "aws4_request"
 	sigSignedHeaders = "host;x-amz-date;x-amz-security-token"
 	sigDateLayout    = "20060102T150405Z"
@@ -83,10 +82,10 @@ func (c *Route53) Change(ctx context.Context, cred Credential, zone, action stri
 }
 
 func (c *Route53) call(ctx context.Context, cred Credential, method, path string, body []byte) ([]byte, error) {
-	if cred.AccessKey == "" || cred.SecretKey == "" || cred.Token == "" {
+	if cred.AccessKey == "" || cred.SecretKey == "" || cred.Token == "" || cred.Region == "" {
 		return nil, ErrUnavailable
 	}
-	return c.do(ctx, true, func(ctx context.Context) (*http.Request, error) {
+	return c.do(ctx, cred, true, func(ctx context.Context) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, method, c.settings.BaseURL+path, bytes.NewReader(body))
 		if err != nil {
 			return nil, err
@@ -105,9 +104,9 @@ func signRoute53(req *http.Request, cred Credential, body []byte, at time.Time) 
 		"host:" + req.URL.Host, "x-amz-date:" + date, "x-amz-security-token:" + cred.Token, "",
 		sigSignedHeaders, hashHex(body),
 	}, "\n")
-	scope := strings.Join([]string{day, sigRegion, sigService, sigTerminator}, "/")
+	scope := strings.Join([]string{day, cred.Region, sigService, sigTerminator}, "/")
 	key := []byte("AWS4" + cred.SecretKey)
-	for _, part := range []string{day, sigRegion, sigService, sigTerminator} {
+	for _, part := range []string{day, cred.Region, sigService, sigTerminator} {
 		key = mac(key, part)
 	}
 	signature := hex.EncodeToString(mac(key, strings.Join([]string{sigAlgorithm, date, scope, hashHex([]byte(canonical))}, "\n")))

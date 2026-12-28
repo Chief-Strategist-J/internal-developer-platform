@@ -2,7 +2,8 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT ORCHESTRATOR APP EXECUTION TESTS (V.3 role 12)
 
  1. Role:
-    - Drives application deployments through the REST API and the executor against real PostgreSQL and a real cluster.
+    - Rejections of application deployments through the REST API and the executor on real PostgreSQL and a real cluster.
+    - Rollout success and failure need the composed gates and are tested in src/app.
  2. Invariants:
     - Runs only when DATABASE_URL and APP_EXECUTION_TEST_IMAGE (repository@digest) are set; namespaces it creates are deleted.
     - Zero Fake/Mock/Stub/InMemory types.
@@ -23,10 +24,10 @@ import (
 
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/infra/config"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
+	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware/middlewaretest"
-	"internal-developer-platform/src/infra/resilience"
 )
 
 type appExecEnv struct {
@@ -59,7 +60,10 @@ func appExecNamespace(t *testing.T, client *k8sclient.KubernetesClient) string {
 
 func startAppExecutor(t *testing.T, client *k8sclient.KubernetesClient) *http.ServeMux {
 	t.Helper()
-	cfg := &config.AppConfig{DeploymentOrchestrator: config.DeploymentOrchestratorConfig{MaxAppEnvironments: 10, AsyncOperationPathPrefix: "/api/v1/operations/", ProtectedNamespaces: []string{"istio-system"}}}
+	cfg, err := config.LoadConfig("../../../../config/default.yaml")
+	if err != nil {
+		t.Fatalf("load config: %v", err)
+	}
 	cfg.Temporal.OutcomeReaperIntervalSeconds, cfg.Temporal.FinalizeTimeoutSeconds = 1, 10
 	cfg.Temporal.OutcomeReaperBatchSize, cfg.Temporal.ProcessDeadlineSecs = 50, 45
 	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{DB: openDatabase(t), Config: cfg, KubeClient: client, IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware()})
@@ -132,36 +136,15 @@ func (e appExecEnv) await(t *testing.T, environment string, count int) []contrac
 	return nil
 }
 
-func TestAppExecutionSupersededAndSucceeded(t *testing.T) {
-	e := newAppExecEnv(t)
-	e.environment(t, "live", e.ns, false)
-	e.deploy(t, "live", e.image, http.StatusAccepted)
-	e.deploy(t, "live", e.image, http.StatusAccepted)
-	got := map[string]int{}
-	for _, d := range e.await(t, "live", 2) {
-		got[d.Status]++
-	}
-	if got[contracts.DeploymentSucceeded] != 1 || got[contracts.DeploymentCancelled] != 1 {
-		t.Fatalf("want one succeeded and one cancelled, got %v", got)
-	}
-}
-
-func TestAppExecutionFailuresAreTerminal(t *testing.T) {
+func TestAppExecutionRejectionsAreFinal(t *testing.T) {
 	e := newAppExecEnv(t)
 	e.environment(t, "reserved", "istio-system", false)
-	e.environment(t, "broken", e.ns, false)
 	e.environment(t, "gated", e.ns, true)
 	e.deploy(t, "gated", e.image, http.StatusUnprocessableEntity)
 	e.deploy(t, "reserved", e.image, http.StatusAccepted)
-	bad := e.image
-	bad.Digest = "sha256:" + strings.Repeat("0", 64)
-	e.deploy(t, "broken", bad, http.StatusAccepted)
-	for environment, category := range map[string]string{"reserved": contracts.FailurePolicyRejected, "broken": contracts.FailureTimeout} {
-		d := e.await(t, environment, 1)[0]
-		if d.Failure == nil || d.Failure.Category != category {
-			t.Fatalf("%s: want %s, got %+v", environment, category, d.Failure)
-		}
-		t.Logf("%s: %s %s", environment, d.Failure.Category, d.Failure.Message)
+	d := e.await(t, "reserved", 1)[0]
+	if d.Failure == nil || d.Failure.Category != contracts.FailurePolicyRejected {
+		t.Fatalf("want %s, got %+v", contracts.FailurePolicyRejected, d.Failure)
 	}
 }
 
@@ -181,5 +164,4 @@ func TestAppExecutionNetworkNeedsKubernetes(t *testing.T) {
 			t.Fatalf("%s: want %d got %d %s", environment, want, rec.Code, rec.Body.String())
 		}
 	}
-	e.await(t, "meshed", 1)
 }

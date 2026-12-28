@@ -4,7 +4,7 @@
 import { BaseController, type Result } from "../../../shared/client-kernel/index";
 import { NETWORK_ENDPOINTS as E } from "../../../shared/constants/network.constants";
 import type { MeshApiPort } from "../adapter/mesh.adapter";
-import { meshUrl, type MeshPanel, type MeshTarget } from "../models/mesh.model";
+import { fromDraft, SETTINGS_PATH, type MeshSettingsDraft, meshUrl, type MeshPanel, type MeshTarget } from "../models/mesh.model";
 import type { MeshState } from "../state/mesh.state";
 
 export class MeshController extends BaseController<MeshState> {
@@ -18,6 +18,14 @@ export class MeshController extends BaseController<MeshState> {
 
   public choose(target: MeshTarget): void {
     this.state.target = target;
+  }
+
+  public settings(token: string): Promise<Result<unknown, Error>> {
+    return this.api.read(SETTINGS_PATH, token);
+  }
+
+  public saveSettings(draft: MeshSettingsDraft, version: number, token: string): Promise<Result<unknown, Error>> {
+    return this.api.put(SETTINGS_PATH, token, fromDraft(draft, version));
   }
 
   public load(panel: MeshPanel, target: MeshTarget, token: string): Promise<Result<unknown, Error>> {

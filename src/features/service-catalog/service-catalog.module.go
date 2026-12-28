@@ -19,6 +19,7 @@ import (
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/features/service-catalog/internal/domain/rules"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/service-catalog/internal/service"
@@ -48,6 +49,8 @@ type ServiceCatalogModule struct {
 	handler *restv1.ServiceCatalogHandler
 	router  *restv1.ServiceCatalogRouter
 	network *restv1.NetworkDomainHandler
+	domains *service.NetworkService
+	config  *config.AppConfig
 
 	lifecycles []kernel.Lifecycle
 }
@@ -57,14 +60,17 @@ func BuildModule(deps ModuleDeps) *ServiceCatalogModule {
 	svc := service.NewServiceCatalogService(repo)
 	configureDomainServices(svc, repo, deps)
 	handler := restv1.NewServiceCatalogHandler(svc)
+	domains := buildNetworkService(svc, repo, deps)
 	router := restv1.NewServiceCatalogRouterWithIdempotency(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &ServiceCatalogModule{
 		svc:     svc,
 		handler: handler,
 		router:  router,
-		network: restv1.NewNetworkDomainHandler(buildNetworkService(svc, repo, deps)),
+		network: restv1.NewNetworkDomainHandler(domains),
+		domains: domains,
+		config:  deps.Config,
 
-		lifecycles: relayLifecycles(deps.DB, deps.Broker),
+		lifecycles: append(relayLifecycles(deps.DB, deps.Broker), reconcileLifecycles(domains, deps)...),
 	}
 }
 
@@ -96,6 +102,14 @@ func buildNetworkService(svc *service.ServiceCatalogService, repo *adapters.Post
 	})
 }
 
+func reconcileLifecycles(network *service.NetworkService, deps ModuleDeps) []kernel.Lifecycle {
+	if deps.DB == nil || deps.Config == nil || deps.Config.ServiceCatalog.DNS.ReconcileTickSeconds <= 0 {
+		return nil
+	}
+	interval := time.Duration(deps.Config.ServiceCatalog.DNS.ReconcileTickSeconds) * time.Second
+	return []kernel.Lifecycle{lifecycle.NewDNSReconcileLifecycle(network, interval)}
+}
+
 func dnsProviders(deps ModuleDeps) map[string]ports.DNSProviderPort {
 	if deps.Config == nil || !deps.Config.ServiceCatalog.DNS.Enabled {
 		return nil
@@ -111,6 +125,11 @@ func dnsProviders(deps ModuleDeps) map[string]ports.DNSProviderPort {
 		rules.DNSProviderRoute53:  adapters.NewRoute53DNSAdapter(settings("service-catalog-route53-dns", cfg.Route53BaseURL), deps.CloudCredentials),
 		rules.DNSProviderCloudDNS: adapters.NewCloudDNSAdapter(settings("service-catalog-clouddns-dns", cfg.CloudDNSBaseURL), deps.CloudCredentials),
 	}
+}
+
+func (m *ServiceCatalogModule) SetNetworkBridges(credentials CloudCredentialBridge, gateways GatewayAttachmentBridge) {
+	m.domains.Providers = dnsProviders(ModuleDeps{Config: m.config, CloudCredentials: credentials})
+	m.domains.Gateways = gateways
 }
 
 func (m *ServiceCatalogModule) SetAppLookupBridge(b AppLookupBridge) {

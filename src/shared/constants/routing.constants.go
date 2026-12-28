@@ -1,6 +1,10 @@
 package constants
 
 const (
+	EndpointRoutingDeliverySettings             = "/api/v1/clusters/{clusterId}/mesh/delivery-settings"
+	EndpointRoutingPlatformSettings             = "/api/v1/routing/platform-settings"
+	EndpointRoutingGitHosts                     = "/api/v1/routing/git-hosts"
+	EndpointRoutingGitHostByName                = "/api/v1/routing/git-hosts/{host}"
 	EndpointRoutingGateways                     = "/api/v1/clusters/{clusterId}/mesh/gateways"
 	EndpointRoutingGatewayByID                  = "/api/v1/clusters/{clusterId}/mesh/gateways/{id}"
 	EndpointRoutingGatewayValidate              = "/api/v1/clusters/{clusterId}/mesh/gateways/{id}/validate"

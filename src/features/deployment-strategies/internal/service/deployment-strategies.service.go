@@ -265,7 +265,7 @@ func (s *DeploymentStrategiesService) abortRollout(ctx context.Context, input co
 		return err
 	}
 	if err := s.traffic.SetTrafficWeight(ctx, exec.Scope(), exec.WorkloadID, 0); err != nil {
-		rolloutObserver{}.Recovered(ctx, "abort.zero_traffic", err)
+		return err
 	}
 	return s.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
 		TenantID:        input.TenantID,

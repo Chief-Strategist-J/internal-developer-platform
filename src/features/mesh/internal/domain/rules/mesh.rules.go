@@ -160,3 +160,12 @@ func HostMatches(host, namespace, objectNamespace string, service contracts.Serv
 	}
 	return host == service.Name && objectNamespace == namespace
 }
+
+func ResolveHost(host, namespace, domain string) contracts.ServiceRef {
+	name := strings.TrimSuffix(strings.TrimSuffix(host, ".svc."+domain), ".svc")
+	name, explicit, found := strings.Cut(name, ".")
+	if found {
+		namespace = explicit
+	}
+	return contracts.ServiceRef{Namespace: namespace, Name: name}
+}

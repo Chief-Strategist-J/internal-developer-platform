@@ -22,27 +22,39 @@ import (
 	"strconv"
 	"time"
 
-	"go.opentelemetry.io/otel/attribute"
-
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
+const integrationPrefix = "centralized-observability-"
+
 type VendorOptions struct {
-	Timeout  time.Duration
-	MaxBytes int64
+	Timeout    time.Duration
+	MaxBytes   int64
+	Resilience resilience.ResilienceConfig
 }
 
 type vendorClient struct {
-	name   string
-	client *http.Client
-	opts   VendorOptions
+	name     string
+	client   *http.Client
+	opts     VendorOptions
+	executor *resilience.ResilienceExecutor
+}
+
+func newExecutor(base resilience.ResilienceConfig, vendor string) *resilience.ResilienceExecutor {
+	if base.MaxRetries == 0 && base.FailureThreshold == 0 {
+		base = resilience.DefaultResilienceConfig()
+	}
+	id := integrationPrefix + vendor
+	base.IntegrationID, base.KillSwitchKey, base.Provider = id, id, id
+	return resilience.NewResilienceExecutor(base)
 }
 
 func newVendorClient(name string, client *http.Client, opts VendorOptions) vendorClient {
 	own := *client
 	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return vendorClient{name: name, client: &own, opts: opts}
+	return vendorClient{name: name, client: &own, opts: opts, executor: newExecutor(opts.Resilience, name)}
 }
 
 func portError(kind kernel.PortErrorKind, message string, cause error) error {
@@ -114,9 +126,17 @@ func (v vendorClient) read(resp *http.Response) ([]byte, error) {
 }
 
 func (v vendorClient) get(ctx context.Context, operation, target string) ([]byte, error) {
-	return instrument.ClientSpanResult(ctx, "GET "+v.name+" "+operation, func(ctx context.Context) ([]byte, error) {
-		return v.attempt(ctx, target)
-	}, attribute.Int("attempt.number", 1))
+	var body []byte
+	err := v.executor.Execute(ctx, true, func(ctx context.Context) error {
+		return instrument.ClientSpan(ctx, "GET "+v.name+" "+operation, func(ctx context.Context) (e error) {
+			body, e = v.attempt(ctx, target)
+			return
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
 }
 
 func (v vendorClient) attempt(ctx context.Context, target string) ([]byte, error) {

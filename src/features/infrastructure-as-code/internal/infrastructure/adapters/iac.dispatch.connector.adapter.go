@@ -87,6 +87,32 @@ func (a *ConnectorAdapter) executor(provider, tenantID string) *resilience.Resil
 	return made.(*resilience.ResilienceExecutor)
 }
 
+func (a *ConnectorAdapter) Session(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudSession, error) {
+	out := contracts.CloudSession{Provider: conn.Provider}
+	var err error
+	switch conn.Provider {
+	case contracts.ProviderAWS:
+		var role awsAssumeResponse
+		role, err = a.assumeAWS(ctx, conn)
+		out.ProjectID, out.AccessKeyID, out.SecretAccessKey, out.SessionToken = conn.AccountID, role.AccessKeyID, role.SecretKey, role.SessionToken
+	case contracts.ProviderGCP:
+		out.ProjectID = conn.ProjectID
+		out.SessionToken, err = a.gcpAccessToken(ctx, conn)
+	case contracts.ProviderAzure:
+		out.ProjectID = conn.SubscriptionID
+		out.SessionToken, err = a.azureToken(ctx, conn)
+	default:
+		return out, refused("this provider issues no cloud session")
+	}
+	if err == nil && out.SessionToken == "" {
+		err = unavailable("the provider returned no session", nil)
+	}
+	if err != nil {
+		return contracts.CloudSession{}, err
+	}
+	return out, nil
+}
+
 func (a *ConnectorAdapter) ValidateConnection(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudIdentityView, error) {
 	verify, ok := a.verify[conn.Provider]
 	if !ok {

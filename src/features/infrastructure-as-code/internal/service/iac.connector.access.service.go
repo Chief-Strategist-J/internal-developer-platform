@@ -123,6 +123,26 @@ func (s *InfrastructureAsCodeService) DeleteAllowedHost(ctx context.Context, who
 	})
 }
 
+func (s *InfrastructureAsCodeService) CloudSession(ctx context.Context, tenantID, connID string) (contracts.CloudSession, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"cloud_session", func(ctx context.Context) (contracts.CloudSession, error) {
+		repo, err := s.progRepo()
+		if err != nil {
+			return contracts.CloudSession{}, err
+		}
+		conn, err := repo.GetConnection(ctx, tenantID, connID)
+		if err != nil {
+			return contracts.CloudSession{}, err
+		}
+		if err := rules.ValidateSession(conn); err != nil {
+			return contracts.CloudSession{}, err
+		}
+		if s.deps.ConnVerifier == nil {
+			return contracts.CloudSession{}, sharederrors.NewDownstreamUnavailableError("cloud connectors are not configured")
+		}
+		return s.deps.ConnVerifier.Session(ctx, conn)
+	})
+}
+
 func (s *InfrastructureAsCodeService) checkTokenTarget(ctx context.Context, c contracts.CloudConnection) error {
 	if rules.IsCloudProvider(c.Provider) {
 		return nil
@@ -138,11 +158,14 @@ func (s *InfrastructureAsCodeService) checkTokenTarget(ctx context.Context, c co
 	if err != nil {
 		return err
 	}
+	if err := rules.CheckHostAllowed(origin, hosts); err != nil {
+		return err
+	}
 	bound, err := s.deps.Access.BindTokenOrigin(ctx, c.TenantID, c.CredentialReference, origin)
 	if err != nil {
 		return err
 	}
-	return rules.CheckTokenTarget(origin, bound, hosts)
+	return rules.CheckTokenBinding(origin, bound)
 }
 
 func (s *InfrastructureAsCodeService) revokeToken(ctx context.Context, c contracts.CloudConnection) error {

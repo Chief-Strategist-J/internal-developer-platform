@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "service_catalog.domain.gateway_attached",
+  "description": "A domain was attached to a gateway. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "domainId"
+  ],
+  "properties": {
+    "domainId": {
+      "type": "string"
+    }
+  }
+}

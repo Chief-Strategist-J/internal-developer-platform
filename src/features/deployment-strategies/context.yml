@@ -55,7 +55,7 @@ roles:
   - queries
 lifecycles: []
 ingress:
-  rest: src/api/contracts/openapi/v1.yaml
+  rest: src/api/contracts/openapi/deployment-strategies/v1/openapi.yaml
 tiers: [rules, machine, workflow]
 deviations: []
 waivers: []
@@ -218,6 +218,38 @@ entities:
     history: event-log
     consistency_boundary: rollout_executions
     fields:
+      - name: app_public_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: environment
+        type: varchar(31)
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: namespace
+        type: varchar(63)
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: cluster_public_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
       - name: deploy_run_id
         type: varchar(128)
         null: yes

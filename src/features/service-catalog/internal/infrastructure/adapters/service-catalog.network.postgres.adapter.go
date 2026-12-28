@@ -74,7 +74,7 @@ func (a *PostgresServiceCatalogAdapter) CreateNetworkDomain(ctx context.Context,
 func insertNetworkDomain(ctx context.Context, tx *sql.Tx, tenantID string, d contracts.NetworkDomain) error {
 	_, err := tx.ExecContext(ctx, queries.InsertNetworkDomain,
 		tenantID, d.ID, d.AppID, d.Hostname, d.Environment, d.TargetPort, d.Status, jsonStringOrNull(d.Verification, "{}"),
-		d.Primary, d.RedirectToHTTPS, d.DNSProvider, d.DNSZoneRef, d.CloudConnectionID, d.Version, d.CreatedAt)
+		d.Primary, d.RedirectToHTTPS, d.DNSProvider, d.DNSZoneRef, d.CloudConnectionID, d.Version)
 	return mapDomainSQLError(err)
 }
 

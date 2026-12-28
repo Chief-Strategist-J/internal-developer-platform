@@ -42,6 +42,11 @@ spec:
               value: production
             - name: BACKEND_URL
               value: http://platform-api:8080
+            - name: PORTAL_PUBLIC_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: internal-developer-platform-config
+                  key: PORTAL_PUBLIC_URL
             - name: OIDC_ISSUER_URL
               valueFrom:
                 configMapKeyRef:

@@ -11,14 +11,17 @@ package tests
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
+	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/machines"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
@@ -125,6 +128,40 @@ func TestConnectorValidatePostgres(t *testing.T) {
 		t.Fatalf("AWS STS not reachable: %v", err)
 	}
 	assertConnStatus(t, svc, who, conn.ConnectionID, contracts.ConnectionInvalid)
+}
+
+func TestConnectionMachine(t *testing.T) {
+	for command, want := range map[machines.ConnectionCommand]string{
+		machines.ConnectionVerified:   contracts.ConnectionConnected,
+		machines.ConnectionRefused:    contracts.ConnectionInvalid,
+		machines.ConnectionDisconnect: contracts.ConnectionDisconnected,
+	} {
+		if got := machines.NextConnectionStatus(command); got != want {
+			t.Fatalf("%s: got %s want %s", command, got, want)
+		}
+	}
+}
+
+func TestCloudSessionRefusals(t *testing.T) {
+	approved := contracts.CloudConnection{Provider: contracts.ProviderAWS, Status: contracts.ConnectionConnected, ApprovedBy: "admin"}
+	if err := rules.ValidateSession(approved); err != nil {
+		t.Fatalf("approved connection refused: %v", err)
+	}
+	unapproved, stale, http := approved, approved, approved
+	unapproved.ApprovedBy, stale.Status, http.Provider = "", contracts.ConnectionDisconnected, contracts.ProviderHTTP
+	for name, c := range map[string]contracts.CloudConnection{"unapproved": unapproved, "disconnected": stale, "http": http} {
+		if rules.ValidateSession(c) == nil {
+			t.Fatalf("%s connection issued a session", name)
+		}
+	}
+	secret := contracts.CloudSession{Provider: contracts.ProviderAWS, SecretAccessKey: "s3cr3t", SessionToken: "t0ken"}
+	raw, err := json.Marshal(secret)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := fmt.Sprintf("%v %+v %#v %s", secret, secret, secret, raw); strings.Contains(out, "s3cr3t") || strings.Contains(out, "t0ken") {
+		t.Fatalf("credentials printed: %s", out)
+	}
 }
 
 func connApprove(t *testing.T, svc *service.InfrastructureAsCodeService, owner contracts.Principal, conn contracts.CloudConnection) {

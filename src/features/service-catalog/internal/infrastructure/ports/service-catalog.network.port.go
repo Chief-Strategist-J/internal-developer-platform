@@ -2,11 +2,14 @@ package ports
 
 import (
 	"context"
+	"errors"
 
 	contracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 )
 
 type DNSZone struct {
+	Region            string
+	RequestsPerSecond int
 	TenantID          string
 	Provider          string
 	ZoneRef           string
@@ -51,7 +54,17 @@ type NetworkDomainRepositoryPort interface {
 	GetCertificateStatus(ctx context.Context, key DomainKey) (contracts.CertificateStatusView, error)
 }
 
+var ErrDNSOutcomeUnknown = errors.New("the DNS provider outcome is unknown")
+
+type UnsettledRecord struct {
+	Key      DomainKey
+	RecordID string
+}
+
 type DNSRecordRepositoryPort interface {
+	GetDNSSettings(ctx context.Context, tenantID string) (contracts.DNSSettings, error)
+	SaveDNSSettings(ctx context.Context, tenantID string, in contracts.DNSSettings) (contracts.DNSSettings, error)
+	ListUnsettledRecords(ctx context.Context) ([]UnsettledRecord, error)
 	CreateRecord(ctx context.Context, tenantID string, record contracts.DNSRecord) error
 	GetRecord(ctx context.Context, key DomainKey, recordID string) (contracts.DNSRecord, error)
 	ListDomainRecords(ctx context.Context, key DomainKey, page PageQuery) ([]contracts.DNSRecord, error)
@@ -60,6 +73,6 @@ type DNSRecordRepositoryPort interface {
 }
 
 type GatewayAttachmentPort interface {
-	AttachDomain(ctx context.Context, key DomainKey, gatewayID string) (string, error)
-	DetachDomain(ctx context.Context, key DomainKey, gatewayID string) (string, error)
+	AttachDomain(ctx context.Context, tenantID, hostname, gatewayID string) (string, error)
+	DetachDomain(ctx context.Context, tenantID, hostname, gatewayID string) (string, error)
 }

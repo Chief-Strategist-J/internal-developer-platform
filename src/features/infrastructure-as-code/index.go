@@ -22,6 +22,7 @@ type (
 	SCMTarget        = contracts.SCMTarget
 	SCMTargets       = ports.SCMTargetPort
 	ConnectorSecrets = ports.ConnectorSecretPort
+	CloudSession     = contracts.CloudSession
 )
 
 const SCMServiceRef = contracts.SCMServiceRef

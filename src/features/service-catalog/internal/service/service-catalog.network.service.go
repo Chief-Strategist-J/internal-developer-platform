@@ -187,7 +187,7 @@ func (s *NetworkService) AttachGateway(ctx context.Context, key ports.DomainKey,
 		if err := s.requireGateways(); err != nil {
 			return none, err
 		}
-		if _, err := s.Gateways.AttachDomain(ctx, key, gatewayID); err != nil {
+		if _, err := s.Gateways.AttachDomain(ctx, key.TenantID, cur.Hostname, gatewayID); err != nil {
 			return none, err
 		}
 		cur.GatewayID = gatewayID
@@ -209,7 +209,7 @@ func (s *NetworkService) DetachGateway(ctx context.Context, in VersionedDomain) 
 		if err := s.requireGateways(); err != nil {
 			return none, err
 		}
-		if _, err := s.Gateways.DetachDomain(ctx, in.Key, cur.GatewayID); err != nil {
+		if _, err := s.Gateways.DetachDomain(ctx, in.Key.TenantID, cur.Hostname, cur.GatewayID); err != nil {
 			return none, err
 		}
 		cur.GatewayID = ""

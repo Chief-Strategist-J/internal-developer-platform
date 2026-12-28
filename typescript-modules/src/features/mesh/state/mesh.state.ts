@@ -3,10 +3,10 @@
  */
 import { BaseState } from "../../../shared/client-kernel/index";
 import type { MeshTarget } from "../models/mesh.model";
-import { LOCAL_CLUSTER, WINDOW_MINUTES } from "../models/mesh.model";
+import { LOCAL_CLUSTER } from "../models/mesh.model";
 
 export class MeshState extends BaseState {
-  public target: MeshTarget = { clusterId: LOCAL_CLUSTER, minutes: WINDOW_MINUTES[0]! };
+  public target: MeshTarget = { clusterId: LOCAL_CLUSTER, minutes: "" };
 
   public reset(): void {
     this.isLoading = false;

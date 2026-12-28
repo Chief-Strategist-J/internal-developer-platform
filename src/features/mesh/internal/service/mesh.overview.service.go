@@ -106,18 +106,19 @@ func (s *MeshService) Capabilities(ctx context.Context, scope contracts.Scope) (
 	})
 }
 
-func (s *MeshService) window(requested int) (int, error) {
-	if requested == 0 {
-		return s.settings.DefaultWindowSeconds, nil
+func (s *MeshService) window(ctx context.Context, requested int) (int, error) {
+	limits, err := s.store.Limits(ctx)
+	if err != nil || requested == 0 {
+		return limits.DefaultWindowSeconds, err
 	}
-	if requested < 0 || requested > s.settings.MaxWindowSeconds {
-		return 0, errWindow(s.settings.MaxWindowSeconds)
+	if requested < 0 || requested > limits.MaxWindowSeconds {
+		return 0, errWindow(limits.MaxWindowSeconds)
 	}
 	return requested, nil
 }
 
 func (s *MeshService) flows(ctx context.Context, filter ports.FlowFilter) (contracts.Telemetry, []ports.Flow, error) {
-	window, err := s.window(filter.WindowSeconds)
+	window, err := s.window(ctx, filter.WindowSeconds)
 	if err != nil {
 		return contracts.Telemetry{}, nil, err
 	}

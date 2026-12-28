@@ -24,6 +24,13 @@ events:
     - iac.settings.updated.v1
     - iac.drift.detected.v1
     - iac.savings.accepted.v1
+    - iac.cloud_connection.created
+    - iac.cloud_connection.updated
+    - iac.cloud_connection.disconnected
+    - iac.cloud_connection.approved
+    - iac.cloud_connection.validated
+    - iac.connector_host.allowed
+    - iac.connector_host.removed
   consumes: []
 projections: []
 ports:
@@ -821,6 +828,80 @@ entities:
     invariants:
       - text: "Cloud connections restrict providers to AWS, GCP, AZURE and HTTP under FORCE RLS"
         enforced_by: iac_conn_provider_ck
+  - entity: connector_allowed_hosts
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: global
+    distribution: local
+    history: temporal
+    consistency_boundary: connector_allowed_hosts
+    fields:
+      - name: host
+        type: varchar(253)
+        null: no
+        default: none
+        normalize: none
+        constraints: [connector_allowed_hosts_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: created_by
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: none
+        constraints: [connector_allowed_hosts_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [connector_allowed_hosts_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "Only a platform administrator changes the list; a token is sent only to a listed host"
+        enforced_by: connector_allowed_hosts_pkey
+  - entity: connector_token_bindings
+    owner_feature: infrastructure-as-code
+    criticality: critical
+    nature: entity
+    schema: infrastructure_as_code
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: connector_token_bindings
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [connector_token_bindings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: credential_ref
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: none
+        constraints: [connector_token_bindings_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: origin
+        type: varchar(512)
+        null: no
+        default: none
+        normalize: none
+        constraints: [connector_token_bindings_pkey]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "A stored token stays bound to the first address it was used with"
+        enforced_by: connector_token_bindings_pkey
   - entity: terraform_workspaces
     owner_feature: infrastructure-as-code
     criticality: high

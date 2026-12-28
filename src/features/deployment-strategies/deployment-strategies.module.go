@@ -33,6 +33,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/deployment-strategies/internal/service"
+	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
@@ -186,6 +187,7 @@ func warnWiring(message string, err error) {
 func buildKubeClients(kubeconfigPath, masterURL string) (kubernetes.Interface, dynamic.Interface, error) {
 	var restCfg *rest.Config
 	var err error
+	masterURL = k8sclient.ServerOverride(masterURL)
 	if strings.TrimSpace(kubeconfigPath) != "" {
 		restCfg, err = clientcmd.BuildConfigFromFlags(masterURL, kubeconfigPath)
 	} else {

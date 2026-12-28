@@ -41,12 +41,12 @@ var tables = map[string]string{
 }
 
 var naturalKeys = map[string]string{
-	"gateways_name_uk":                  "a gateway with this name already exists",
-	"virtual_services_name_uk":          "a virtual service with this name already exists",
-	"destination_rules_name_uk":         "a destination rule with this name already exists",
-	"service_entries_name_uk":           "a service entry with this name already exists",
-	"egress_gateways_name_uk":           "an egress gateway with this name already exists",
-	"network_changes_open_resource_uk":  "the resource already has an open network change",
+	"gateways_name_uk":                 "a gateway with this name already exists",
+	"virtual_services_name_uk":         "a virtual service with this name already exists",
+	"destination_rules_name_uk":        "a destination rule with this name already exists",
+	"service_entries_name_uk":          "a service entry with this name already exists",
+	"egress_gateways_name_uk":          "an egress gateway with this name already exists",
+	"network_changes_open_resource_uk": "the resource already has an open network change",
 }
 
 type PostgresRoutingRepositoryAdapter struct {
@@ -176,8 +176,10 @@ func ruleColumns(d *contracts.DestinationRule) []any {
 	if policy.Outlier != nil {
 		outlier = *policy.Outlier
 	}
-	return []any{d.Host, policy.LbAlgorithm, policy.MaxConnections, outlier.ConsecutiveErrors, outlier.IntervalMs,
-		outlier.BaseEjectionMs, outlier.MaxEjectionPercent}
+	return []any{
+		d.Host, policy.LbAlgorithm, policy.MaxConnections, outlier.ConsecutiveErrors, outlier.IntervalMs,
+		outlier.BaseEjectionMs, outlier.MaxEjectionPercent,
+	}
 }
 
 func updateHead(ctx context.Context, tx *sql.Tx, resource contracts.Resource) (sql.Result, error) {

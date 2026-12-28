@@ -88,4 +88,39 @@ if [[ "${CODE}" == "200" ]]; then
   expect_envelope
   expect_keys '.data' hostId window series
 fi
+echo "== mesh telemetry (Prometheus, Tempo, Loki)"
+MC=/api/v1/clusters/local/mesh
+W="from=${FROM}&to=${TO}"
+SVC="$(printf 'istio-system/istiod' | base64 -w0 | tr '+/' '-_' | tr -d '=')"
+MESH_SERIES="observability/overview observability/traffic observability/latency observability/errors observability/throughput observability/connections observability/services/${SVC}/metrics services/${SVC}/metrics"
+MESH_LISTS="observability/traces observability/services/${SVC}/versions services/${SVC}/traces services/${SVC}/logs"
+for p in ${MESH_SERIES} ${MESH_LISTS} observability/topology; do
+  unauth GET "${MC}/${p}?${W}"
+  call 400 GET "${MC}/${p}"
+  expect_problem
+  call 404 GET "/api/v1/clusters/no-such-cluster/mesh/${p}?${W}"
+  call 400 GET "${MC}/${p}?${W}&unknownParam=1"
+done
+call 400 GET "${MC}/observability/traffic?from=${TO}&to=${FROM}"
+call 404 GET "${MC}/services/not-an-id/metrics?${W}"
+call 400 GET "${MC}/observability/traffic?${W}&stepSeconds=0"
+for p in ${MESH_SERIES}; do
+  external "Prometheus" "Prometheus not reachable from the API" GET "${MC}/${p}?${W}" "200 503"
+  if [[ "${CODE}" == "200" ]]; then
+    expect_envelope
+    expect '.data.series | type == "array"' "series array"
+  fi
+done
+external "Prometheus" "Prometheus not reachable from the API" GET "${MC}/observability/topology?${W}" "200 503"
+if [[ "${CODE}" == "200" ]]; then
+  expect '(.data.nodes | type == "array") and (.data.edges | type == "array")' "topology arrays"
+fi
+for p in ${MESH_LISTS}; do
+  external "Prometheus, Tempo or Loki" "telemetry store not reachable from the API" GET "${MC}/${p}?${W}" "200 503"
+  if [[ "${CODE}" == "200" ]]; then
+    expect_envelope
+    expect_page
+  fi
+done
+call 404 GET "${MC}/observability/traces/$(printf '%032x' $((RUN + 9)))"
 cc_finish

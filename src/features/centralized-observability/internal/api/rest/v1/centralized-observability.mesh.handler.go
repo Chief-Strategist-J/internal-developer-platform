@@ -1,8 +1,8 @@
 /*
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY MESH HANDLER (V.3 role 02)
 
- - /clusters/{clusterId}/mesh telemetry reads. Closed query, from and to required, tenant from the token.
- - Success is Cache-Control: no-store.
+  - /clusters/{clusterId}/mesh telemetry reads. Closed query, from and to required, tenant from the token.
+  - Success is Cache-Control: no-store.
 */
 package restv1
 
@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"slices"
 	"strconv"
-	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
@@ -173,7 +172,7 @@ func paginatedMesh[T any](r *http.Request, all []T, key func(T) string) (any, *h
 
 func (h *MeshObservabilityHandler) logFilter(r *http.Request) (contracts.LogQuery, middleware.PageRequest, error) {
 	values := r.URL.Query()
-	out := contracts.LogQuery{Contains: values.Get(paramQuery), Level: strings.ToUpper(values.Get(paramLevel))}
+	out := contracts.LogQuery{Contains: values.Get(paramQuery), Level: values.Get(paramLevel)}
 	if len(out.Contains) > h.base.limits.MaxSearchLength {
 		return out, middleware.PageRequest{}, contracts.QueryIssue(paramQuery, "filter is longer than the maximum search length", contracts.RuleValidation)
 	}
@@ -186,7 +185,7 @@ func (h *MeshObservabilityHandler) logFilter(r *http.Request) (contracts.LogQuer
 		return out, page, err
 	}
 	position, err := contracts.ParseLogPosition(page.LastID)
-	if err != nil {
+	if err != nil || page.SortKey != contracts.ListSortKey {
 		return out, page, contracts.ErrCursor
 	}
 	out.Limit, out.After = page.Limit, &position
@@ -213,7 +212,7 @@ func (h *MeshObservabilityHandler) Logs() http.HandlerFunc {
 
 func (h *MeshObservabilityHandler) Trace() http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if err := h.svc.CheckCluster(r.PathValue("clusterId")); err != nil {
+		if err := h.svc.CheckCluster(r.Context(), r.PathValue("clusterId")); err != nil {
 			_ = fail(w, r, err)
 			return
 		}

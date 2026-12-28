@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "service_catalog.domain.gateway_detached",
+  "description": "A domain was detached from a gateway. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "domainId"
+  ],
+  "properties": {
+    "domainId": {
+      "type": "string"
+    }
+  }
+}

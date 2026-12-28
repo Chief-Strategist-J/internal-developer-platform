@@ -8,25 +8,25 @@ package contracts
 import "time"
 
 const (
-	ChangeStateValidating           = "VALIDATING"
-	ChangeStateInvalid              = "INVALID"
-	ChangeStatePlanned              = "PLANNED"
-	ChangeStateAwaitingApproval     = "AWAITING_APPROVAL"
-	ChangeStateApproved             = "APPROVED"
-	ChangeStateExpired              = "EXPIRED"
-	ChangeStateCommitting           = "COMMITTING"
-	ChangeStateAwaitingSync         = "AWAITING_SYNC"
-	ChangeStateVerifying            = "VERIFYING"
-	ChangeStateSucceeded            = "SUCCEEDED"
-	ChangeStateFailed               = "FAILED"
-	ChangeStatePendingConfirmation  = "PENDING_CONFIRMATION"
-	ChangeStateRolledBack           = "ROLLED_BACK"
-	ResourceKindGateway             = "GATEWAY"
-	ResourceKindVirtualService      = "VIRTUAL_SERVICE"
-	ResourceKindDestinationRule     = "DESTINATION_RULE"
-	ResourceKindServiceEntry        = "SERVICE_ENTRY"
-	ResourceKindEgressGateway       = "EGRESS_GATEWAY"
-	ResourceKindAppTrafficPolicy    = "APP_TRAFFIC_POLICY"
+	ChangeStateValidating          = "VALIDATING"
+	ChangeStateInvalid             = "INVALID"
+	ChangeStatePlanned             = "PLANNED"
+	ChangeStateAwaitingApproval    = "AWAITING_APPROVAL"
+	ChangeStateApproved            = "APPROVED"
+	ChangeStateExpired             = "EXPIRED"
+	ChangeStateCommitting          = "COMMITTING"
+	ChangeStateAwaitingSync        = "AWAITING_SYNC"
+	ChangeStateVerifying           = "VERIFYING"
+	ChangeStateSucceeded           = "SUCCEEDED"
+	ChangeStateFailed              = "FAILED"
+	ChangeStatePendingConfirmation = "PENDING_CONFIRMATION"
+	ChangeStateRolledBack          = "ROLLED_BACK"
+	ResourceKindGateway            = "GATEWAY"
+	ResourceKindVirtualService     = "VIRTUAL_SERVICE"
+	ResourceKindDestinationRule    = "DESTINATION_RULE"
+	ResourceKindServiceEntry       = "SERVICE_ENTRY"
+	ResourceKindEgressGateway      = "EGRESS_GATEWAY"
+	ResourceKindAppTrafficPolicy   = "APP_TRAFFIC_POLICY"
 )
 
 type GatewayServer struct {
@@ -110,7 +110,7 @@ type EgressServer struct {
 
 type Gateway struct {
 	Head
-	Servers     []GatewayServer `json:"servers"`
+	Servers []GatewayServer `json:"servers"`
 }
 
 type CreateGatewayRequest struct {
@@ -126,9 +126,9 @@ type UpdateGatewayRequest struct {
 
 type VirtualService struct {
 	Head
-	Hosts       []string  `json:"hosts"`
-	GatewayIds  []string  `json:"gatewayIds,omitempty"`
-	Routes      []Route   `json:"routes"`
+	Hosts      []string `json:"hosts"`
+	GatewayIds []string `json:"gatewayIds,omitempty"`
+	Routes     []Route  `json:"routes"`
 }
 
 type CreateVirtualServiceRequest struct {
@@ -169,11 +169,11 @@ type UpdateDestinationRuleRequest struct {
 
 type ServiceEntry struct {
 	Head
-	Hosts       []string          `json:"hosts"`
-	Location    string            `json:"location"`
-	Resolution  string            `json:"resolution"`
-	Ports       []ServicePort     `json:"ports"`
-	Endpoints   []ServiceEndpoint `json:"endpoints,omitempty"`
+	Hosts      []string          `json:"hosts"`
+	Location   string            `json:"location"`
+	Resolution string            `json:"resolution"`
+	Ports      []ServicePort     `json:"ports"`
+	Endpoints  []ServiceEndpoint `json:"endpoints,omitempty"`
 }
 
 type CreateServiceEntryRequest struct {
@@ -197,8 +197,8 @@ type UpdateServiceEntryRequest struct {
 
 type EgressGateway struct {
 	Head
-	Servers     []EgressServer `json:"servers"`
-	Hosts       []string       `json:"hosts"`
+	Servers []EgressServer `json:"servers"`
+	Hosts   []string       `json:"hosts"`
 }
 
 type CreateEgressGatewayRequest struct {

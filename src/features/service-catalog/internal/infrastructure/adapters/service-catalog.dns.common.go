@@ -23,7 +23,10 @@ func (f federation) credential(ctx context.Context, zone ports.DNSZone) (dns.Cre
 	if err != nil {
 		return dns.Credential{}, err
 	}
-	return dns.Credential{ProjectID: c.ProjectID, Token: c.Token, AccessKey: c.AccessKey, SecretKey: c.SecretKey}, nil
+	return dns.Credential{
+		ProjectID: c.ProjectID, Token: c.Token, AccessKey: c.AccessKey, SecretKey: c.SecretKey,
+		Account: zone.TenantID, Region: zone.Region, RequestsPerSecond: zone.RequestsPerSecond,
+	}, nil
 }
 
 func mapDNSError(err error) error {
@@ -35,7 +38,7 @@ func mapDNSError(err error) error {
 	case errors.Is(err, dns.ErrRateLimited):
 		return instrument.FromExternal(sharedErrors.NewDownstreamRateLimitedError("the DNS provider is rate limiting requests"))
 	}
-	return instrument.FromExternal(errors.Join(sharedErrors.NewDownstreamUnavailableError("the DNS provider could not be reached"), err))
+	return instrument.FromExternal(errors.Join(sharedErrors.NewDownstreamUnavailableError("the DNS provider could not be reached"), ports.ErrDNSOutcomeUnknown, err))
 }
 
 func toClientRecord(r contracts.DNSRecord) dns.Record {

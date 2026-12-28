@@ -1,20 +1,23 @@
 /*
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY MESH PROMETHEUS ADAPTER (V.3 role 11)
 
- - Turns Prometheus matrix and vector answers into series, topology and version rows.
- - A missing or non-finite sample is left out: no data is an empty series, never a zero.
+  - Turns Prometheus matrix and vector answers into series, topology and version rows.
+  - A missing or non-finite sample is left out: no data is an empty series, never a zero.
 */
 package adapters
 
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
@@ -23,9 +26,18 @@ import (
 	"internal-developer-platform/src/shared/kernel"
 )
 
-var (
-	_ ports.MeshMetricsPort = (*PrometheusAdapter)(nil)
-)
+const vendorPrometheus = "prometheus"
+
+var _ ports.MeshMetricsPort = (*MeshPrometheusAdapter)(nil)
+
+type MeshPrometheusAdapter struct {
+	baseURL string
+	vendor  vendorClient
+}
+
+func NewMeshPrometheusAdapter(baseURL string, client *http.Client, opts VendorOptions) *MeshPrometheusAdapter {
+	return &MeshPrometheusAdapter{baseURL: strings.TrimRight(baseURL, "/"), vendor: newVendorClient(vendorPrometheus, client, opts)}
+}
 
 type promRow struct {
 	Metric map[string]string `json:"metric"`
@@ -33,18 +45,19 @@ type promRow struct {
 	Value  []any             `json:"value"`
 }
 
-func (a *PrometheusAdapter) rows(ctx context.Context, path string, q url.Values) ([]promRow, error) {
+func (a *MeshPrometheusAdapter) rows(ctx context.Context, operation string, q url.Values) ([]promRow, error) {
+	raw, err := a.vendor.get(ctx, operation, a.baseURL+"/api/v1/"+operation+"?"+q.Encode())
+	if err != nil {
+		return nil, err
+	}
 	var body struct {
 		Status string `json:"status"`
 		Data   struct {
 			Result []promRow `json:"result"`
 		} `json:"data"`
 	}
-	if err := a.getJSON(ctx, path, q, &body); err != nil {
-		return nil, err
-	}
-	if body.Status != "success" {
-		return nil, portError(kernel.PortErrorUnknown, "prometheus answered an unexpected result", nil)
+	if err := json.Unmarshal(raw, &body); err != nil || body.Status != "success" {
+		return nil, portError(kernel.PortErrorUnknown, "prometheus answered an unexpected result", err)
 	}
 	return body.Data.Result, nil
 }
@@ -81,10 +94,10 @@ func meshFilter(scope ports.MeshScope, window ports.MeshWindow) queries.MeshFilt
 	return queries.MeshFilter{Namespaces: scope.Namespaces, Service: scope.ServiceName, Seconds: int(window.Rate.Seconds())}
 }
 
-func (a *PrometheusAdapter) Series(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow, signal string) ([]contracts.MeshSeries, error) {
+func (a *MeshPrometheusAdapter) Series(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow, signal string) ([]contracts.MeshSeries, error) {
 	out := []contracts.MeshSeries{}
 	for _, expr := range queries.MeshSignal(signal, meshFilter(scope, window)) {
-		rows, err := a.rows(ctx, "/api/v1/query_range", url.Values{
+		rows, err := a.rows(ctx, "query_range", url.Values{
 			"query": {expr.PromQL}, "step": {strconv.Itoa(int(window.Step.Seconds()))},
 			"start": {strconv.FormatInt(window.From.Unix(), 10)}, "end": {strconv.FormatInt(window.To.Unix(), 10)},
 		})
@@ -110,8 +123,8 @@ func (r meshRate) ratio() *float64 {
 	return &v
 }
 
-func (a *PrometheusAdapter) rates(ctx context.Context, promQL string, window ports.MeshWindow, key func(map[string]string) string) (map[string]meshRate, map[string]map[string]string, error) {
-	rows, err := a.rows(ctx, "/api/v1/query", url.Values{"query": {promQL}, "time": {strconv.FormatInt(window.To.Unix(), 10)}})
+func (a *MeshPrometheusAdapter) rates(ctx context.Context, promQL string, window ports.MeshWindow, key func(map[string]string) string) (map[string]meshRate, map[string]map[string]string, error) {
+	rows, err := a.rows(ctx, "query", url.Values{"query": {promQL}, "time": {strconv.FormatInt(window.To.Unix(), 10)}})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -141,7 +154,7 @@ func meshNode(namespace, name string) contracts.MeshNode {
 	return contracts.MeshNode{ID: contracts.MeshServiceID(namespace, name), Namespace: namespace, Name: name}
 }
 
-func (a *PrometheusAdapter) Topology(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow) (contracts.MeshTopologyView, error) {
+func (a *MeshPrometheusAdapter) Topology(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow) (contracts.MeshTopologyView, error) {
 	out := contracts.MeshTopologyView{From: window.From, To: window.To, Nodes: []contracts.MeshNode{}, Edges: []contracts.MeshEdge{}}
 	f := meshFilter(scope, window)
 	f.Seconds = int(window.To.Sub(window.From).Seconds())
@@ -164,7 +177,7 @@ func (a *PrometheusAdapter) Topology(ctx context.Context, scope ports.MeshScope,
 	return out, nil
 }
 
-func (a *PrometheusAdapter) ServiceVersions(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow) ([]contracts.MeshServiceVersion, error) {
+func (a *MeshPrometheusAdapter) ServiceVersions(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow) ([]contracts.MeshServiceVersion, error) {
 	f := meshFilter(scope, window)
 	f.Seconds = int(window.To.Sub(window.From).Seconds())
 	version := func(m map[string]string) string { return m["destination_version"] }

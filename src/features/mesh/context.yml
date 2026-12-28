@@ -5,11 +5,16 @@ status: active
 aliases: []
 
 provides: []
-exposes: []
+exposes:
+  - ReadyEndpoints
+  - PlatformLimits
 asks: []
 
 events:
-  produces: []
+  produces:
+    - mesh.namespace.enroll.v1
+    - mesh.namespace.unenroll.v1
+    - mesh.platform-settings.updated.v1
   consumes: []
 
 projections: []
@@ -19,8 +24,8 @@ ports:
     adapters: [kubernetes]
   - name: telemetry
     adapters: [prometheus]
-  - name: audit
-    adapters: [log]
+  - name: store
+    adapters: [postgres]
 
 lifecycles: []
 
@@ -30,8 +35,8 @@ ingress:
 tiers: [rules]
 
 deviations:
-  - "No persistence: every answer is read from the cluster and Prometheus."
+  - "Mesh state is never stored: only operator settings and the audit outbox are persisted."
   - "POST /namespaces/{namespace}/validate keeps the requested /validate name (AG-05 wants :validate)."
   - "Enroll and unenroll are synchronous label patches and answer 200, not 202."
-  - "Audit is a structured log line until a platform-audit-trail bridge exists."
+  - "Settings are platform-wide: a singleton table without tenant_id, written by PlatformAdmin only."
 waivers: []

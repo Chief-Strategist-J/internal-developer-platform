@@ -14,7 +14,9 @@ import (
 	"net/http"
 	"time"
 
+	"internal-developer-platform/src/app/bridges"
 	centralizedobservability "internal-developer-platform/src/features/centralized-observability"
+	"internal-developer-platform/src/features/mesh"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 )
@@ -44,7 +46,7 @@ func buildObservabilityModule(cfg *config.AppConfig, mw sharedMiddleware, out *P
 		Mesh: centralizedobservability.MeshDeps{
 			Kubernetes: resolveLocalKubeClientset(cfg, mw.resCfg), ClusterIDs: cfg.Mesh.ClusterIDs,
 			TenantLabelKey: cfg.Kubernetes.ClusterInfo.TenantLabelKey,
-			MaxWindow:      time.Duration(cfg.Mesh.MaxWindowSeconds) * time.Second, MaxItems: cfg.Mesh.MaxItems,
+			Limits:         bridges.NewObservabilityMeshLimits(func() *mesh.MeshModule { return out.MeshModule }),
 		},
 	})
 	return err

@@ -83,16 +83,24 @@ interface Envelope<T> {
   traceId?: string;
 }
 
-function buildAuthHeaders(token: string): Record<string, string> {
+// W3C trace context: a new trace per request, sampled.
+function traceparent(): string {
+  const hex = () => newIdempotencyKey().replaceAll("-", "");
+  return `00-${hex()}-${hex().slice(16)}-01`;
+}
+
+export function buildAuthHeaders(token: string): Record<string, string> {
+  const trace = { traceparent: traceparent() };
   try {
     const part = token.split(".")[1] ?? "";
     const claims = JSON.parse(atob(part.replaceAll("-", "+").replaceAll("_", "/"))) as { tenantId?: string };
     return {
+      ...trace,
       Authorization: `Bearer ${token}`,
       ...(claims.tenantId ? { "X-Tenant-Id": claims.tenantId } : {})
     };
   } catch {
-    return { Authorization: `Bearer ${token}` };
+    return { ...trace, Authorization: `Bearer ${token}` };
   }
 }
 

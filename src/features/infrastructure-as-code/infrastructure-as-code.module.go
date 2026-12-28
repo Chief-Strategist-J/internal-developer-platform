@@ -93,6 +93,10 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 	return &InfrastructureAsCodeModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(deps.DB, svc, cfg.IaC, out.publisher)}
 }
 
+func (m *InfrastructureAsCodeModule) CloudSession(ctx context.Context, tenantID, connectionID string) (CloudSession, error) {
+	return m.svc.CloudSession(ctx, tenantID, connectionID)
+}
+
 func (m *InfrastructureAsCodeModule) PlanBridge() TerraformPlanBridgeProvider {
 	return &iacPlanBridge{svc: m.svc}
 }

@@ -182,3 +182,63 @@ func (s *MeshService) Endpoints(ctx context.Context, scope contracts.Scope, id s
 		return out, err
 	})
 }
+
+func (s *MeshService) CheckNamespace(ctx context.Context, scope contracts.Scope, name string) error {
+	if err := s.checkCluster(scope); err != nil {
+		return err
+	}
+	ns, err := s.cluster.Namespace(ctx, name)
+	if err != nil || !s.settings.Policy.Visible(scope, ns) {
+		return hiddenNamespace(err)
+	}
+	return nil
+}
+
+func hiddenNamespace(err error) error {
+	if err != nil {
+		return err
+	}
+	return sharedErrors.NewNotFoundError("namespace not found")
+}
+
+func (s *MeshService) ReadyEndpoints(ctx context.Context, clusterID string, ref contracts.ServiceRef, subset string) (int, error) {
+	return traced(ctx, "ready_endpoints", func(ctx context.Context) (int, error) {
+		if err := s.checkCluster(contracts.Scope{ClusterID: clusterID}); err != nil {
+			return 0, err
+		}
+		found, err := s.cluster.Endpoints(ctx, ref.Namespace, ref.Name)
+		ready := 0
+		for _, e := range found {
+			if e.Ready {
+				ready++
+			}
+		}
+		if err != nil || ready == 0 || subset == "" {
+			return ready, err
+		}
+		return s.readySubsetPods(ctx, ref, subset)
+	})
+}
+
+func (s *MeshService) readySubsetPods(ctx context.Context, ref contracts.ServiceRef, subset string) (int, error) {
+	svc, err := s.cluster.Service(ctx, ref.Namespace, ref.Name)
+	if err != nil {
+		return 0, err
+	}
+	pods, err := s.backingPods(ctx, target{ref: ref, service: toServiceView(svc, false)})
+	if err != nil {
+		return 0, err
+	}
+	destinationRules, err := s.matchingObjects(ctx, contracts.ResourceDestRule, ref)
+	ready := 0
+	for _, pod := range pods {
+		if pod.Ready && slices.Contains(subsetsOf(pod, destinationRules), subset) {
+			ready++
+		}
+	}
+	return ready, err
+}
+
+func (s *MeshService) ResolveHost(host, namespace string) contracts.ServiceRef {
+	return rules.ResolveHost(host, namespace, s.settings.ClusterDomain)
+}

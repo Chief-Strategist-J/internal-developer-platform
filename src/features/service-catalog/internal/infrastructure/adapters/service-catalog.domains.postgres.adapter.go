@@ -14,6 +14,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+
 	"internal-developer-platform/src/infra/effect"
 
 	"github.com/google/uuid"
@@ -33,6 +34,9 @@ func (a *PostgresServiceCatalogAdapter) withDomainTx(ctx context.Context, tenant
 		return instrument.FromExternal(errors.Join(sharedErrors.NewInternalError("domain transaction begin failed"), err))
 	}
 	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, catalogQueries.SetActor, actorID(ctx)); err != nil {
+		return mapDomainSQLError(err)
+	}
 	if err := fn(tx); err != nil {
 		return err
 	}

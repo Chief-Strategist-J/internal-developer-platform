@@ -133,7 +133,7 @@ mesh_istioctl() {
 mesh_install() (
   local operator="${REPO_ROOT}/deploy/mesh/istio-operator.yaml"
   load_tool_defaults mesh
-  [[ "$(grep -c ":${ISTIO_VERSION}@sha256:" "${operator}")" == 3 ]] || die "the image digests in ${operator} do not match ISTIO_VERSION ${ISTIO_VERSION}"
+  [[ "$(grep -c ":${ISTIO_VERSION}@sha256:" "${operator}")" == 4 ]] || die "the image digests in ${operator} do not match ISTIO_VERSION ${ISTIO_VERSION}"
   mesh_istioctl
   log_info "Installing Istio ${ISTIO_VERSION} into context $(kubectl config current-context)..."
   "${ISTIOCTL}" install -f "${operator}" --readiness-timeout "${ISTIO_READY_TIMEOUT}" -y
@@ -278,6 +278,14 @@ else
   log_info "Created realm ${KEYCLOAK_REALM}."
 fi
 
+# The first platform administrator is whoever you add to this group (local setup only).
+has_group="$(call GET "${admin}/${KEYCLOAK_REALM}/groups?search=$(jq -rn --arg v "${KEYCLOAK_ADMIN_GROUP}" '$v|@uri')" "${admin_token}" |
+  jq --arg name "${KEYCLOAK_ADMIN_GROUP}" 'any(.[]; .name == $name)')"
+if [[ "${has_group}" != "true" ]]; then
+  call POST "${admin}/${KEYCLOAK_REALM}/groups" "${admin_token}" "$(jq -n --arg name "${KEYCLOAK_ADMIN_GROUP}" '{name: $name}')" >/dev/null
+  log_info "Created group ${KEYCLOAK_ADMIN_GROUP}."
+fi
+
 # The default group puts every self-registered user into the mapped group.
 client_json="$(jq -n --arg id "${KEYCLOAK_CLIENT_ID}" --arg redirect "${PORTAL_REDIRECT_URI}" --arg logout "${PORTAL_POST_LOGOUT_URI}" \
   '{clientId: $id, protocol: "openid-connect", publicClient: true, standardFlowEnabled: true,
@@ -320,22 +328,38 @@ fi
 
 find_mapping() {
   call GET "${API}/api/v1/identity/group-mappings" "${creator}" |
-    jq -c --arg group "${KEYCLOAK_GROUP}" --arg role "${IDP_GROUP_ROLE}" --arg scope "${IDP_GROUP_SCOPE}" \
+    jq -c --arg group "$1" --arg role "$2" --arg scope "${IDP_GROUP_SCOPE}" \
       'first(.data[] | select(.groupId == $group and .roleName == $role and .scope == $scope and (.status == "APPROVED" or .status == "PENDING_APPROVAL"))) // empty'
 }
 
-mapping="$(find_mapping)"
-if [[ -z "${mapping}" ]]; then
-  mapping_json="$(jq -n --arg tenant "${OIDC_TENANT_ID}" --arg group "${KEYCLOAK_GROUP}" --arg role "${IDP_GROUP_ROLE}" --arg scope "${IDP_GROUP_SCOPE}" \
-    '{tenantId: $tenant, groupId: $group, roleName: $role, scope: $scope}')"
-  mapping="$(call POST "${API}/api/v1/identity/group-mappings" "${creator}" "${mapping_json}" "$(idem)" | jq -c .data)"
-fi
-if [[ "$(jq -r .status <<<"${mapping}")" == "PENDING_APPROVAL" ]]; then
-  approver="$(platform_token "${IDP_MAPPING_APPROVER}")"
-  approve_json="$(jq -c --arg tenant "${OIDC_TENANT_ID}" '{tenantId: $tenant, id: .id, expectedVersion: .version}' <<<"${mapping}")"
-  call POST "${API}/api/v1/identity/group-mappings:approve" "${approver}" "${approve_json}" "$(idem)" >/dev/null
-  log_info "Approved the mapping ${KEYCLOAK_GROUP} -> ${IDP_GROUP_ROLE}."
-fi
+ensure_mapping() {
+  local group="$1" role="$2" mapping mapping_json approver approve_json
+  mapping="$(find_mapping "${group}" "${role}")"
+  if [[ -z "${mapping}" ]]; then
+    mapping_json="$(jq -n --arg tenant "${OIDC_TENANT_ID}" --arg group "${group}" --arg role "${role}" --arg scope "${IDP_GROUP_SCOPE}" \
+      '{tenantId: $tenant, groupId: $group, roleName: $role, scope: $scope}')"
+    mapping="$(call POST "${API}/api/v1/identity/group-mappings" "${creator}" "${mapping_json}" "$(idem)" | jq -c .data)"
+  fi
+  if [[ "$(jq -r .status <<<"${mapping}")" == "PENDING_APPROVAL" ]]; then
+    approver="$(platform_token "${IDP_MAPPING_APPROVER}")"
+    approve_json="$(jq -c --arg tenant "${OIDC_TENANT_ID}" '{tenantId: $tenant, id: .id, expectedVersion: .version}' <<<"${mapping}")"
+    call POST "${API}/api/v1/identity/group-mappings:approve" "${approver}" "${approve_json}" "$(idem)" >/dev/null
+    log_info "Approved the mapping ${group} -> ${role}."
+  fi
+}
+
+ensure_mapping "${KEYCLOAK_GROUP}" "${IDP_GROUP_ROLE}"
+ensure_mapping "${KEYCLOAK_ADMIN_GROUP}" "${IDP_ADMIN_ROLE}"
+
+# Nobody can approve the first administrator in the portal, so this does it for pending members of the admin group.
+# shortcut: first page of users only; follow the cursor if a local tenant ever has more.
+call GET "${API}/api/v1/identity/scim/v2/Users" "${creator}" |
+  jq -c --arg group "${KEYCLOAK_ADMIN_GROUP}" '.data[] | select(.status == "PENDING_APPROVAL" and (.groups // [] | index($group)))' |
+  while read -r user; do
+    call POST "${API}/api/v1/identity/users:approve" "${creator}" \
+      "$(jq -c --arg tenant "${OIDC_TENANT_ID}" '{tenantId: $tenant, id: .id, expectedVersion: .version}' <<<"${user}")" "$(idem)" >/dev/null
+    log_info "Approved administrator $(jq -r .email <<<"${user}")."
+  done
 
 cat <<EOF
 
@@ -345,6 +369,8 @@ Ready. Put these in typescript-modules/.env.local (or export them), then run: sc
   BACKEND_URL=${API}
 Password reset mail: the SMTP catcher web page on port ${MAILPIT_UI_PORT}.
 A new account stays PENDING_APPROVAL until it is approved in the portal; it gets its role at the sign-in after that.
+First administrator: register in the portal, add that account to group ${KEYCLOAK_ADMIN_GROUP} in Keycloak (${KEYCLOAK_URL}/admin),
+sign in once, run this again, then sign in again.
 To apply changed realm or client settings, remove the ${KEYCLOAK_CONTAINER} container and run this again.
 EOF
 )
@@ -848,6 +874,12 @@ prepare_backend() {
     API_PAGE_CURSOR_SECRET="$(credential API_PAGE_CURSOR_SECRET)"
     export JWT_SECRET RBAC_BOOTSTRAP_SECRET API_PAGE_CURSOR_SECRET
   fi
+  local name
+  for name in API_IDEMPOTENCY_FINGERPRINT_KEY SECRETS_DEV_KMS_KEY; do
+    if [[ "${DEPS}" == "local" && -z "${!name:-}" ]]; then
+      export "${name}=$(credential "${name}")"
+    fi
+  done
 
   load_runtime_config
   "${REPO_ROOT}/scripts/migrate/migrate.sh"

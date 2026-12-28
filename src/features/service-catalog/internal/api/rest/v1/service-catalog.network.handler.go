@@ -75,6 +75,9 @@ func (h *NetworkDomainHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	d, err := h.service.Create(r.Context(), key.TenantID, req)
+	if err == nil {
+		w.Header().Set("Location", constants.EndpointNetDomains+"/"+d.ID)
+	}
 	writeDomain(w, r, http.StatusCreated, d, err)
 }
 

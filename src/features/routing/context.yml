@@ -54,12 +54,19 @@ ports:
     adapters: [bridge]
   - name: traffic_health
     adapters: [bridge]
+  - name: settings_repository
+    adapters: [postgres]
+  - name: gateway_runtime
+    adapters: [kubernetes]
+  - name: clock
+    adapters: [system]
 
 integrations:
   - routing-git-manifests
   - routing-argocd
 
-lifecycles: []
+lifecycles:
+  - routing_change-apply
 
 ingress:
   rest: src/api/contracts/openapi/routing/v1/openapi.yaml
@@ -1627,6 +1634,237 @@ entities:
       constraints: []
       mutability: mutable
       data_class: internal
+  - entity: platform_settings
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: global
+    distribution: local
+    history: temporal
+    consistency_boundary: platform_settings
+    fields:
+    - name: singleton
+      type: boolean
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - platform_settings_pk
+      mutability: immutable
+      data_class: internal
+    - name: apply_lease_seconds
+      type: integer
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints:
+      - platform_settings_lease_ck
+      mutability: mutable
+      data_class: internal
+    - name: egress_gateway_selector
+      type: text
+      'null': 'yes'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_by
+      type: varchar(256)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+  - entity: gitops_allowed_hosts
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: global
+    distribution: local
+    history: temporal
+    consistency_boundary: gitops_allowed_hosts
+    fields:
+    - name: host
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gitops_allowed_hosts_pk
+      mutability: immutable
+      data_class: internal
+    - name: created_by
+      type: varchar(256)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gitops_allowed_hosts_pk
+      mutability: immutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - gitops_allowed_hosts_pk
+      mutability: immutable
+      data_class: internal
+  - entity: delivery_settings
+    owner_feature: routing
+    nature: entity
+    schema: routing
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: delivery_settings
+    fields:
+    - name: tenant_id
+      type: uuid
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_pk
+      mutability: immutable
+      data_class: internal
+    - name: cluster_public_id
+      type: varchar(128)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_pk
+      mutability: immutable
+      data_class: internal
+    - name: git_repository_url
+      type: varchar(2048)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: git_ref
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: manifest_path
+      type: varchar(253)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: argo_application_name
+      type: varchar(63)
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: change_expiry_seconds
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_positive_ck
+      mutability: mutable
+      data_class: internal
+    - name: sync_timeout_seconds
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_positive_ck
+      mutability: mutable
+      data_class: internal
+    - name: verify_timeout_seconds
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_positive_ck
+      mutability: mutable
+      data_class: internal
+    - name: max_p99_latency_ms
+      type: integer
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_positive_ck
+      mutability: mutable
+      data_class: internal
+    - name: max_error_ratio
+      type: double precision
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints:
+      - delivery_settings_error_ratio_ck
+      mutability: mutable
+      data_class: internal
+    - name: created_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: updated_at
+      type: timestamptz
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: version
+      type: bigint
+      'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
   - entity: app_traffic_policies
     owner_feature: routing
     nature: entity
@@ -1699,6 +1937,14 @@ entities:
     - name: namespace
       type: varchar(63)
       'null': 'no'
+      default: none
+      normalize: none
+      constraints: []
+      mutability: mutable
+      data_class: internal
+    - name: service_host
+      type: varchar(253)
+      'null': 'yes'
       default: none
       normalize: none
       constraints: []

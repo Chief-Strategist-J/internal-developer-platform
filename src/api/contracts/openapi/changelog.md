@@ -1,10 +1,16 @@
 # OpenAPI Changelog
 
 ## [Unreleased]
+### Removed
+- identity-integration (breaking): `GET /api/v1/identity/oidc/callback`.
+### Changed
+- identity-integration (breaking): `POST /api/v1/identity/oidc/callback` no longer accepts `expectedNonce` or `rawIdToken`; the response adds `idToken` and the operation adds 422.
 ### Added
 - mesh: `/clusters/{clusterId}/mesh` overview, status, version, capabilities, control plane, namespaces, workloads, services, topology, namespace validate/enroll/unenroll and per-service reads (20 operations).
-- routing: gateways, virtual services, destination rules, service entries, egress gateways, namespace enrollment, app traffic policy and `/network-changes` (60 operations).
+- routing: gateways, virtual services, destination rules, service entries, egress gateways, app traffic policy, per-cluster `delivery-settings` and `/network-changes` (59 operations), plus PlatformAdmin `/routing/platform-settings` and `/routing/git-hosts` (5 operations).
 - service-catalog: `/domains` with verify, DNS records, gateway attachment and certificate status (13 operations).
+- service-catalog: `/domains` responses carry an optional `verification` object (the TXT record to publish).
+- service-catalog: added GET and PUT /api/v1/dns-settings, and the DNS record state PENDING_CONFIRMATION.
 - deployment-strategies: `/apps/{appId}/rollouts` with status, metrics, events, traffic and lifecycle actions (12 operations).
 - centralized-observability: `/clusters/{clusterId}/mesh/observability/*` and `/mesh/services/{id}/metrics|traces|logs` (14 operations).
 - deployment-orchestrator: optional `network` block on `POST /apps/{appId}/deployments`.

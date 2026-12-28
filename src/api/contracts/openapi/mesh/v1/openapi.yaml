@@ -23,6 +23,18 @@ paths:
         schema:
           type: string
           maxLength: 63
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -42,7 +54,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Overview'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -90,6 +106,18 @@ paths:
         schema:
           type: string
           maxLength: 63
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -109,7 +137,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Status'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -157,6 +189,18 @@ paths:
         schema:
           type: string
           maxLength: 63
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -176,7 +220,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Version'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -230,6 +278,18 @@ paths:
         schema:
           type: string
           maxLength: 63
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -249,7 +309,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Capabilities'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -297,6 +361,18 @@ paths:
         schema:
           type: string
           maxLength: 63
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -318,7 +394,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/Component'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -385,6 +465,18 @@ paths:
         description: meta.page.nextCursor of the previous page
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -406,7 +498,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/Namespace'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -479,6 +575,18 @@ paths:
         description: meta.page.nextCursor of the previous page
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -500,7 +608,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/Workload'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -573,6 +685,18 @@ paths:
         description: meta.page.nextCursor of the previous page
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -594,7 +718,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/Service'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -655,6 +783,18 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -674,7 +814,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Topology'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -735,6 +879,18 @@ paths:
         schema:
           type: string
           maxLength: 63
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -754,7 +910,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Validation'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -815,6 +975,18 @@ paths:
         description: One key per intended change
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -834,7 +1006,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Enrollment'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -921,6 +1097,18 @@ paths:
         description: One key per intended change
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -940,7 +1128,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Enrollment'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1007,6 +1199,18 @@ paths:
         schema:
           type: string
           maxLength: 172
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1026,7 +1230,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Service'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1100,6 +1308,18 @@ paths:
         description: meta.page.nextCursor of the previous page
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1121,7 +1341,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/ServiceVersion'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1195,6 +1419,18 @@ paths:
         description: meta.page.nextCursor of the previous page
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1216,7 +1452,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/Endpoint'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1284,6 +1524,18 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1303,7 +1555,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/PeerList'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1371,6 +1627,18 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1390,7 +1658,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/PeerList'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1458,6 +1730,18 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1477,7 +1761,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Traffic'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1551,6 +1839,18 @@ paths:
         description: meta.page.nextCursor of the previous page
         schema:
           type: string
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1572,7 +1872,11 @@ paths:
                     items:
                       $ref: '#/components/schemas/Route'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1640,6 +1944,18 @@ paths:
         schema:
           type: integer
           minimum: 1
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
       responses:
         '200':
           description: Success envelope
@@ -1659,7 +1975,11 @@ paths:
                   data:
                     $ref: '#/components/schemas/Health'
                   meta:
-                    type: object
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
         '400':
           description: Problem details
           content:
@@ -1696,12 +2016,205 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/mesh/settings:
+    get:
+      operationId: getMeshSettings
+      summary: Get mesh settings
+      description: Operator limits; configured false until saved. Requires read on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/PlatformSettings'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      operationId: saveMeshSettings
+      summary: Save mesh settings
+      description: PlatformAdmin only; version is the one read, 0 for the first save; audited. Requires write on infrastructure.
+      tags:
+      - mesh
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: traceparent
+        in: header
+        required: false
+        description: W3C trace context; echoed as X-Trace-Id
+        schema:
+          type: string
+      - name: X-Request-Id
+        in: header
+        required: false
+        description: Request id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/PlatformSettings'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            X-Trace-Id:
+              schema:
+                type: string
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SettingsCommand'
 components:
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
   schemas:
+    ResponseMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - traceId
+      - requestId
+      - correlationId
+      - timestamp
+      - executionTimeMs
+      - apiVersion
+      properties:
+        traceId:
+          type: string
+        requestId:
+          type: string
+        correlationId:
+          type: string
+        causationId:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        executionTimeMs:
+          type: integer
+        apiVersion:
+          type: string
+        page:
+          $ref: '#/components/schemas/PageMeta'
+        next:
+          type: array
+          items:
+            type: string
+    PageMeta:
+      type: object
+      additionalProperties: false
+      required:
+      - hasMore
+      properties:
+        nextCursor:
+          type: string
+        hasMore:
+          type: boolean
     Telemetry:
       type: object
       additionalProperties: false
@@ -2161,3 +2674,68 @@ components:
           type: array
           items:
             type: object
+    SettingsCommand:
+      type: object
+      additionalProperties: false
+      required:
+      - requestTimeoutSeconds
+      - maxItems
+      - defaultWindowSeconds
+      - maxWindowSeconds
+      - version
+      - windowChoicesMinutes
+      properties:
+        requestTimeoutSeconds:
+          type: integer
+          minimum: 1
+        maxItems:
+          type: integer
+          minimum: 1
+        defaultWindowSeconds:
+          type: integer
+          minimum: 1
+        maxWindowSeconds:
+          type: integer
+          minimum: 1
+        version:
+          type: integer
+          minimum: 0
+        windowChoicesMinutes:
+          type: array
+          items:
+            type: integer
+            minimum: 1
+    PlatformSettings:
+      type: object
+      additionalProperties: false
+      required:
+      - configured
+      - requestTimeoutSeconds
+      - maxItems
+      - defaultWindowSeconds
+      - maxWindowSeconds
+      - version
+      - windowChoicesMinutes
+      properties:
+        configured:
+          type: boolean
+        requestTimeoutSeconds:
+          type: integer
+          minimum: 1
+        maxItems:
+          type: integer
+          minimum: 1
+        defaultWindowSeconds:
+          type: integer
+          minimum: 1
+        maxWindowSeconds:
+          type: integer
+          minimum: 1
+        version:
+          type: integer
+          minimum: 0
+        windowChoicesMinutes:
+          type: array
+          items:
+            type: integer
+            minimum: 1

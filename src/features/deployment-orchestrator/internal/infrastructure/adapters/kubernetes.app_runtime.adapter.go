@@ -44,7 +44,7 @@ func applyAppServicePorts(svc *corev1.Service, req contracts.DeployRequest) {
 	}
 	svc.Spec.Ports = nil
 	for _, p := range req.Runtime.Ports {
-		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: portName(p), Port: int32(p.ContainerPort), TargetPort: intstr.FromInt(p.ContainerPort), Protocol: corev1.Protocol(p.Protocol)})
+		svc.Spec.Ports = append(svc.Spec.Ports, corev1.ServicePort{Name: portName(p), Port: int32(p.ContainerPort), TargetPort: intstr.FromInt32(int32(p.ContainerPort)), Protocol: corev1.Protocol(p.Protocol)})
 	}
 }
 
@@ -80,9 +80,9 @@ func appProbe(hc *contracts.HealthCheckSpec, port int) *corev1.Probe {
 	}
 	switch hc.Type {
 	case "HTTP":
-		p.HTTPGet = &corev1.HTTPGetAction{Path: hc.Path, Port: intstr.FromInt(port)}
+		p.HTTPGet = &corev1.HTTPGetAction{Path: hc.Path, Port: intstr.FromInt32(int32(port))}
 	case "TCP":
-		p.TCPSocket = &corev1.TCPSocketAction{Port: intstr.FromInt(port)}
+		p.TCPSocket = &corev1.TCPSocketAction{Port: intstr.FromInt32(int32(port))}
 	case "EXEC":
 		p.Exec = &corev1.ExecAction{Command: hc.Command}
 	default:

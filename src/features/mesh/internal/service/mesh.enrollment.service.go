@@ -80,12 +80,14 @@ func (s *MeshService) change(ctx context.Context, scope contracts.Scope, name, a
 		if err := s.guardChange(ctx, scope, name); err != nil {
 			return contracts.Enrollment{}, err
 		}
+		if err := s.store.Record(ctx, contracts.AuditEntry{
+			Action: action, TenantID: scope.TenantID, ActorID: scope.ActorID, ClusterID: scope.ClusterID, Namespace: name,
+		}); err != nil {
+			return contracts.Enrollment{}, err
+		}
 		if err := s.cluster.LabelNamespace(ctx, name, labels); err != nil {
 			return contracts.Enrollment{}, err
 		}
-		s.audit.Record(ctx, contracts.AuditEntry{
-			Action: action, TenantID: scope.TenantID, ActorID: scope.ActorID, ClusterID: scope.ClusterID, Namespace: name,
-		})
 		view, err := s.namespaceView(ctx, scope, name)
 		return contracts.Enrollment{Namespace: view}, err
 	})

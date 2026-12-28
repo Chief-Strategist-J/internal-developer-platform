@@ -113,6 +113,16 @@ func (h *MeshHandler) Enroll(w http.ResponseWriter, r *http.Request) {
 	respond(w, r, data, err)
 }
 
+func (h *MeshHandler) SaveSettings(w http.ResponseWriter, r *http.Request) {
+	var cmd contracts.SettingsCommand
+	if status, code, err := middleware.DecodeStrictJSON(r, &cmd); err != nil {
+		middleware.WriteProblem(w, r, status, code, err.Error())
+		return
+	}
+	data, err := h.service.SaveSettings(r.Context(), scopeOf(r), cmd)
+	respond(w, r, data, err)
+}
+
 func (h *MeshHandler) Unenroll(w http.ResponseWriter, r *http.Request) {
 	data, err := h.service.Unenroll(r.Context(), scopeOf(r), r.PathValue(contracts.PathNamespace))
 	respond(w, r, data, err)

@@ -13,14 +13,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
-
-	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -28,40 +25,23 @@ import (
 )
 
 type PrometheusAdapter struct {
-	baseURL  string
-	client   *http.Client
-	maxBytes int64
+	baseURL string
+	vendor  vendorClient
 }
 
 func NewPrometheusAdapter(baseURL string, client *http.Client, opts VendorOptions) *PrometheusAdapter {
-	return &PrometheusAdapter{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), client: client, maxBytes: opts.MaxBytes}
+	return &PrometheusAdapter{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), vendor: newVendorClient(vendorPrometheus, client, opts)}
 }
 
 func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Values, dst any) error {
-	return instrument.ClientSpan(ctx, "GET prometheus "+strings.TrimPrefix(path, "/api/v1/"), func(ctx context.Context) error {
-		return a.attempt(ctx, path, q, dst)
-	}, attribute.Int("attempt.number", 1))
-}
-
-func (a *PrometheusAdapter) attempt(ctx context.Context, path string, q url.Values, dst any) error {
-	if a.baseURL == "" || a.client == nil {
-		return portError(kernel.PortErrorUnavailable, "prometheus url or client not configured", nil)
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, a.baseURL+path+"?"+q.Encode(), nil)
+	raw, err := a.vendor.get(ctx, strings.TrimPrefix(path, "/api/v1/"), a.baseURL+path+"?"+q.Encode())
 	if err != nil {
-		return portError(kernel.PortErrorInvalid, "prometheus request is not valid", err)
+		return err
 	}
-	instrument.InjectHTTPHeaders(ctx, req.Header)
-	resp, err := a.client.Do(req)
-	if err != nil {
-		return portError(kernel.PortErrorUnavailable, "prometheus request failed", err)
+	if err := json.Unmarshal(raw, dst); err != nil {
+		return portError(kernel.PortErrorUnknown, "prometheus response is not readable", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, max(a.maxBytes, 1048576)))
-	if err != nil || resp.StatusCode >= 400 {
-		return portError(kernel.PortErrorUnavailable, "prometheus query failed", err)
-	}
-	return instrument.FromExternal(json.Unmarshal(raw, dst))
+	return nil
 }
 
 func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from, to time.Time, step int) ([]contracts.MetricPoint, error) {
@@ -88,7 +68,8 @@ func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from,
 
 func extractPromSeries(results []struct {
 	Values [][]any `json:"values"`
-}) ([]contracts.MetricPoint, error) {
+},
+) ([]contracts.MetricPoint, error) {
 	out := []contracts.MetricPoint{}
 	if len(results) == 0 {
 		return out, nil
@@ -129,7 +110,8 @@ func (a *PrometheusAdapter) QueryInstantUp(ctx context.Context, tenantID, appID 
 func extractUpByEnv(results []struct {
 	Metric map[string]string `json:"metric"`
 	Value  []any             `json:"value"`
-}) map[string]string {
+},
+) map[string]string {
 	out := map[string]string{}
 	for _, r := range results {
 		env := r.Metric["environment"]

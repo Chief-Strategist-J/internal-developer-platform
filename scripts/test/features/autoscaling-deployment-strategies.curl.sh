@@ -14,3 +14,15 @@ echo "--------------------------------------------------------------------------
 kill -15 "${SERVER_PID}" 2>/dev/null || true
 wait "${SERVER_PID}" 2>/dev/null || true
 "${SCRIPT_DIR}/test.deployment-strategies.sh"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts" "400|404|422" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/status" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/metrics" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/events" "404"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" PUT "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/traffic" "404" '{"destinations":[]}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/pause" "404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/resume" "404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/promote" "404" '{}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/abort" "404" '{"reason":"curl probe"}'
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/rollback" "404" '{"reason":"curl probe"}'

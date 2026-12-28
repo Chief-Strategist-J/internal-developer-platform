@@ -4,8 +4,8 @@
 import { NETWORK_ENDPOINTS as E } from "../../../shared/constants/network.constants";
 
 export const LOCAL_CLUSTER = "local";
-/** Within mesh.default_window_seconds and mesh.max_window_seconds of config/default.yaml. */
-export const WINDOW_MINUTES = ["5", "15", "60"];
+export const SETTINGS_PATH = "/api/v1/mesh/settings";
+
 const SECONDS_PER_MINUTE = 60;
 
 export interface MeshPanel {
@@ -93,6 +93,49 @@ export interface MeshService {
   readonly name: string;
   readonly type: string;
   readonly enrolled: boolean;
+}
+
+export interface MeshSettings {
+  readonly configured: boolean;
+  readonly requestTimeoutSeconds: number;
+  readonly maxItems: number;
+  readonly defaultWindowSeconds: number;
+  readonly maxWindowSeconds: number;
+  readonly windowChoicesMinutes: readonly number[];
+  readonly version: number;
+}
+
+export type MeshSettingsDraft = Record<"requestTimeoutSeconds" | "maxItems" | "defaultWindowSeconds" | "maxWindowSeconds" | "windowChoicesMinutes", string>;
+
+export const SETTINGS_FIELDS: readonly (readonly [keyof MeshSettingsDraft, string])[] = [
+  ["requestTimeoutSeconds", "Request timeout (seconds)"],
+  ["maxItems", "Maximum items per list"],
+  ["defaultWindowSeconds", "Default telemetry window (seconds)"],
+  ["maxWindowSeconds", "Maximum telemetry window (seconds)"],
+  ["windowChoicesMinutes", "Time window choices (minutes, comma separated)"]
+];
+
+/** Empty until saved: the platform assumes no limit of its own. */
+export function toDraft(settings: MeshSettings | null): MeshSettingsDraft {
+  const show = (value: number | undefined) => (settings?.configured ? String(value) : "");
+  return {
+    requestTimeoutSeconds: show(settings?.requestTimeoutSeconds),
+    maxItems: show(settings?.maxItems),
+    defaultWindowSeconds: show(settings?.defaultWindowSeconds),
+    maxWindowSeconds: show(settings?.maxWindowSeconds),
+    windowChoicesMinutes: settings?.windowChoicesMinutes.join(", ") ?? ""
+  };
+}
+
+export function fromDraft(draft: MeshSettingsDraft, version: number) {
+  return {
+    requestTimeoutSeconds: Number(draft.requestTimeoutSeconds),
+    maxItems: Number(draft.maxItems),
+    defaultWindowSeconds: Number(draft.defaultWindowSeconds),
+    maxWindowSeconds: Number(draft.maxWindowSeconds),
+    windowChoicesMinutes: draft.windowChoicesMinutes.split(",").map((part) => Number(part.trim())).filter((n) => n > 0),
+    version
+  };
 }
 
 export interface MeshValidation {

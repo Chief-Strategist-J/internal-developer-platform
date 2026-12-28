@@ -578,6 +578,111 @@ channels:
         contentType: application/json
         payload:
           $ref: './environment-management/v1/config.secret_rotated.json'
+  internal-developer-platform.events.service_catalog.domain.created:
+    subscribe:
+      message:
+        name: service_catalog.domain.created
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.created.json'
+  internal-developer-platform.events.service_catalog.domain.updated:
+    subscribe:
+      message:
+        name: service_catalog.domain.updated
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.updated.json'
+  internal-developer-platform.events.service_catalog.domain.deleted:
+    subscribe:
+      message:
+        name: service_catalog.domain.deleted
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.deleted.json'
+  internal-developer-platform.events.service_catalog.domain.gateway_attached:
+    subscribe:
+      message:
+        name: service_catalog.domain.gateway_attached
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.gateway_attached.json'
+  internal-developer-platform.events.service_catalog.domain.gateway_detached:
+    subscribe:
+      message:
+        name: service_catalog.domain.gateway_detached
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.gateway_detached.json'
+  internal-developer-platform.events.service_catalog.dns_record.created:
+    subscribe:
+      message:
+        name: service_catalog.dns_record.created
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/dns_record.created.json'
+  internal-developer-platform.events.service_catalog.dns_record.updated:
+    subscribe:
+      message:
+        name: service_catalog.dns_record.updated
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/dns_record.updated.json'
+  internal-developer-platform.events.service_catalog.dns_record.deleted:
+    subscribe:
+      message:
+        name: service_catalog.dns_record.deleted
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/dns_record.deleted.json'
+  internal-developer-platform.events.iac.cloud_connection.created:
+    subscribe:
+      message:
+        name: iac.cloud_connection.created
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.created.json'
+  internal-developer-platform.events.iac.cloud_connection.updated:
+    subscribe:
+      message:
+        name: iac.cloud_connection.updated
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.updated.json'
+  internal-developer-platform.events.iac.cloud_connection.disconnected:
+    subscribe:
+      message:
+        name: iac.cloud_connection.disconnected
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.disconnected.json'
+  internal-developer-platform.events.iac.cloud_connection.approved:
+    subscribe:
+      message:
+        name: iac.cloud_connection.approved
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.approved.json'
+  internal-developer-platform.events.iac.cloud_connection.validated:
+    subscribe:
+      message:
+        name: iac.cloud_connection.validated
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.validated.json'
+  internal-developer-platform.events.iac.connector_host.allowed:
+    subscribe:
+      message:
+        name: iac.connector_host.allowed
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.connector_host.allowed.json'
+  internal-developer-platform.events.iac.connector_host.removed:
+    subscribe:
+      message:
+        name: iac.connector_host.removed
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.connector_host.removed.json'
   internal-developer-platform.events.service-catalog.domain.verified.v1:
     subscribe:
       message:

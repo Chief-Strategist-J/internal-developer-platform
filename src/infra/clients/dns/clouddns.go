@@ -82,7 +82,7 @@ func (c *CloudDNS) call(ctx context.Context, cred Credential, zone string, in cl
 		body = raw
 	}
 	target := c.settings.BaseURL + "/dns/v1/projects/" + url.PathEscape(cred.ProjectID) + "/managedZones/" + url.PathEscape(zone) + "/rrsets" + in.path
-	return c.do(ctx, in.method == http.MethodGet, func(ctx context.Context) (*http.Request, error) {
+	return c.do(ctx, cred, in.method == http.MethodGet, func(ctx context.Context) (*http.Request, error) {
 		req, err := http.NewRequestWithContext(ctx, in.method, target, bytes.NewReader(body))
 		if err != nil {
 			return nil, err

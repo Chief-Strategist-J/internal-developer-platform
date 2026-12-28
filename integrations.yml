@@ -3805,6 +3805,35 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
+  - id: centralized-observability-kubernetes
+    class: control-plane
+    status: active
+    owner_feature: centralized-observability
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Lists the namespaces a caller may see before any mesh telemetry is read."
+    port: "centralized-observability.mesh_cluster.port"
+    adapters: [kubernetes]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    identity: "kubeconfig or in-cluster service account (read: namespaces)"
+    secrets: []
+    egress_hosts: ["kubernetes.default.svc:443"]
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds)" }
+      slo.success: { value: 0.999, formula: M-10, source: "decision: integration-policy.yml (slo.success)" }
+      slo.latency: { value: "15s", formula: M-119a, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds)" }
+    idempotency: "read-only:<tenant_id>"
+    degradation: fail-closed
+    user_effect: "Mesh telemetry pages answer 503."
+    kill_switch: "enable_centralized_observability"
+    runbook: "docs/features/centralized-observability/overview.md"
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-03-14"
+
   - id: centralized-observability-deployment-orchestrator
     class: cross-feature
     status: active
@@ -4076,172 +4105,191 @@ integrations:
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
-- id: service-catalog-route53-dns
-  owner_feature: service-catalog
-  owner_team: '@platform-core'
-  status: proposed
-  class: infrastructure
-  channel: ask
-  direction: outbound
-  trust_zone: Z2
-  port: service-catalog.network.port
-  adapters:
-  - route53
-  egress_hosts: []
-  identity: workload-identity-federation (cloud connection)
-  idempotency: upsert-by:<zone>:<name>:<type>
-  kill_switch: service_catalog.dns.enabled
-  degradation: fail-closed
-  data_classes_sent:
-  - internal
-  has_external_state: true
-  oncall: null
-  runbook: null
-  exit_plan: docs/exit/platform-integrations.md
-  vendor:
-    name: aws-route53
-    api_version: null
-    sla: null
-  parameters:
-    timeout.request:
-      formula: M-42
-      source: 'decision: integration-policy.yml'
-      value: 15s
-    retry.max_attempts:
-      formula: M-55
-      source: 'decision: integration-policy.yml'
-      value: 3
-    retry.budget_ratio:
-      formula: M-58
-      source: 'decision: integration-policy.yml'
-      value: 0.1
-  field_owner: idp-service-catalog
-- id: service-catalog-clouddns-dns
-  owner_feature: service-catalog
-  owner_team: '@platform-core'
-  status: proposed
-  class: infrastructure
-  channel: ask
-  direction: outbound
-  trust_zone: Z2
-  port: service-catalog.network.port
-  adapters:
-  - clouddns
-  egress_hosts:
-  - dns.googleapis.com
-  identity: workload-identity-federation (cloud connection)
-  idempotency: upsert-by:<zone>:<name>:<type>
-  kill_switch: service_catalog.dns.enabled
-  degradation: fail-closed
-  data_classes_sent:
-  - internal
-  has_external_state: true
-  oncall: null
-  runbook: null
-  exit_plan: docs/exit/platform-integrations.md
-  vendor:
-    name: gcp-cloud-dns
-    api_version: null
-    sla: null
-  parameters:
-    timeout.request:
-      formula: M-42
-      source: 'decision: integration-policy.yml'
-      value: 15s
-    retry.max_attempts:
-      formula: M-55
-      source: 'decision: integration-policy.yml'
-      value: 3
-    retry.budget_ratio:
-      formula: M-58
-      source: 'decision: integration-policy.yml'
-      value: 0.1
-  field_owner: idp-service-catalog
-- id: routing-git-manifests
-  owner_feature: routing
-  owner_team: '@platform-core'
-  status: proposed
-  class: control-plane
-  channel: reconcile
-  direction: outbound
-  trust_zone: Z1
-  port: routing.network.port
-  adapters:
-  - gitops
-  egress_hosts: []
-  identity: token from secrets-management
-  idempotency: change:<tenant>:<change_id>
-  kill_switch: routing.enabled
-  degradation: queue-for-later
-  data_classes_sent:
-  - internal
-  has_external_state: true
-  oncall: null
-  runbook: null
-  exit_plan: docs/exit/platform-integrations.md
-  vendor:
-    name: git
-    api_version: null
-    sla: null
-  parameters:
-    timeout.request:
-      formula: M-42
-      source: 'decision: integration-policy.yml'
-      value: 15s
-    retry.max_attempts:
-      formula: M-55
-      source: 'decision: integration-policy.yml'
-      value: 3
-    retry.budget_ratio:
-      formula: M-58
-      source: 'decision: integration-policy.yml'
-      value: 0.1
-  field_owner: idp-routing-gitops
-- id: routing-argocd
-  owner_feature: routing
-  owner_team: '@platform-core'
-  status: proposed
-  class: control-plane
-  channel: reconcile
-  direction: outbound
-  trust_zone: Z1
-  port: routing.network.port
-  adapters:
-  - argocd
-  egress_hosts:
-  - argocd-server.argocd.svc:443
-  identity: workload:idp-routing (argocd applications:get,sync)
-  idempotency: change-sync:<tenant>:<change_id>
-  kill_switch: routing.enabled
-  degradation: fail-closed
-  data_classes_sent:
-  - internal
-  has_external_state: true
-  oncall: null
-  runbook: null
-  exit_plan: docs/exit/platform-integrations.md
-  vendor:
-    name: argocd
-    api_version: null
-    sla: null
-  parameters:
-    timeout.request:
-      formula: M-42
-      source: 'decision: integration-policy.yml'
-      value: 15s
-    retry.max_attempts:
-      formula: M-55
-      source: 'decision: integration-policy.yml'
-      value: 3
-    retry.budget_ratio:
-      formula: M-58
-      source: 'decision: integration-policy.yml'
-      value: 0.1
-  managed_kinds:
-  - networking.istio.io/v1/Gateway
-  - networking.istio.io/v1/VirtualService
-  - networking.istio.io/v1/DestinationRule
-  - networking.istio.io/v1/ServiceEntry
+  - id: service-catalog-route53-dns
+    owner_feature: service-catalog
+    owner_team: '@platform-core'
+    status: proposed
+    class: infrastructure
+    channel: ask
+    direction: outbound
+    trust_zone: Z2
+    port: service-catalog.network.port
+    adapters:
+    - route53
+    egress_hosts:
+    - route53.amazonaws.com
+    identity: workload-identity-federation (cloud connection)
+    idempotency: upsert-by:<zone>:<name>:<type>
+    kill_switch: service_catalog.dns.enabled
+    degradation: fail-closed
+    data_classes_sent:
+    - internal
+    has_external_state: true
+    oncall: platform-core-oncall
+    runbook: docs/features/service-catalog/overview.md
+    exit_plan: docs/exit/platform-integrations.md
+    vendor:
+      name: aws-route53
+      api_version: null
+      sla: null
+    parameters:
+      timeout.request:
+        formula: M-42
+        source: 'decision: integration-policy.yml'
+        value: 15s
+      retry.max_attempts:
+        formula: M-55
+        source: 'decision: integration-policy.yml'
+        value: 3
+      retry.budget_ratio:
+        formula: M-58
+        source: 'decision: integration-policy.yml'
+        value: 0.1
+      slo.success:
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+        value: 0.999
+      slo.latency:
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+        value: 15s
+    field_owner: idp-service-catalog
+    review_due: "2027-03-14"
+  - id: service-catalog-clouddns-dns
+    owner_feature: service-catalog
+    owner_team: '@platform-core'
+    status: proposed
+    class: infrastructure
+    channel: ask
+    direction: outbound
+    trust_zone: Z2
+    port: service-catalog.network.port
+    adapters:
+    - clouddns
+    egress_hosts:
+    - dns.googleapis.com
+    identity: workload-identity-federation (cloud connection)
+    idempotency: upsert-by:<zone>:<name>:<type>
+    kill_switch: service_catalog.dns.enabled
+    degradation: fail-closed
+    data_classes_sent:
+    - internal
+    has_external_state: true
+    oncall: platform-core-oncall
+    runbook: docs/features/service-catalog/overview.md
+    exit_plan: docs/exit/platform-integrations.md
+    vendor:
+      name: gcp-cloud-dns
+      api_version: null
+      sla: null
+    parameters:
+      timeout.request:
+        formula: M-42
+        source: 'decision: integration-policy.yml'
+        value: 15s
+      retry.max_attempts:
+        formula: M-55
+        source: 'decision: integration-policy.yml'
+        value: 3
+      retry.budget_ratio:
+        formula: M-58
+        source: 'decision: integration-policy.yml'
+        value: 0.1
+      slo.success:
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+        value: 0.999
+      slo.latency:
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+        value: 15s
+    field_owner: idp-service-catalog
+    review_due: "2027-03-14"
+  - id: routing-git-manifests
+    owner_feature: routing
+    owner_team: '@platform-core'
+    status: proposed
+    class: control-plane
+    channel: reconcile
+    direction: outbound
+    trust_zone: Z1
+    port: routing.network.port
+    adapters:
+    - gitops
+    egress_hosts: []
+    identity: token from secrets-management
+    idempotency: change:<tenant>:<change_id>
+    kill_switch: routing.enabled
+    degradation: queue-for-later
+    data_classes_sent:
+    - internal
+    has_external_state: true
+    oncall: null
+    runbook: null
+    exit_plan: docs/exit/platform-integrations.md
+    vendor:
+      name: git
+      api_version: null
+      sla: null
+    parameters:
+      timeout.request:
+        formula: M-42
+        source: 'decision: integration-policy.yml'
+        value: 15s
+      retry.max_attempts:
+        formula: M-55
+        source: 'decision: integration-policy.yml'
+        value: 3
+      retry.budget_ratio:
+        formula: M-58
+        source: 'decision: integration-policy.yml'
+        value: 0.1
+    field_owner: idp-routing-gitops
+  - id: routing-argocd
+    owner_feature: routing
+    owner_team: '@platform-core'
+    status: proposed
+    class: control-plane
+    channel: reconcile
+    direction: outbound
+    trust_zone: Z1
+    port: routing.network.port
+    adapters:
+    - argocd
+    egress_hosts:
+    - argocd-server.argocd.svc:443
+    identity: workload:idp-routing (argocd applications:get,sync)
+    idempotency: change-sync:<tenant>:<change_id>
+    kill_switch: routing.enabled
+    degradation: fail-closed
+    data_classes_sent:
+    - internal
+    has_external_state: true
+    oncall: null
+    runbook: null
+    exit_plan: docs/exit/platform-integrations.md
+    vendor:
+      name: argocd
+      api_version: null
+      sla: null
+    parameters:
+      timeout.request:
+        formula: M-42
+        source: 'decision: integration-policy.yml'
+        value: 15s
+      retry.max_attempts:
+        formula: M-55
+        source: 'decision: integration-policy.yml'
+        value: 3
+      retry.budget_ratio:
+        formula: M-58
+        source: 'decision: integration-policy.yml'
+        value: 0.1
+    managed_kinds:
+    - networking.istio.io/v1/Gateway
+    - networking.istio.io/v1/VirtualService
+    - networking.istio.io/v1/DestinationRule
+    - networking.istio.io/v1/ServiceEntry
 processes:
   - id: "deployment-orchestrator.deploy-workload"
     status: active

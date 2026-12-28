@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: GOOGLE CLOUD CONNECTOR (V.3 role 11)
  1. Role:
     - STS token exchange for the workload identity provider, then IAM generateAccessToken for the service account.
  2. Invariants:
-    - Access tokens are discarded after the check.
+    - Access tokens are never stored or logged.
 */
 package adapters
 
@@ -35,27 +35,31 @@ type gcpToken struct {
 
 func (a *ConnectorAdapter) verifyGCP(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudIdentityView, error) {
 	var view contracts.CloudIdentityView
+	if _, err := a.gcpAccessToken(ctx, conn); err != nil {
+		return view, err
+	}
+	view.Principal, view.AccountOrProj = conn.ServiceAccount, conn.ProjectID
+	return view, nil
+}
+
+func (a *ConnectorAdapter) gcpAccessToken(ctx context.Context, conn contracts.CloudConnection) (string, error) {
 	subject, err := a.identityToken(conn.Provider)
 	if err != nil {
-		return view, err
+		return "", err
 	}
 	federated, err := a.gcpCall(ctx, connectorCall{url: a.cfg.GCPSTSURL, tenantID: conn.TenantID}, map[string]any{
 		"audience": gcpAudiencePrefix + conn.CredentialReference, "grantType": gcpGrantType, "scope": gcpScope,
 		"requestedTokenType": gcpRequestedType, "subjectTokenType": gcpSubjectType, "subjectToken": subject,
 	})
 	if err != nil {
-		return view, err
+		return "", err
 	}
 	target := strings.TrimRight(a.cfg.GCPIAMCredentialsURL, "/") + gcpServiceAccounts + url.PathEscape(conn.ServiceAccount) + ":generateAccessToken"
 	granted, err := a.gcpCall(ctx, connectorCall{url: target, bearer: federated.STSToken, tenantID: conn.TenantID}, map[string]any{"scope": []string{gcpScope}})
-	if err != nil {
-		return view, err
+	if err == nil && granted.AccessToken == "" {
+		err = unavailable("Google Cloud response could not be read", nil)
 	}
-	if granted.AccessToken == "" {
-		return view, unavailable("Google Cloud response could not be read", nil)
-	}
-	view.Principal, view.AccountOrProj = conn.ServiceAccount, conn.ProjectID
-	return view, nil
+	return granted.AccessToken, err
 }
 
 func (a *ConnectorAdapter) gcpCall(ctx context.Context, call connectorCall, body map[string]any) (gcpToken, error) {

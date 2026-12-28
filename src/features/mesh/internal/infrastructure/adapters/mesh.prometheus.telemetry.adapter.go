@@ -31,12 +31,12 @@ var _ ports.MeshTelemetryPort = (*PrometheusTelemetryAdapter)(nil)
 type PrometheusTelemetryAdapter struct {
 	api      promv1.API
 	executor *resilience.ResilienceExecutor
-	timeout  time.Duration
+	limits   ports.MeshLimitsPort
 }
 
 type PrometheusOptions struct {
 	URL              string
-	Timeout          time.Duration
+	Limits           ports.MeshLimitsPort
 	MaxResponseBytes int64
 }
 
@@ -46,6 +46,8 @@ type boundedTransport struct {
 }
 
 func (t boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	req = req.Clone(req.Context())
+	instrument.InjectHTTPHeaders(req.Context(), req.Header)
 	res, err := t.next.RoundTrip(req)
 	if err != nil {
 		return nil, err
@@ -59,7 +61,7 @@ func (t boundedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 func NewPrometheusTelemetryAdapter(opts PrometheusOptions, cfg resilience.ResilienceConfig) (*PrometheusTelemetryAdapter, error) {
-	out := &PrometheusTelemetryAdapter{executor: resilience.NewResilienceExecutor(cfg), timeout: opts.Timeout}
+	out := &PrometheusTelemetryAdapter{executor: resilience.NewResilienceExecutor(cfg), limits: opts.Limits}
 	if opts.URL == "" {
 		return out, nil
 	}
@@ -125,10 +127,14 @@ func (a *PrometheusTelemetryAdapter) query(ctx context.Context, promql string) (
 	if a.api == nil {
 		return nil, nil
 	}
+	limits, err := a.limits.Limits(ctx)
+	if err != nil {
+		return nil, err
+	}
 	var out model.Vector
-	err := instrument.ClientSpan(ctx, contracts.SpanPrometheus, func(ctx context.Context) error {
+	err = instrument.ClientSpan(ctx, contracts.SpanPrometheus, func(ctx context.Context) error {
 		return a.executor.Execute(ctx, true, func(opCtx context.Context) error {
-			bounded, cancel := context.WithTimeout(opCtx, a.timeout)
+			bounded, cancel := context.WithTimeout(opCtx, time.Duration(limits.RequestTimeoutSeconds)*time.Second)
 			defer cancel()
 			var err error
 			out, err = a.instant(bounded, promql)

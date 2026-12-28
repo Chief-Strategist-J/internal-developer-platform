@@ -66,8 +66,13 @@ func (a *PostgresRepositoryAdapter) readScoped(ctx context.Context, table, tenan
 	}, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"))
 }
 
-func scanRows[T any](ctx context.Context, tx *sql.Tx, out *[]T, scan func(*sql.Rows, *T) error, query string, args ...any) error {
-	rows, err := tx.QueryContext(ctx, query, args...)
+type rowQuery struct {
+	sql  string
+	args []any
+}
+
+func scanRows[T any](ctx context.Context, tx *sql.Tx, out *[]T, scan func(*sql.Rows, *T) error, q rowQuery) error {
+	rows, err := tx.QueryContext(ctx, q.sql, q.args...)
 	if err != nil {
 		return fmt.Errorf("failed to query rollouts: %w", err)
 	}
@@ -90,7 +95,7 @@ func scanView(rows *sql.Rows, v *contracts.RolloutView) error {
 func (a *PostgresRepositoryAdapter) GetAppRollout(ctx context.Context, key ports.RolloutKey) (contracts.RolloutView, error) {
 	var out []contracts.RolloutView
 	err := a.readScoped(ctx, "rollout_executions", key.TenantID, func(tx *sql.Tx) error {
-		return scanRows(ctx, tx, &out, scanView, queries.QueryGetAppRollout, key.TenantID, key.AppID, key.RolloutID)
+		return scanRows(ctx, tx, &out, scanView, rowQuery{queries.QueryGetAppRollout, []any{key.TenantID, key.AppID, key.RolloutID}})
 	})
 	if err != nil {
 		return contracts.RolloutView{}, err
@@ -104,7 +109,7 @@ func (a *PostgresRepositoryAdapter) GetAppRollout(ctx context.Context, key ports
 func (a *PostgresRepositoryAdapter) ListAppRollouts(ctx context.Context, key ports.RolloutKey, page ports.RolloutPage) ([]contracts.RolloutView, error) {
 	out := []contracts.RolloutView{}
 	err := a.readScoped(ctx, "rollout_executions", key.TenantID, func(tx *sql.Tx) error {
-		return scanRows(ctx, tx, &out, scanView, queries.QueryListAppRollouts, key.TenantID, key.AppID, page.Cursor, page.Limit)
+		return scanRows(ctx, tx, &out, scanView, rowQuery{queries.QueryListAppRollouts, []any{key.TenantID, key.AppID, page.Cursor, page.Limit}})
 	})
 	return out, err
 }
@@ -114,7 +119,7 @@ func (a *PostgresRepositoryAdapter) ListRolloutMetrics(ctx context.Context, key 
 	err := a.readScoped(ctx, "rollout_analysis_runs", key.TenantID, func(tx *sql.Tx) error {
 		return scanRows(ctx, tx, &out, func(r *sql.Rows, m *contracts.RolloutMetric) error {
 			return r.Scan(&m.ID, &m.MetricName, &m.MeasuredValue, &m.ThresholdValue, &m.Verdict, &m.CreatedAt)
-		}, queries.QueryListRolloutMetrics, key.TenantID, key.RolloutID, page.Cursor, page.Limit)
+		}, rowQuery{queries.QueryListRolloutMetrics, []any{key.TenantID, key.RolloutID, page.Cursor, page.Limit}})
 	})
 	return out, err
 }
@@ -124,7 +129,7 @@ func (a *PostgresRepositoryAdapter) ListRolloutEvents(ctx context.Context, key p
 	err := a.readScoped(ctx, "rollout_events", key.TenantID, func(tx *sql.Tx) error {
 		return scanRows(ctx, tx, &out, func(r *sql.Rows, e *contracts.RolloutEvent) error {
 			return r.Scan(&e.ID, &e.Type, &e.FromStatus, &e.ToStatus, &e.WeightPct, &e.Detail, &e.ActorID, &e.OccurredAt)
-		}, queries.QueryListRolloutEvents, key.TenantID, key.RolloutID, page.Cursor, page.Limit)
+		}, rowQuery{queries.QueryListRolloutEvents, []any{key.TenantID, key.RolloutID, page.Cursor, page.Limit}})
 	})
 	return out, err
 }

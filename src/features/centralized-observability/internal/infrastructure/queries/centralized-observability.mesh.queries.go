@@ -1,8 +1,8 @@
 /*
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY MESH QUERIES (V.3 role 12)
 
- - PromQL over Istio standard metrics and TraceQL over Tempo resource attributes; callers never supply query text.
- - Namespace and service names are validated DNS labels; the tenant is always quoted.
+  - PromQL over Istio standard metrics and TraceQL over Tempo resource attributes; callers never supply query text.
+  - Namespace and service names are validated DNS labels; the tenant is always quoted.
 */
 package queries
 
@@ -77,8 +77,10 @@ func (f MeshFilter) traffic(group string) MeshExpression {
 func (f MeshFilter) latency() []MeshExpression {
 	var out []MeshExpression
 	for _, q := range [][2]string{{"0.5", "p50"}, {"0.95", "p95"}, {"0.99", "p99"}} {
-		out = append(out, MeshExpression{Metric: "request_latency", Unit: "ms", Labels: map[string]string{"quantile": q[1]},
-			PromQL: fmt.Sprintf(quantile, q[0], byService, f.Matchers(), f.Seconds)})
+		out = append(out, MeshExpression{
+			Metric: "request_latency", Unit: "ms", Labels: map[string]string{"quantile": q[1]},
+			PromQL: fmt.Sprintf(quantile, q[0], byService, f.Matchers(), f.Seconds),
+		})
 	}
 	return out
 }
@@ -89,8 +91,10 @@ func (f MeshFilter) overview() []MeshExpression {
 	return []MeshExpression{
 		{Metric: "request_rate", Unit: "req/s", PromQL: total},
 		{Metric: "error_ratio", Unit: "ratio", PromQL: fmt.Sprintf(errorRatio, failed, total, total)},
-		{Metric: "request_latency", Unit: "ms", Labels: map[string]string{"quantile": "p95"},
-			PromQL: fmt.Sprintf(quantileAll, "0.95", f.Matchers(), f.Seconds)},
+		{
+			Metric: "request_latency", Unit: "ms", Labels: map[string]string{"quantile": "p95"},
+			PromQL: fmt.Sprintf(quantileAll, "0.95", f.Matchers(), f.Seconds),
+		},
 	}
 }
 

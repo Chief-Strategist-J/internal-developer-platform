@@ -31,6 +31,7 @@ integrations:
   - centralized-observability-loki
   - centralized-observability-tempo
   - centralized-observability-prometheus
+  - centralized-observability-kubernetes
   - centralized-observability-deployment-orchestrator
   - centralized-observability-workload-provisioning
 

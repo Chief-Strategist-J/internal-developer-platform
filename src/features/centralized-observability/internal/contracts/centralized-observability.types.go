@@ -137,16 +137,16 @@ type LogPosition struct {
 }
 
 type LogQuery struct {
-	TenantID string
+	TenantID  string
 	Service   string
 	Namespace string
 	Level     string
 	TraceID   string
 	Contains  string
-	From     time.Time
-	To       time.Time
-	Limit    int
-	After    *LogPosition
+	From      time.Time
+	To        time.Time
+	Limit     int
+	After     *LogPosition
 }
 
 type LogRecord struct {

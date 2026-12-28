@@ -59,6 +59,10 @@ func (r *ServiceCatalogRouter) RegisterNetworkDomainRoutes(mux *http.ServeMux, h
 		http.MethodGet: r.read("net_domain_certificate", h.CertificateStatus),
 	}))
 	r.registerDNSRoutes(mux, h)
+	mux.HandleFunc(contracts.PathDNSSettings, byMethod(methodRoutes{
+		http.MethodGet: r.read("dns_settings_get", h.GetDNSSettings),
+		http.MethodPut: r.keyed(write, contracts.PathDNSSettings, "dns_settings_put", h.PutDNSSettings),
+	}))
 }
 
 func (r *ServiceCatalogRouter) registerDNSRoutes(mux *http.ServeMux, h *NetworkDomainHandler) {

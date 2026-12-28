@@ -24,18 +24,30 @@ type zoneAccess struct {
 	provider ports.DNSProviderPort
 }
 
-func (s *NetworkService) access(tenantID string, d contracts.NetworkDomain) (zoneAccess, error) {
+func (s *NetworkService) access(ctx context.Context, tenantID string, d contracts.NetworkDomain) (zoneAccess, error) {
 	provider := s.Providers[d.DNSProvider]
 	if provider == nil {
 		return zoneAccess{}, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError("the DNS provider is not available"))
 	}
-	zone := ports.DNSZone{TenantID: tenantID, Provider: d.DNSProvider, ZoneRef: d.DNSZoneRef, CloudConnectionID: d.CloudConnectionID}
+	settings, err := s.requiredSettings(ctx, tenantID)
+	if err != nil {
+		return zoneAccess{}, err
+	}
+	zone := ports.DNSZone{
+		TenantID: tenantID, Provider: d.DNSProvider, ZoneRef: d.DNSZoneRef, CloudConnectionID: d.CloudConnectionID,
+		Region: settings.Route53SigningRegion, RequestsPerSecond: settings.RequestsPerSecond,
+	}
 	return zoneAccess{zone: zone, provider: provider}, nil
 }
 
 func (z zoneAccess) existing(ctx context.Context, rec contracts.DNSRecord) ([]contracts.DNSRecord, error) {
 	all, err := z.provider.ListRecords(ctx, z.zone, rec.Name)
 	return slices.DeleteFunc(all, func(r contracts.DNSRecord) bool { return r.Type != rec.Type }), err
+}
+
+func (z zoneAccess) holds(ctx context.Context, desired contracts.DNSRecord) bool {
+	existing, err := z.existing(ctx, desired)
+	return err == nil && len(existing) == 1 && existing[0].TTL == desired.TTL && rules.SameValues(existing[0].Values, desired.Values)
 }
 
 func (s *NetworkService) ListRecords(ctx context.Context, key ports.DomainKey, page ports.PageQuery) ([]contracts.DNSRecord, error) {
@@ -57,7 +69,7 @@ func (s *NetworkService) CreateRecord(ctx context.Context, key ports.DomainKey, 
 			Name:      strings.TrimSuffix(strings.ToLower(strings.TrimSpace(req.Name)), "."),
 			Ownership: rules.OwnershipPlatform, State: rules.RecordPending, Version: 1,
 		}
-		access, err := s.writable(key.TenantID, domain, rec)
+		access, err := s.writable(ctx, ports.DomainKey{TenantID: key.TenantID, DomainID: domain.ID}, domain, rec)
 		if err != nil {
 			return none, err
 		}
@@ -68,14 +80,14 @@ func (s *NetworkService) CreateRecord(ctx context.Context, key ports.DomainKey, 
 	})
 }
 
-func (s *NetworkService) writable(tenantID string, d contracts.NetworkDomain, rec contracts.DNSRecord) (zoneAccess, error) {
+func (s *NetworkService) writable(ctx context.Context, key ports.DomainKey, d contracts.NetworkDomain, rec contracts.DNSRecord) (zoneAccess, error) {
 	if err := rules.RecordWritable(d, rec); err != nil {
 		return zoneAccess{}, instrument.FromExternal(err)
 	}
 	if err := rules.ValidateRecord(d.Hostname, rec); err != nil {
 		return zoneAccess{}, instrument.FromExternal(err)
 	}
-	return s.access(tenantID, d)
+	return s.access(ctx, key.TenantID, d)
 }
 
 func (s *NetworkService) publish(ctx context.Context, access zoneAccess, prev, desired contracts.DNSRecord) error {
@@ -94,11 +106,20 @@ func (s *NetworkService) publish(ctx context.Context, access zoneAccess, prev, d
 	if err != nil {
 		return err
 	}
-	if err := access.provider.UpsertRecord(ctx, access.zone, marked); err != nil {
-		return errors.Join(err, s.markRefused(ctx, tenantID, prev, marked, err))
+	if err := access.provider.UpsertRecord(ctx, access.zone, marked); err != nil && !access.holds(ctx, marked) {
+		return errors.Join(err, s.markFailure(ctx, tenantID, prev, marked, err))
 	}
 	marked.State = rules.RecordApplied
 	_, err = s.Records.UpdateRecord(ctx, tenantID, marked)
+	return err
+}
+
+func (s *NetworkService) markFailure(ctx context.Context, tenantID string, prev, marked contracts.DNSRecord, cause error) error {
+	if !errors.Is(cause, ports.ErrDNSOutcomeUnknown) {
+		return s.markRefused(ctx, tenantID, prev, marked, cause)
+	}
+	marked.State = rules.RecordUnconfirmed
+	_, err := s.Records.UpdateRecord(ctx, tenantID, marked)
 	return err
 }
 
@@ -149,7 +170,7 @@ func (s *NetworkService) UpdateRecord(ctx context.Context, ref RecordRef, req co
 		if req.Values != nil {
 			desired.Values = req.Values
 		}
-		access, err := s.writable(ref.Key.TenantID, domain, desired)
+		access, err := s.writable(ctx, ref.Key, domain, desired)
 		if err != nil {
 			return none, err
 		}
@@ -180,7 +201,7 @@ func (s *NetworkService) withdraw(ctx context.Context, tenantID string, d contra
 	if err := rules.RecordWritable(d, rec); err != nil {
 		return rec, instrument.FromExternal(err)
 	}
-	access, err := s.access(tenantID, d)
+	access, err := s.access(ctx, tenantID, d)
 	if err != nil {
 		return rec, err
 	}

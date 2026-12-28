@@ -106,3 +106,43 @@ type Accepted struct {
 	Kind       string
 	CreatedAt  time.Time
 }
+
+const (
+	OperationKind   = "network-change"
+	OperationQueued = "QUEUED"
+	SpanPrefix      = "routing"
+)
+
+type OperationResource struct {
+	Type string `json:"type"`
+	ID   string `json:"id"`
+}
+
+type Operation struct {
+	ID        string            `json:"id"`
+	Kind      string            `json:"kind"`
+	Status    string            `json:"status"`
+	Resource  OperationResource `json:"resource"`
+	StatusURL string            `json:"statusUrl"`
+	CreatedAt time.Time         `json:"createdAt"`
+}
+
+type PlatformSettingsRequest struct {
+	ApplyLeaseSeconds     *int    `json:"applyLeaseSeconds"`
+	EgressGatewaySelector *string `json:"egressGatewaySelector"`
+}
+
+type PlatformSettings struct {
+	PlatformSettingsRequest
+	Version int64 `json:"version"`
+}
+
+type GitHostRequest struct {
+	Host string `json:"host"`
+}
+
+type GitHost struct {
+	Host      string    `json:"host"`
+	CreatedBy string    `json:"createdBy"`
+	CreatedAt time.Time `json:"createdAt"`
+}

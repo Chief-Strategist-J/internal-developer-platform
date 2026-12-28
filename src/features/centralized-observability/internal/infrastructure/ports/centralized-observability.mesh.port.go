@@ -7,7 +7,10 @@ import (
 	contracts "internal-developer-platform/src/features/centralized-observability/internal/contracts"
 )
 
+type MeshLimitsPort func(context.Context) (contracts.MeshLimits, error)
+
 type MeshScope struct {
+	MaxItems    int
 	TenantID    string
 	ClusterID   string
 	Namespaces  []string

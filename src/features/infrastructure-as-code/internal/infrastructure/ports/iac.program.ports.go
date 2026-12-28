@@ -76,6 +76,7 @@ type ProgramRepositoryPort interface {
 type CloudConnectionVerifierPort interface {
 	ValidateConnection(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudIdentityView, error)
 	PrivateRanges() []string
+	Session(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudSession, error)
 	TrustSetup(ctx context.Context) ([]contracts.TrustSetup, error)
 }
 

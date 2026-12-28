@@ -29,7 +29,7 @@ func NewMeshRouter(h *MeshHandler, rbac *middleware.RBACMiddleware, idemp *middl
 
 func (r *MeshRouter) route(mux *http.ServeMux, method, path string, next http.HandlerFunc) {
 	action := authz.ActionRead
-	if method == http.MethodPost {
+	if method != http.MethodGet {
 		action = authz.ActionWrite
 	}
 	traced := instrument.TracedHandler(contracts.SpanPrefix+".api "+path, next)
@@ -40,6 +40,8 @@ func (r *MeshRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerOverview(mux)
 	r.registerServices(mux)
 	r.registerEnrollment(mux)
+	r.route(mux, http.MethodGet, contracts.EndpointSettings, one(r.handler.service.PlatformSettings))
+	r.route(mux, http.MethodPut, contracts.EndpointSettings, r.handler.SaveSettings)
 }
 
 func (r *MeshRouter) registerOverview(mux *http.ServeMux) {

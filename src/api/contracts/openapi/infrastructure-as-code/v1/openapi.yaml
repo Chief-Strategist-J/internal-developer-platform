@@ -493,6 +493,7 @@ paths:
   /api/v1/cloud-connection-approvals:
     get:
       summary: List cloud connections awaiting approval in every tenant (PlatformAdmin)
+      description: 'List cloud connections awaiting approval in every tenant (PlatformAdmin).'
       operationId: listCloudConnectionApprovals
       tags:
       - infrastructure-as-code
@@ -509,6 +510,7 @@ paths:
   /api/v1/cloud-connections/{connectionId}/approve:
     post:
       summary: Approve a cloud connection (PlatformAdmin, not its creator or last editor)
+      description: 'Approve a cloud connection (PlatformAdmin, not its creator or last editor).'
       operationId: approveCloudConnection
       tags:
       - infrastructure-as-code
@@ -554,6 +556,7 @@ paths:
   /api/v1/cloud-connector-hosts:
     get:
       summary: List hosts an HTTP connection token may be sent to
+      description: 'List hosts an HTTP connection token may be sent to.'
       operationId: listConnectorHosts
       tags:
       - infrastructure-as-code
@@ -569,6 +572,7 @@ paths:
         '503': *id008
     post:
       summary: Allow a host (PlatformAdmin)
+      description: 'Allow a host (PlatformAdmin).'
       operationId: addConnectorHost
       tags:
       - infrastructure-as-code
@@ -603,6 +607,7 @@ paths:
   /api/v1/cloud-connector-hosts/{host}:
     delete:
       summary: Remove an allowed host (PlatformAdmin)
+      description: 'Remove an allowed host (PlatformAdmin).'
       operationId: deleteConnectorHost
       tags:
       - infrastructure-as-code

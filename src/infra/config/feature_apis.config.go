@@ -38,6 +38,7 @@ type ServiceCatalogDNSConfig struct {
 	MaxResponseBytes      int    `yaml:"max_response_bytes"`
 	CloudDNSBaseURL       string `yaml:"cloud_dns_base_url"`
 	Route53BaseURL        string `yaml:"route53_base_url"`
+	ReconcileTickSeconds  int    `yaml:"reconcile_tick_seconds"`
 }
 
 type ServiceCatalogConfig struct {

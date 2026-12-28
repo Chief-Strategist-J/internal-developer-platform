@@ -66,6 +66,9 @@ spec:
       istio-ingressgateway:
         autoscaleEnabled: false
     global:
+      # istio-validation, the init container injected when the CNI agent redirects traffic.
+      proxy_init:
+        image: docker.io/istio/proxyv2:1.31.6@sha256:02f39b7299147efbbac37d99c12d43a7f176d3f2bf52c0bb40ffdbe2f3d581ed
       proxy:
         seccompProfile:
           type: RuntimeDefault

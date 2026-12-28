@@ -8,6 +8,7 @@ package restv1
 import (
 	"context"
 	"crypto/rand"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -63,6 +64,10 @@ func (h *AppRolloutHandler) Create(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteError(w, r, err)
 		return
 	}
+	writeAccepted(w, r, opID, view)
+}
+
+func writeAccepted(w http.ResponseWriter, r *http.Request, opID string, view contracts.RolloutView) {
 	href := strings.Replace(constants.EndpointNetAppRolloutByID, "{appId}", view.AppID, 1)
 	href = strings.Replace(href, "{id}", view.ID, 1)
 	statusURL := strings.Replace(constants.EndpointOperationByID, "{operationId}", opID, 1)
@@ -157,7 +162,7 @@ func readReason(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" || len(reason) > contracts.MaxReasonLength {
-		middleware.WriteError(w, r, errors.NewValidationError("reason is required and at most 512 characters"))
+		middleware.WriteError(w, r, errors.NewValidationError(fmt.Sprintf("reason is required and at most %d characters", contracts.MaxReasonLength)))
 		return "", false
 	}
 	return reason, true

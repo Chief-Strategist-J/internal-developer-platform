@@ -1,4 +1,8 @@
 export const ROUTING_ENDPOINTS = {
+  deliverySettings: '/api/v1/clusters/{clusterId}/mesh/delivery-settings',
+  platformSettings: '/api/v1/routing/platform-settings',
+  gitHosts: '/api/v1/routing/git-hosts',
+  gitHostByName: '/api/v1/routing/git-hosts/{host}',
   gateways: '/api/v1/clusters/{clusterId}/mesh/gateways',
   gatewayByID: '/api/v1/clusters/{clusterId}/mesh/gateways/{id}',
   gatewayValidate: '/api/v1/clusters/{clusterId}/mesh/gateways/{id}/validate',

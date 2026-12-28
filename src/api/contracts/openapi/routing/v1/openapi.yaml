@@ -7146,6 +7146,20 @@ paths:
                       id:
                         type: string
                         pattern: ^tpol_[0-9a-f]{26}$
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      host:
+                        type: string
+                      name:
+                        type: string
+                      state:
+                        type: string
+                      createdAt:
+                        type: string
+                      updatedAt:
+                        type: string
                       appId:
                         type: string
                         pattern: ^app_[0-9a-f]{26}$
@@ -7300,6 +7314,7 @@ paths:
               required:
               - clusterId
               - namespace
+              - host
               properties:
                 clusterId:
                   type: string
@@ -7308,6 +7323,10 @@ paths:
                 namespace:
                   type: string
                   pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                host:
+                  type: string
+                  maxLength: 253
+                  minLength: 1
                 timeoutMs:
                   type: integer
                   minimum: 1
@@ -8347,6 +8366,360 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/mesh/delivery-settings:
+    get:
+      operationId: getDeliverySettings
+      summary: Read delivery settings
+      description: GitOps and verification settings of one cluster. Requires read on infrastructure.
+      tags: &id001
+      - routing
+      security: &id002
+      - bearerAuth: []
+      parameters:
+      - &id003
+        name: clusterId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses: &id004
+        '200':
+          description: Delivery settings; version 0 means not set yet
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  meta:
+                    type: object
+                  data:
+                    type: object
+                    properties:
+                      gitRepositoryUrl:
+                        type: string
+                      gitRef:
+                        type: string
+                      manifestPath:
+                        type: string
+                      argoApplicationName:
+                        type: string
+                      clusterId:
+                        type: string
+                      changeExpirySeconds:
+                        type: integer
+                      syncTimeoutSeconds:
+                        type: integer
+                      verifyTimeoutSeconds:
+                        type: integer
+                      maxP99LatencyMs:
+                        type: integer
+                      version:
+                        type: integer
+                      maxErrorRatio:
+                        type: number
+    put:
+      operationId: replaceDeliverySettings
+      summary: Replace delivery settings
+      description: PlatformAdmin only. No value has a default.
+      tags: *id001
+      security: *id002
+      parameters:
+      - *id003
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - gitRepositoryUrl
+              - gitRef
+              - manifestPath
+              - argoApplicationName
+              - changeExpirySeconds
+              - syncTimeoutSeconds
+              - verifyTimeoutSeconds
+              - maxP99LatencyMs
+              - maxErrorRatio
+              properties:
+                gitRepositoryUrl:
+                  type: string
+                  minLength: 1
+                gitRef:
+                  type: string
+                  minLength: 1
+                manifestPath:
+                  type: string
+                  minLength: 1
+                argoApplicationName:
+                  type: string
+                  minLength: 1
+                changeExpirySeconds:
+                  type: integer
+                  minimum: 1
+                syncTimeoutSeconds:
+                  type: integer
+                  minimum: 1
+                verifyTimeoutSeconds:
+                  type: integer
+                  minimum: 1
+                maxP99LatencyMs:
+                  type: integer
+                  minimum: 1
+                maxErrorRatio:
+                  type: number
+                  exclusiveMinimum: 0
+                  maximum: 1
+      responses: *id004
+  /api/v1/routing/platform-settings:
+    get:
+      operationId: getRoutingPlatformSettings
+      summary: Read routing platform settings
+      description: Read routing platform settings. PlatformAdmin only.
+      tags:
+      - routing
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Settings; version 0 means not set yet
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  meta:
+                    type: object
+                  data:
+                    type: object
+                    properties:
+                      applyLeaseSeconds:
+                        type:
+                        - integer
+                        - 'null'
+                        minimum: 1
+                      egressGatewaySelector:
+                        type:
+                        - string
+                        - 'null'
+                      version:
+                        type: integer
+    put:
+      operationId: replaceRoutingPlatformSettings
+      summary: Replace routing platform settings
+      description: Replace routing platform settings. PlatformAdmin only.
+      tags:
+      - routing
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                applyLeaseSeconds:
+                  type:
+                  - integer
+                  - 'null'
+                  minimum: 1
+                egressGatewaySelector:
+                  type:
+                  - string
+                  - 'null'
+      responses:
+        '200':
+          description: Saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  meta:
+                    type: object
+                  data:
+                    type: object
+                    properties:
+                      applyLeaseSeconds:
+                        type:
+                        - integer
+                        - 'null'
+                        minimum: 1
+                      egressGatewaySelector:
+                        type:
+                        - string
+                        - 'null'
+                      version:
+                        type: integer
+  /api/v1/routing/git-hosts:
+    get:
+      operationId: listRoutingGitHosts
+      summary: List allowed GitOps hosts
+      description: List allowed GitOps hosts. PlatformAdmin only.
+      tags:
+      - routing
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Hosts
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  meta:
+                    type: object
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        host:
+                          type: string
+                        createdBy:
+                          type: string
+                        createdAt:
+                          type: string
+                          format: date-time
+    post:
+      operationId: addRoutingGitHost
+      summary: Allow a GitOps host
+      description: Allow a GitOps host. PlatformAdmin only.
+      tags:
+      - routing
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - host
+              properties:
+                host:
+                  type: string
+                  minLength: 1
+                  maxLength: 253
+      responses:
+        '200':
+          description: Allowed
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  meta:
+                    type: object
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - host
+                    properties:
+                      host:
+                        type: string
+                        minLength: 1
+                        maxLength: 253
+  /api/v1/routing/git-hosts/{host}:
+    delete:
+      operationId: removeRoutingGitHost
+      summary: Remove an allowed GitOps host
+      description: Remove an allowed GitOps host. PlatformAdmin only.
+      tags:
+      - routing
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: host
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Removed
   /api/v1/network-changes:
     get:
       operationId: listNetworkChanges

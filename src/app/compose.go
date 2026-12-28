@@ -16,15 +16,16 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
-	infradb "internal-developer-platform/src/infra/db"
-	"internal-developer-platform/src/shared/constants"
-	authz "internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	infradb "internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/shared/constants"
+	authz "internal-developer-platform/src/shared/kernel/capabilities/authz"
 
 	k8s "k8s.io/client-go/kubernetes"
 
@@ -44,10 +45,12 @@ import (
 	incidentmanagement "internal-developer-platform/src/features/incident-management"
 	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
+	"internal-developer-platform/src/features/mesh"
 	platformaudittrail "internal-developer-platform/src/features/platform-audit-trail"
 	platformregime "internal-developer-platform/src/features/platform-regime"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	rbac "internal-developer-platform/src/features/role-based-access-control"
+	"internal-developer-platform/src/features/routing"
 	secretsmanagement "internal-developer-platform/src/features/secrets-management"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
@@ -95,6 +98,8 @@ type PlatformServices struct {
 	OrchestratorModule         *deploymentorchestrator.DeploymentOrchestratorModule
 	SourceControlModule        *sourcecontrolintegration.SourceControlModule
 	TemplatesModule            *servicetemplates.ServiceTemplatesModule
+	MeshModule                 *mesh.MeshModule
+	RoutingModule              *routing.RoutingModule
 }
 
 type sharedMiddleware struct {
@@ -138,6 +143,9 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 		DB: db, SCMTargets: iacSCMTargets(cfg, out), Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: rbacMW, IdempotencyMiddleware: idempMW,
 		ConnectorSecrets: bridges.NewIaCSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 	})
+	if err := buildNetworkModules(db, cfg, mw, out); err != nil {
+		return nil, err
+	}
 	wirePostBuildBridges(cfg, out)
 	finalizeRegistry(db, out)
 	return out, nil
@@ -450,7 +458,7 @@ func buildModuleRegistry(s *PlatformServices) *Registry {
 		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule, s.TemplatesModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
-		s.InfrastructureAsCodeModule, s.SourceControlModule,
+		s.InfrastructureAsCodeModule, s.SourceControlModule, s.MeshModule, s.RoutingModule,
 	)
 }
 
@@ -491,6 +499,8 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.InfrastructureAsCodeModule.RegisterRoutes(mux)
 	s.SourceControlModule.RegisterRoutes(mux)
 	s.TemplatesModule.RegisterRoutes(mux)
+	s.MeshModule.RegisterRoutes(mux)
+	s.RoutingModule.RegisterRoutes(mux)
 	mux.HandleFunc("GET "+constants.EndpointOperationByID, s.OperationStatus)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }

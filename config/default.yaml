@@ -986,17 +986,8 @@ routing:
   retry_max_attempts: 3 # decision: integration-policy.yml retry.max_attempts
   request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
   max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
-  change_expiry_seconds: 0 # no source yet: changes fail closed until set
   approval_required_environments: ["production"] # decision: only production needs approval
-  gitops_repository_url: "" # no source yet
-  gitops_ref: "" # no source yet
-  manifest_path: "" # no source yet: a path under deploy/ of the GitOps repository
-  argo_application_name: "" # no source yet
-  sync_timeout_seconds: 0 # no source yet
-  verify_timeout_seconds: 0 # no source yet
-  max_error_ratio: 0 # no source yet: verification fails closed until set
-  max_p99_latency_ms: 0 # no source yet: verification fails closed until set
-  apply_lease_seconds: 0 # no source yet
+  gitops_token: "" # secret: supplied by env, never committed
 
 service_catalog:
   enabled: true
@@ -1007,8 +998,9 @@ service_catalog:
     retry_max_attempts: 3 # decision: integration-policy.yml retry.max_attempts
     request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
     max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes
+    reconcile_tick_seconds: 15 # decision: integration-policy.yml polling.interval
     cloud_dns_base_url: "https://dns.googleapis.com" # source: gcp.cloud_dns_base_url
-    route53_base_url: "" # no source yet: Route 53 calls fail closed until set
+    route53_base_url: "https://route53.amazonaws.com" # decision: requester approved
   acme_issuer_url: "" # ACME / cert-manager directory endpoint when external issuer enabled
   acme_issuer_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
   cert_renewal_window_days: 30 # decision: standard ACME 30-day renewal window
@@ -1084,8 +1076,4 @@ mesh: # source: deploy/mesh/istio-operator.yaml, image-security-admission-policy
   injection_label_value: "enabled"
   protected_namespaces: ["kube-system", "kube-public", "kube-node-lease", "istio-system", "idp"]
   approval_environments: ["production"]
-  request_timeout_seconds: 10
-  max_items: 500
-  default_window_seconds: 300
-  max_window_seconds: 3600
   max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147)
