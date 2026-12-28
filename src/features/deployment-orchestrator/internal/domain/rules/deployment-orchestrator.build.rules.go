@@ -28,6 +28,8 @@ type BuildPolicy struct {
 	ServerEnabled bool
 	CIAllowed     bool
 	TagAllowed    bool
+
+	ProtectedNamespaces []string
 }
 
 func IsPlatformBuilt(mode string) bool {

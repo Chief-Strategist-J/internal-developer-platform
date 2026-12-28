@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SECRETS MANAGEMENT READ AND RELAY OPERATIONS
     - ReadSecret for a bound workload subject, ListSecrets metadata, RelayPending outbox publication.
  2. Invariants:
     - Allowed and denied reads are both audited; the value is zeroized if the access event cannot commit.
-    - Relay delivery is at-least-once; a publish failure leaves the batch unpublished. Zero inline comments below this header.
+    - Relay delivery is at-least-once; a publish failure leaves that aggregate unpublished and the rest of the batch proceeds (I-153). Zero inline comments below this header.
 */
 package service
 
@@ -28,7 +28,7 @@ func (s *SecretsService) authorizeRead(ctx context.Context, cmd contracts.Access
 	if err != nil {
 		return secret, err
 	}
-	return secret, rules.DecideRead(secret, bound)
+	return secret, decide(ctx, "secret_read", func() error { return rules.DecideRead(secret, bound) })
 }
 
 func (s *SecretsService) auditRead(ctx context.Context, secret contracts.Secret, cmd contracts.AccessCommand, denied error) error {
@@ -138,38 +138,68 @@ func (s *SecretsService) ListSecrets(ctx context.Context, q contracts.ListQuery)
 	return out, err
 }
 
-func (s *SecretsService) relayOne(ctx context.Context, ev contracts.OutboxEvent) error {
+func (s *SecretsService) relayOne(ctx context.Context, ev contracts.OutboxEvent) (published bool, err error) {
 	origin := map[string]string{contracts.TraceparentHeader: ev.Headers.Traceparent}
-	return instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
-		if err := s.publisher.Publish(ctx, ev); err != nil {
+	err = instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
+		if err := s.publishTraced(ctx, ev, origin); err != nil {
 			return err
 		}
+		published = true
 		return s.repo.MarkPublished(ctx, ev.TenantID, ev.ID)
+	})
+	return published, err
+}
+
+func (s *SecretsService) publishTraced(ctx context.Context, ev contracts.OutboxEvent, origin map[string]string) error {
+	return instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanPublishPrefix+ev.Type, func(ctx context.Context) error {
+		carrier := map[string]string{}
+		instrument.InjectMap(ctx, carrier)
+		ev.Headers.Traceparent = carrier[contracts.TraceparentHeader]
+		err := s.publisher.Publish(ctx, ev)
+		return instrument.Originate(contracts.ErrorType(err), err)
 	})
 }
 
 func (s *SecretsService) RelayPending(ctx context.Context, limit int) (int, error) {
 	relayed := 0
+	var failed []error
 	err := s.observe(ctx, contracts.OpRelayPending, func(ctx context.Context) error {
 		if s.publisher == nil {
 			return nil
 		}
-		return s.repo.RunRelay(ctx, func(ctx context.Context) error {
-			pending, err := s.repo.ClaimPending(ctx, limit)
-			if err != nil {
-				return err
-			}
-			for _, ev := range pending {
-				if err = s.relayOne(ctx, ev); err != nil {
-					return err
-				}
-				relayed++
-			}
-			return s.repo.PrunePublished(ctx, contracts.Days(s.cfg.OutboxRetentionDays))
-		})
+		if err := s.repo.RunRelay(ctx, func(ctx context.Context) (err error) {
+			relayed, failed, err = s.relayClaimed(ctx, limit)
+			return err
+		}); err != nil {
+			relayed = 0
+			return err
+		}
+		return errors.Join(failed...)
 	})
-	if err != nil {
-		relayed = 0
-	}
 	return relayed, err
+}
+
+func (s *SecretsService) relayClaimed(ctx context.Context, limit int) (relayed int, failed []error, err error) {
+	pending, err := s.repo.ClaimPending(ctx, limit)
+	if err != nil {
+		return 0, nil, err
+	}
+	blocked := map[[3]string]bool{}
+	for _, ev := range pending {
+		aggregate := [3]string{ev.TenantID, ev.AggregateType, ev.AggregateID}
+		if blocked[aggregate] {
+			continue
+		}
+		published, err := s.relayOne(ctx, ev)
+		if err == nil {
+			relayed++
+			continue
+		}
+		if published {
+			return relayed, failed, err
+		}
+		blocked[aggregate] = true
+		failed = append(failed, err)
+	}
+	return relayed, failed, s.repo.PrunePublished(ctx, contracts.Days(s.cfg.OutboxRetentionDays))
 }

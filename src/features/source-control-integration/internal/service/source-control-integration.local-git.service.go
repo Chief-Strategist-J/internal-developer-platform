@@ -33,7 +33,7 @@ type localJobContext struct {
 func (s *SourceControlService) EnqueueLocalGit(ctx context.Context, cmd contracts.LocalGitCommand) (contracts.LocalGitJobView, error) {
 	var out contracts.LocalGitJobView
 	err := s.observe(ctx, contracts.OpLocalGitEnqueue, func(ctx context.Context) error {
-		if err := cmd.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, cmd.Normalize); err != nil {
 			return err
 		}
 		relPath, err := rules.WorkspaceRelPath(cmd.TenantID, cmd.Actor, cmd.RepositoryID)
@@ -82,7 +82,7 @@ func (s *SourceControlService) validateLocalGitTarget(repo contracts.Repository,
 	}
 	if cmd.Operation == contracts.LocalOpCommit || cmd.Operation == contracts.LocalOpPush {
 		if !repo.AllowsPurpose(contracts.PurposeWriteBranch) {
-			return fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, contracts.PurposeWriteBranch)
+			return instrument.Originate(contracts.ErrorType(contracts.ErrInsufficientScope), fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, contracts.PurposeWriteBranch))
 		}
 		if cmd.Branch != "" {
 			return rules.CanWriteLocalBranch(repo, s.cfg.ProtectedBranches, cmd.Branch)

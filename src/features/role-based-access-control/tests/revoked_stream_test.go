@@ -2,6 +2,9 @@ package tests
 
 import (
 	"context"
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/require"
+	"internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"io"
 	"os"
 	"strconv"
@@ -33,4 +36,26 @@ func TestRedisRevocationOnOneCopyClosesTheStreamOnAnother(t *testing.T) {
 	if n := second.ReapExpiredStreamingSessions(ctx); n != 1 {
 		t.Fatalf("closed %d streams, want 1", n)
 	}
+}
+
+func TestSignOutRevokesTheOldSessionButNotTheNextSignIn(t *testing.T) {
+	addr := os.Getenv("REDIS_ADDR")
+	if addr == "" {
+		t.Skip("REDIS_ADDR is not set")
+	}
+	ctx := context.Background()
+	verifier := adapters.NewJWTTokenVerifierAdapter(uuid.NewString(), "")
+	svc := service.NewRBACService(verifier, adapters.NewRedisRevocationAdapter(addr, time.Second))
+	issue := func(jti string) string {
+		token, err := svc.IssueApprovedToken(ctx, rbac.Subject{ID: "https://idp|alice", TenantID: "tenant-signout", JTI: jti, ExpiresAt: time.Now().Add(time.Minute)})
+		require.NoError(t, err)
+		return token
+	}
+	oldSession, newSession := uuid.NewString(), uuid.NewString()
+	old := issue(oldSession)
+	require.NoError(t, svc.RevokeSignedOutSessions(ctx, "tenant-signout", "https://idp|alice", []string{oldSession}, "test"))
+	_, err := svc.AuthenticateToken(ctx, old)
+	require.Error(t, err)
+	_, err = svc.AuthenticateToken(ctx, issue(newSession))
+	require.NoError(t, err)
 }

@@ -20,6 +20,7 @@ import {
   RepositoryDraft, ScmError, SyncRepositoriesDraft, TriggerDraft, Workflow, WorkflowArtifact, WorkflowJob,
   WorkflowLogsResult, WorkflowRunDetail, WorkflowRunFilters
 } from "../models/source-control-integration.model";
+import { allPages } from "../../../shared/utils.pages";
 
 const PROBLEM_JSON = "application/problem+json";
 const DEFAULT_SINGLE_PAGE_LIMIT = 100;
@@ -32,7 +33,7 @@ export interface EnvelopeMeta {
     hasMore?: boolean;
     /** Recursive discovery stopped early (omitted when false). */
     partial?: boolean;
-    /** Why discovery stopped early, at most 10 (omitted when empty). */
+    /** Why discovery stopped early or items were skipped, at most 10 (omitted when empty). */
     warnings?: string[];
   };
 }
@@ -391,6 +392,15 @@ export function extractCursorPage<W, M>(
   return { items, nextCursor, hasMore };
 }
 
+export interface SyncOutcome {
+  repositories: Repository[];
+  warnings: string[];
+}
+
+export function toSyncOutcome(envelope: Envelope<RepositoryWire[]>): SyncOutcome {
+  return { repositories: (envelope.data ?? []).map(toRepository), warnings: envelope.meta?.page?.warnings ?? [] };
+}
+
 const mapResult = <A, B>(res: Result<A, ScmError>, to: (a: A) => B): Result<B, ScmError> =>
   res.success ? ok(to(res.data)) : res;
 
@@ -440,7 +450,7 @@ export class SourceControlHttpAdapter {
   }
 
   public async connections(token: string, signal?: AbortSignal): Promise<Result<Connection[], ScmError>> {
-    const page = await this.connectionsPage(token, "", DEFAULT_SINGLE_PAGE_LIMIT, "", signal);
+    const page = await allPages((c) => this.connectionsPage(token, c, DEFAULT_SINGLE_PAGE_LIMIT, "", signal));
     return mapResult(page, (p) => [...p.items]);
   }
 
@@ -522,14 +532,14 @@ export class SourceControlHttpAdapter {
     token: string,
     connectionId: string,
     draft: SyncRepositoriesDraft
-  ): Promise<Result<Repository[], ScmError>> {
-    const res = await this.send<RepositoryWire[]>(
+  ): Promise<Result<SyncOutcome, ScmError>> {
+    const res = await this.call<RepositoryWire[]>(
       token,
       "POST",
       `${API_BASE}/connections/${enc(connectionId)}/repositories:sync`,
       buildSyncRepositoriesBody(draft)
     );
-    return mapResult(res, (items) => (items ?? []).map(toRepository));
+    return mapResult(res, toSyncOutcome);
   }
 
   public async repositoriesPage(
@@ -552,7 +562,7 @@ export class SourceControlHttpAdapter {
     connectionId = "",
     signal?: AbortSignal
   ): Promise<Result<Repository[], ScmError>> {
-    const page = await this.repositoriesPage(token, { connectionId, limit: DEFAULT_SINGLE_PAGE_LIMIT }, signal);
+    const page = await allPages((cursor) => this.repositoriesPage(token, { connectionId, cursor, limit: DEFAULT_SINGLE_PAGE_LIMIT }, signal));
     return mapResult(page, (p) => [...p.items]);
   }
 
@@ -611,7 +621,7 @@ export class SourceControlHttpAdapter {
   }
 
   public async branches(token: string, repositoryId: string, signal?: AbortSignal): Promise<Result<Branch[], ScmError>> {
-    const page = await this.branchesPage(token, repositoryId, "", DEFAULT_SINGLE_PAGE_LIMIT, signal);
+    const page = await allPages((c) => this.branchesPage(token, repositoryId, c, DEFAULT_SINGLE_PAGE_LIMIT, signal));
     return mapResult(page, (p) => [...p.items]);
   }
 

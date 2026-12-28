@@ -54,6 +54,7 @@ type (
 	RemoteRepository             = contracts.RemoteRepository
 	ExplorerPage                 = contracts.ExplorerPage
 	SyncRepositoriesCommand      = contracts.SyncRepositoriesCommand
+	SkippedRepositories          = contracts.SkippedRepositories
 	BranchQuery                  = contracts.BranchQuery
 	BranchDetail                 = contracts.BranchDetail
 	CommitQuery                  = contracts.CommitQuery
@@ -144,7 +145,7 @@ type SourceControl interface {
 	ExchangeGitHubOAuth(ctx context.Context, cmd ExchangeOAuthCommand) (OAuthExchangeResult, error)
 	ListOrganizations(ctx context.Context, ref Ref) ([]Organization, error)
 	ListRemoteRepositories(ctx context.Context, ref Ref, org string, page ExplorerPage) ([]RemoteRepository, error)
-	SyncRepositories(ctx context.Context, cmd SyncRepositoriesCommand) ([]Repository, error)
+	SyncRepositories(ctx context.Context, cmd SyncRepositoriesCommand) ([]Repository, SkippedRepositories, error)
 	ListBranches(ctx context.Context, q BranchQuery) ([]BranchDetail, error)
 	GetBranch(ctx context.Context, q BranchQuery) (BranchDetail, error)
 	ListCommits(ctx context.Context, q CommitQuery) ([]CommitSummary, error)

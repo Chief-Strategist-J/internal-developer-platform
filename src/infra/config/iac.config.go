@@ -1,5 +1,12 @@
 package config
 
+import (
+	"errors"
+	"fmt"
+	"net/netip"
+	"slices"
+)
+
 type CostAllocationConfig struct {
 	OperatorTenantID        string  `yaml:"operator_tenant_id"`
 	MaxTrendPoints          int     `yaml:"max_trend_points"`
@@ -137,7 +144,21 @@ type IaCBackendConfig struct {
 	Lock    bool   `yaml:"lock"`
 }
 
+type IaCConnectorsConfig struct {
+	Enabled                   bool     `yaml:"enabled"`
+	IdentityTokenDir          string   `yaml:"identity_token_dir"`
+	GCPSTSURL                 string   `yaml:"gcp_sts_url"`
+	GCPIAMCredentialsURL      string   `yaml:"gcp_iam_credentials_url"`
+	AzureLoginURL             string   `yaml:"azure_login_url"`
+	AzureManagementURL        string   `yaml:"azure_management_url"`
+	AzureManagementAPIVersion string   `yaml:"azure_management_api_version"`
+	MaxResponseBytes          int64    `yaml:"max_response_bytes"`
+	RequestTimeoutSeconds     int      `yaml:"request_timeout_seconds"`
+	HTTPAllowedPrivateCIDRs   []string `yaml:"http_allowed_private_cidrs"`
+}
+
 type IaCConfig struct {
+	Connectors       IaCConnectorsConfig         `yaml:"connectors"`
 	StateBackends    map[string]IaCBackendConfig `yaml:"state_backends"`
 	Engine           string                      `yaml:"engine"`
 	TerraformVersion string                      `yaml:"terraform_version"`
@@ -162,4 +183,20 @@ type IaCConfig struct {
 	Runtime          IaCRuntimeConfig            `yaml:"runtime"`
 	Outbox           IaCOutboxConfig             `yaml:"outbox"`
 	Identity         IaCIdentityConfig           `yaml:"identity"`
+}
+
+func (c IaCConnectorsConfig) Validate() error {
+	if !c.Enabled {
+		return nil
+	}
+	required := []string{c.IdentityTokenDir, c.GCPSTSURL, c.GCPIAMCredentialsURL, c.AzureLoginURL, c.AzureManagementURL, c.AzureManagementAPIVersion}
+	if slices.Contains(required, "") || c.MaxResponseBytes <= 0 || c.RequestTimeoutSeconds <= 0 {
+		return errors.New("iac.connectors is enabled but a URL, directory, size or timeout is missing")
+	}
+	for _, raw := range c.HTTPAllowedPrivateCIDRs {
+		if _, err := netip.ParsePrefix(raw); err != nil {
+			return fmt.Errorf("iac.connectors.http_allowed_private_cidrs: %w", err)
+		}
+	}
+	return nil
 }

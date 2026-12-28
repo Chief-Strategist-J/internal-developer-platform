@@ -26,7 +26,7 @@ const (
 		     response_status = NULL, response_headers = '{}'::jsonb, response_body = NULL,
 		     operation_public_id = '', lease_until = NOW() + make_interval(secs => $5),
 		     expires_at = NOW() + make_interval(secs => $6)
-		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND expires_at <= NOW()
+		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND expires_at <= NOW() AND state <> 'pending_confirmation'
 		 RETURNING fence`
 
 	TakeoverExpiredLeaseIdempotencySQL = `UPDATE platform.idempotency_record
@@ -43,6 +43,9 @@ const (
 	MarkPendingIdempotencyRecordSQL = `UPDATE platform.idempotency_record
 		 SET state = 'pending_confirmation', operation_public_id = $5
 		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND fence = $4`
+
+	SelectOperationSQL = `SELECT state, COALESCE(response_status, 0) FROM platform.idempotency_record
+		 WHERE principal_id = $1 AND operation_public_id = $2 LIMIT 1`
 
 	ReleaseIdempotencyRecordSQL = `DELETE FROM platform.idempotency_record
 		 WHERE principal_id = $1 AND route_template = $2 AND idempotency_key = $3 AND fence = $4`

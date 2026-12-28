@@ -17,10 +17,17 @@ import (
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
-func (s *InfrastructureAsCodeService) Modules(who contracts.Principal) ([]contracts.Module, error) {
+func (s *InfrastructureAsCodeService) Modules(ctx context.Context, who contracts.Principal) ([]contracts.Module, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"modules", func(context.Context) ([]contracts.Module, error) {
+		return s.modules(who)
+	})
+}
+
+func (s *InfrastructureAsCodeService) modules(who contracts.Principal) ([]contracts.Module, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -28,6 +35,12 @@ func (s *InfrastructureAsCodeService) Modules(who contracts.Principal) ([]contra
 }
 
 func (s *InfrastructureAsCodeService) ModulePrice(ctx context.Context, who contracts.Principal, name, version string) ([]contracts.PriceRow, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"module_price", func(ctx context.Context) ([]contracts.PriceRow, error) {
+		return s.modulePrice(ctx, who, name, version)
+	})
+}
+
+func (s *InfrastructureAsCodeService) modulePrice(ctx context.Context, who contracts.Principal, name, version string) ([]contracts.PriceRow, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
@@ -52,6 +65,12 @@ func (s *InfrastructureAsCodeService) ModulePrice(ctx context.Context, who contr
 }
 
 func (s *InfrastructureAsCodeService) CostSummary(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter) (contracts.CostSummary, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"cost_summary", func(ctx context.Context) (contracts.CostSummary, error) {
+		return s.costSummary(ctx, who, f)
+	})
+}
+
+func (s *InfrastructureAsCodeService) costSummary(ctx context.Context, who contracts.Principal, f contracts.ResourceFilter) (contracts.CostSummary, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.CostSummary{}, err
 	}
@@ -59,7 +78,7 @@ func (s *InfrastructureAsCodeService) CostSummary(ctx context.Context, who contr
 	if err != nil {
 		return contracts.CostSummary{}, err
 	}
-	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f)
+	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f, contracts.PageAfter{})
 	if err != nil {
 		return contracts.CostSummary{}, translate(err)
 	}
@@ -75,6 +94,12 @@ func (s *InfrastructureAsCodeService) CostSummary(ctx context.Context, who contr
 }
 
 func (s *InfrastructureAsCodeService) GetSettings(ctx context.Context, who contracts.Principal) (contracts.Settings, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_settings", func(ctx context.Context) (contracts.Settings, error) {
+		return s.getSettings(ctx, who)
+	})
+}
+
+func (s *InfrastructureAsCodeService) getSettings(ctx context.Context, who contracts.Principal) (contracts.Settings, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.Settings{}, err
 	}
@@ -89,6 +114,12 @@ func (s *InfrastructureAsCodeService) GetSettings(ctx context.Context, who contr
 }
 
 func (s *InfrastructureAsCodeService) PutSettings(ctx context.Context, who contracts.Principal, budget, threshold float64, expected int64) (contracts.Settings, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"put_settings", func(ctx context.Context) (contracts.Settings, error) {
+		return s.putSettings(ctx, who, budget, threshold, expected)
+	})
+}
+
+func (s *InfrastructureAsCodeService) putSettings(ctx context.Context, who contracts.Principal, budget, threshold float64, expected int64) (contracts.Settings, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.Settings{}, err
 	}

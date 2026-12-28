@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const PLANS_PATH = "/api/v1/dr/plans";
 const INCIDENTS_DECLARE_PATH = "/api/v1/dr/incidents:declare";
@@ -235,7 +236,7 @@ export class DisasterRecoveryHttpAdapter {
   ): Promise<Result<T, Error>> {
     try {
       const isMutation = method === "POST";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -244,7 +245,7 @@ export class DisasterRecoveryHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

@@ -24,6 +24,7 @@ import { BuildProcessPipeline } from "./build-process-pipeline";
 import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
 import { RunDetails } from "./run-details";
 import { BuildSettingsPanel } from "./build-settings-panel";
+import { AppDeploymentsPanel } from "./app-deployments-panel";
 
 const DEPLOY_ATTEMPT = "deploy";
 const DIGEST_PREVIEW_LENGTH = 19;
@@ -573,6 +574,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
           </OrchestratorSectionCard>
         </Tabs.Panel>
       </Tabs>
+
+      <AppDeploymentsPanel controller={controller} token={token} />
 
       <CreateRecordDialog
         opened={creating === "service"}

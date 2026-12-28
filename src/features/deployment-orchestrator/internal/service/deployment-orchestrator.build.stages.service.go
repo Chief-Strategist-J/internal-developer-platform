@@ -11,7 +11,7 @@ package service
 
 import (
 	"context"
-	"errors"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"strings"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -47,7 +47,7 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 
 func (s *DeploymentOrchestratorService) assessImage(ctx context.Context, tenantID, namespace string, img contracts.BuiltImage) (string, error) {
 	if s.build.gate == nil {
-		return "", errors.New(contracts.RuleBuildGateOff + ": " + contracts.MsgBuildGateOff)
+		return "", instrument.NewError(contracts.RuleBuildGateOff, contracts.MsgBuildGateOff)
 	}
 	assessment, err := s.build.gate.Assess(ctx, tenantID, namespace, img)
 	if err != nil {
@@ -80,7 +80,7 @@ func (s *DeploymentOrchestratorService) advanceCI(ctx context.Context, run *cont
 func (s *DeploymentOrchestratorService) finishCI(ctx context.Context, run *contracts.DeploymentRun, in contracts.BuildInput, ref contracts.CIRunRef) (bool, error) {
 	err := s.runStage(ctx, run, contracts.StageCIBuild, func(context.Context) (string, error) {
 		if ref.State != contracts.CIStateSucceeded {
-			return "", errors.New(contracts.RuleBuildFailed + ": " + contracts.MsgBuildCIFailed)
+			return "", instrument.NewError(contracts.RuleBuildFailed, contracts.MsgBuildCIFailed)
 		}
 		return "", nil
 	})
@@ -101,7 +101,7 @@ func (s *DeploymentOrchestratorService) readCIImage(ctx context.Context, run *co
 		return "", err
 	}
 	if !rules.ValidBuiltDigest(img.Digest) || !s.repositoryAllowed(img.Repository, in.ServiceName) {
-		return "", errors.New(contracts.RuleBuildArtifact + ": " + contracts.MsgBuildArtifact)
+		return "", instrument.NewError(contracts.RuleBuildArtifact, contracts.MsgBuildArtifact)
 	}
 	run.ImageRepository, run.ImageDigest = img.Repository, img.Digest
 	return "", nil

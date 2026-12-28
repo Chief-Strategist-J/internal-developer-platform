@@ -28,6 +28,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"internal-developer-platform/src/app/apptest"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/infra/config"
@@ -117,7 +118,7 @@ func buildDomainsTestModule(t *testing.T, db *sql.DB, acmeURL string) (*servicec
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
-	return mod, middlewaretest.As(mux, tenantA), tenantA
+	return mod, apptest.As(mux, tenantA), tenantA
 }
 
 func cleanupDomainsTenants(t *testing.T, db *sql.DB, tenants ...string) {

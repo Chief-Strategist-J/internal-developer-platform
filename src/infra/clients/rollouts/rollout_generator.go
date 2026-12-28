@@ -79,8 +79,10 @@ func buildRolloutSpec(config RolloutManifestConfig, steps []RolloutCanaryStep) R
 
 func buildCanaryStrategySpec(config RolloutManifestConfig, steps []RolloutCanaryStep) CanaryStrategySpec {
 	return CanaryStrategySpec{
-		StableService: config.StableServiceName,
-		CanaryService: config.CanaryServiceName,
+		StableService:  config.StableServiceName,
+		CanaryService:  config.CanaryServiceName,
+		StableMetadata: subsetMetadata(DefaultStableSubset),
+		CanaryMetadata: subsetMetadata(DefaultCanarySubset),
 		TrafficRouting: TrafficRoutingSpec{
 			Istio: IstioTrafficRoutingSpec{
 				VirtualService: IstioVirtualServiceRef{
@@ -99,6 +101,10 @@ func buildCanaryStrategySpec(config RolloutManifestConfig, steps []RolloutCanary
 		},
 		Steps: steps,
 	}
+}
+
+func subsetMetadata(subset string) PodTemplateMeta {
+	return PodTemplateMeta{Labels: map[string]string{"role": subset, "version": subset}}
 }
 
 func buildPodTemplateSpec(config RolloutManifestConfig) PodTemplateSpec {

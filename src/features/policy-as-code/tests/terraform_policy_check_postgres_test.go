@@ -22,6 +22,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"internal-developer-platform/src/app/apptest"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
 	"internal-developer-platform/src/infra/db"
@@ -68,7 +69,7 @@ func postTFPCheck(t *testing.T, mux http.Handler, tenant, planID, idemKey string
 		req.Header.Set("Idempotency-Key", idemKey)
 	}
 	rec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rec, req)
+	apptest.As(mux).ServeHTTP(rec, req)
 	return rec
 }
 

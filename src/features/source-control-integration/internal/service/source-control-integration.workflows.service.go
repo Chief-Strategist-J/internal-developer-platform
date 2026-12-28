@@ -13,6 +13,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
@@ -106,7 +107,7 @@ func (s *SourceControlService) ListWorkflows(ctx context.Context, q contracts.Wo
 func (s *SourceControlService) ListWorkflowRuns(ctx context.Context, q contracts.WorkflowRunListQuery) ([]contracts.WorkflowRunDetail, error) {
 	var out []contracts.WorkflowRunDetail
 	err := s.observe(ctx, contracts.OpListWorkflowRuns, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCIExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -127,7 +128,7 @@ func (s *SourceControlService) ListWorkflowRuns(ctx context.Context, q contracts
 func (s *SourceControlService) GetWorkflowRun(ctx context.Context, q contracts.WorkflowRunQuery) (contracts.WorkflowRunDetail, error) {
 	var out contracts.WorkflowRunDetail
 	err := s.observe(ctx, contracts.OpGetWorkflowRun, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCIExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -148,7 +149,7 @@ func (s *SourceControlService) GetWorkflowRun(ctx context.Context, q contracts.W
 func (s *SourceControlService) ListWorkflowRunJobs(ctx context.Context, q contracts.WorkflowRunQuery) ([]contracts.WorkflowJob, error) {
 	var out []contracts.WorkflowJob
 	err := s.observe(ctx, contracts.OpListRunJobs, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCIExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -169,7 +170,7 @@ func (s *SourceControlService) ListWorkflowRunJobs(ctx context.Context, q contra
 func (s *SourceControlService) GetWorkflowRunLogs(ctx context.Context, q contracts.WorkflowLogQuery) (contracts.WorkflowLogsResult, error) {
 	var out contracts.WorkflowLogsResult
 	err := s.observe(ctx, contracts.OpGetRunLogs, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCIExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -190,7 +191,7 @@ func (s *SourceControlService) GetWorkflowRunLogs(ctx context.Context, q contrac
 func (s *SourceControlService) ListWorkflowRunArtifacts(ctx context.Context, q contracts.WorkflowRunQuery) ([]contracts.WorkflowArtifact, error) {
 	var out []contracts.WorkflowArtifact
 	err := s.observe(ctx, contracts.OpListRunArtifacts, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCIExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -211,7 +212,7 @@ func (s *SourceControlService) ListWorkflowRunArtifacts(ctx context.Context, q c
 func (s *SourceControlService) DispatchWorkflow(ctx context.Context, cmd contracts.DispatchWorkflowCommand) (contracts.ActionOutcome, error) {
 	var out contracts.ActionOutcome
 	err := s.observe(ctx, contracts.OpDispatchWorkflow, func(ctx context.Context) (e error) {
-		if err := cmd.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, cmd.Normalize); err != nil {
 			return err
 		}
 		spec := actionSpec{
@@ -239,13 +240,15 @@ func (s *SourceControlService) runDispatchCall(ctx context.Context, provider str
 		return err
 	}
 	if wf.Path == "" {
-		return fmt.Errorf("%w: workflow path missing", contracts.ErrWorkflowRule)
+		return instrument.Originate(contracts.ErrorType(contracts.ErrWorkflowRule), fmt.Errorf("%w: workflow path missing", contracts.ErrWorkflowRule))
 	}
 	yamlBytes, err := ce.GetWorkflowFile(ctx, target, repo, cmd, wf.Path)
 	if err != nil {
 		return err
 	}
-	if err = rules.ValidateWorkflowDispatch(wf.State, yamlBytes, cmd.Inputs); err != nil {
+	if err = s.decide(ctx, contracts.SpanRulesPrefix+"workflow_dispatch", func() error {
+		return rules.ValidateWorkflowDispatch(wf.State, yamlBytes, cmd.Inputs)
+	}); err != nil {
 		return err
 	}
 	return ar.DispatchWorkflow(ctx, target, repo, cmd)
@@ -269,7 +272,7 @@ func (s *SourceControlService) CancelWorkflowRun(ctx context.Context, cmd contra
 func (s *SourceControlService) runActionCommand(ctx context.Context, opName, auditEvent, doneStatus string, cmd contracts.WorkflowRunActionCommand) (contracts.ActionOutcome, error) {
 	var out contracts.ActionOutcome
 	err := s.observe(ctx, opName, func(ctx context.Context) (e error) {
-		if err := cmd.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, cmd.Normalize); err != nil {
 			return err
 		}
 		spec := actionSpec{
@@ -340,7 +343,7 @@ func (s *SourceControlService) loadActionRepo(ctx context.Context, tenantID, rep
 		return repo, conn, contracts.ErrConnectionInactive
 	}
 	if !repo.AllowsPurpose(contracts.PurposeCITrigger) {
-		return repo, conn, fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, contracts.PurposeCITrigger)
+		return repo, conn, instrument.Originate(contracts.ErrorType(contracts.ErrInsufficientScope), fmt.Errorf("%w: missing %s", contracts.ErrInsufficientScope, contracts.PurposeCITrigger))
 	}
 	return repo, conn, nil
 }

@@ -23,6 +23,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -154,7 +155,7 @@ func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall
 	start := time.Now()
 	idempotent := call.method == http.MethodGet || call.method == http.MethodPut
 	var out []byte
-	err := observability.WithClientSpan(ctx, "environment_management."+call.op, func(spanCtx context.Context) error {
+	err := instrument.ClientSpan(ctx, "environment_management."+call.op, func(spanCtx context.Context) error {
 		if a.disabled.Load() {
 			return errors.NewDownstreamUnavailableError(call.integrationID + " disabled by runtime kill switch")
 		}
@@ -165,14 +166,22 @@ func (a *GCPHTTPProvisionerAdapter) doJSON(ctx context.Context, call gcpHTTPCall
 		if tErr != nil {
 			return tErr
 		}
+		attempt := 0
 		return a.executor.Execute(spanCtx, idempotent, func(execCtx context.Context) error {
-			res, execErr := executeBoundedHTTPJSON(execCtx, a.client, tok, call)
-			out = res
-			return execErr
+			attempt++
+			return tracedAttempt(execCtx, attempt, call, func(attemptCtx context.Context) error {
+				res, execErr := executeBoundedHTTPJSON(attemptCtx, a.client, tok, call)
+				out = res
+				return execErr
+			})
 		})
 	}, attribute.String("integration.id", call.integrationID))
 	recordGCPMetric(call, start, err)
 	return out, err
+}
+
+func tracedAttempt(ctx context.Context, attempt int, call gcpHTTPCall, fn func(context.Context) error) error {
+	return instrument.ClientSpan(ctx, call.method+" "+call.integrationID+" "+call.op, fn, attribute.Int(contracts.AttrAttemptNumber, attempt))
 }
 
 func recordGCPMetric(call gcpHTTPCall, start time.Time, err error) {

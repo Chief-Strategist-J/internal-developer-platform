@@ -15,14 +15,17 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"errors"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -44,6 +47,10 @@ func mapPGError(err error) error {
 	if err == nil {
 		return nil
 	}
+	return errors.Join(classifyPGError(err), instrument.FromExternal(err))
+}
+
+func classifyPGError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		switch pqErr.Constraint {
@@ -63,31 +70,40 @@ func mapPGError(err error) error {
 	return sharedErrors.NewInternalError(err.Error())
 }
 
-func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID, name string, fn func(context.Context, *sql.Tx) error) error {
+	return instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
+		return a.runTenantTx(ctx, tenantID, fn)
+	})
+}
+
+func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID string, fn func(context.Context, *sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
 		Schema:   "identity_integration",
 		Role:     "svc_identity_integration",
 		TenantID: tenantID,
 	})
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	defer func() { _ = tx.Rollback() }()
-	if _, err := tx.ExecContext(ctx, queries.EnsureTenantRef, tenantID); err != nil {
+	if err := instrument.HelperSpan(ctx, "db.insert tenant_ref", func(ctx context.Context) error {
+		_, err := tx.ExecContext(ctx, queries.EnsureTenantRef, tenantID)
 		return mapPGError(err)
-	}
-	if err := fn(tx); err != nil {
+	}); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+	if err := effect.Commit(ctx, tx); err != nil {
+		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	return nil
 }
 
 func splitCSV(v string) []string {
 	if strings.TrimSpace(v) == "" {
-		return nil
+		return []string{}
 	}
 	parts := strings.Split(v, ",")
 	out := make([]string, 0, len(parts))
@@ -100,7 +116,7 @@ func splitCSV(v string) []string {
 }
 
 func (a *PostgresRepositoryAdapter) SaveIssuer(ctx context.Context, issuer contracts.IdentityIssuer) error {
-	return a.withTenantTx(ctx, issuer.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, issuer.TenantID, "db.upsert identity_issuers", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UpsertIssuer,
 			issuer.TenantID, issuer.ID, issuer.PublicID, issuer.IssuerURL, issuer.ClientID,
 			strings.Join(issuer.AllowedAlgs, ","), issuer.MFARequiredProd, issuer.ExternalParty, issuer.JWKSURI,
@@ -116,7 +132,7 @@ func (a *PostgresRepositoryAdapter) GetIssuerByURL(ctx context.Context, tenantID
 	var out contracts.IdentityIssuer
 	var algsCSV string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_issuers", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectIssuerByURL, tenantID, issuerURL).Scan(
 			&out.TenantID, &out.ID, &out.PublicID, &out.IssuerURL, &out.ClientID,
 			&algsCSV, &out.MFARequiredProd, &out.ExternalParty, &out.JWKSURI, &out.Version,
@@ -146,7 +162,7 @@ func (a *PostgresRepositoryAdapter) ListIssuersPage(ctx context.Context, tenantI
 		limit = 50
 	}
 	var out []contracts.IdentityIssuer
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_issuers", func(ctx context.Context, tx *sql.Tx) error {
 		rows, qErr := tx.QueryContext(ctx, queries.ListIssuers, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
@@ -170,7 +186,7 @@ func (a *PostgresRepositoryAdapter) GetUserBySubject(ctx context.Context, tenant
 	var u contracts.IdentityUser
 	var groupsCSV, rolesCSV string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_users", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectUserBySubject, tenantID, issuer, subject).Scan(
 			&u.TenantID, &u.ID, &u.PublicID, &u.Issuer, &u.Subject, &u.Email, &u.DisplayName,
 			&u.Status, &groupsCSV, &rolesCSV, &u.ApprovedBy, &u.IdempotencyKey, &u.Version,
@@ -196,7 +212,7 @@ func (a *PostgresRepositoryAdapter) GetUserByID(ctx context.Context, tenantID, u
 	var u contracts.IdentityUser
 	var groupsCSV, rolesCSV string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_users", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectUserByID, tenantID, userID).Scan(
 			&u.TenantID, &u.ID, &u.PublicID, &u.Issuer, &u.Subject, &u.Email, &u.DisplayName,
 			&u.Status, &groupsCSV, &rolesCSV, &u.ApprovedBy, &u.IdempotencyKey, &u.Version,
@@ -233,21 +249,37 @@ func (a *PostgresRepositoryAdapter) execSaveUser(ctx context.Context, tx *sql.Tx
 	if err != nil {
 		return mapPGError(err)
 	}
-	if affected, _ := res.RowsAffected(); affected == 0 {
+	affected, err := res.RowsAffected()
+	if err != nil {
+		return mapPGError(err)
+	}
+	if affected == 0 {
 		return sharedErrors.NewValidationError("412 precondition failed: user version conflict")
 	}
 	return nil
 }
 
+func appendOutboxEvent(ctx context.Context, tx *sql.Tx, tenantID, topic, payload string) error {
+	return instrument.HelperSpan(ctx, "identity.outbox.append", func(ctx context.Context) error {
+		carrier := map[string]string{}
+		instrument.InjectMap(ctx, carrier)
+		eventID := newPGID("out")
+		if _, err := tx.ExecContext(ctx, queries.InsertOutboxEvent, tenantID, eventID, topic, payload, carrier["traceparent"]); err != nil {
+			return mapPGError(err)
+		}
+		instrument.AddEvent(ctx, contracts.EventOutboxAppended,
+			attribute.String("event.type", topic), attribute.String("event.id", eventID))
+		return nil
+	})
+}
+
 func (a *PostgresRepositoryAdapter) SaveUser(ctx context.Context, user contracts.IdentityUser, expectedVersion int64, eventTopic, eventPayload string) error {
-	return a.withTenantTx(ctx, user.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, user.TenantID, "db.upsert identity_users", func(ctx context.Context, tx *sql.Tx) error {
 		if err := a.execSaveUser(ctx, tx, user, expectedVersion); err != nil {
 			return err
 		}
 		if eventTopic != "" {
-			if _, oErr := tx.ExecContext(ctx, queries.InsertOutboxEvent, user.TenantID, newPGID("out"), eventTopic, eventPayload); oErr != nil {
-				return mapPGError(oErr)
-			}
+			return appendOutboxEvent(ctx, tx, user.TenantID, eventTopic, eventPayload)
 		}
 		return nil
 	})
@@ -258,12 +290,20 @@ func (a *PostgresRepositoryAdapter) ListActiveUsers(ctx context.Context, tenantI
 }
 
 func (a *PostgresRepositoryAdapter) ListActiveUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	return a.listUsers(ctx, queries.ListActiveUsers, tenantID, cursor, limit)
+}
+
+func (a *PostgresRepositoryAdapter) ListUsersPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
+	return a.listUsers(ctx, queries.ListUsers, tenantID, cursor, limit)
+}
+
+func (a *PostgresRepositoryAdapter) listUsers(ctx context.Context, query, tenantID, cursor string, limit int) ([]contracts.IdentityUser, error) {
 	if limit <= 0 {
 		limit = 50
 	}
 	var out []contracts.IdentityUser
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		rows, qErr := tx.QueryContext(ctx, queries.ListActiveUsers, tenantID, cursor, limit)
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_users", func(ctx context.Context, tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, query, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
 		}
@@ -284,7 +324,7 @@ func (a *PostgresRepositoryAdapter) ListActiveUsersPage(ctx context.Context, ten
 }
 
 func (a *PostgresRepositoryAdapter) SaveSession(ctx context.Context, s contracts.IdentitySession) error {
-	return a.withTenantTx(ctx, s.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, s.TenantID, "db.insert identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.InsertSession,
 			s.TenantID, s.ID, s.PublicID, s.UserID, s.Issuer, s.Subject,
 			s.ACR, strings.Join(s.AMR, ","), strings.Join(s.GroupsSnapshot, ","), s.StepUpAt, s.ExpiresAt,
@@ -300,7 +340,7 @@ func (a *PostgresRepositoryAdapter) GetSession(ctx context.Context, tenantID, se
 	var s contracts.IdentitySession
 	var amrCSV, groupsCSV string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectSession, tenantID, sessionID).Scan(
 			&s.TenantID, &s.ID, &s.PublicID, &s.UserID, &s.Issuer, &s.Subject,
 			&s.ACR, &amrCSV, &groupsCSV, &s.StepUpAt, &s.RevokedAt, &s.RevokeReason, &s.ExpiresAt, &s.Version,
@@ -331,7 +371,7 @@ func (a *PostgresRepositoryAdapter) ListUserSessionsPage(ctx context.Context, te
 		limit = 50
 	}
 	var out []contracts.IdentitySession
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
 		rows, qErr := tx.QueryContext(ctx, queries.ListUserSessions, tenantID, userID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
@@ -353,7 +393,7 @@ func (a *PostgresRepositoryAdapter) ListUserSessionsPage(ctx context.Context, te
 }
 
 func (a *PostgresRepositoryAdapter) RevokeSession(ctx context.Context, tenantID, sessionID, reason string, revokedAt time.Time) error {
-	return a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, tenantID, "db.update identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.RevokeSession, tenantID, sessionID, revokedAt, reason)
 		if err != nil {
 			return mapPGError(err)
@@ -362,18 +402,37 @@ func (a *PostgresRepositoryAdapter) RevokeSession(ctx context.Context, tenantID,
 	})
 }
 
-func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) error {
-	return a.withTenantTx(ctx, req.TenantID, func(tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, queries.RevokeSubjectSessions, req.TenantID, req.Issuer, req.Subject, req.RevokedAt, req.Reason)
+func (a *PostgresRepositoryAdapter) RevokeSubjectSessions(ctx context.Context, req contracts.RevokeSubjectSessionsRequest) ([]string, error) {
+	var ids []string
+	err := a.withTenantTx(ctx, req.TenantID, "db.update identity_sessions", func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, queries.RevokeSubjectSessions, req.TenantID, req.Issuer, req.Subject, req.RevokedAt, req.Reason)
 		if err != nil {
 			return mapPGError(err)
 		}
-		return nil
+		ids, err = scanIDs(rows)
+		return err
 	})
+	return ids, err
+}
+
+func scanIDs(rows *sql.Rows) ([]string, error) {
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, mapPGError(err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, mapPGError(err)
+	}
+	return ids, nil
 }
 
 func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m contracts.GroupRoleMapping, expectedVersion int64) error {
-	return a.withTenantTx(ctx, m.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, m.TenantID, "db.upsert identity_group_mappings", func(ctx context.Context, tx *sql.Tx) error {
 		if expectedVersion == 0 {
 			_, err := tx.ExecContext(ctx, queries.InsertGroupMapping,
 				m.TenantID, m.ID, m.PublicID, m.GroupID, m.RoleName, m.Scope, m.Status, m.ApprovedBy, m.CreatedBy,
@@ -387,7 +446,10 @@ func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m cont
 		if err != nil {
 			return mapPGError(err)
 		}
-		affected, _ := res.RowsAffected()
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapPGError(err)
+		}
 		if affected == 0 {
 			return sharedErrors.NewValidationError("412 precondition failed: mapping version conflict")
 		}
@@ -398,7 +460,7 @@ func (a *PostgresRepositoryAdapter) SaveGroupMapping(ctx context.Context, m cont
 func (a *PostgresRepositoryAdapter) GetGroupMapping(ctx context.Context, tenantID, id string) (*contracts.GroupRoleMapping, error) {
 	var m contracts.GroupRoleMapping
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_group_mappings", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectGroupMapping, tenantID, id).Scan(
 			&m.TenantID, &m.ID, &m.PublicID, &m.GroupID, &m.RoleName, &m.Scope, &m.Status, &m.ApprovedBy, &m.CreatedBy, &m.Version,
 		)
@@ -426,7 +488,7 @@ func (a *PostgresRepositoryAdapter) ListGroupMappingsPage(ctx context.Context, t
 		limit = 50
 	}
 	var out []contracts.GroupRoleMapping
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_group_mappings", func(ctx context.Context, tx *sql.Tx) error {
 		rows, qErr := tx.QueryContext(ctx, queries.ListGroupMappings, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
@@ -445,7 +507,7 @@ func (a *PostgresRepositoryAdapter) ListGroupMappingsPage(ctx context.Context, t
 }
 
 func (a *PostgresRepositoryAdapter) SaveCITrust(ctx context.Context, t contracts.CITrustPolicy, expectedVersion int64) error {
-	return a.withTenantTx(ctx, t.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, t.TenantID, "db.upsert identity_ci_trusts", func(ctx context.Context, tx *sql.Tx) error {
 		if expectedVersion == 0 {
 			_, err := tx.ExecContext(ctx, queries.InsertCITrust,
 				t.TenantID, t.ID, t.PublicID, t.ServiceName, t.Environment, t.RepositoryID, t.ResolvedRepoID,
@@ -460,7 +522,10 @@ func (a *PostgresRepositoryAdapter) SaveCITrust(ctx context.Context, t contracts
 		if err != nil {
 			return mapPGError(err)
 		}
-		affected, _ := res.RowsAffected()
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapPGError(err)
+		}
 		if affected == 0 {
 			return sharedErrors.NewValidationError("412 precondition failed: ci-trust version conflict")
 		}
@@ -472,7 +537,7 @@ func (a *PostgresRepositoryAdapter) GetCITrust(ctx context.Context, tenantID, id
 	var t contracts.CITrustPolicy
 	var refsCSV string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_ci_trusts", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectCITrust, tenantID, id).Scan(
 			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.ResolvedRepoID,
 			&t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.TerraformStackHCL, &t.PRRef, &t.Version,
@@ -497,7 +562,7 @@ func (a *PostgresRepositoryAdapter) FindApprovedCITrust(ctx context.Context, ten
 	var t contracts.CITrustPolicy
 	var refsCSV string
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_ci_trusts", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.FindApprovedCITrust, tenantID, serviceName, env, repoID).Scan(
 			&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.ResolvedRepoID,
 			&t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.TerraformStackHCL, &t.PRRef, &t.Version,
@@ -519,7 +584,7 @@ func (a *PostgresRepositoryAdapter) FindApprovedCITrust(ctx context.Context, ten
 }
 
 func (a *PostgresRepositoryAdapter) SaveWorkloadIdentity(ctx context.Context, b contracts.WorkloadIdentityBinding) error {
-	return a.withTenantTx(ctx, b.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, b.TenantID, "db.upsert identity_workload_identities", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UpsertWorkloadIdentity,
 			b.TenantID, b.ID, b.PublicID, b.AppName, b.EnvUID, b.K8sSA, b.GCPSA, b.SPIFFEID,
 		)
@@ -533,7 +598,7 @@ func (a *PostgresRepositoryAdapter) SaveWorkloadIdentity(ctx context.Context, b 
 func (a *PostgresRepositoryAdapter) ResolveWorkloadIdentity(ctx context.Context, tenantID, appName, envUID string) (*contracts.WorkloadIdentityBinding, error) {
 	var b contracts.WorkloadIdentityBinding
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_workload_identities", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectWorkloadIdentity, tenantID, appName, envUID).Scan(
 			&b.TenantID, &b.ID, &b.PublicID, &b.AppName, &b.EnvUID, &b.K8sSA, &b.GCPSA, &b.SPIFFEID, &b.Version,
 		)
@@ -553,7 +618,7 @@ func (a *PostgresRepositoryAdapter) ResolveWorkloadIdentity(ctx context.Context,
 }
 
 func (a *PostgresRepositoryAdapter) RecordAuditEvent(ctx context.Context, ev contracts.IdentityAuditEvent) error {
-	return a.withTenantTx(ctx, ev.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, ev.TenantID, "db.insert identity_audit_events", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.InsertAuditEvent,
 			ev.TenantID, ev.ID, ev.PublicID, ev.ActorID, ev.EventType, ev.TargetRef, ev.Detail,
 		)
@@ -573,7 +638,7 @@ func (a *PostgresRepositoryAdapter) ListAuditEventsPage(ctx context.Context, ten
 		limit = 50
 	}
 	var out []contracts.IdentityAuditEvent
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_audit_events", func(ctx context.Context, tx *sql.Tx) error {
 		rows, qErr := tx.QueryContext(ctx, queries.ListAuditEvents, tenantID, cursor, limit)
 		if qErr != nil {
 			return mapPGError(qErr)
@@ -592,7 +657,7 @@ func (a *PostgresRepositoryAdapter) ListAuditEventsPage(ctx context.Context, ten
 }
 
 func (a *PostgresRepositoryAdapter) SaveRevocationMarker(ctx context.Context, mk contracts.RevocationMarker) error {
-	return a.withTenantTx(ctx, mk.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, mk.TenantID, "db.upsert identity_revocation_markers", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UpsertRevocationMarker,
 			mk.TenantID, mk.MarkerKey, mk.Issuer, mk.Subject, mk.SessionID, mk.Reason, mk.IssuedAt, mk.ExpiresAt,
 		)
@@ -603,7 +668,7 @@ func (a *PostgresRepositoryAdapter) SaveRevocationMarker(ctx context.Context, mk
 func (a *PostgresRepositoryAdapter) GetRevocationMarker(ctx context.Context, tenantID, markerKey string) (*contracts.RevocationMarker, error) {
 	var mk contracts.RevocationMarker
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_revocation_markers", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.SelectRevocationMarker, tenantID, markerKey).Scan(
 			&mk.TenantID, &mk.MarkerKey, &mk.Issuer, &mk.Subject, &mk.SessionID, &mk.Reason, &mk.IssuedAt, &mk.ExpiresAt,
 		)
@@ -623,7 +688,7 @@ func (a *PostgresRepositoryAdapter) GetRevocationMarker(ctx context.Context, ten
 }
 
 func (a *PostgresRepositoryAdapter) SaveOIDCState(ctx context.Context, st contracts.OIDCAuthState) error {
-	return a.withTenantTx(ctx, st.TenantID, func(tx *sql.Tx) error {
+	return a.withTenantTx(ctx, st.TenantID, "db.upsert identity_oidc_states", func(ctx context.Context, tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.UpsertOIDCState,
 			st.TenantID, st.StateToken, st.IssuerURL, st.Nonce, st.RedirectURI, st.ExpiresAt,
 		)
@@ -634,7 +699,7 @@ func (a *PostgresRepositoryAdapter) SaveOIDCState(ctx context.Context, st contra
 func (a *PostgresRepositoryAdapter) ConsumeOIDCState(ctx context.Context, tenantID, stateToken string, now time.Time) (*contracts.OIDCAuthState, error) {
 	var st contracts.OIDCAuthState
 	var found bool
-	err := a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+	err := a.withTenantTx(ctx, tenantID, "db.update identity_oidc_states", func(ctx context.Context, tx *sql.Tx) error {
 		qErr := tx.QueryRowContext(ctx, queries.ConsumeOIDCState, tenantID, stateToken, now).Scan(
 			&st.TenantID, &st.StateToken, &st.IssuerURL, &st.Nonce, &st.RedirectURI, &st.Consumed, &st.ExpiresAt,
 		)

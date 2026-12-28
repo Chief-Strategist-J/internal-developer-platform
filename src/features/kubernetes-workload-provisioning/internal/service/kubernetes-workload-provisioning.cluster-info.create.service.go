@@ -40,6 +40,12 @@ func (s *ClusterInfoService) writeGuard() error {
 }
 
 func (s *ClusterInfoService) CreateNamespace(ctx context.Context, who CreateActor, req contracts.CreateNamespaceRequest) (contracts.CreateResult, error) {
+	return traceOp(ctx, "CreateNamespace", func(ctx context.Context) (contracts.CreateResult, error) {
+		return s.createNamespace(ctx, who, req)
+	})
+}
+
+func (s *ClusterInfoService) createNamespace(ctx context.Context, who CreateActor, req contracts.CreateNamespaceRequest) (contracts.CreateResult, error) {
 	if err := s.writeGuard(); err != nil {
 		return contracts.CreateResult{}, err
 	}
@@ -83,6 +89,12 @@ func (s *ClusterInfoService) checkNamespaceCap(ctx context.Context, tenant strin
 }
 
 func (s *ClusterInfoService) CreateClaim(ctx context.Context, who CreateActor, req contracts.CreateClaimRequest) (contracts.CreateResult, error) {
+	return traceOp(ctx, "CreateClaim", func(ctx context.Context) (contracts.CreateResult, error) {
+		return s.createClaim(ctx, who, req)
+	})
+}
+
+func (s *ClusterInfoService) createClaim(ctx context.Context, who CreateActor, req contracts.CreateClaimRequest) (contracts.CreateResult, error) {
 	if err := s.writeGuard(); err != nil {
 		return contracts.CreateResult{}, err
 	}

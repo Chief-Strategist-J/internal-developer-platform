@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261224120000"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: twelve feature outbox tables
+    mode: access_exclusive_brief
+    note: adds a column with a constant default, no table rewrite
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -34,6 +34,7 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -130,15 +131,12 @@ func failClosedControlPlane(reason string) controlPlane {
 }
 
 func resolveControlPlanePorts(cfg *config.AppConfig) controlPlane {
-	isProd := cfg != nil && strings.EqualFold(cfg.Environment, "production")
 	if cfg != nil && cfg.FeatureFlags.EnableCanaryRollouts {
 		dyn, kube, err := buildKubeClients(cfg.Kubernetes.KubeconfigPath, cfg.Kubernetes.Endpoint)
 		if err == nil {
 			return resolveLivePorts(cfg, dyn, kube)
 		}
-		if isProd {
-			return failClosedControlPlane("automated-rollback kubernetes client unavailable in production: fail-closed")
-		}
+		return failClosedControlPlane("automated-rollback kubernetes client unavailable: fail-closed: " + err.Error())
 	}
 	return failClosedControlPlane("automated-rollback disabled in configuration: fail-closed")
 }
@@ -223,7 +221,7 @@ func resolveProbePort(p config.ProbeConfig) ports.ProbePort {
 func waitFor(ctx context.Context, d time.Duration) error {
 	select {
 	case <-ctx.Done():
-		return ctx.Err()
+		return instrument.FromExternal(ctx.Err())
 	case <-time.After(d):
 		return nil
 	}
@@ -359,12 +357,12 @@ func toRunRef(run DeployRun) contracts.DeployRunRef {
 
 func (p *deployHistoryPort) GetRun(ctx context.Context, tenantID, runID string) (contracts.DeployRunRef, bool, error) {
 	run, found, err := p.bridge.GetRun(ctx, tenantID, runID)
-	return toRunRef(run), found, err
+	return toRunRef(run), found, instrument.FromExternal(err)
 }
 
 func (p *deployHistoryPort) PreviousGoodRun(ctx context.Context, tenantID, runID string) (contracts.DeployRunRef, bool, error) {
 	run, found, err := p.bridge.PreviousGoodRun(ctx, tenantID, runID)
-	return toRunRef(run), found, err
+	return toRunRef(run), found, instrument.FromExternal(err)
 }
 
 func boundsFromConfig(cfg *config.AppConfig) contracts.SettingsBounds {

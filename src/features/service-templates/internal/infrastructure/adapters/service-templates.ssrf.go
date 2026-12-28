@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -33,10 +34,10 @@ func newAdapterExecutor(integrationID string, cfg resilience.ResilienceConfig) *
 func validateAdapterURL(rawURL string, allowedHosts []string) error {
 	parsed, err := url.Parse(strings.TrimSpace(rawURL))
 	if err != nil || parsed.Host == "" || (parsed.Scheme != "https" && parsed.Scheme != "http") {
-		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "invalid outbound adapter URL"}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: "invalid outbound adapter URL"})
 	}
 	if parsed.User != nil {
-		return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "userinfo forbidden in outbound URL"}
+		return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: "userinfo forbidden in outbound URL"})
 	}
 	if len(allowedHosts) == 0 {
 		return nil
@@ -47,5 +48,5 @@ func validateAdapterURL(rawURL string, allowedHosts []string) error {
 			return nil
 		}
 	}
-	return &kernel.PortError{Kind: kernel.PortErrorRejected, Message: "outbound host is not in allowed_hosts"}
+	return instrument.FromExternal(&kernel.PortError{Kind: kernel.PortErrorRejected, Message: "outbound host is not in allowed_hosts"})
 }

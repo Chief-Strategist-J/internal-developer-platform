@@ -158,15 +158,18 @@ func localRoleRunning(role, healthURL string) bool {
 	return httpHealthy(healthURL, 700*time.Millisecond)
 }
 
-func readClusterSecretKey(namespace, key string) (string, error) {
+func readClusterSecretKey(namespace, secret, key string) (string, error) {
 	pathArg := fmt.Sprintf("jsonpath={.data.%s}", key)
-	out, err := kubectlContextCmd("-n", namespace, "get", "secret", "platform-credentials", "-o", pathArg).Output()
+	out, err := kubectlContextCmd("-n", namespace, "get", "secret", secret, "-o", pathArg).Output()
 	if err != nil {
-		return "", fmt.Errorf("failed reading %s from %s/platform-credentials: %w", key, namespace, err)
+		return "", fmt.Errorf("failed reading %s from %s/%s: %w", key, namespace, secret, err)
 	}
 	decoded, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(out)))
 	if err != nil {
 		return "", fmt.Errorf("failed decoding %s secret: %w", key, err)
+	}
+	if len(decoded) == 0 {
+		return "", fmt.Errorf("%s is missing or empty in %s/%s", key, namespace, secret)
 	}
 	return string(decoded), nil
 }
@@ -177,7 +180,7 @@ func buildLocalFrontendEnv(settings config.CLISettings) []string {
 		backendURL = localAPIBaseURL(settings)
 	}
 	secret := settings.BootstrapSecret
-	if clusterSecret, err := readClusterSecretKey(settings.LocalNamespace, "RBAC_BOOTSTRAP_SECRET"); err == nil && clusterSecret != "" {
+	if clusterSecret, err := readClusterSecretKey(settings.LocalNamespace, platformSecretName, "RBAC_BOOTSTRAP_SECRET"); err == nil && clusterSecret != "" {
 		secret = clusterSecret
 	}
 	env := os.Environ()

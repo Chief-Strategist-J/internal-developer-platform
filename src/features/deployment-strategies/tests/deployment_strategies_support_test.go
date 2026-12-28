@@ -2,11 +2,9 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: DEPLOYMENT STRATEGIES TEST SUPPORT (V.3 role 16)
 
 1. Purpose:
-   - Gives every test a real Postgres repository with unique identifiers per test, and test-only doubles for the
-     external systems (service mesh, orchestrator, Prometheus, DR guard).
+   - Gives every test a real Postgres repository with unique identifiers per test.
 2. Invariants:
-   - Storage is never doubled: the repository is always the Postgres adapter, skipped when DATABASE_URL is unset.
-   - The doubles live only in test code and never touch storage.
+   - No doubles: the repository is always the Postgres adapter, skipped when DATABASE_URL is unset.
    - Zero inline comments below this header.
 */
 

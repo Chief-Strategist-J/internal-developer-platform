@@ -44,6 +44,8 @@ type AppCatalogRepositoryPort interface {
 	GetAppDeploymentByID(ctx context.Context, tenantID, depID string) (contracts.ApplicationDeployment, error)
 	GetLatestReadyAppDeployment(ctx context.Context, tenantID, appID, envName string) (contracts.ApplicationDeployment, bool, error)
 	ListAppDeployments(ctx context.Context, filter contracts.AppDeployFilter) ([]contracts.ApplicationDeployment, error)
+	ListAwaitingApproval(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.ApplicationDeployment, error)
+	DecideAppDeployment(ctx context.Context, dep contracts.ApplicationDeployment, actorID string, evt OutboxEvent) error
 	CancelAppDeployment(ctx context.Context, tenantID, depID string, op contracts.AsyncOperation, evt OutboxEvent) (contracts.AsyncOperation, error)
 	ListDeploymentLogs(ctx context.Context, tenantID, depID string, afterSeq int64, limit int) ([]contracts.LogLine, error)
 	ListDeploymentEvents(ctx context.Context, tenantID, depID string, lastSeq int64, limit int) ([]contracts.DeploymentEvent, error)
@@ -53,6 +55,30 @@ type AppCatalogRepositoryPort interface {
 	RecordComposeOperation(ctx context.Context, proj contracts.ComposeProject, op contracts.AsyncOperation, evt OutboxEvent) (contracts.AsyncOperation, error)
 	ListComposeLogs(ctx context.Context, tenantID, projectID, serviceName string, tail int) ([]contracts.LogLine, error)
 	ResolveAppName(ctx context.Context, tenantID, appID string) (string, bool, error)
+}
+
+type ExecutableDeployment struct {
+	TenantID   string
+	ID         string
+	Superseded bool
+	Expired    bool
+}
+
+type AppExecutionRepositoryPort interface {
+	ListExecutableAppDeployments(ctx context.Context, deadlineSeconds, limit int) ([]ExecutableDeployment, error)
+	ClaimAppDeployment(ctx context.Context, tenantID, depID string, leaseSeconds int) (bool, error)
+	SaveAppDeploymentProgress(ctx context.Context, dep contracts.ApplicationDeployment, evt OutboxEvent) error
+	GetAppDeploymentNetwork(ctx context.Context, tenantID, depID string) (*contracts.DeploymentNetwork, error)
+}
+
+type AppNetworkPort interface {
+	PublishAppNetwork(ctx context.Context, publication contracts.AppNetworkPublication) (string, error)
+}
+
+type AppWorkloadPort interface {
+	ApplyAppWorkload(ctx context.Context, req contracts.DeployRequest) error
+	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
+	ObserveRollout(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
 }
 
 type DockerContainerWorkload struct {

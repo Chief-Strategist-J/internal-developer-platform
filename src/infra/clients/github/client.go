@@ -484,7 +484,7 @@ func wrapRetryableError(err error, method string) error {
 
 func mapExecutorErr(err error) error {
 	if appErr, ok := sharedErrors.AsApplicationError(err); ok {
-		if appErr.StatusCode == http.StatusTooManyRequests {
+		if appErr.CanonicalCode == "OVERLOADED" {
 			return &APIError{StatusCode: http.StatusTooManyRequests, Kind: ErrKindThrottled}
 		}
 		return &APIError{StatusCode: appErr.StatusCode, Kind: ErrKindUnavailable}

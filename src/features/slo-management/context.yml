@@ -17,25 +17,25 @@ asks:
 events:
   produces:
     - type: slo-management.slo.lifecycle.v1
-      schema: contracts/asyncapi/slo-management/v1/slo.lifecycle.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/slo.lifecycle.json
       retention: 90d
     - type: slo-management.budget.evaluated.v1
-      schema: contracts/asyncapi/slo-management/v1/budget.evaluated.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/budget.evaluated.json
       retention: 90d
     - type: slo-management.burn.alert.dispatched.v1
-      schema: contracts/asyncapi/slo-management/v1/burn.alert.dispatched.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/burn.alert.dispatched.json
       retention: 90d
     - type: slo-management.freeze.updated.v1
-      schema: contracts/asyncapi/slo-management/v1/freeze.updated.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/freeze.updated.json
       retention: 90d
     - type: slo-management.override.created.v1
-      schema: contracts/asyncapi/slo-management/v1/override.created.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/override.created.json
       retention: 90d
     - type: slo-management.override.consumed.v1
-      schema: contracts/asyncapi/slo-management/v1/override.consumed.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/override.consumed.json
       retention: 90d
     - type: slo-management.scorecard.generated.v1
-      schema: contracts/asyncapi/slo-management/v1/scorecard.generated.json
+      schema: src/api/contracts/asyncapi/slo-management/v1/scorecard.generated.json
       retention: 90d
   consumes: []
 
@@ -62,10 +62,11 @@ ports:
   - name: crd-exporter
     adapters: [sloth-pyrra-yaml]
 
-lifecycles: []
+lifecycles:
+  - slo-management-outbox-relay
 
 ingress:
-  rest: contracts/openapi/slo-management/v1/openapi.yaml
+  rest: src/api/contracts/openapi/slo-management/v1/openapi.yaml
 
 tiers: [rules, machine, workflow]
 

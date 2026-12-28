@@ -46,7 +46,7 @@ SELECT l.kind, l.tenant_id, l.service_id, l.cost_center, l.invoice_month, l.usag
 FROM cost_allocation.statement_lines l
 JOIN cost_allocation.allocation_runs r ON r.id = l.run_id
 WHERE l.tenant_id = $1 AND r.state = 'PUBLISHED'
-  AND ($2 = '' OR (l.run_id || ':' || l.line_no::text) > $2)
+  AND ($2 = '' OR (l.run_id::text, l.line_no) > (split_part($2, ':', 1), NULLIF(split_part($2, ':', 2), '')::int))
 ORDER BY l.run_id ASC, l.line_no ASC
 LIMIT $3`
 
@@ -85,3 +85,15 @@ const FlowMarkCostOutboxPublished = `
 UPDATE cost_allocation.outbox
 SET published_at = NOW()
 WHERE tenant_id = $1 AND id = $2 AND published_at IS NULL`
+
+const (
+	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text
+	FROM cost_allocation.outbox
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_cost_allocation', true), set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE cost_allocation.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
+
+	RelayFail = `UPDATE cost_allocation.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2`
+)

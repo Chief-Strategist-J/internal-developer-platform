@@ -42,10 +42,10 @@ WHERE tenant_id = $5 AND id = $6 AND version = $7
 SELECT id, tenant_id, service_id, app_name, target_revision, current_revision,
        sync_phase, health_status, idempotency_key, version, created_at, updated_at
 FROM gitops_reconciliation.gitops_reconciliations
-WHERE tenant_id = $1
-ORDER BY created_at DESC
-LIMIT $2 OFFSET $3
-`
+WHERE tenant_id = $1 AND ($2 = '' OR service_id = $2) AND ($3 = '' OR sync_phase = $3)
+		  AND ($4 = '' OR (created_at, id) < (SELECT created_at, id FROM gitops_reconciliation.gitops_reconciliations WHERE tenant_id = $1 AND id = $4))
+		ORDER BY created_at DESC, id DESC LIMIT $5 OFFSET $6
+	`
 
 	FLOW_INSERT_OUTBOX_EVENT = `
 INSERT INTO gitops_reconciliation.gitops_outbox_events (id, tenant_id, aggregate_id, event_type, app_name, revision, occurred_at)
@@ -53,7 +53,7 @@ VALUES ($1, $2, $3, $4, $5, $6, $7)
 `
 
 	FLOW_FETCH_UNPUBLISHED_OUTBOX_EVENTS = `
-SELECT id, tenant_id, aggregate_id, event_type, app_name, revision, occurred_at
+SELECT id, tenant_id, aggregate_id, event_type, app_name, revision, occurred_at, headers->>'traceparent'
 FROM gitops_reconciliation.gitops_outbox_events
 WHERE published_at IS NULL
 ORDER BY occurred_at ASC
@@ -111,7 +111,7 @@ WHERE gitops_reconciliation.webhook_inbox.expires_at <= $8
 SELECT tenant_id, id, delivery_key, repository_url, branch, commit_sha, body, received_at, processed_at, attempts, expires_at
 FROM gitops_reconciliation.webhook_inbox
 WHERE processed_at IS NULL
-ORDER BY received_at ASC
+ORDER BY attempts ASC, received_at ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED
 `

@@ -15,6 +15,7 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"strings"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -39,10 +40,11 @@ func decodeTrace(raw string) map[string]string {
 	return out
 }
 
-func repositoryTxAttrs() []attribute.KeyValue {
+func repositoryTxAttrs(span string) []attribute.KeyValue {
+	op, _, _ := strings.Cut(strings.TrimPrefix(span, contracts.SpanDBPrefix), " ")
 	return []attribute.KeyValue{
 		attribute.String(contracts.AttrDBSystem, contracts.AttrDBSystemValue),
 		attribute.String(contracts.AttrDBNamespace, contracts.AttrDBNamespaceValue),
-		attribute.String(contracts.AttrDBOperation, contracts.AttrDBOperationTx),
+		attribute.String(contracts.AttrDBOperation, strings.ToUpper(op)),
 	}
 }

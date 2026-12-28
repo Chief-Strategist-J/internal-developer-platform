@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Badge } from "@mantine/core";
 import {
   IconAlertTriangle, IconCheck, IconClock, IconPlayerPause, IconPlayerPlay, IconSlash, IconX

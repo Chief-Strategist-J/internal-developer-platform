@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "iac.connector_host.allowed",
+  "description": "A connector host was allowed. Event payload.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "host",
+    "actor"
+  ],
+  "properties": {
+    "host": {
+      "type": "string"
+    },
+    "actor": {
+      "type": "string"
+    }
+  }
+}

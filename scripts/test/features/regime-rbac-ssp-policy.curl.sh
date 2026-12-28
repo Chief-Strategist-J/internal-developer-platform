@@ -28,7 +28,7 @@ REGIME_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   }")
 
 echo "${REGIME_POST_RESP}"
-if echo "${REGIME_POST_RESP}" | grep -q "201 Created" && echo "${REGIME_POST_RESP}" | grep -q "rgm_"; then
+if grep -q "201 Created" <<<"${REGIME_POST_RESP}" && grep -q "rgm_" <<<"${REGIME_POST_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/regimes successfully registered and activated regime policy"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with rgm_ publicId"
@@ -45,7 +45,7 @@ REGIME_GET_RESP=$(curl --noproxy "*" -s -i "http://127.0.0.1:${CLI_PORT}/api/v1/
   -H "traceparent: 00-$(openssl rand -hex 16)-$(openssl rand -hex 8)-01")
 
 echo "${REGIME_GET_RESP}"
-if echo "${REGIME_GET_RESP}" | grep -q "200 OK" && echo "${REGIME_GET_RESP}" | grep -q "US_FEDRAMP_HIGH"; then
+if grep -q "200 OK" <<<"${REGIME_GET_RESP}" && grep -q "US_FEDRAMP_HIGH" <<<"${REGIME_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/regimes/active successfully retrieved active regime policy"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with US_FEDRAMP_HIGH jurisdiction"
@@ -80,7 +80,7 @@ REGIME_ERR_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   }")
 
 echo "${REGIME_ERR_RESP}"
-if echo "${REGIME_ERR_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${REGIME_ERR_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m /api/v1/regimes successfully accepted compliant retention of 30 days"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for compliant retention of 30 days"
@@ -104,7 +104,7 @@ BIND_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v
   }")
 
 echo "${BIND_RESP}"
-if echo "${BIND_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${BIND_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m User role successfully bound"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for user binding"
@@ -120,7 +120,7 @@ GET_BIND_RESP=$(curl --noproxy "*" -s -i "http://127.0.0.1:${CLI_PORT}/api/v1/au
   -H "X-Tenant-ID: fintech-team")
 
 echo "${GET_BIND_RESP}"
-if echo "${GET_BIND_RESP}" | grep -q "200 OK" && echo "${GET_BIND_RESP}" | grep -q "Developer"; then
+if grep -q "200 OK" <<<"${GET_BIND_RESP}" && grep -q "Developer" <<<"${GET_BIND_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m User roles query returned Developer role"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with Developer role"
@@ -142,7 +142,7 @@ RESOLVED_TOKEN_RESP=$(curl --noproxy "*" -s -X POST "http://127.0.0.1:${CLI_PORT
   }")
 
 echo "${RESOLVED_TOKEN_RESP}"
-if echo "${RESOLVED_TOKEN_RESP}" | grep -q "Developer"; then
+if grep -q "Developer" <<<"${RESOLVED_TOKEN_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Token issuance resolved role Developer from user bindings"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected resolved token to contain Developer role"
@@ -186,7 +186,7 @@ CLUSTER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
   }')
 
 echo "${CLUSTER_RESP}"
-if echo "${CLUSTER_RESP}" | grep -q "201 Created" && echo "${CLUSTER_RESP}" | grep -q "READY"; then
+if grep -q "201 Created" <<<"${CLUSTER_RESP}" && grep -q "READY" <<<"${CLUSTER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Hardened GKE baseline cluster provisioned and validated"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created and READY status"
@@ -217,7 +217,7 @@ CR_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1/
   }')
 
 echo "${CR_RESP}"
-if echo "${CR_RESP}" | grep -q "201 Created" && echo "${CR_RESP}" | grep -q "roles/iam.workloadIdentityUser"; then
+if grep -q "201 Created" <<<"${CR_RESP}" && grep -q "roles/iam.workloadIdentityUser" <<<"${CR_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Cloud Resource API provisioned Workload Identity manifest"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with Workload Identity role"
@@ -247,7 +247,7 @@ TIMELINE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/a
   }')
 
 echo "${TIMELINE_RESP}"
-if echo "${TIMELINE_RESP}" | grep -q "201 Created" && echo "${TIMELINE_RESP}" | grep -q "CANARY_ANALYSIS_ABORTED"; then
+if grep -q "201 Created" <<<"${TIMELINE_RESP}" && grep -q "CANARY_ANALYSIS_ABORTED" <<<"${TIMELINE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Incident timeline event persisted"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for incident timeline event"
@@ -279,7 +279,7 @@ POL_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1
   }")
 
 echo "${POL_RESP}"
-if echo "${POL_RESP}" | grep -q "201 Created" && echo "${POL_RESP}" | grep -q "Restricted Pod Security Baseline"; then
+if grep -q "201 Created" <<<"${POL_RESP}" && grep -q "Restricted Pod Security Baseline" <<<"${POL_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Policy-as-Code API created policy rule"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for policy creation"
@@ -321,7 +321,7 @@ EVAL_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v
   }")
 
 echo "${EVAL_RESP}"
-if echo "${EVAL_RESP}" | grep -q "200 OK" && echo "${EVAL_RESP}" | grep -q "allowed\":false"; then
+if grep -q "200 OK" <<<"${EVAL_RESP}" && grep -q "allowed\":false" <<<"${EVAL_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Policy-as-Code admission review denied privileged workload (200 OK, allowed:false in body)"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with allowed:false for DENY policy evaluation"
@@ -348,7 +348,7 @@ EXC_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/v1
   }")
 
 echo "${EXC_RESP}"
-if echo "${EXC_RESP}" | grep -q "201 Created" && echo "${EXC_RESP}" | grep -q "ACTIVE"; then
+if grep -q "201 Created" <<<"${EXC_RESP}" && grep -q "ACTIVE" <<<"${EXC_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Policy exception requested and persisted successfully"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for policy exception request"
@@ -363,7 +363,7 @@ POSTURE_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api
   -H "Authorization: Bearer ${ADMIN_TOKEN}")
 
 echo "${POSTURE_RESP}"
-if echo "${POSTURE_RESP}" | grep -q "200 OK" && echo "${POSTURE_RESP}" | grep -q "compliant\":true"; then
+if grep -q "200 OK" <<<"${POSTURE_RESP}" && grep -q "compliant\":true" <<<"${POSTURE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Cluster posture scan returned compliant status and zero drift"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with compliant posture report"
@@ -383,7 +383,7 @@ RECON_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/
   }')
 
 echo "${RECON_RESP}"
-if echo "${RECON_RESP}" | grep -q "200 OK" && echo "${RECON_RESP}" | grep -q "orphaned_count"; then
+if grep -q "200 OK" <<<"${RECON_RESP}" && grep -q "orphaned_count" <<<"${RECON_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Cloud resource ledger reconciliation identified orphaned resources"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with orphaned resource reconciliation report"

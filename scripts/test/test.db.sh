@@ -77,7 +77,7 @@ REGISTER_RESP=$(curl -s -i -X POST "http://127.0.0.1:${DB_PORT}/api/v1/services"
   }")
 
 echo "${REGISTER_RESP}"
-if echo "${REGISTER_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${REGISTER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Service registration acknowledged with HTTP 201 Created"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Failed to register service"
@@ -94,7 +94,7 @@ else
 fi
 echo "${QUERY_RESULT}"
 
-if echo "${QUERY_RESULT}" | grep -q "${SVC_ID}"; then
+if grep -q "${SVC_ID}" <<<"${QUERY_RESULT}"; then
     echo -e "\033[1;32m[VERIFIED ON POSTGRES]\033[0m Row verified in table 'service_descriptors' on PostgreSQL 18!"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Row not found in PostgreSQL table"
@@ -118,7 +118,7 @@ CONFLICT_RESP=$(curl -s -i -X POST "http://127.0.0.1:${DB_PORT}/api/v1/services"
   }")
 
 echo "${CONFLICT_RESP}"
-if echo "${CONFLICT_RESP}" | grep -q "409 Conflict"; then
+if grep -q "409 Conflict" <<<"${CONFLICT_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m PostgreSQL Primary Key constraint correctly triggered HTTP 409 Conflict"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected HTTP 409 Conflict"

@@ -12,6 +12,7 @@ import { word } from "../../../shared/utils.plain";
 import { ServiceCatalogController } from "../controller/service-catalog.controller";
 import { ServiceDescriptorModel } from "../models/service-catalog.model";
 import { ServiceCatalogState } from "../state/service-catalog.state";
+import { DomainsPanel } from "./service-catalog.domains.view";
 
 export interface ServiceCatalogViewProps {
   state: ServiceCatalogState;
@@ -120,6 +121,8 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
           </form>
         </Stack>
       </Paper>
+
+      <DomainsPanel state={state} controller={controller} token={token} />
     </Stack>
   );
 }

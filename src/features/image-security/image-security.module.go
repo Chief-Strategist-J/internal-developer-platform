@@ -25,8 +25,10 @@ import (
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/image-security/internal/infrastructure/ports"
+	"internal-developer-platform/src/features/image-security/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/image-security/internal/service"
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -35,6 +37,7 @@ import (
 )
 
 type ModuleDeps struct {
+	Broker                *messaging.Publisher
 	DB                    *sql.DB
 	Config                *config.AppConfig
 	K8sClient             kubernetes.Interface
@@ -81,7 +84,7 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: resolveScanMaxAge(deps),
 		exclusive: infradb.NewExclusive(deps.DB, "image-security.runtime-inventory-rescan")}
 	reportOnly := deps.Config != nil && deps.Config.ImageSecurity.Enforcement == enforcementReport
-	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: []kernel.Lifecycle{lc}}
+	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc)}
 }
 
 func resolveScannerTimeout(deps ModuleDeps) time.Duration {
@@ -193,7 +196,7 @@ func (l *runtimeInventoryLifecycle) Start(ctx context.Context) error {
 }
 
 func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
-	_ = instrument.Span(runCtx, "image-security.lifecycle.runtime_inventory.tick", func(iterCtx context.Context) error {
+	_ = instrument.LinkedRootSpan(runCtx, "image-security.lifecycle.runtime-inventory-freshness-rescan.run", nil, func(iterCtx context.Context) error {
 		var err error
 		l.exclusive.Run(iterCtx, func(lockedCtx context.Context) { err = l.executeRescanTick(lockedCtx) })
 		return err
@@ -201,15 +204,7 @@ func (l *runtimeInventoryLifecycle) rescanTick(runCtx context.Context) {
 }
 
 func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) error {
-	if l.k8sInv != nil {
-		if podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx); kErr == nil {
-			for _, pe := range podEntries {
-				if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
-					warnRescan(runCtx, "record", pe.TenantID, err)
-				}
-			}
-		}
-	}
+	l.recordRunningPods(runCtx)
 	entries, err := l.svc.ListAllRuntimeInventory(runCtx)
 	if err != nil {
 		return err
@@ -231,7 +226,22 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 	return nil
 }
 
+func (l *runtimeInventoryLifecycle) recordRunningPods(runCtx context.Context) {
+	if l.k8sInv != nil {
+		podEntries, kErr := l.k8sInv.CollectRunningPodDigests(runCtx)
+		if kErr != nil {
+			warnRescan(runCtx, "collect", "", kErr)
+		}
+		for _, pe := range podEntries {
+			if err := l.svc.RecordRuntimeInventory(runCtx, pe); err != nil {
+				warnRescan(runCtx, "record", pe.TenantID, err)
+			}
+		}
+	}
+}
+
 func warnRescan(ctx context.Context, step, tenantID string, err error) {
+	service.RecordRecovered(ctx, step, err)
 	observability.GetLogger().Warn(ctx, "runtime inventory rescan failed", observability.String("step", step),
 		observability.String("tenant.id", tenantID), observability.String("error", err.Error()))
 }
@@ -346,6 +356,9 @@ func reportOnlyVerdict(ctx context.Context, req AdmissionCheckRequest, verdict c
 	if cause != nil && reason == "" {
 		reason = cause.Error()
 	}
+	if cause != nil {
+		service.RecordRecovered(ctx, "report_only_admission", cause)
+	}
 	slog.WarnContext(ctx, "image admitted in report-only mode", "repository", req.ImageRepository, "digest", req.ImageDigest, "reason", reason)
 	verdict.Admitted, verdict.BlockReason = true, reason
 	return verdict
@@ -357,4 +370,14 @@ func toAdmissionFindings(in []contracts.AdmissionFinding) []AdmissionFinding {
 		out = append(out, AdmissionFinding{ID: f.ID, Package: f.Package, InstalledVersion: f.InstalledVersion, FixedVersion: f.FixedVersion, Severity: f.Severity, HasFix: f.HasFix})
 	}
 	return out
+}
+
+func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
+	if pool == nil || broker == nil {
+		return nil
+	}
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+		Source: "image-security", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
+	})}
 }

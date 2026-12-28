@@ -1,5 +1,25 @@
 # OpenAPI Changelog
 
+## [Unreleased]
+### Removed
+- identity-integration (breaking): `GET /api/v1/identity/oidc/callback`.
+### Changed
+- identity-integration (breaking): `POST /api/v1/identity/oidc/callback` no longer accepts `expectedNonce` or `rawIdToken`; the response adds `idToken` and the operation adds 422.
+### Added
+- deployment-orchestrator: `GET /api/v1/deployment-approvals`, `POST /api/v1/deployments/{id}/approve` and `/reject`; application deployment status adds `AWAITING_APPROVAL` and `REJECTED`. Environments with `requiresApproval` now accept a deploy (202) instead of refusing it with `APPROVAL_UNAVAILABLE`.
+- mesh: `/clusters/{clusterId}/mesh` overview, status, version, capabilities, control plane, namespaces, workloads, services, topology, namespace validate/enroll/unenroll and per-service reads (20 operations).
+- routing: gateways, virtual services, destination rules, service entries, egress gateways, app traffic policy, per-cluster `delivery-settings` and `/network-changes` (59 operations), plus PlatformAdmin `/routing/platform-settings` and `/routing/git-hosts` (5 operations).
+- service-catalog: `/domains` with verify, DNS records, gateway attachment and certificate status (13 operations).
+- service-catalog: `/domains` responses carry an optional `verification` object (the TXT record to publish).
+- service-catalog: added GET and PUT /api/v1/dns-settings, and the DNS record state PENDING_CONFIRMATION.
+- deployment-strategies: `/apps/{appId}/rollouts` with status, metrics, events, traffic and lifecycle actions (12 operations).
+- centralized-observability: `/clusters/{clusterId}/mesh/observability/*` and `/mesh/services/{id}/metrics|traces|logs` (14 operations).
+- deployment-orchestrator: optional `network` block on `POST /apps/{appId}/deployments`.
+- infrastructure-as-code: `GET /api/v1/cloud-connections/trust-setup`; cloud connections accept providers `AZURE` and `HTTP` and report 422 when the provider refuses a validation.
+- infrastructure-as-code: approvals (`GET /api/v1/cloud-connection-approvals`, `POST /api/v1/cloud-connections/{connectionId}/approve`) and allowed hosts (`/api/v1/cloud-connector-hosts`). Connections add `createdBy`, `changedBy`, `approvedBy`, `approvedAt`, `allowedPrivateCidr`; trust setup adds `httpAllowedPrivateCidrs`, `secretPathPrefix`. AWS, GCP and AZURE connections are unusable until approved; `externalIdReference` can no longer be patched.
+### Changed
+- infrastructure-as-code (breaking): new AWS connections use `WEB_IDENTITY_FEDERATION`; `ASSUME_ROLE` rows stay readable but cannot be validated. Connection status values are documented as `CONNECTED` and `INVALID`.
+
 ## [1.4.0] - 2026-12-16
 ### Added
 - kubernetes-workload-provisioning: `GET|PUT|DELETE /docker/settings` (per-tenant Docker overrides of request/pull timeout, log tail and label keys within server ceilings; effective values with source; allow-lists stay server-only).

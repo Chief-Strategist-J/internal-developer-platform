@@ -94,4 +94,9 @@ func (p *Publisher) Publish(ctx context.Context, ev Event) error {
 	return nil
 }
 
+func (p *Publisher) PublishTraced(ctx context.Context, ev Event) error {
+	ev.carrier = map[string]string{headerTraceparent: ev.Traceparent}
+	return publishTraced(ctx, ev, p.Publish)
+}
+
 func (p *Publisher) Close() { p.conn.Close() }

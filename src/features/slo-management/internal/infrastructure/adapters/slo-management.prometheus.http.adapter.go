@@ -215,7 +215,7 @@ func (a *HTTPPrometheusQueryAdapter) doInstantHTTP(ctx context.Context, promql s
 	u := a.baseURL + "/api/v1/query?query=" + url.QueryEscape(promql)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return 0, sharedErrors.NewValidationError("invalid promql request")
+		return 0, instrument.FromExternal(stderrors.Join(sharedErrors.NewValidationError("invalid promql request"), err))
 	}
 	if a.token != "" {
 		req.Header.Set("Authorization", "Bearer "+a.token)
@@ -223,7 +223,7 @@ func (a *HTTPPrometheusQueryAdapter) doInstantHTTP(ctx context.Context, promql s
 	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := a.client.Do(req)
 	if err != nil {
-		return 0, sharedErrors.NewDownstreamUnavailableError("prometheus request failed")
+		return 0, instrument.FromExternal(stderrors.Join(sharedErrors.NewDownstreamUnavailableError("prometheus request failed"), err))
 	}
 	defer resp.Body.Close()
 	return decodePromResponse(resp)
@@ -231,17 +231,17 @@ func (a *HTTPPrometheusQueryAdapter) doInstantHTTP(ctx context.Context, promql s
 
 func decodePromResponse(resp *http.Response) (float64, error) {
 	if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
-		return 0, sharedErrors.NewForbiddenError(fmt.Sprintf("prometheus auth failure HTTP %d", resp.StatusCode))
+		return 0, instrument.FromExternal(sharedErrors.NewForbiddenError(fmt.Sprintf("prometheus auth failure HTTP %d", resp.StatusCode)))
 	}
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
-			return 0, sharedErrors.NewDownstreamUnavailableError(fmt.Sprintf("prometheus HTTP %d", resp.StatusCode))
+			return 0, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError(fmt.Sprintf("prometheus HTTP %d", resp.StatusCode)))
 		}
-		return 0, sharedErrors.NewValidationError(fmt.Sprintf("prometheus HTTP %d", resp.StatusCode))
+		return 0, instrument.FromExternal(sharedErrors.NewValidationError(fmt.Sprintf("prometheus HTTP %d", resp.StatusCode)))
 	}
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxPromResponseBytes))
 	if err != nil {
-		return 0, sharedErrors.NewDownstreamUnavailableError("read prometheus response failed")
+		return 0, instrument.FromExternal(stderrors.Join(sharedErrors.NewDownstreamUnavailableError("read prometheus response failed"), err))
 	}
 	return parsePromFloatPayload(raw)
 }
@@ -249,18 +249,18 @@ func decodePromResponse(resp *http.Response) (float64, error) {
 func parsePromFloatPayload(raw []byte) (float64, error) {
 	var body promInstantResponse
 	if err := json.Unmarshal(raw, &body); err != nil {
-		return 0, sharedErrors.NewDownstreamUnavailableError("decode prometheus payload failed")
+		return 0, instrument.FromExternal(stderrors.Join(sharedErrors.NewDownstreamUnavailableError("decode prometheus payload failed"), err))
 	}
 	if body.Status != "success" || len(body.Data.Result) == 0 || len(body.Data.Result[0].Value) < 2 {
-		return 0, sharedErrors.NewDownstreamUnavailableError("prometheus returned error or empty vector: " + body.Error)
+		return 0, instrument.FromExternal(sharedErrors.NewDownstreamUnavailableError("prometheus returned error or empty vector: " + body.Error))
 	}
 	var strVal string
 	if err := json.Unmarshal(body.Data.Result[0].Value[1], &strVal); err != nil {
-		return 0, sharedErrors.NewValidationError("invalid prometheus sample value")
+		return 0, instrument.FromExternal(stderrors.Join(sharedErrors.NewValidationError("invalid prometheus sample value"), err))
 	}
 	val, err := strconv.ParseFloat(strVal, 64)
 	if err != nil || math.IsNaN(val) || math.IsInf(val, 0) {
-		return 0, sharedErrors.NewValidationError("prometheus sample is NaN or Inf")
+		return 0, instrument.FromExternal(stderrors.Join(sharedErrors.NewValidationError("prometheus sample is NaN or Inf"), err))
 	}
 	return val, nil
 }

@@ -31,13 +31,16 @@ func runImageSecurityWorkflow(ctx context.Context, cmd contracts.ImageScanComman
 			attribute.String("app.role", "workflow"),
 		)
 		if err := runSecretsCheckStep(ctx, cmd); err != nil {
+			RecordRecovered(ctx, "secrets_check", err)
 			return workflows.VerdictBlocked(cmd, fmt.Sprintf("CRITICAL security violation: %d embedded secrets detected", len(cmd.SecretsFound)),
 				contracts.PriorityPrio0, len(cmd.SecretsFound)), nil
 		}
 		if err := runSBOMGuardStep(ctx, cmd); err != nil {
+			RecordRecovered(ctx, "sbom_guard", err)
 			return workflows.VerdictBlocked(cmd, err.Error(), contracts.PriorityPrio0, 0), nil
 		}
 		if err := runSlotProvenanceStep(ctx, cmd); err != nil {
+			RecordRecovered(ctx, "slot_provenance", err)
 			return workflows.VerdictBlocked(cmd, err.Error(), contracts.PriorityPrio0, 0), nil
 		}
 		return runCVEPolicyStep(ctx, cmd, now)

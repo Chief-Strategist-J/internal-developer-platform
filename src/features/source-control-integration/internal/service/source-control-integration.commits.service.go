@@ -12,6 +12,7 @@ package service
 import (
 	"context"
 	"errors"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"path"
 	"slices"
 
@@ -59,7 +60,7 @@ func (s *SourceControlService) repoCommitExplorer(ctx context.Context, tenantID,
 func (s *SourceControlService) GetCommit(ctx context.Context, q contracts.CommitRefQuery) (contracts.CommitDetail, error) {
 	var out contracts.CommitDetail
 	err := s.observe(ctx, contracts.OpGetCommit, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -80,7 +81,7 @@ func (s *SourceControlService) GetCommit(ctx context.Context, q contracts.Commit
 func (s *SourceControlService) ListCommitFiles(ctx context.Context, q contracts.CommitRefQuery) ([]contracts.CommitFile, error) {
 	var out []contracts.CommitFile
 	err := s.observe(ctx, contracts.OpListCommitFiles, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -102,7 +103,7 @@ func (s *SourceControlService) ListCommitFiles(ctx context.Context, q contracts.
 func (s *SourceControlService) GetCommitDiff(ctx context.Context, q contracts.CommitRefQuery) (contracts.CommitDiff, error) {
 	var out contracts.CommitDiff
 	err := s.observe(ctx, contracts.OpGetCommitDiff, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -123,7 +124,7 @@ func (s *SourceControlService) GetCommitDiff(ctx context.Context, q contracts.Co
 func (s *SourceControlService) ListCommitWorkflowRuns(ctx context.Context, q contracts.CommitRefQuery) ([]contracts.WorkflowRunDetail, error) {
 	var out []contracts.WorkflowRunDetail
 	err := s.observe(ctx, contracts.OpListCommitWorkflows, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -144,7 +145,7 @@ func (s *SourceControlService) ListCommitWorkflowRuns(ctx context.Context, q con
 func (s *SourceControlService) ListCommitPullRequests(ctx context.Context, q contracts.CommitRefQuery) ([]contracts.CommitPullRequest, error) {
 	var out []contracts.CommitPullRequest
 	err := s.observe(ctx, contracts.OpListCommitPRs, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -166,7 +167,7 @@ func (s *SourceControlService) ListDockerfiles(ctx context.Context, q contracts.
 	var out []contracts.DockerfileEntry
 	var meta contracts.DiscoveryMeta
 	err := s.observe(ctx, contracts.OpListDockerfiles, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		acc, err := s.repoAccessFor(ctx, q.TenantID, q.RepositoryID)
@@ -205,7 +206,19 @@ func (s *SourceControlService) repoAccessFor(ctx context.Context, tenantID, repo
 func (s *SourceControlService) listRepoTree(ctx context.Context, acc repoAccess, scope ports.TreeScope) (contracts.TreeListing, error) {
 	now := s.rt.Clock.Now()
 	if s.trees != nil {
-		if cached, ok := s.trees.Get(scope, now); ok {
+		var cached contracts.TreeListing
+		var hit bool
+		if err := instrument.SpanWithDepth(ctx, contracts.SpanCacheGet, instrument.D3, func(ctx context.Context) error {
+			event := contracts.EventCacheMiss
+			if cached, hit = s.trees.Get(scope, now); hit {
+				event = contracts.EventCacheHit
+			}
+			instrument.AddEvent(ctx, event)
+			return nil
+		}); err != nil {
+			return contracts.TreeListing{}, err
+		}
+		if hit {
 			return cached, nil
 		}
 	}
@@ -224,7 +237,7 @@ func (s *SourceControlService) listRepoTree(ctx context.Context, acc repoAccess,
 func (s *SourceControlService) InspectDockerfile(ctx context.Context, q contracts.DockerfileInspectQuery) (contracts.DockerfileDetail, error) {
 	var out contracts.DockerfileDetail
 	err := s.observe(ctx, contracts.OpInspectDockerfile, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		repo, conn, ce, target, err := s.repoCommitExplorer(ctx, q.TenantID, q.RepositoryID)
@@ -254,7 +267,7 @@ func (s *SourceControlService) ListServices(ctx context.Context, q contracts.Ser
 	var out []contracts.ServiceEntry
 	var meta contracts.DiscoveryMeta
 	err := s.observe(ctx, contracts.OpListServices, func(ctx context.Context) error {
-		if err := q.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, q.Normalize); err != nil {
 			return err
 		}
 		acc, err := s.repoAccessFor(ctx, q.TenantID, q.RepositoryID)

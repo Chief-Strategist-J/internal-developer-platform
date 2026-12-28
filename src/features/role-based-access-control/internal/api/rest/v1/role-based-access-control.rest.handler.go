@@ -27,9 +27,11 @@ import (
 	"time"
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
+	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/recovery"
 	rbacService "internal-developer-platform/src/features/role-based-access-control/internal/service"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -45,7 +47,7 @@ func NewRBACHandler(s *rbacService.RBACService) *RBACHandler {
 }
 
 func (h *RBACHandler) IssueToken(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".issue_token", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".issue_token", func(ctx context.Context) error {
 		start := time.Now()
 		if err := h.rbacSvc.VerifyTokenIssuanceAccess(ctx, r.Header.Get(constants.HeaderXBootstrapSecret), r.Header.Get(constants.HeaderAuthorization)); err != nil {
 			h.emitFailure(w, r, err, start)
@@ -81,7 +83,7 @@ func (h *RBACHandler) completeIssueToken(w http.ResponseWriter, r *http.Request,
 		h.completeRequest(ctx, r.URL.Path, statusOf(err), err)
 		return err
 	}
-	token, err := h.rbacSvc.IssueApprovedToken(sub)
+	token, err := h.rbacSvc.IssueApprovedToken(ctx, sub)
 	if err != nil {
 		h.emitFailure(w, r, sharedErrors.NewInternalError("failed to issue token", err), start)
 		h.completeRequest(ctx, r.URL.Path, http.StatusInternalServerError, err)
@@ -111,7 +113,7 @@ func (h *RBACHandler) resolveRoles(w http.ResponseWriter, r *http.Request, ctx c
 }
 
 func (h *RBACHandler) GetCallerIdentity(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".get_caller_identity", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".get_caller_identity", func(ctx context.Context) error {
 		start := time.Now()
 		sub := rbacContracts.SubjectFromAuthzContext(middleware.GetSubjectFromContext(ctx))
 		if sub == nil {
@@ -127,7 +129,7 @@ func (h *RBACHandler) GetCallerIdentity(w http.ResponseWriter, r *http.Request) 
 }
 
 func (h *RBACHandler) RevokeSession(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".revoke_session", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".revoke_session", func(ctx context.Context) error {
 		start := time.Now()
 		var req rbacContracts.RevokeSessionRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -165,7 +167,7 @@ func (h *RBACHandler) executeRevokeSession(w http.ResponseWriter, r *http.Reques
 }
 
 func (h *RBACHandler) EvaluatePolicy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".evaluate_policy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".evaluate_policy", func(ctx context.Context) error {
 		start := time.Now()
 		sub := rbacContracts.SubjectFromAuthzContext(middleware.GetSubjectFromContext(ctx))
 		if sub == nil {
@@ -193,7 +195,7 @@ func (h *RBACHandler) EvaluatePolicy(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) Authorize(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".authorize", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".authorize", func(ctx context.Context) error {
 		start := time.Now()
 		sub := rbacContracts.SubjectFromAuthzContext(middleware.GetSubjectFromContext(ctx))
 		if sub == nil {
@@ -230,7 +232,7 @@ func (h *RBACHandler) decodeAndAuthorize(w http.ResponseWriter, r *http.Request,
 }
 
 func (h *RBACHandler) ValidateRoleHierarchy(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".validate_role_hierarchy", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".validate_role_hierarchy", func(ctx context.Context) error {
 		start := time.Now()
 		var req rbacContracts.ValidateRoleHierarchyRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -250,7 +252,7 @@ func (h *RBACHandler) ValidateRoleHierarchy(w http.ResponseWriter, r *http.Reque
 }
 
 func (h *RBACHandler) RequestJITAccess(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".request_jit_access", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".request_jit_access", func(ctx context.Context) error {
 		start := time.Now()
 		var req rbacContracts.AccessGrantRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -279,7 +281,7 @@ func (h *RBACHandler) grantAsApprover(ctx context.Context, req rbacContracts.Acc
 }
 
 func (h *RBACHandler) ListActiveGrants(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".list_active_grants", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".list_active_grants", func(ctx context.Context) error {
 		start := time.Now()
 		tenantID := resolveAuthorizedTenant(r, "")
 		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
@@ -308,7 +310,7 @@ func (h *RBACHandler) ListActiveGrants(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) RevokeJITAccess(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".revoke_jit_access", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".revoke_jit_access", func(ctx context.Context) error {
 		start := time.Now()
 		tenantID := resolveAuthorizedTenant(r, "")
 		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
@@ -329,7 +331,7 @@ func (h *RBACHandler) RevokeJITAccess(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) BindUserRole(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".bind_user_role", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".bind_user_role", func(ctx context.Context) error {
 		start := time.Now()
 		var req rbacContracts.BindUserRoleRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -367,7 +369,7 @@ func (h *RBACHandler) executeBindUserRole(w http.ResponseWriter, r *http.Request
 }
 
 func (h *RBACHandler) UnbindUserRole(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".unbind_user_role", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".unbind_user_role", func(ctx context.Context) error {
 		start := time.Now()
 		var req rbacContracts.UnbindUserRoleRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -398,7 +400,7 @@ func (h *RBACHandler) UnbindUserRole(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) GetUserRoles(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".get_user_roles", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".get_user_roles", func(ctx context.Context) error {
 		start := time.Now()
 		tenantID := resolveAuthorizedTenant(r, "")
 		if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
@@ -420,7 +422,7 @@ func (h *RBACHandler) GetUserRoles(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) ClaimExclusiveRoleBinding(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".claim_exclusive_role_binding", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".claim_exclusive_role_binding", func(ctx context.Context) error {
 		start := time.Now()
 		var req rbacContracts.BindUserRoleRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -548,8 +550,7 @@ func (h *RBACHandler) completeRequest(ctx context.Context, route string, status 
 
 func (h *RBACHandler) EvaluateSidecarPDP(w http.ResponseWriter, r *http.Request) {
 	start := time.Now().UTC()
-	ctx, span := observability.GetTracer().StartSpan(r.Context(), "RBACHandler.EvaluateSidecarPDP")
-	defer span.End()
+	ctx := r.Context()
 
 	var req rbacContracts.EvaluationRequest
 	if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -581,8 +582,7 @@ type leastPrivilegeAnalyzeRequest struct {
 
 func (h *RBACHandler) AnalyzeLeastPrivilege(w http.ResponseWriter, r *http.Request) {
 	start := time.Now().UTC()
-	ctx, span := observability.GetTracer().StartSpan(r.Context(), "RBACHandler.AnalyzeLeastPrivilege")
-	defer span.End()
+	ctx := r.Context()
 
 	var req leastPrivilegeAnalyzeRequest
 	if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -595,7 +595,7 @@ func (h *RBACHandler) AnalyzeLeastPrivilege(w http.ResponseWriter, r *http.Reque
 	if staleWindow <= 0 {
 		staleWindow = 24 * time.Hour
 	}
-	report := h.rbacSvc.AnalyzeLeastPrivilege(req.Roles, req.Usage, staleWindow)
+	report := h.rbacSvc.AnalyzeLeastPrivilege(ctx, req.Roles, req.Usage, staleWindow)
 	h.emitSuccess(w, r, http.StatusOK, report, start)
 	h.completeRequest(ctx, constants.EndpointRBACLeastPrivilege, http.StatusOK, nil)
 }
@@ -612,8 +612,7 @@ type leastPrivilegePruneResponse struct {
 
 func (h *RBACHandler) PruneLeastPrivilege(w http.ResponseWriter, r *http.Request) {
 	start := time.Now().UTC()
-	ctx, span := observability.GetTracer().StartSpan(r.Context(), "RBACHandler.PruneLeastPrivilege")
-	defer span.End()
+	ctx := r.Context()
 
 	var req leastPrivilegeAnalyzeRequest
 	if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -636,8 +635,7 @@ func (h *RBACHandler) PruneLeastPrivilege(w http.ResponseWriter, r *http.Request
 
 func (h *RBACHandler) EnforceEBPFHook(w http.ResponseWriter, r *http.Request) {
 	start := time.Now().UTC()
-	ctx, span := observability.GetTracer().StartSpan(r.Context(), "RBACHandler.EnforceEBPFHook")
-	defer span.End()
+	ctx := r.Context()
 
 	var req ebpfEnforceRequest
 	if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -656,7 +654,7 @@ func (h *RBACHandler) EnforceEBPFHook(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *RBACHandler) EvaluateTaskLease(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".evaluate_task_lease", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".evaluate_task_lease", func(ctx context.Context) error {
 		start := time.Now().UTC()
 		var req rbacContracts.TaskExecutionLeaseRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -686,7 +684,7 @@ type asyncJobDriftRequest struct {
 }
 
 func (h *RBACHandler) EvaluateAsyncJobDrift(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".evaluate_async_job_drift", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".evaluate_async_job_drift", func(ctx context.Context) error {
 		start := time.Now().UTC()
 		var req asyncJobDriftRequest
 		if err := h.decodeClosedJSON(r, &req); err != nil {
@@ -718,7 +716,7 @@ func (c *streamingSessionCloser) Close() error {
 }
 
 func (h *RBACHandler) StreamTerminalSession(w http.ResponseWriter, r *http.Request) {
-	_ = observability.WithSpan(r.Context(), rbacHandlerSpanPrefix+".stream_terminal_session", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), rbacHandlerSpanPrefix+".stream_terminal_session", func(ctx context.Context) error {
 		sub := rbacContracts.SubjectFromAuthzContext(middleware.GetSubjectFromContext(ctx))
 		if sub == nil {
 			err := sharedErrors.NewUnauthorizedError("unauthenticated session")
@@ -740,12 +738,13 @@ func (h *RBACHandler) runTerminalSSEStream(w http.ResponseWriter, ctx context.Co
 	defer cancel()
 	sessionID := sub.ID + ":" + sub.JTI + ":" + time.Now().UTC().Format(time.RFC3339Nano)
 	h.rbacSvc.TrackStreamingSession(sessionID, sub.ID, sub.JTI, &streamingSessionCloser{cancel: cancel}, expiresAt)
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	recovery.Note(ctx, "stream_keeps_write_deadline", instrument.FromExternal(http.NewResponseController(w).SetWriteDeadline(time.Time{})))
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.WriteHeader(http.StatusOK)
 	if flusher, ok := w.(http.Flusher); ok {
-		_, _ = w.Write([]byte("event: connected\ndata: {\"sessionId\":\"" + sessionID + "\"}\n\n"))
+		_, writeErr := w.Write([]byte("event: connected\ndata: {\"sessionId\":\"" + sessionID + "\"}\n\n"))
+		recovery.Note(ctx, "stream_hello_lost", instrument.FromExternal(writeErr))
 		flusher.Flush()
 	}
 	<-streamCtx.Done()

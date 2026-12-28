@@ -2,8 +2,8 @@ package tests
 
 import (
 	"github.com/stretchr/testify/require"
+	"internal-developer-platform/src/app/apptest"
 	"internal-developer-platform/src/infra/config"
-	"internal-developer-platform/src/infra/middleware/middlewaretest"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -20,6 +20,6 @@ func loadTestExternalEndpoints(t *testing.T) map[string]string {
 
 func doMuxReq(mux *http.ServeMux, req *http.Request) *httptest.ResponseRecorder {
 	rec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rec, req)
+	apptest.As(mux).ServeHTTP(rec, req)
 	return rec
 }

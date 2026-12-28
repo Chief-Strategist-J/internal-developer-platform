@@ -29,7 +29,7 @@ import (
 type secretsPublisher struct{ broker *messaging.Publisher }
 
 func (p secretsPublisher) Publish(ctx context.Context, ev secretsmanagement.OutboxEvent) error {
-	return p.broker.Publish(ctx, secretsEnvelope(ev))
+	return p.broker.PublishTraced(ctx, secretsEnvelope(ev))
 }
 
 func secretsEnvelope(ev secretsmanagement.OutboxEvent) messaging.Event {
@@ -42,10 +42,20 @@ func secretsEnvelope(ev secretsmanagement.OutboxEvent) messaging.Event {
 type rollbackPublisher struct{ broker *messaging.Publisher }
 
 func (p rollbackPublisher) Publish(ctx context.Context, rec automatedrollback.OutboxRecord) error {
-	return p.broker.Publish(ctx, messaging.Event{
+	return p.broker.PublishTraced(ctx, messaging.Event{
 		ID: rec.ID, Source: "automated-rollback", Type: rec.EventType, Subject: rec.AggregateID,
-		Time: rec.OccurredAt, TenantID: rec.TenantID, Data: json.RawMessage(rec.Payload),
+		Time: rec.OccurredAt, TenantID: rec.TenantID, Traceparent: payloadTraceparent(rec.Payload), Data: json.RawMessage(rec.Payload),
 	})
+}
+
+func payloadTraceparent(payload []byte) string {
+	var envelope struct {
+		Traceparent string `json:"traceparent"`
+	}
+	if json.Unmarshal(payload, &envelope) != nil {
+		return ""
+	}
+	return envelope.Traceparent
 }
 
 func connectBroker(c config.MessagingConfig) (*messaging.Publisher, error) {
@@ -78,7 +88,7 @@ func (p gitopsPublisher) Publish(ctx context.Context, ev gitopsreconciliation.Ou
 	if err != nil {
 		return err
 	}
-	return p.broker.Publish(ctx, messaging.Event{
+	return p.broker.PublishTraced(ctx, messaging.Event{
 		ID: ev.ID, Source: "gitops-reconciliation", Type: string(ev.EventType), Subject: ev.AggregateID,
 		Time: ev.OccurredAt, TenantID: ev.TenantID, Data: json.RawMessage(data),
 	})
@@ -94,7 +104,7 @@ func gitopsEvents(broker *messaging.Publisher) gitopsreconciliation.EventPublish
 type sourceControlPublisher struct{ broker *messaging.Publisher }
 
 func (p sourceControlPublisher) Publish(ctx context.Context, ev sourcecontrolintegration.OutboxEvent) error {
-	return p.broker.Publish(ctx, messaging.Event{
+	return p.broker.PublishTraced(ctx, messaging.Event{
 		ID: ev.ID, Source: "source-control-integration", Type: ev.Type, Subject: ev.AggregateType + "/" + ev.AggregateID,
 		Time: ev.OccurredAt, TenantID: ev.TenantID, Traceparent: ev.Headers.Traceparent, Data: ev.Payload,
 	})

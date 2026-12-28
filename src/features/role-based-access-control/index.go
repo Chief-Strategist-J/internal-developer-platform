@@ -43,4 +43,9 @@ type RBACBridgeProvider interface {
 
 type RBACRevocationProvider interface {
 	ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error
+	RevokeSignedOutSessions(ctx context.Context, tenantID, subjectID string, sessionIDs []string, reason string) error
+}
+
+type RBACSessionTokenProvider interface {
+	IssueSessionToken(ctx context.Context, tenantID, subjectID, sessionID string, roles []string, ttlSeconds int) (string, error)
 }

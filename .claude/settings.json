@@ -13,5 +13,19 @@
       "mcp__gortex__trace",
       "mcp__gortex__workspace"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -c 'if ((.tool_input.command // \"\") | test(\"code_search_cli\\\\.py|(^|[;&|(]\\\\s*)(grep\\\\s+(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\\\\b|find\\\\s+[^;|&]*-i?name\\\\b)\")) then {hookSpecificOutput:{hookEventName:\"PreToolUse\",permissionDecision:\"deny\",permissionDecisionReason:\"Use the mature tools: rg to search text, fd to find files, ast-grep for code structure and batch rewrites (not grep -r, find -name or code_search_cli).\"}} else empty end'",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
   }
 }

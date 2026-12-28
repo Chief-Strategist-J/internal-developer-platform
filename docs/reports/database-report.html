@@ -1,0 +1,283 @@
+<!doctype html><meta charset=utf-8><title>Database report: idp_db</title>
+<style>body{font:14px system-ui;margin:2rem;max-width:90rem}table{border-collapse:collapse}td,th{border:1px solid #ccc;padding:4px 8px;text-align:left;vertical-align:top}
+th{background:#f3f3f3}h2 span{color:#777;font-weight:400}.scroll{overflow-x:auto}</style><h1>Database report: idp_db</h1>
+<p>Queries found in code: 449. Explained: 445. Not explained: 4 (built at run time or rejected without real parameters).</p>
+<p>Plans ignore tenant security rules when run as a superuser. Scan counts include test traffic.</p>
+<h2>Filtered queries no index can serve <span>6</span></h2>
+<div class=scroll><table><tr><th>feature</th><th>query</th><th>table</th><th>filter</th></tr>
+<tr><td>automated-rollback</td><td>QueryListRollbackReasons</td><td>rollback_reasons</td><td>active</td></tr>
+<tr><td>deployment-strategies</td><td>QueryListStrategyCatalog</td><td>strategy_catalog</td><td>active</td></tr>
+<tr><td>image-security</td><td>FlowCheckImageSecurityStaleRuntimeDigests</td><td>runtime_digest_inventory</td><td>(last_scanned_at &lt; (now() - $1))</td></tr>
+<tr><td>incident-management</td><td>FLOW_CHECK_WEBHOOK_INBOX_STATE_DATA_DISAGREEMENT</td><td>webhook_inbox</td><td>((processed_at IS NOT NULL) AND (processed_at &lt; received_at))</td></tr>
+<tr><td>platform-audit-trail</td><td>FLOW_CHECK_AUDIT_CHAIN_ROOTS_COVERAGE</td><td>audit_chain_roots</td><td>((leaf_count &lt;&gt; ((to_seq - from_seq) + 1)) OR EXISTS(SubPlan 1))</td></tr>
+<tr><td>secrets-management</td><td>FLOW_CHECK_SECRETS_CURRENT_VERSION_DRIFT</td><td>secret_versions</td><td>((state)::text &lt;&gt; &#x27;revoked&#x27;::text)</td></tr>
+</table></div>
+<h2>Index used, rows still filtered afterwards <span>270</span></h2>
+<div class=scroll><table><tr><th>feature</th><th>query</th><th>index</th><th>filter</th></tr>
+<tr><td>automated-rollback</td><td>QueryGetRollbackByPublicID</td><td>idx_rb_events_tenant_service_created</td><td>((public_id)::text = $2)</td></tr>
+<tr><td>automated-rollback</td><td>QueryMarkOutboxPublished</td><td>outbox_pkey</td><td>((published_at IS NULL) AND ((tenant_id)::text = $1))</td></tr>
+<tr><td>automated-rollback</td><td>QueryPageRollbacksByTenant</td><td>idx_rb_events_tenant_service_created</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(created_at, (id)::text) &lt; ROW((InitPlan 1).col1, ((InitPlan 1).co</td></tr>
+<tr><td>automated-rollback</td><td>QueryPageRollbacksByTenant</td><td>idx_rb_events_tenant_service_created</td><td>((public_id)::text = $2)</td></tr>
+<tr><td>automated-rollback</td><td>QueryRecordOutboxFailure</td><td>outbox_pkey</td><td>((published_at IS NULL) AND ((tenant_id)::text = $1))</td></tr>
+<tr><td>automated-rollback</td><td>QueryUpdateRollbackStatusCAS</td><td>idx_rb_events_tenant_service_created</td><td>(((id)::text = $7) AND (version = $8))</td></tr>
+<tr><td>automated-rollback</td><td>QueryUpdateServiceFreezeCAS</td><td>rb_freezes_tenant_service_uq</td><td>(((id)::text = $11) AND (version = $12))</td></tr>
+<tr><td>automated-rollback</td><td>QueryUpdateTenantSettingsCAS</td><td>rollback_settings_pkey</td><td>(version = $5)</td></tr>
+<tr><td>cost-allocation</td><td>FlowDeleteCloudBudgetCAS</td><td>cloud_budgets_tenant_id_name_key</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>cost-allocation</td><td>FlowExistsCloudBudget</td><td>cloud_budgets_tenant_id_name_key</td><td>((id)::text = $2)</td></tr>
+<tr><td>cost-allocation</td><td>FlowMarkCostOutboxPublished</td><td>idx_cost_allocation_outbox_unpub</td><td>((published_at IS NULL) AND ((tenant_id)::text = $1) AND ((id)::text = $2))</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectCloudBudgetByID</td><td>cloud_budgets_tenant_id_name_key</td><td>((id)::text = $2)</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectCloudBudgets</td><td>cloud_budgets_tenant_id_name_key</td><td>(($2 = &#x27;&#x27;::text) OR ((status)::text = $2))</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectCloudCostRecordsByWindow</td><td>idx_cloud_cost_records_tenant_date_provider</td><td>(($4 = &#x27;&#x27;::text) OR ((provider)::text = $4))</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectPublishedStatementLinesPageByTenant</td><td>allocation_runs_pk</td><td>((state)::text = &#x27;PUBLISHED&#x27;::text)</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectPublishedStatementLinesPageByTenant</td><td>statement_lines_pk</td><td>(((tenant_id)::text = $1) AND (($2 = &#x27;&#x27;::text) OR (ROW((run_id)::text, line_no) &gt; ROW(spli</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectTenantBillingAccount</td><td>ca_billing_accounts_tenant_uk</td><td>((status)::text = &#x27;ACTIVE&#x27;::text)</td></tr>
+<tr><td>cost-allocation</td><td>FlowUpdateAllocationRunStateCompareAndSet</td><td>allocation_runs_pk</td><td>((state)::text = $2)</td></tr>
+<tr><td>cost-allocation</td><td>FlowUpdateCloudBudgetCAS</td><td>cloud_budgets_tenant_id_name_key</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ClaimRunBuild</td><td>idx_do_runs_build_queue</td><td>(((build_claimed_at IS NULL) OR (build_claimed_at &lt; $4)) AND ((tenant_id)::text = $1) AND </td></tr>
+<tr><td>deployment-orchestrator</td><td>CountRegistryReferencesInAppsAndBuilds</td><td>do_apps_tenant_name_uk</td><td>((source_json -&gt;&gt; &#x27;registryId&#x27;::text) = $2)</td></tr>
+<tr><td>deployment-orchestrator</td><td>CountRegistryReferencesInAppsAndBuilds</td><td>idx_do_builds_app_created</td><td>((registry_id)::text = $2)</td></tr>
+<tr><td>deployment-orchestrator</td><td>FlowCheckDeploymentRunsWithoutTransitions</td><td>idx_do_runs_tenant_created</td><td>((status)::text &lt;&gt; &#x27;PENDING&#x27;::text)</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListAppDeploymentsCursor</td><td>do_app_deployments_pk</td><td>(((app_id)::text = $2) AND (($3 = &#x27;&#x27;::text) OR ((environment)::text = $3)) AND (($4 = &#x27;&#x27;::</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListAppEnvironmentsCursor</td><td>do_app_envs_pk</td><td>(($3 = &#x27;&#x27;::text) OR ((name)::text &gt; $3))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListApplicationsCursor</td><td>do_apps_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((status)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((owner_team)::text = </td></tr>
+<tr><td>deployment-orchestrator</td><td>ListBuildArtifactsCursor</td><td>do_build_artifacts_pk</td><td>(((build_id)::text = $2) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListBuildsByAppCursor</td><td>idx_do_builds_app_created</td><td>((($3 = &#x27;&#x27;::text) OR ((status)::text = $3)) AND (($4 = &#x27;&#x27;::text) OR ((id)::text &gt; $4)))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListComposeProjectsCursor</td><td>do_compose_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((host_id)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((app_id)::text = $3)</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListExecutionLogs</td><td>do_exec_logs_pk</td><td>(($4 = &#x27;&#x27;::text) OR ((stage)::text = $4))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListExecutionLogsTail</td><td>do_exec_logs_pk</td><td>(($4 = &#x27;&#x27;::text) OR ((stage)::text = $4))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListRunsAwaitingBuild</td><td>idx_do_runs_build_queue</td><td>(((build_mode)::text = ANY (&#x27;{server,ci}&#x27;::text[])) AND ((build_claimed_at IS NULL) OR (bu</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListRunsAwaitingOutcome</td><td>idx_do_runs_tenant_created</td><td>((updated_at &lt; $1) AND ((status)::text &lt;&gt; ALL (&#x27;{READY,BLOCKED,FAILED}&#x27;::text[])) AND (((s</td></tr>
+<tr><td>deployment-orchestrator</td><td>LockRunBuildClaim</td><td>do_runs_tenant_id_uq</td><td>(((status)::text = &#x27;PENDING&#x27;::text) AND (build_claimed_at = $3))</td></tr>
+<tr><td>deployment-orchestrator</td><td>MarkApplicationDeletingOptimistic</td><td>do_apps_tenant_name_uk</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>deployment-orchestrator</td><td>ReleaseRunBuild</td><td>idx_do_runs_build_queue</td><td>(((tenant_id)::text = $1) AND ((id)::text = $2) AND ((status)::text = &#x27;PENDING&#x27;::text) AND</td></tr>
+<tr><td>deployment-orchestrator</td><td>SelectApplicationByID</td><td>do_apps_tenant_name_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-orchestrator</td><td>SelectComposeProjectByID</td><td>do_compose_tenant_host_name_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-orchestrator</td><td>SelectPreviousReadyRun</td><td>idx_do_runs_ready_service_env</td><td>((rolled_back_from_run_id IS NULL) AND ((image_digest)::text &lt;&gt; &#x27;&#x27;::text) AND ((id)::text </td></tr>
+<tr><td>deployment-orchestrator</td><td>SelectReadyPlatformBuild</td><td>idx_do_runs_ready_service_env</td><td>(((build_mode)::text = ANY (&#x27;{server,ci}&#x27;::text[])) AND ((image_repository)::text = $3) AN</td></tr>
+<tr><td>deployment-orchestrator</td><td>SelectStepResultByKey</td><td>do_step_results_key_uq</td><td>(expires_at &gt; now())</td></tr>
+<tr><td>deployment-orchestrator</td><td>UpdateApplicationOptimistic</td><td>do_apps_tenant_name_uk</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>deployment-orchestrator</td><td>UpdateBuildCancel</td><td>idx_do_builds_app_created</td><td>((status)::text = ANY (&#x27;{QUEUED,CHECKING_OUT,BUILDING,TESTING,SCANNING,PUSHING}&#x27;::text[]))</td></tr>
+<tr><td>deployment-orchestrator</td><td>UpdateBuildSettings</td><td>build_settings_pkey</td><td>(version = $3)</td></tr>
+<tr><td>deployment-orchestrator</td><td>UpdateComposeProjectState</td><td>do_compose_tenant_host_name_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-orchestrator</td><td>UpdateRunBuildProgress</td><td>idx_do_runs_build_queue</td><td>(((tenant_id)::text = $1) AND ((id)::text = $2) AND ((status)::text = &#x27;PENDING&#x27;::text) AND</td></tr>
+<tr><td>deployment-strategies</td><td>QueryGetActiveExecutionForWorkload</td><td>idx_ds_exec_tenant_workload</td><td>((status)::text &lt;&gt; ALL (&#x27;{COMPLETED,ABORTED}&#x27;::text[]))</td></tr>
+<tr><td>deployment-strategies</td><td>QueryGetExecutionByID</td><td>idx_ds_exec_tenant_workload</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-strategies</td><td>QueryGetPlanByID</td><td>idx_ds_plans_tenant_strategy</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-strategies</td><td>QueryListExecutionsPageByTenant</td><td>idx_ds_exec_tenant_workload</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(created_at, (id)::text) &gt; ROW((InitPlan 1).col1, ((InitPlan 1).co</td></tr>
+<tr><td>deployment-strategies</td><td>QueryListExecutionsPageByTenant</td><td>idx_ds_exec_tenant_workload</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-strategies</td><td>QueryListPlansPageByTenant</td><td>idx_ds_plans_tenant_strategy</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(created_at, (id)::text) &gt; ROW((InitPlan 1).col1, ((InitPlan 1).co</td></tr>
+<tr><td>deployment-strategies</td><td>QueryListPlansPageByTenant</td><td>idx_ds_plans_tenant_strategy</td><td>((id)::text = $2)</td></tr>
+<tr><td>deployment-strategies</td><td>QueryUpdateExecutionStatus</td><td>idx_ds_exec_tenant_workload</td><td>(((id)::text = $6) AND (version = $7))</td></tr>
+<tr><td>disaster-recovery</td><td>FlowAbortFailoverOp</td><td>dr_failover_ops_pk</td><td>((approver IS NULL) AND (state = ANY (&#x27;{DECLARED,FENCING}&#x27;::text[])))</td></tr>
+<tr><td>disaster-recovery</td><td>FlowClaimFailoverOp</td><td>dr_failover_ops_pk</td><td>((approver IS NULL) AND (state = &#x27;DECLARED&#x27;::text))</td></tr>
+<tr><td>disaster-recovery</td><td>FlowPageDRPlansByTenant</td><td>idx_dr_plans_page</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(created_at, id) &lt; ROW((InitPlan 1).col1, (InitPlan 1).col2)))</td></tr>
+<tr><td>disaster-recovery</td><td>FlowSelectDRPlanByID</td><td>idx_dr_plans_page</td><td>((id = CASE WHEN ($2 ~ &#x27;^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a</td></tr>
+<tr><td>disaster-recovery</td><td>FlowSelectDRPlanByIdempotencyKey</td><td>idx_dr_plans_page</td><td>(idempotency_key = $2)</td></tr>
+<tr><td>disaster-recovery</td><td>FlowSelectFailoverOpByID</td><td>dr_failover_ops_pk</td><td>((id = CASE WHEN ($2 ~ &#x27;^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a</td></tr>
+<tr><td>disaster-recovery</td><td>FlowSelectIncidentByID</td><td>dr_incidents_pk</td><td>((id = CASE WHEN ($2 ~ &#x27;^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a</td></tr>
+<tr><td>disaster-recovery</td><td>FlowSelectRestoreOpByID</td><td>dr_restore_ops_pk</td><td>((id = CASE WHEN ($2 ~ &#x27;^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a</td></tr>
+<tr><td>disaster-recovery</td><td>FlowUpdateDRPlanStatus</td><td>idx_dr_plans_page</td><td>(version = $6)</td></tr>
+<tr><td>disaster-recovery</td><td>FlowUpdateFailoverOp</td><td>dr_failover_ops_pk</td><td>(state &lt;&gt; ALL (&#x27;{ABORTED,FAILED_OVER}&#x27;::text[]))</td></tr>
+<tr><td>disaster-recovery</td><td>FlowUpdateIncidentState</td><td>dr_incidents_pk</td><td>((id = CASE WHEN ($4 ~ &#x27;^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a</td></tr>
+<tr><td>environment-management</td><td>QueryCountActiveEnvsByTenantClass</td><td>idx_em_environments_class_ref</td><td>(((state)::text &lt;&gt; &#x27;RETIRED&#x27;::text) AND ((tenant_ref)::text = $1))</td></tr>
+<tr><td>environment-management</td><td>QueryCountActivePreviewsByTenant</td><td>idx_em_previews_reap</td><td>((tenant_ref)::text = $1)</td></tr>
+<tr><td>environment-management</td><td>QueryGetAccessRequest</td><td>em_access_requests_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryGetEnvironment</td><td>em_environments_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryGetFlow</td><td>idx_cross_env_flows_page</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryGetOperationByKey</td><td>em_op_ledger_idemp_uq</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryGetOutbox</td><td>em_outbox_pk</td><td>((tenant_ref)::text = $2)</td></tr>
+<tr><td>environment-management</td><td>QueryGetPreview</td><td>em_previews_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryGetPromotion</td><td>em_promotions_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryGetTenantProject</td><td>idx_em_projects_tenant_status</td><td>((gcp_project_id)::text = $2)</td></tr>
+<tr><td>environment-management</td><td>QueryListAccessRequestsByEnv</td><td>idx_access_requests_page</td><td>(($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2))</td></tr>
+<tr><td>environment-management</td><td>QueryListFlowsByEnv</td><td>idx_cross_env_flows_page</td><td>((((source_env)::text = $1) OR ((target_env)::text = $1)) AND (($2 = &#x27;&#x27;::text) OR ((tenant</td></tr>
+<tr><td>environment-management</td><td>QueryPageAccessRequestsByEnv</td><td>idx_access_requests_page</td><td>((($2 = &#x27;&#x27;::text) OR ((tenant_ref)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR (ROW(created_at, (</td></tr>
+<tr><td>environment-management</td><td>QueryPageAllEnvironments</td><td>idx_em_environments_page</td><td>(($1 = &#x27;&#x27;::text) OR (ROW(created_at, (env_uid)::text) &lt; ROW((InitPlan 1).col1, ((InitPlan </td></tr>
+<tr><td>environment-management</td><td>QueryPageEnvClasses</td><td>em_env_classes_name_uq</td><td>(($1 = &#x27;&#x27;::text) OR (ROW((name)::text, (id)::text) &gt; ROW(((InitPlan 1).col1)::text, ((Init</td></tr>
+<tr><td>environment-management</td><td>QueryPageEnvTypes</td><td>em_env_types_name_uq</td><td>(($1 = &#x27;&#x27;::text) OR (ROW((name)::text, (id)::text) &gt; ROW(((InitPlan 1).col1)::text, ((Init</td></tr>
+<tr><td>environment-management</td><td>QueryPageEnvironments</td><td>idx_em_environments_tenant_class</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(created_at, (env_uid)::text) &lt; ROW((InitPlan 1).col1, ((InitPlan </td></tr>
+<tr><td>environment-management</td><td>QueryPageFlowsByEnv</td><td>idx_cross_env_flows_page</td><td>((((source_env)::text = $1) OR ((target_env)::text = $1)) AND (($4 = &#x27;&#x27;::text) OR ((tenant</td></tr>
+<tr><td>environment-management</td><td>QueryPageTenantProjects</td><td>idx_em_projects_tenant_status</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(updated_at, (id)::text) &lt; ROW((InitPlan 1).col1, ((InitPlan 1).co</td></tr>
+<tr><td>environment-management</td><td>QueryUpdateEnvironmentFenced</td><td>em_environments_pk</td><td>(version = $18)</td></tr>
+<tr><td>environment-management</td><td>RelayFail</td><td>em_outbox_pk</td><td>((tenant_ref)::text = $1)</td></tr>
+<tr><td>environment-management</td><td>RelayMark</td><td>em_outbox_pk</td><td>((tenant_ref)::text = $1)</td></tr>
+<tr><td>environment-management</td><td>UpdateAppEnvConfigOptimistic</td><td>em_app_env_states_pk</td><td>(config_revision = $10)</td></tr>
+<tr><td>gitops-reconciliation</td><td>FLOW_LIST_RECONCILIATIONS</td><td>idx_gitops_reconciliations_page</td><td>((($2 = &#x27;&#x27;::text) OR ((service_id)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((sync_phase)::tex</td></tr>
+<tr><td>gitops-reconciliation</td><td>FLOW_MARK_OUTBOX_EVENT_PUBLISHED</td><td>idx_gitops_outbox_unpublished</td><td>((published_at IS NULL) AND ((id)::text = $1))</td></tr>
+<tr><td>gitops-reconciliation</td><td>FLOW_SELECT_LATEST_SYNCED</td><td>idx_gitops_reconciliations_page</td><td>(((service_id)::text = $2) AND ((sync_phase)::text = &#x27;SYNCED&#x27;::text))</td></tr>
+<tr><td>gitops-reconciliation</td><td>FLOW_SELECT_RECONCILIATION_BY_IDEMPOTENCY</td><td>idx_gitops_reconciliations_page</td><td>((idempotency_key)::text = $2)</td></tr>
+<tr><td>gitops-reconciliation</td><td>FLOW_SELECT_SECRET_MECHANISM_CONFIG</td><td>gitops_secret_mechanisms_pkey</td><td>(deleted_at IS NULL)</td></tr>
+<tr><td>gitops-reconciliation</td><td>FLOW_UPDATE_RECONCILIATION</td><td>idx_gitops_reconciliations_page</td><td>(version = $7)</td></tr>
+<tr><td>identity-integration</td><td>ConsumeOIDCState</td><td>identity_oidc_states_pk</td><td>((NOT consumed) AND (expires_at &gt; $3))</td></tr>
+<tr><td>identity-integration</td><td>FindApprovedCITrust</td><td>identity_ci_trusts_public_id_uk</td><td>(((service_name)::text = $2) AND ((environment)::text = $3) AND ((repository_id)::text = $</td></tr>
+<tr><td>identity-integration</td><td>FlowCheckIdentityIntegrity</td><td>identity_sessions_public_id_uk</td><td>(revoked_at IS NULL)</td></tr>
+<tr><td>identity-integration</td><td>FlowCheckIdentityIntegrity</td><td>identity_users_iss_sub_uk</td><td>(((status)::text = &#x27;SUSPENDED&#x27;::text) AND ((id)::text = (s.user_id)::text))</td></tr>
+<tr><td>identity-integration</td><td>ListActiveUsers</td><td>identity_users_pk</td><td>(((status)::text = &#x27;ACTIVE&#x27;::text) AND (($2 = &#x27;&#x27;::text) OR ((id)::text &gt; $2)))</td></tr>
+<tr><td>identity-integration</td><td>ListGroupMappings</td><td>identity_group_mappings_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((id)::text &gt; $2))</td></tr>
+<tr><td>identity-integration</td><td>ListIssuers</td><td>identity_issuers_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((id)::text &gt; $2))</td></tr>
+<tr><td>identity-integration</td><td>ListUserSessions</td><td>identity_sessions_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((user_id)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>identity-integration</td><td>RevokeSession</td><td>identity_sessions_public_id_uk</td><td>((revoked_at IS NULL) AND ((id)::text = $2))</td></tr>
+<tr><td>identity-integration</td><td>RevokeSubjectSessions</td><td>identity_sessions_public_id_uk</td><td>((revoked_at IS NULL) AND ((issuer)::text = $2) AND ((subject)::text = $3))</td></tr>
+<tr><td>identity-integration</td><td>SelectCITrust</td><td>identity_ci_trusts_public_id_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>identity-integration</td><td>SelectGroupMapping</td><td>identity_group_mappings_public_id_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>identity-integration</td><td>SelectRevocationMarker</td><td>identity_revocation_markers_pk</td><td>(expires_at &gt; now())</td></tr>
+<tr><td>identity-integration</td><td>SelectSession</td><td>identity_sessions_public_id_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>identity-integration</td><td>SelectUserByID</td><td>identity_users_iss_sub_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>identity-integration</td><td>UpdateCITrustOptimistic</td><td>identity_ci_trusts_public_id_uk</td><td>(((id)::text = $2) AND (version = $7))</td></tr>
+<tr><td>identity-integration</td><td>UpdateGroupMappingOptimistic</td><td>identity_group_mappings_public_id_uk</td><td>(((id)::text = $2) AND (version = $5))</td></tr>
+<tr><td>identity-integration</td><td>UpdateUserOptimistic</td><td>identity_users_iss_sub_uk</td><td>(((id)::text = $2) AND (version = $9))</td></tr>
+<tr><td>image-security</td><td>ClearDefaultRegistryForTenant</td><td>idx_is_registries_tenant_type_id</td><td>is_default</td></tr>
+<tr><td>image-security</td><td>DeleteRegistryOptimistic</td><td>idx_is_registries_tenant_type_id</td><td>(version = $3)</td></tr>
+<tr><td>image-security</td><td>FindRuntimeDigestInventoryByDigest</td><td>is_inv_slot_uq</td><td>((image_digest)::text = $2)</td></tr>
+<tr><td>image-security</td><td>IsDigestQuarantined</td><td>digest_quarantines_public_id_uk</td><td>(active AND ((image_digest)::text = $2))</td></tr>
+<tr><td>image-security</td><td>ListActiveVEXByDigest</td><td>vex_statements_public_id_uk</td><td>(((image_digest)::text = $2) AND (expires_at &gt; now()))</td></tr>
+<tr><td>image-security</td><td>ListRegistriesCursor</td><td>is_registries_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((type)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>image-security</td><td>ListRegistryImagesCursor</td><td>is_images_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((registry_id)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((repository)::te</td></tr>
+<tr><td>image-security</td><td>PageRuntimeDigestInventory</td><td>is_inv_slot_uq</td><td>(($2 = &#x27;&#x27;::text) OR (ROW(updated_at, (id)::text) &lt; ROW((InitPlan 1).col1, ((InitPlan 1).co</td></tr>
+<tr><td>image-security</td><td>SelectActiveWaiver</td><td>is_waivers_tenant_digest_cve_uq</td><td>(expires_at &gt; now())</td></tr>
+<tr><td>image-security</td><td>UpdateRegistryOptimistic</td><td>idx_is_registries_tenant_type_id</td><td>(version = $3)</td></tr>
+<tr><td>incident-management</td><td>FlowLockDelivery</td><td>idx_webhook_inbox_pending</td><td>((processed_at IS NULL) AND ((tenant_id)::text = $1) AND ((id)::text = $2))</td></tr>
+<tr><td>incident-management</td><td>FlowPendingDeliveries</td><td>idx_webhook_inbox_pending</td><td>(attempts &lt; $1)</td></tr>
+<tr><td>infra</td><td>AdoptChecksumSQL</td><td>schema_migrations_pkey</td><td>(checksum IS NULL)</td></tr>
+<tr><td>infra</td><td>CompleteIdempotencyRecordSQL</td><td>platform_idempotency_record_pk</td><td>(fence = $4)</td></tr>
+<tr><td>infra</td><td>MarkPendingIdempotencyRecordSQL</td><td>platform_idempotency_record_pk</td><td>(fence = $4)</td></tr>
+<tr><td>infra</td><td>ReclaimExpiredIdempotencyRecordSQL</td><td>platform_idempotency_record_pk</td><td>((state &lt;&gt; &#x27;pending_confirmation&#x27;::text) AND (expires_at &lt;= now()))</td></tr>
+<tr><td>infra</td><td>ReleaseIdempotencyRecordSQL</td><td>platform_idempotency_record_pk</td><td>(fence = $4)</td></tr>
+<tr><td>infra</td><td>TakeoverExpiredLeaseIdempotencySQL</td><td>idx_platform_idempotency_state_lease</td><td>((principal_id = $1) AND (route_template = $2) AND (idempotency_key = $3))</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>pg_attribute_relid_attnam_index</td><td>((NOT attisdropped) AND (attnum &gt; 0) AND (pg_has_role(c.relowner, &#x27;USAGE&#x27;::text) OR has_co</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>pg_class_relname_nsp_index</td><td>(relkind = ANY (&#x27;{r,v,f,p}&#x27;::&quot;char&quot;[]))</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>pg_depend_reference_index</td><td>((classid = &#x27;1259&#x27;::oid) AND (deptype = &#x27;i&#x27;::&quot;char&quot;))</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>pg_namespace_nspname_index</td><td>(NOT pg_is_other_temp_schema(oid))</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>pg_namespace_oid_index</td><td>((nspname &lt;&gt; &#x27;pg_catalog&#x27;::name) OR (co.collname &lt;&gt; &#x27;default&#x27;::name))</td></tr>
+<tr><td>infra</td><td>releaseLeaseSQL</td><td>do_step_leases_pk</td><td>((owner)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>DeleteInfraTargetSQL</td><td>idx_iac_targets_env_fk</td><td>(((app_id)::text = $2) AND ((id)::text = $3) AND (version = $4))</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListCloudConnsSQL</td><td>iac_conn_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((id)::text &gt; $2))</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListDriftReportsSQL</td><td>iac_drift_rep_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((workspace_id)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListInfraEnvsSQL</td><td>iac_env_pk</td><td>(((project_id)::text = $2) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListInfraProjectsSQL</td><td>iac_proj_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((status)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListInfraTargetsSQL</td><td>iac_targets_pk</td><td>(((app_id)::text = $2) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListModulesSQL</td><td>iac_tf_mod_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((provider)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((id)::text &gt; $3)))</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListProjectRunsSQL</td><td>idx_iac_prog_run_ws_fk</td><td>((project_id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListTFWorkspacesSQL</td><td>iac_ws_pk</td><td>((($2 = &#x27;&#x27;::text) OR ((project_id)::text = $2)) AND (($3 = &#x27;&#x27;::text) OR ((environment_id):</td></tr>
+<tr><td>infrastructure-as-code</td><td>ListTemplatesSQL</td><td>iac_tpl_pk</td><td>(($2 = &#x27;&#x27;::text) OR ((id)::text &gt; $2))</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectDriftReportSQL</td><td>idx_iac_drift_rep_ws_fk</td><td>((id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectInfraEnvSQL</td><td>idx_iac_env_proj_fk</td><td>((id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectInfraProjectSQL</td><td>iac_proj_slug_uk</td><td>((id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectInfraTargetSQL</td><td>idx_iac_targets_env_fk</td><td>(((app_id)::text = $2) AND ((id)::text = $3))</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectProgRunSQL</td><td>idx_iac_prog_run_ws_fk</td><td>((id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectTFPlanSQL</td><td>idx_iac_plan_ws_fk</td><td>((id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>SelectTFWorkspaceSQL</td><td>idx_iac_ws_env_fk</td><td>((id)::text = $2)</td></tr>
+<tr><td>infrastructure-as-code</td><td>UpdateCloudConnSQL</td><td>iac_conn_pk</td><td>(version = $3)</td></tr>
+<tr><td>infrastructure-as-code</td><td>UpdateInfraProjectSQL</td><td>iac_proj_slug_uk</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>infrastructure-as-code</td><td>UpdateProgRunSQL</td><td>idx_iac_prog_run_ws_fk</td><td>(((id)::text = $2) AND ((status)::text &lt;&gt; ALL (&#x27;{SUCCEEDED,PARTIAL,FAILED,BLOCKED,CANCELLE</td></tr>
+<tr><td>infrastructure-as-code</td><td>UpdateTFPlanSQL</td><td>idx_iac_plan_ws_fk</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>infrastructure-as-code</td><td>UpdateTFWorkspaceSQL</td><td>idx_iac_ws_env_fk</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>infrastructure-as-code</td><td>UpdateTemplateSQL</td><td>iac_tpl_pk</td><td>(version = $3)</td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_DELETE_DOCKER_HOST</td><td>docker_hosts_name_uq</td><td>(((id)::text = $2) AND (version = $3))</td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_DELETE_DOCKER_SETTINGS</td><td>docker_settings_pkey</td><td>(version = $2)</td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_LIST_INCIDENT_TIMELINE_EVENTS</td><td>idx_incident_events_workload</td><td>((($2 = &#x27;&#x27;::text) OR ((workload_id)::text = $2)) AND (($4 = &#x27;&#x27;::text) OR (ROW(created_at, </td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_LIST_INCIDENT_TIMELINE_EVENTS</td><td>idx_incident_events_workload</td><td>((id)::text = $4)</td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_LIST_WORKLOAD_PROVISIONS</td><td>idx_workload_provisions_page</td><td>(($4 = &#x27;&#x27;::text) OR (ROW(created_at, (id)::text) &lt; ROW((InitPlan 1).col1, ((InitPlan 1).co</td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_SELECT_WORKLOAD_BY_IDEMPOTENCY</td><td>idx_workload_provisions_page</td><td>((idempotency_key)::text = $2)</td></tr>
+<tr><td>kubernetes-workload-provisioning</td><td>FLOW_UPDATE_WORKLOAD_PROVISION</td><td>idx_workload_provisions_page</td><td>(version = $5)</td></tr>
+<tr><td>platform-audit-trail</td><td>FlowClaimPendingAuditOutbox</td><td>idx_audit_outbox_unpublished</td><td>(published_at IS NULL)</td></tr>
+<tr><td>platform-audit-trail</td><td>FlowMarkAuditOutboxFailed</td><td>idx_audit_outbox_unpublished</td><td>((published_at IS NULL) AND ((tenant_id)::text = $1))</td></tr>
+<tr><td>platform-audit-trail</td><td>FlowMarkAuditOutboxPublished</td><td>idx_audit_outbox_unpublished</td><td>((published_at IS NULL) AND ((tenant_id)::text = $1))</td></tr>
+<tr><td>platform-regime</td><td>FlowSelectActiveRegime</td><td>idx_fk_regime_status_fk</td><td>(tenant_id = $1)</td></tr>
+<tr><td>platform-regime</td><td>FlowSelectRegimeByID</td><td>idx_platform_regime_status</td><td>(id = $2)</td></tr>
+<tr><td>platform-regime</td><td>FlowSupersedePreviousActive</td><td>idx_fk_regime_status_fk</td><td>((id &lt;&gt; $2) AND (tenant_id = $1))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_COUNT_ACTIVE_VIOLATIONS_BY_POLICY</td><td>policy_violations_tenant_source_external_uk</td><td>((policy_id = $2) AND (status = &#x27;ACTIVE&#x27;::text))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_LIST_ACTIVE_CEL_POLICIES</td><td>policies_tenant_id_id_pk</td><td>((deleted_at IS NULL) AND (enforcement_point = &#x27;CEL&#x27;::text) AND (lifecycle_state = ANY (&#x27;{</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_LIST_ACTIVE_TFP_POLICIES</td><td>policies_tenant_source_ext_uk</td><td>((deleted_at IS NULL) AND (enforcement_point = &#x27;TFP&#x27;::text) AND (lifecycle_state = ANY (&#x27;{</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_LIST_POLICIES</td><td>policies_tenant_id_id_pk</td><td>(deleted_at IS NULL)</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_LIST_POLICIES_KEYSET</td><td>policies_tenant_id_id_pk</td><td>(deleted_at IS NULL)</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_RESOLVE_VIOLATION</td><td>policy_violations_tenant_source_external_uk</td><td>((id = $3) AND (version = $4))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_SELECT_ACTIVE_VIOLATIONS_BY_POLICY</td><td>policy_violations_tenant_source_external_uk</td><td>((policy_id = $2) AND (status = &#x27;ACTIVE&#x27;::text))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_SELECT_EXCEPTION_BY_ID</td><td>policy_exceptions_tenant_id_id_pk</td><td>(deleted_at IS NULL)</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_SELECT_POLICY_BY_ID</td><td>policies_tenant_source_ext_uk</td><td>((deleted_at IS NULL) AND (id = $2))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_SELECT_POLICY_BY_PUBLIC_ID</td><td>policies_tenant_source_ext_uk</td><td>((deleted_at IS NULL) AND (public_id = $2))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_SOFT_DELETE_POLICY</td><td>policies_tenant_source_ext_uk</td><td>((deleted_at IS NULL) AND (id = $3) AND (version = $4))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_UPDATE_EXCEPTION_STATUS</td><td>policy_exceptions_tenant_id_id_pk</td><td>((deleted_at IS NULL) AND (version = $5))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_UPDATE_POLICY</td><td>policies_tenant_source_ext_uk</td><td>((deleted_at IS NULL) AND (id = $8) AND (version = $9))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_UPDATE_POLICY_LIFECYCLE</td><td>policies_tenant_source_ext_uk</td><td>((deleted_at IS NULL) AND (id = $4) AND (version = $5))</td></tr>
+<tr><td>policy-as-code</td><td>FLOW_VERIFY_STATE_TRANSITION</td><td>idx_policy_state_transitions_to_status_fk</td><td>(from_status = $1)</td></tr>
+<tr><td>policy-as-code</td><td>RelayFail</td><td>outbox_pkey</td><td>((tenant_id)::text = $1)</td></tr>
+<tr><td>policy-as-code</td><td>RelayMark</td><td>outbox_pkey</td><td>((tenant_id)::text = $1)</td></tr>
+<tr><td>role-based-access-control</td><td>FLOW_CLAIM_EXCLUSIVE_ROLE_BINDING</td><td>idx_rbac_user_bindings_role_name_fk</td><td>(((tenant_id)::text = $2) AND ((subject_id)::text = &#x27;&#x27;::text))</td></tr>
+<tr><td>role-based-access-control</td><td>FLOW_MARK_RBAC_AUDIT_OUTBOX_PUBLISHED</td><td>rbac_audit_outbox_pkey</td><td>(published_at IS NULL)</td></tr>
+<tr><td>role-based-access-control</td><td>FlowDeleteUserBinding</td><td>idx_rbac_user_bindings_role_name_fk</td><td>(((tenant_id)::text = $1) AND ((subject_id)::text = $2))</td></tr>
+<tr><td>role-based-access-control</td><td>FlowGetAccessGrantByID</td><td>uq_access_grants_idempotency</td><td>((id)::text = $2)</td></tr>
+<tr><td>role-based-access-control</td><td>FlowListActiveAccessGrants</td><td>uq_access_grants_idempotency</td><td>((expires_at &gt; $3) AND ((status)::text = &#x27;ACTIVE&#x27;::text) AND (($2 = &#x27;&#x27;::text) OR ((subject</td></tr>
+<tr><td>role-based-access-control</td><td>FlowListActiveAccessGrantsPage</td><td>uq_access_grants_idempotency</td><td>((expires_at &gt; $3) AND ((status)::text = &#x27;ACTIVE&#x27;::text) AND (($2 = &#x27;&#x27;::text) OR ((subject</td></tr>
+<tr><td>role-based-access-control</td><td>FlowRevokeAccessGrant</td><td>uq_access_grants_idempotency</td><td>(((id)::text = $2) AND ((status)::text = &#x27;ACTIVE&#x27;::text))</td></tr>
+<tr><td>secrets-management</td><td>FLOW_CHECK_TENANT_KEYS_MISSING_ACTIVE</td><td>secrets_tenant_path_uk</td><td>((state)::text = &#x27;active&#x27;::text)</td></tr>
+<tr><td>secrets-management</td><td>FlowClaimPendingOutbox</td><td>idx_secrets_outbox_unpublished</td><td>(published_at IS NULL)</td></tr>
+<tr><td>secrets-management</td><td>FlowMarkOutboxPublished</td><td>idx_secrets_outbox_unpublished</td><td>((published_at IS NULL) AND ((tenant_id)::text = $1))</td></tr>
+<tr><td>secrets-management</td><td>FlowPruneRetrievals</td><td>lease_retrievals_pk</td><td>(expires_at &lt;= $2)</td></tr>
+</table></div><p>Showing 200 of 270.</p>
+<h2>Joins <span>21</span></h2>
+<div class=scroll><table><tr><th>feature</th><th>query</th><th>join</th><th>count</th></tr>
+<tr><td>cost-allocation</td><td>FlowSelectPublishedStatementLinesByTenant</td><td>Hash Join</td><td>1</td></tr>
+<tr><td>cost-allocation</td><td>FlowSelectPublishedStatementLinesPageByTenant</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>deployment-orchestrator</td><td>FlowCheckDeploymentRunsWithoutTransitions</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>deployment-orchestrator</td><td>FlowCheckProcessOutcomesWithoutOutbox</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>deployment-orchestrator</td><td>ListRunsAwaitingOutcome</td><td>Nested Loop</td><td>1</td></tr>
+<tr><td>deployment-orchestrator</td><td>SelectPreviousReadyRun</td><td>Nested Loop</td><td>1</td></tr>
+<tr><td>identity-integration</td><td>FlowCheckIdentityIntegrity</td><td>Nested Loop</td><td>1</td></tr>
+<tr><td>image-security</td><td>FlowCheckImageSecurityScansWithoutTransitions</td><td>Hash Join</td><td>1</td></tr>
+<tr><td>image-security</td><td>FlowCheckImageSecurityVEXAndQuarantines</td><td>Hash Join</td><td>1</td></tr>
+<tr><td>incident-management</td><td>FLOW_CHECK_INCIDENTS_OPEN_FINGERPRINT_DUPLICATES</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>incident-management</td><td>FLOW_CHECK_INCIDENTS_WITHOUT_TIMELINE</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>infra</td><td>TrackingHasChecksumSQL</td><td>Nested Loop</td><td>9</td></tr>
+<tr><td>platform-audit-trail</td><td>FLOW_CHECK_AUDIT_CHAIN_ROOTS_COVERAGE</td><td>Hash Join</td><td>1</td></tr>
+<tr><td>platform-audit-trail</td><td>FLOW_CHECK_AUDIT_EVENTS_CHAIN_CONTINUITY</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>platform-audit-trail</td><td>FLOW_CHECK_AUDIT_OUTBOX_PUBLISHED_MISSING_EVENT</td><td>Nested Loop</td><td>1</td></tr>
+<tr><td>secrets-management</td><td>FLOW_CHECK_LEASES_CONNECTION_PATH_DRIFT</td><td>Merge Join</td><td>1</td></tr>
+<tr><td>secrets-management</td><td>FLOW_CHECK_LEASE_RETRIEVALS_TENANT_MISMATCH</td><td>Hash Join</td><td>1</td></tr>
+<tr><td>secrets-management</td><td>FLOW_CHECK_SECRETS_CURRENT_VERSION_DRIFT</td><td>Hash Join</td><td>1</td></tr>
+<tr><td>secrets-management</td><td>FLOW_CHECK_TENANT_KEYS_MISSING_ACTIVE</td><td>Nested Loop</td><td>1</td></tr>
+<tr><td>service-catalog</td><td>SelectCertificateByDomain</td><td>Nested Loop</td><td>1</td></tr>
+</table></div>
+<h2>Foreign keys without a supporting index <span>0</span></h2>
+<p>None.</p>
+<h2>Indexes with identical columns <span>0</span></h2>
+<p>None.</p>
+<h2>Invalid indexes <span>0</span></h2>
+<p>None.</p>
+<h2>Tables by sequential scans since statistics reset <span>15</span></h2>
+<div class=scroll><table><tr><th>table</th><th>seq scans</th><th>index scans</th><th>live rows</th></tr>
+<tr><td>incident_management.incidents</td><td>68479</td><td>65847</td><td>64</td></tr>
+<tr><td>gitops_reconciliation.webhook_inbox</td><td>23957</td><td>470</td><td>57</td></tr>
+<tr><td>incident_management.webhook_inbox</td><td>21005</td><td>13174</td><td>16</td></tr>
+<tr><td>platform_audit_trail.audit_outbox</td><td>20752</td><td>6927</td><td>39</td></tr>
+<tr><td>source_control_integration.webhook_inbox</td><td>17940</td><td>18614</td><td>0</td></tr>
+<tr><td>source_control_integration.source_control_outbox</td><td>17939</td><td>17935</td><td>0</td></tr>
+<tr><td>source_control_integration.execution_jobs</td><td>14469</td><td>37276</td><td>20</td></tr>
+<tr><td>environment_management.outbox</td><td>14155</td><td>159</td><td>81</td></tr>
+<tr><td>identity_integration.identity_outbox</td><td>13820</td><td>1</td><td>1</td></tr>
+<tr><td>role_based_access_control.rbac_audit_outbox</td><td>13577</td><td>4660</td><td>4637</td></tr>
+<tr><td>platform_audit_trail.processed_events</td><td>13333</td><td>1713</td><td>58</td></tr>
+<tr><td>secrets_management.secrets_outbox</td><td>13313</td><td>13327</td><td>18</td></tr>
+<tr><td>gitops_reconciliation.gitops_outbox_events</td><td>12623</td><td>1358</td><td>57</td></tr>
+<tr><td>automated_rollback.outbox</td><td>5755</td><td>8234</td><td>29</td></tr>
+<tr><td>environment_management.environments</td><td>5341</td><td>439</td><td>23</td></tr>
+</table></div>
+<h2>Slowest statements (pg_stat_statements) <span>15</span></h2>
+<div class=scroll><table><tr><th>mean ms</th><th>calls</th><th>query</th></tr>
+<tr><td>84.55</td><td>1</td><td>CREATE EXTENSION IF NOT EXISTS pg_stat_statements</td></tr>
+<tr><td>69.34</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_em_flows_expiring ON environment_management.cross_env_flows (expires_at) WHE</td></tr>
+<tr><td>57.90</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ssp_intents_untracked ON self_service_provisioning.provisioning_intents (sta</td></tr>
+<tr><td>46.83</td><td>1654</td><td>SELECT id, tenant_id, subject_id, resource, action, decision, reason, violation_code, occurred_at FROM role_based_access</td></tr>
+<tr><td>44.70</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ssp_retention_resource ON self_service_provisioning.retention_decisions (ten</td></tr>
+<tr><td>38.62</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_em_previews_reap ON environment_management.ephemeral_previews (reap_at) WHER</td></tr>
+<tr><td>35.73</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_em_flows_live ON environment_management.cross_env_flows (state) WHERE state </td></tr>
+<tr><td>30.72</td><td>2</td><td>SELECT table_schema||$1||table_name||$2||column_name, data_type FROM information_schema.columns WHERE column_name ~* $3 </td></tr>
+<tr><td>28.69</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_identity_outbox_pending ON identity_integration.identity_outbox (attempts, c</td></tr>
+<tr><td>28.09</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_em_flows_soaking ON environment_management.cross_env_flows (soak_until) WHER</td></tr>
+<tr><td>28.07</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_em_environments_page ON environment_management.environments (created_at DESC</td></tr>
+<tr><td>27.63</td><td>1</td><td>CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ssp_intents_ready_target ON self_service_provisioning.provisioning_intents (</td></tr>
+<tr><td>18.25</td><td>5</td><td>UPDATE image_security.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2</td></tr>
+<tr><td>17.02</td><td>1</td><td>SELECT indrelid::regclass, string_agg(indexrelid::regclass::text, $1) FROM pg_index GROUP BY indrelid, indkey, indclass,</td></tr>
+<tr><td>13.11</td><td>1</td><td>UPDATE self_service_provisioning.provisioning_intents SET status = $3, outcome_id = $4, error_message = $5, version = ve</td></tr>
+</table></div>

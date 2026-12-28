@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Alert, Badge, Box, Code, Fieldset, Grid, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text
 } from "@mantine/core";

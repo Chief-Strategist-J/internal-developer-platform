@@ -128,7 +128,7 @@ func rbRace(t *testing.T, svc *service.DeploymentOrchestratorService, env *doEnv
 
 func rbLiveRollbacks(t *testing.T, env *doEnv, tenant, source string) []contracts.DeploymentRun {
 	t.Helper()
-	runs, err := env.repo.ListRuns(context.Background(), tenant)
+	runs, err := env.repo.ListRuns(context.Background(), tenant, "", 100)
 	require.NoError(t, err)
 	var live []contracts.DeploymentRun
 	for _, run := range runs {

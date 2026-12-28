@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Alert, Anchor, Badge, Box, Code, Group, Paper, Progress, SimpleGrid, Stack, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
 import { IconAlertTriangle, IconCircleCheck, IconCircleDashed, IconClock, IconExternalLink, IconGitBranch, IconPlayerPlay } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";

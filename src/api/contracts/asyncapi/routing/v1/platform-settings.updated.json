@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "routing.platform-settings.updated.v1",
+  "description": "Routing platform settings were saved. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actor",
+    "change"
+  ],
+  "properties": {
+    "actor": {
+      "type": "string"
+    },
+    "change": {}
+  }
+}

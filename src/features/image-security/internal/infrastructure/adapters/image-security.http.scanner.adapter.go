@@ -149,7 +149,9 @@ func (a *HTTPScannerAdapter) doJSON(ctx context.Context, call scannerHTTPCall) (
 			return err
 		}
 		return mapCanonicalScannerErr(a.executor.Execute(adapterCtx, call.idempotent, func(execCtx context.Context) error {
-			res, execErr := a.executeScannerAttempt(execCtx, call)
+			res, execErr := instrument.ClientSpanResult(execCtx, call.method+" "+call.integrationID+" "+call.op, func(attemptCtx context.Context) ([]byte, error) {
+				return a.executeScannerAttempt(attemptCtx, call)
+			})
 			out = res
 			return execErr
 		}))
@@ -168,20 +170,20 @@ func mapCanonicalScannerErr(err error) error {
 	}
 	var appErr *errors.ApplicationError
 	if stderrors.As(err, &appErr) {
-		return appErr
+		return err
 	}
 	var portErr *kernel.PortError
 	if stderrors.As(err, &portErr) {
 		switch portErr.Kind {
 		case kernel.PortErrorThrottled:
-			return errors.NewDownstreamRateLimitedError(portErr.Message)
+			return contracts.WithCause(errors.NewDownstreamRateLimitedError(portErr.Message), err)
 		case kernel.PortErrorInvalid, kernel.PortErrorRejected:
-			return errors.NewValidationError(portErr.Message)
+			return contracts.WithCause(errors.NewValidationError(portErr.Message), err)
 		case kernel.PortErrorNotFound:
-			return errors.NewNotFoundError(portErr.Message)
+			return contracts.WithCause(errors.NewNotFoundError(portErr.Message), err)
 		}
 	}
-	return errors.NewDownstreamUnavailableError(err.Error())
+	return contracts.WithCause(errors.NewDownstreamUnavailableError(err.Error()), err)
 }
 
 func (a *HTTPScannerAdapter) preflightScannerCall(ctx context.Context, integrationID string) error {

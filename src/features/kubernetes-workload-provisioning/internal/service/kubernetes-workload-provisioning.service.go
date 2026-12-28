@@ -9,6 +9,7 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 	"fmt"
 	"strings"
 	"time"
@@ -21,7 +22,7 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/rules"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/domain/workflows"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -124,7 +125,9 @@ func (s *WorkloadProvisioningService) checkIdempotencyReplay(ctx context.Context
 		return nil, err
 	}
 	var bundle contracts.ManifestBundle
-	if applied, bErr := s.k8sClient.GetAppliedManifests(ctx, existing.Namespace, existing.WorkloadName); bErr == nil && applied != nil {
+	if applied, bErr := s.k8sClient.GetAppliedManifests(ctx, existing.Namespace, existing.WorkloadName); bErr != nil {
+		recovered(ctx, contracts.RecoveryReplayManifests, bErr)
+	} else if applied != nil {
 		bundle = *applied
 	}
 	return &contracts.WorkloadProvisionResult{
@@ -142,7 +145,7 @@ func (s *WorkloadProvisioningService) checkIdempotencyReplay(ctx context.Context
 }
 
 func (s *WorkloadProvisioningService) verifyQuotaHeadroom(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) error {
-	return observability.WithSpan(ctx, "kubernetes.workload.verify_quota_headroom", func(ctx context.Context) error {
+	return instrument.Span(ctx, "kubernetes.workload.verify_quota_headroom", func(ctx context.Context) error {
 		quota, err := s.k8sClient.GetNamespaceQuota(ctx, cmd.Namespace)
 		if err != nil {
 			return err
@@ -158,13 +161,18 @@ func (s *WorkloadProvisioningService) verifyQuotaHeadroom(ctx context.Context, c
 }
 
 func (s *WorkloadProvisioningService) evaluateAdmission(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations) (contracts.AdmissionReport, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.validate_admission", func(ctx context.Context) (contracts.AdmissionReport, error) {
+	return instrument.SpanResult(ctx, "kubernetes.workload.validate_admission", func(ctx context.Context) (contracts.AdmissionReport, error) {
 		report, err := rules.ValidateAdmission(cmd, mutations)
 		if err == nil {
 			return report, nil
 		}
 		if s.policyGuard != nil {
-			matching, excErr := s.policyGuard.GetActiveExceptionForWorkload(ctx, cmd.TenantID, cmd.Namespace, cmd.WorkloadName)
+			var matching *ports.ActivePolicyException
+			excErr := instrument.Span(ctx, contracts.SpanWorkloadPortPolicyGuard, func(ctx context.Context) (e error) {
+				matching, e = s.policyGuard.GetActiveExceptionForWorkload(ctx, cmd.TenantID, cmd.Namespace, cmd.WorkloadName)
+				return e
+			})
+			recovered(ctx, contracts.RecoveryPolicyException, excErr)
 			if excErr == nil && matching != nil {
 				return contracts.AdmissionReport{
 					Admitted:         true,
@@ -180,16 +188,16 @@ func (s *WorkloadProvisioningService) evaluateAdmission(ctx context.Context, cmd
 }
 
 func (s *WorkloadProvisioningService) advanceStateMachine(ctx context.Context, record *contracts.WorkloadProvisionRecord) error {
-	return observability.WithSpan(ctx, "kubernetes.workload.state_machine_transition", func(ctx context.Context) error {
-		vStatus, err := machines.TransitionWorkloadState(record.Status, machines.EventValidate)
+	return instrument.Span(ctx, "kubernetes.workload.state_machine_transition", func(ctx context.Context) error {
+		vStatus, err := transition(ctx, record.Status, machines.EventValidate)
 		if err != nil {
 			return err
 		}
-		aStatus, err := machines.TransitionWorkloadState(vStatus, machines.EventAdmit)
+		aStatus, err := transition(ctx, vStatus, machines.EventAdmit)
 		if err != nil {
 			return err
 		}
-		pStatus, err := machines.TransitionWorkloadState(aStatus, machines.EventApply)
+		pStatus, err := transition(ctx, aStatus, machines.EventApply)
 		if err != nil {
 			return err
 		}
@@ -204,17 +212,18 @@ func (s *WorkloadProvisioningService) advanceStateMachine(ctx context.Context, r
 }
 
 func (s *WorkloadProvisioningService) applyWorkloadResources(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, record *contracts.WorkloadProvisionRecord) error {
-	return observability.WithSpan(ctx, "kubernetes.workload.apply_resources", func(ctx context.Context) error {
+	return instrument.Span(ctx, "kubernetes.workload.apply_resources", func(ctx context.Context) error {
 		if s.gitopsDelivery != nil {
 			bundle, err := s.k8sClient.GenerateManifestBundle(ctx, cmd, mutations)
 			if err != nil {
 				return err
 			}
 			if err := s.gitopsDelivery.CommitManifestBundle(ctx, cmd.TenantID, cmd.WorkloadName, *bundle); err != nil {
-				rej, _ := machines.TransitionWorkloadState(record.Status, machines.EventReject)
+				rej, tErr := transition(ctx, record.Status, machines.EventReject)
+				recovered(ctx, contracts.RecoveryTransition, tErr)
 				record.Status = rej
 				record.Version = 2
-				_ = s.store.Update(ctx, *record)
+				recovered(ctx, contracts.RecoveryRejectPersist, s.store.Update(ctx, *record))
 				return errors.NewConflictError("gitops manifest commit failed: " + err.Error())
 			}
 			return nil
@@ -225,18 +234,20 @@ func (s *WorkloadProvisioningService) applyWorkloadResources(ctx context.Context
 
 func (s *WorkloadProvisioningService) applyDirectKubernetesResources(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, record *contracts.WorkloadProvisionRecord) error {
 	if err := s.k8sClient.ApplyDeployment(ctx, cmd, mutations); err != nil {
-		rej, _ := machines.TransitionWorkloadState(record.Status, machines.EventReject)
+		rej, tErr := transition(ctx, record.Status, machines.EventReject)
+		recovered(ctx, contracts.RecoveryTransition, tErr)
 		record.Status = rej
 		record.Version = 2
-		_ = s.store.Update(ctx, *record)
+		recovered(ctx, contracts.RecoveryRejectPersist, s.store.Update(ctx, *record))
 		return errors.NewConflictError("kubernetes deployment apply failed: " + err.Error())
 	}
 	if mutations.PDBRequired {
 		if err := s.k8sClient.ApplyPDB(ctx, cmd.Namespace, cmd.WorkloadName, mutations.MinAvailable); err != nil {
-			rej, _ := machines.TransitionWorkloadState(record.Status, machines.EventReject)
+			rej, tErr := transition(ctx, record.Status, machines.EventReject)
+			recovered(ctx, contracts.RecoveryTransition, tErr)
 			record.Status = rej
 			record.Version = 2
-			_ = s.store.Update(ctx, *record)
+			recovered(ctx, contracts.RecoveryRejectPersist, s.store.Update(ctx, *record))
 			return errors.NewConflictError("kubernetes pdb apply failed: " + err.Error())
 		}
 	}
@@ -244,10 +255,11 @@ func (s *WorkloadProvisioningService) applyDirectKubernetesResources(ctx context
 }
 
 func (s *WorkloadProvisioningService) observeWorkloadStatus(ctx context.Context, cmd contracts.WorkloadProvisionCommand, record *contracts.WorkloadProvisionRecord) error {
-	return observability.WithSpan(ctx, "kubernetes.workload.observe_readiness", func(ctx context.Context) error {
-		ready, _ := s.k8sClient.ObserveWorkloadReadiness(ctx, cmd.Namespace, cmd.WorkloadName, cmd.Replicas)
+	return instrument.Span(ctx, "kubernetes.workload.observe_readiness", func(ctx context.Context) error {
+		ready, readyErr := s.k8sClient.ObserveWorkloadReadiness(ctx, cmd.Namespace, cmd.WorkloadName, cmd.Replicas)
+		recovered(ctx, contracts.RecoveryObserveReadiness, readyErr)
 		if ready {
-			if obs, err := machines.TransitionWorkloadState(record.Status, machines.EventReplicasReady); err == nil {
+			if obs, err := transition(ctx, record.Status, machines.EventReplicasReady); err == nil {
 				record.Status = obs
 				record.UpdatedAt = s.currentTime().UTC()
 				if err := s.store.Update(ctx, *record); err != nil {
@@ -260,6 +272,36 @@ func (s *WorkloadProvisioningService) observeWorkloadStatus(ctx context.Context,
 		}
 		return nil
 	})
+}
+
+func traceStep(ctx context.Context, name string, fn func(context.Context) error) error {
+	return instrument.Span(ctx, name, fn)
+}
+
+func transition(ctx context.Context, from contracts.WorkloadStatus, event machines.WorkloadEvent) (contracts.WorkloadStatus, error) {
+	return instrument.SpanResult(ctx, contracts.SpanWorkloadMachineTransition, func(ctx context.Context) (contracts.WorkloadStatus, error) {
+		to, err := machines.TransitionWorkloadState(from, event)
+		instrument.AddEvent(ctx, contracts.EventStateTransition,
+			attribute.String(contracts.AttrStateFrom, string(from)),
+			attribute.String(contracts.AttrStateTo, string(to)),
+			attribute.String(contracts.AttrStateEvent, string(event)))
+		return to, err
+	})
+}
+
+func recovered(ctx context.Context, kind string, err error) {
+	if err == nil {
+		return
+	}
+	attrs := []attribute.KeyValue{attribute.String(contracts.AttrRecoveryKind, kind)}
+	var origin interface {
+		error
+		OriginSpanID() string
+	}
+	if stderrors.As(err, &origin) {
+		attrs = append(attrs, attribute.String(contracts.AttrOriginSpanID, origin.OriginSpanID()))
+	}
+	instrument.AddEvent(ctx, contracts.EventErrorRecovered, attrs...)
 }
 
 func resolveApprovalBinding(cmd contracts.WorkloadProvisionCommand, specHash string) (string, string) {
@@ -355,7 +397,7 @@ func mergeCanaryBundle(bundle *contracts.ManifestBundle, canaryBundle *workflows
 }
 
 func (s *WorkloadProvisioningService) executePipeline(ctx context.Context, cmd contracts.WorkloadProvisionCommand, mutations rules.WorkloadMutations, admissionReport contracts.AdmissionReport) (*contracts.WorkloadProvisionResult, error) {
-	_, canaryBundle, err := workflows.ExecuteProvisionDAG(ctx, cmd, mutations)
+	_, canaryBundle, err := workflows.ExecuteProvisionDAG(ctx, cmd, mutations, traceStep)
 	if err != nil {
 		return nil, err
 	}
@@ -369,7 +411,7 @@ func (s *WorkloadProvisioningService) executePipeline(ctx context.Context, cmd c
 	if err := s.applyWorkloadResources(ctx, cmd, mutations, &record); err != nil {
 		return nil, err
 	}
-	_ = s.observeWorkloadStatus(ctx, cmd, &record)
+	recovered(ctx, contracts.RecoveryObserveReadiness, s.observeWorkloadStatus(ctx, cmd, &record))
 	bundle, err := s.k8sClient.GenerateManifestBundle(ctx, cmd, mutations)
 	if err != nil {
 		return nil, err
@@ -386,14 +428,19 @@ func (s *WorkloadProvisioningService) executePipeline(ctx context.Context, cmd c
 }
 
 func (s *WorkloadProvisioningService) ProvisionWorkload(ctx context.Context, cmd contracts.WorkloadProvisionCommand) (*contracts.WorkloadProvisionResult, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.provision", func(ctx context.Context) (*contracts.WorkloadProvisionResult, error) {
-		if err := validateProvisionInputs(cmd); err != nil {
+	return instrument.SpanResult(ctx, "kubernetes.workload.provision", func(ctx context.Context) (*contracts.WorkloadProvisionResult, error) {
+		if err := instrument.Span(ctx, contracts.SpanWorkloadValidateInputs, func(context.Context) error { return validateProvisionInputs(cmd) }); err != nil {
 			return nil, err
 		}
 		if replay, err := s.checkIdempotencyReplay(ctx, cmd); replay != nil || err != nil {
 			return replay, err
 		}
-		mutations := rules.EvaluateWorkloadMutations(cmd)
+		mutations, err := instrument.SpanResult(ctx, contracts.SpanWorkloadEvaluateMutations, func(context.Context) (rules.WorkloadMutations, error) {
+			return rules.EvaluateWorkloadMutations(cmd), nil
+		})
+		if err != nil {
+			return nil, err
+		}
 		report, err := s.runProvisionGuards(ctx, &cmd, mutations)
 		if err != nil {
 			return nil, err
@@ -442,7 +489,12 @@ func (s *WorkloadProvisioningService) validateImageSecurity(ctx context.Context,
 		repo = cmd.Image[:idx]
 		digest = cmd.Image[idx+1:]
 	}
-	admitted, reason, err := s.imageSecGuard.CheckImageAdmission(ctx, cmd.TenantID, cmd.Namespace, repo, digest)
+	var admitted bool
+	var reason string
+	err := instrument.Span(ctx, contracts.SpanWorkloadPortImageSecurity, func(ctx context.Context) (e error) {
+		admitted, reason, e = s.imageSecGuard.CheckImageAdmission(ctx, cmd.TenantID, cmd.Namespace, repo, digest)
+		return e
+	})
 	if err != nil {
 		return errors.NewDownstreamUnavailableError("image-security gate failed (fail-closed): " + err.Error())
 	}
@@ -456,7 +508,12 @@ func (s *WorkloadProvisioningService) validateIdentityBinding(ctx context.Contex
 	if s.identityGuard == nil {
 		return nil
 	}
-	bound, detail, err := s.identityGuard.VerifyWorkloadIdentity(ctx, cmd.TenantID, cmd.WorkloadName, cmd.Namespace)
+	var bound bool
+	var detail string
+	err := instrument.Span(ctx, contracts.SpanWorkloadPortIdentity, func(ctx context.Context) (e error) {
+		bound, detail, e = s.identityGuard.VerifyWorkloadIdentity(ctx, cmd.TenantID, cmd.WorkloadName, cmd.Namespace)
+		return e
+	})
 	if err != nil {
 		return errors.NewDownstreamUnavailableError("identity-integration WIF gate failed (fail-closed): " + err.Error())
 	}
@@ -470,12 +527,14 @@ func (s *WorkloadProvisioningService) validatePlatformRegime(ctx context.Context
 	if s.regimeGuard == nil {
 		return nil
 	}
-	res, err := s.regimeGuard.EvaluateWorkloadRegime(ctx, ports.RegimeEvaluationRequest{
-		TenantID:            cmd.TenantID,
-		Namespace:           cmd.Namespace,
-		AuditRetentionDays:  cmd.AuditLogging.RetentionDays,
-		HasEncryptedSecrets: len(cmd.EncryptedSecrets) > 0,
-		KMSKeyURI:           cmd.KMSKeyURI,
+	res, err := instrument.SpanResult(ctx, contracts.SpanWorkloadPortRegime, func(ctx context.Context) (ports.RegimeEvaluationResult, error) {
+		return s.regimeGuard.EvaluateWorkloadRegime(ctx, ports.RegimeEvaluationRequest{
+			TenantID:            cmd.TenantID,
+			Namespace:           cmd.Namespace,
+			AuditRetentionDays:  cmd.AuditLogging.RetentionDays,
+			HasEncryptedSecrets: len(cmd.EncryptedSecrets) > 0,
+			KMSKeyURI:           cmd.KMSKeyURI,
+		})
 	})
 	if err != nil {
 		return err
@@ -492,7 +551,9 @@ func (s *WorkloadProvisioningService) encryptWorkloadSecrets(ctx context.Context
 	}
 	encrypted := make(map[string]string)
 	for k, v := range cmd.EncryptedSecrets {
-		ciphertext, err := s.kmsPort.EncryptSecret(ctx, cmd.KMSKeyURI, []byte(v), cmd.TenantID)
+		ciphertext, err := instrument.SpanResult(ctx, contracts.SpanWorkloadPortKMS, func(ctx context.Context) (string, error) {
+			return s.kmsPort.EncryptSecret(ctx, cmd.KMSKeyURI, []byte(v), cmd.TenantID)
+		})
 		if err != nil {
 			return err
 		}
@@ -503,7 +564,7 @@ func (s *WorkloadProvisioningService) encryptWorkloadSecrets(ctx context.Context
 }
 
 func (s *WorkloadProvisioningService) GetWorkload(ctx context.Context, tenantID string, id string) (*contracts.WorkloadProvisionRecord, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.get", func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
+	return instrument.SpanResult(ctx, "kubernetes.workload.get", func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
 		if tenantID == "" || id == "" {
 			return nil, errors.NewValidationError("tenantId and id are required")
 		}
@@ -512,7 +573,7 @@ func (s *WorkloadProvisioningService) GetWorkload(ctx context.Context, tenantID 
 }
 
 func (s *WorkloadProvisioningService) ListWorkloads(ctx context.Context, filter contracts.FilterCriteria) ([]contracts.WorkloadProvisionRecord, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.list", func(ctx context.Context) ([]contracts.WorkloadProvisionRecord, error) {
+	return instrument.SpanResult(ctx, "kubernetes.workload.list", func(ctx context.Context) ([]contracts.WorkloadProvisionRecord, error) {
 		if filter.TenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
@@ -521,7 +582,7 @@ func (s *WorkloadProvisioningService) ListWorkloads(ctx context.Context, filter 
 }
 
 func (s *WorkloadProvisioningService) AwaitWorkloadReadiness(ctx context.Context, tenantID, id string, timeout time.Duration) (*contracts.WorkloadProvisionRecord, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.await_readiness", func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
+	return instrument.SpanResult(ctx, "kubernetes.workload.await_readiness", func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
 		record, err := s.store.GetByID(ctx, tenantID, id)
 		if err != nil || record == nil {
 			return nil, errors.NewNotFoundError("workload record not found")
@@ -544,10 +605,12 @@ func (s *WorkloadProvisioningService) verifyAsyncJobDrift(ctx context.Context, r
 	if !ok || meta.SubjectID == "" {
 		return nil
 	}
-	res, err := s.asyncDriftPort.EvaluateAsyncJobDrift(ctx, ports.AsyncJobDriftRequest{
-		SubjectID:    meta.SubjectID,
-		JTI:          meta.JTI,
-		QueueLatency: meta.QueueLatency,
+	res, err := instrument.SpanResult(ctx, contracts.SpanWorkloadPortAsyncDrift, func(ctx context.Context) (ports.AsyncJobDriftResult, error) {
+		return s.asyncDriftPort.EvaluateAsyncJobDrift(ctx, ports.AsyncJobDriftRequest{
+			SubjectID:    meta.SubjectID,
+			JTI:          meta.JTI,
+			QueueLatency: meta.QueueLatency,
+		})
 	})
 	if err != nil {
 		return err
@@ -562,7 +625,8 @@ func (s *WorkloadProvisioningService) pollWorkloadReadiness(ctx context.Context,
 	waitCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	for {
-		ready, _ := s.k8sClient.ObserveWorkloadReadiness(waitCtx, record.Namespace, record.WorkloadName, record.Replicas)
+		ready, readyErr := s.k8sClient.ObserveWorkloadReadiness(waitCtx, record.Namespace, record.WorkloadName, record.Replicas)
+		recovered(ctx, contracts.RecoveryObserveReadiness, readyErr)
 		if ready {
 			return s.markWorkloadReady(ctx, record)
 		}
@@ -579,7 +643,7 @@ func (s *WorkloadProvisioningService) pollWorkloadReadiness(ctx context.Context,
 }
 
 func (s *WorkloadProvisioningService) markWorkloadReady(ctx context.Context, record *contracts.WorkloadProvisionRecord) (*contracts.WorkloadProvisionRecord, error) {
-	obs, err := machines.TransitionWorkloadState(record.Status, machines.EventReplicasReady)
+	obs, err := transition(ctx, record.Status, machines.EventReplicasReady)
 	if err != nil {
 		return record, err
 	}
@@ -592,19 +656,21 @@ func (s *WorkloadProvisioningService) markWorkloadReady(ctx context.Context, rec
 }
 
 func (s *WorkloadProvisioningService) markWorkloadDegraded(ctx context.Context, record *contracts.WorkloadProvisionRecord, cause error) (*contracts.WorkloadProvisionRecord, error) {
-	deg, err := machines.TransitionWorkloadState(record.Status, machines.EventDegrade)
+	deg, err := transition(ctx, record.Status, machines.EventDegrade)
 	if err != nil {
 		return record, cause
 	}
 	record.Status = deg
-	if s.store.Update(ctx, *record) == nil {
+	if uErr := s.store.Update(ctx, *record); uErr != nil {
+		recovered(ctx, contracts.RecoveryDegradePersist, uErr)
+	} else {
 		record.Version++
 	}
 	return record, cause
 }
 
 func (s *WorkloadProvisioningService) RollbackWorkload(ctx context.Context, tenantID, workloadID, reason string) (*contracts.WorkloadProvisionRecord, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.rollback", func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
+	return instrument.SpanResult(ctx, "kubernetes.workload.rollback", func(ctx context.Context) (*contracts.WorkloadProvisionRecord, error) {
 		record, err := s.store.GetByID(ctx, tenantID, workloadID)
 		if err != nil || record == nil {
 			return nil, errors.NewNotFoundError("workload record not found")
@@ -614,7 +680,7 @@ func (s *WorkloadProvisioningService) RollbackWorkload(ctx context.Context, tena
 				return nil, errors.NewConflictError("gitops revert failed: " + rErr.Error())
 			}
 		}
-		newStatus, err := machines.TransitionWorkloadState(record.Status, machines.EventDegrade)
+		newStatus, err := transition(ctx, record.Status, machines.EventDegrade)
 		if err != nil {
 			return nil, err
 		}
@@ -629,8 +695,8 @@ func (s *WorkloadProvisioningService) RollbackWorkload(ctx context.Context, tena
 }
 
 func (s *WorkloadProvisioningService) DecommissionWorkload(ctx context.Context, cmd contracts.WorkloadDecommissionCommand) (*contracts.DecommissionExecutionResult, error) {
-	return observability.RunTraced(ctx, "kubernetes.workload.decommission", func(ctx context.Context) (*contracts.DecommissionExecutionResult, error) {
-		if err := rules.ValidateDecommissionDecision(cmd); err != nil {
+	return instrument.SpanResult(ctx, "kubernetes.workload.decommission", func(ctx context.Context) (*contracts.DecommissionExecutionResult, error) {
+		if err := instrument.Span(ctx, contracts.SpanWorkloadValidateDecommit, func(context.Context) error { return rules.ValidateDecommissionDecision(cmd) }); err != nil {
 			return nil, err
 		}
 		targetRecord, err := s.findDecommissionTarget(ctx, cmd)
@@ -640,9 +706,10 @@ func (s *WorkloadProvisioningService) DecommissionWorkload(ctx context.Context, 
 		if err := s.advanceDecommissionState(ctx, targetRecord, machines.EventDecommission); err != nil {
 			return nil, err
 		}
-		executedSteps, err := workflows.ExecuteDecommissionDAG(ctx, cmd)
+		executedSteps, err := workflows.ExecuteDecommissionDAG(ctx, cmd, traceStep)
 		if err != nil {
-			_, _ = machines.TransitionWorkloadState(targetRecord.Status, machines.EventReject)
+			_, tErr := transition(ctx, targetRecord.Status, machines.EventReject)
+			recovered(ctx, contracts.RecoveryTransition, tErr)
 			return nil, err
 		}
 		if err := s.advanceDecommissionState(ctx, targetRecord, machines.EventCompleteDecommission); err != nil {
@@ -671,7 +738,7 @@ func (s *WorkloadProvisioningService) findDecommissionTarget(ctx context.Context
 }
 
 func (s *WorkloadProvisioningService) advanceDecommissionState(ctx context.Context, rec *contracts.WorkloadProvisionRecord, ev machines.WorkloadEvent) error {
-	next, err := machines.TransitionWorkloadState(rec.Status, ev)
+	next, err := transition(ctx, rec.Status, ev)
 	if err != nil {
 		return err
 	}
@@ -685,7 +752,7 @@ func (s *WorkloadProvisioningService) advanceDecommissionState(ctx context.Conte
 }
 
 func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Context, event contracts.IncidentTimelineEvent) error {
-	return observability.WithSpan(ctx, "workload.service.record_timeline", func(ctx context.Context) error {
+	return instrument.Span(ctx, "workload.service.record_timeline", func(ctx context.Context) error {
 		if event.ID == "" {
 			event.ID = fmt.Sprintf("inc-%s", uuid.New().String())
 		}
@@ -696,11 +763,11 @@ func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Co
 	}, attribute.String("tenant.id", event.TenantID), attribute.String("workload.id", event.WorkloadID), attribute.String("event.type", event.EventType))
 }
 
-func (s *WorkloadProvisioningService) ListIncidentTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, offset int) ([]contracts.IncidentTimelineEvent, error) {
-	return observability.RunTraced(ctx, "workload.service.list_timeline", func(ctx context.Context) ([]contracts.IncidentTimelineEvent, error) {
+func (s *WorkloadProvisioningService) ListIncidentTimelineEvents(ctx context.Context, tenantID string, workloadID string, limit int, afterID string) ([]contracts.IncidentTimelineEvent, error) {
+	return instrument.SpanResult(ctx, "workload.service.list_timeline", func(ctx context.Context) ([]contracts.IncidentTimelineEvent, error) {
 		if tenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
-		return s.store.ListTimelineEvents(ctx, tenantID, workloadID, limit, offset)
+		return s.store.ListTimelineEvents(ctx, tenantID, workloadID, limit, afterID)
 	}, attribute.String("tenant.id", tenantID), attribute.String("workload.id", workloadID))
 }

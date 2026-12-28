@@ -13,6 +13,7 @@ package adapters
 import (
 	"context"
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -67,7 +68,7 @@ func decodeEnvelope(env *kms.EncryptedEnvelope) (contracts.Envelope, error) {
 	nonce, nonceErr := base64.StdEncoding.DecodeString(env.Nonce)
 	ciphertext, cipherErr := base64.StdEncoding.DecodeString(env.Ciphertext)
 	if dekErr != nil || nonceErr != nil || cipherErr != nil {
-		return contracts.Envelope{}, contracts.ErrTampered
+		return contracts.Envelope{}, keyFailure(contracts.ErrTampered, errors.Join(dekErr, nonceErr, cipherErr))
 	}
 	return contracts.Envelope{Algorithm: string(env.Algorithm), KeyURI: env.KeyURI, EncryptedDEK: dek, Nonce: nonce, Ciphertext: ciphertext}, nil
 }

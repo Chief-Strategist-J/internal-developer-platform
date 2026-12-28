@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -55,9 +56,16 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) GetActive(ctx context.Context,
 		if err := p.ensureReady(ctx, "SELECT", tenantID); err != nil {
 			return nil, err
 		}
-		return p.queryOneInTx(ctx, tenantID, queries.FlowSelectActiveRegime, tenantID)
+		rec, err := p.queryOneInTx(ctx, tenantID, queries.FlowSelectActiveRegime, tenantID)
+		if errors.IsNotFoundError(err) {
+			return nil, nil
+		}
+		return rec, err
 	})
 	recordDBTelemetry("get_active", start, err)
+	if rec == nil && err == nil {
+		return nil, mapRegimeScanError(sql.ErrNoRows)
+	}
 	return rec, err
 }
 
@@ -76,14 +84,14 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) GetByID(ctx context.Context, t
 func (p *PostgresPlatformRegimeRepositoryAdapter) queryOneInTx(ctx context.Context, tenantID, query string, args ...any) (*contracts.PlatformRegimePolicyRecord, error) {
 	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: "platform_regime", Role: "svc_platform_regime", TenantID: tenantID})
 	if err != nil {
-		return nil, errors.NewInternalError("failed to begin transaction", err)
+		return nil, instrument.Originate("internal", errors.NewInternalError("failed to begin transaction", err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	rec, err := scanRegimeRecord(tx.QueryRowContext(ctx, query, args...))
 	if err != nil {
 		return nil, err
 	}
-	return rec, tx.Commit()
+	return rec, instrument.FromExternal(effect.Commit(ctx, tx))
 }
 
 func (p *PostgresPlatformRegimeRepositoryAdapter) ensureReady(ctx context.Context, op string, tenantID string) error {
@@ -94,9 +102,9 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) ensureReady(ctx context.Contex
 		attribute.String("tenant.id", tenantID),
 	)
 	if p == nil || p.db == nil {
-		return errors.NewDownstreamUnavailableError("postgres regime repository unavailable: fail-closed")
+		return instrument.Originate("unavailable", errors.NewDownstreamUnavailableError("postgres regime repository unavailable: fail-closed"))
 	}
-	return resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 0)
+	return instrument.Originate("unavailable", resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 0))
 }
 
 func recordDBTelemetry(op string, start time.Time, err error) {
@@ -110,7 +118,7 @@ func recordDBTelemetry(op string, start time.Time, err error) {
 func marshalResidencyRegions(regions []string) ([]byte, error) {
 	regionsJSON, err := json.Marshal(regions)
 	if err != nil {
-		return nil, errors.NewInternalError("failed to serialize data residency regions", err)
+		return nil, instrument.Originate("internal", errors.NewInternalError("failed to serialize data residency regions", err))
 	}
 	return regionsJSON, nil
 }
@@ -118,7 +126,7 @@ func marshalResidencyRegions(regions []string) ([]byte, error) {
 func (p *PostgresPlatformRegimeRepositoryAdapter) saveInTx(ctx context.Context, record contracts.PlatformRegimePolicyRecord, regionsJSON []byte) error {
 	tx, err := db.BeginFeatureTx(ctx, p.db, db.FeatureTxScope{Schema: "platform_regime", Role: "svc_platform_regime", TenantID: record.TenantID})
 	if err != nil {
-		return errors.NewInternalError("failed to begin transaction", err)
+		return instrument.Originate("internal", errors.NewInternalError("failed to begin transaction", err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := execInsertRegimePolicy(ctx, tx, record, regionsJSON); err != nil {
@@ -127,8 +135,8 @@ func (p *PostgresPlatformRegimeRepositoryAdapter) saveInTx(ctx context.Context, 
 	if err := supersedePreviousActive(ctx, tx, record); err != nil {
 		return err
 	}
-	if err := tx.Commit(); err != nil {
-		return errors.NewInternalError("failed to commit transaction", err)
+	if err := effect.Commit(ctx, tx); err != nil {
+		return instrument.Originate("internal", errors.NewInternalError("failed to commit transaction", err))
 	}
 	return nil
 }
@@ -142,7 +150,7 @@ func execInsertRegimePolicy(ctx context.Context, tx *sql.Tx, record contracts.Pl
 		record.Status, record.Version, record.CreatedAt, record.UpdatedAt,
 	)
 	if err != nil {
-		return errors.NewConflictError("failed to insert platform regime record: " + err.Error())
+		return instrument.Originate("conflict", errors.NewConflictError("failed to insert platform regime record: "+err.Error()))
 	}
 	return nil
 }
@@ -151,10 +159,17 @@ func supersedePreviousActive(ctx context.Context, tx *sql.Tx, record contracts.P
 	if record.Status != contracts.RegimeStatusActive {
 		return nil
 	}
-	if _, err := tx.ExecContext(ctx, queries.FlowSupersedePreviousActive, record.TenantID, record.ID); err != nil {
-		return errors.NewInternalError("failed to supersede previous active regime", err)
-	}
-	return nil
+	return instrument.ClientSpan(ctx, "db.update platform_regime_policies.supersede", func(ctx context.Context) error {
+		if _, err := tx.ExecContext(ctx, queries.FlowSupersedePreviousActive, record.TenantID, record.ID); err != nil {
+			return instrument.Originate("internal", errors.NewInternalError("failed to supersede previous active regime", err))
+		}
+		return nil
+	},
+		attribute.String("db.system", "postgresql"),
+		attribute.String("db.operation", "UPDATE"),
+		attribute.String("db.sql.table", "platform_regime.platform_regime_policies"),
+		attribute.String("tenant.id", record.TenantID),
+	)
 }
 
 func scanRegimeRecord(row *sql.Row) (*contracts.PlatformRegimePolicyRecord, error) {
@@ -170,24 +185,27 @@ func scanRegimeRecord(row *sql.Row) (*contracts.PlatformRegimePolicyRecord, erro
 	if err != nil {
 		return nil, mapRegimeScanError(err)
 	}
-	rec.DataResidencyRegions = decodeResidencyRegions(regionsRaw)
+	rec.DataResidencyRegions, err = decodeResidencyRegions(regionsRaw)
+	if err != nil {
+		return nil, err
+	}
 	return &rec, nil
 }
 
 func mapRegimeScanError(err error) error {
 	if err == sql.ErrNoRows {
-		return errors.NewNotFoundError("platform regime policy not found")
+		return instrument.Originate("not_found", errors.NewNotFoundError("platform regime policy not found"))
 	}
-	return errors.NewInternalError("failed to scan regime policy row", err)
+	return instrument.Originate("internal", errors.NewInternalError("failed to scan regime policy row", err))
 }
 
-func decodeResidencyRegions(regionsRaw []byte) []string {
+func decodeResidencyRegions(regionsRaw []byte) ([]string, error) {
 	if len(regionsRaw) == 0 {
-		return nil
+		return nil, nil
 	}
 	var regions []string
-	if err := json.Unmarshal(regionsRaw, &regions); err == nil {
-		return regions
+	if err := json.Unmarshal(regionsRaw, &regions); err != nil {
+		return nil, instrument.Originate("internal", errors.NewInternalError("failed to deserialize data residency regions", err))
 	}
-	return nil
+	return regions, nil
 }

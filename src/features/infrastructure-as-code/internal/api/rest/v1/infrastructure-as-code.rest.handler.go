@@ -64,6 +64,7 @@ func principalOf(r *http.Request) (contracts.Principal, error) {
 
 func (h *InfrastructureAsCodeHandler) handle(op string, fn func(c call) error) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		instrument.RecordRoute(r)
 		meta := middleware.ExtractIngressMetadata(r)
 		ctx := observability.WithTenantID(r.Context(), meta.TenantID)
 		spec := instrument.RoleSpanSpec{Feature: featureName, Role: "handler", Op: op, MinDepth: instrument.D2}
@@ -79,6 +80,12 @@ func (h *InfrastructureAsCodeHandler) handle(op string, fn func(c call) error) h
 			return err
 		}, attribute.String("http.method", r.Method))
 	}
+}
+
+func fromAPI[T any](c call, parse func() (T, error)) (T, error) {
+	return instrument.SpanResultWithDepth(c.ctx, contracts.SpanSchemaFromAPI, instrument.D2, func(context.Context) (T, error) {
+		return parse()
+	})
 }
 
 func decode[T any](c call) (T, error) {
@@ -117,6 +124,21 @@ func (c call) tail(prefix, suffix string) string {
 	return strings.TrimSuffix(strings.TrimPrefix(c.r.URL.Path, prefix), suffix)
 }
 
+// servePage reads one row more than the page holds, so the cursor knows whether another page follows.
+func servePage[T any](c call, id func(T) string, seed string, list func(contracts.PageAfter) ([]T, error)) error {
+	page, err := middleware.ParsePageRequest(c.r, middleware.BuildFilterHash(seed+c.who.TenantID))
+	if err != nil {
+		return err
+	}
+	items, err := list(contracts.PageAfter{ID: page.LastID, Limit: page.Limit + 1})
+	if err != nil {
+		return err
+	}
+	paged, req := middleware.FinalizeCursorPage(c.r.WithContext(c.ctx), page, items, id)
+	middleware.WriteSuccessEnvelope(c.w, req, http.StatusOK, paged)
+	return nil
+}
+
 func paginate[T any](c call, items []T, id func(T) string, seed string) error {
 	paged, req, err := middleware.PaginateSlice(c.r.WithContext(c.ctx), items, id, middleware.BuildFilterHash(seed+c.who.TenantID))
 	if err != nil {
@@ -128,7 +150,7 @@ func paginate[T any](c call, items []T, id func(T) string, seed string) error {
 
 func (h *InfrastructureAsCodeHandler) Modules() http.HandlerFunc {
 	return h.handle("modules", func(c call) error {
-		items, err := h.svc.Modules(c.who)
+		items, err := h.svc.Modules(c.ctx, c.who)
 		if err != nil {
 			return err
 		}
@@ -156,7 +178,7 @@ func (h *InfrastructureAsCodeHandler) PlanPreview() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		in, err := contracts.FromAPIRequest(body)
+		in, err := fromAPI(c, func() (contracts.CreateInput, error) { return contracts.FromAPIRequest(body) })
 		if err != nil {
 			return err
 		}
@@ -174,7 +196,7 @@ func (h *InfrastructureAsCodeHandler) CreateRun() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		in, err := contracts.FromAPIRequest(body)
+		in, err := fromAPI(c, func() (contracts.CreateInput, error) { return contracts.FromAPIRequest(body) })
 		if err != nil {
 			return err
 		}
@@ -212,7 +234,7 @@ func (h *InfrastructureAsCodeHandler) ApproveRun() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		hash, err := contracts.FromAPIApprove(body)
+		hash, err := fromAPI(c, func() (string, error) { return contracts.FromAPIApprove(body) })
 		if err != nil {
 			return err
 		}
@@ -262,10 +284,10 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 	rc := http.NewResponseController(c.w)
 	for {
 		if run.Version != last {
-			if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
+			if err := h.writeFrame(c.w, rc, run); err != nil {
+				logStreamEnd(c.ctx, err)
 				return nil
 			}
-			writeSSE(c.w, run)
 			flusher.Flush()
 			last = run.Version
 		}
@@ -278,6 +300,7 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 		case <-ticker.C:
 			next, err := h.svc.GetRun(c.ctx, c.who, run.PublicID)
 			if err != nil {
+				logStreamEnd(c.ctx, err)
 				return nil
 			}
 			run = next
@@ -285,14 +308,20 @@ func (h *InfrastructureAsCodeHandler) stream(c call, run contracts.Run, flusher 
 	}
 }
 
+func (h *InfrastructureAsCodeHandler) writeFrame(w http.ResponseWriter, rc *http.ResponseController, run contracts.Run) error {
+	if err := rc.SetWriteDeadline(time.Now().Add(h.ssePoll)); err != nil {
+		return err
+	}
+	return writeSSE(w, run)
+}
+
 func (h *InfrastructureAsCodeHandler) ListResources() http.HandlerFunc {
 	return h.handle("list_resources", func(c call) error {
 		q := c.r.URL.Query()
-		items, err := h.svc.ListResources(c.ctx, c.who, contracts.ResourceFilter{Env: q.Get(queryEnv), Cloud: q.Get(queryCloud)})
-		if err != nil {
-			return err
-		}
-		return paginate(c, items, func(r contracts.Resource) string { return r.PublicID }, "resources"+q.Get(queryEnv)+q.Get(queryCloud))
+		filter := contracts.ResourceFilter{Env: q.Get(queryEnv), Cloud: q.Get(queryCloud)}
+		return servePage(c, func(r contracts.Resource) string { return r.PublicID }, "resources"+filter.Env+filter.Cloud, func(page contracts.PageAfter) ([]contracts.Resource, error) {
+			return h.svc.ListResources(c.ctx, c.who, filter, page)
+		})
 	})
 }
 
@@ -306,7 +335,7 @@ func (h *InfrastructureAsCodeHandler) PatchResource() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		patch, err := contracts.FromAPIPatch(body)
+		patch, err := fromAPI(c, func() (map[string]any, error) { return contracts.FromAPIPatch(body) })
 		if err != nil {
 			return err
 		}
@@ -350,11 +379,9 @@ func (h *InfrastructureAsCodeHandler) Cost() http.HandlerFunc {
 
 func (h *InfrastructureAsCodeHandler) ListSavings() http.HandlerFunc {
 	return h.handle("list_savings", func(c call) error {
-		items, err := h.svc.ListSavings(c.ctx, c.who)
-		if err != nil {
-			return err
-		}
-		return paginate(c, items, func(s contracts.Savings) string { return s.PublicID }, "savings")
+		return servePage(c, func(s contracts.Savings) string { return s.PublicID }, "savings", func(page contracts.PageAfter) ([]contracts.Savings, error) {
+			return h.svc.ListSavings(c.ctx, c.who, page)
+		})
 	})
 }
 
@@ -371,11 +398,9 @@ func (h *InfrastructureAsCodeHandler) AcceptSavings() http.HandlerFunc {
 func (h *InfrastructureAsCodeHandler) ListDrift() http.HandlerFunc {
 	return h.handle("list_drift", func(c call) error {
 		stack := c.r.URL.Query().Get(queryStack)
-		items, err := h.svc.ListDrift(c.ctx, c.who, stack)
-		if err != nil {
-			return err
-		}
-		return paginate(c, items, func(f contracts.DriftFinding) string { return f.PublicID }, "drift"+stack)
+		return servePage(c, func(f contracts.DriftFinding) string { return f.PublicID }, "drift"+stack, func(page contracts.PageAfter) ([]contracts.DriftFinding, error) {
+			return h.svc.ListDrift(c.ctx, c.who, stack, page)
+		})
 	})
 }
 
@@ -385,7 +410,7 @@ func (h *InfrastructureAsCodeHandler) ResolveDrift() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		action, err := contracts.FromAPIResolve(body)
+		action, err := fromAPI(c, func() (string, error) { return contracts.FromAPIResolve(body) })
 		if err != nil {
 			return err
 		}
@@ -418,7 +443,11 @@ func (h *InfrastructureAsCodeHandler) PutSettings() http.HandlerFunc {
 		if err != nil {
 			return err
 		}
-		budget, threshold, err := contracts.FromAPISettings(body)
+		var budget, threshold float64
+		err = instrument.SpanWithDepth(c.ctx, contracts.SpanSchemaFromAPI, instrument.D2, func(context.Context) (err error) {
+			budget, threshold, err = contracts.FromAPISettings(body)
+			return err
+		})
 		if err != nil {
 			return err
 		}
@@ -430,7 +459,15 @@ func (h *InfrastructureAsCodeHandler) PutSettings() http.HandlerFunc {
 	})
 }
 
-func writeSSE(w http.ResponseWriter, run contracts.Run) {
-	raw, _ := json.Marshal(run)
-	_, _ = fmt.Fprintf(w, "event: run\ndata: %s\n\n", raw)
+func logStreamEnd(ctx context.Context, err error) {
+	instrument.Log(ctx, observability.LogLevelWarn, "infrastructure-as-code run stream ended early", observability.String("error", err.Error()))
+}
+
+func writeSSE(w http.ResponseWriter, run contracts.Run) error {
+	raw, err := json.Marshal(run)
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
+	_, err = fmt.Fprintf(w, "event: run\ndata: %s\n\n", raw)
+	return instrument.FromExternal(err)
 }

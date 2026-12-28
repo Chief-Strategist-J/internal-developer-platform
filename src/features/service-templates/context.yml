@@ -17,19 +17,19 @@ asks:
 events:
   produces:
     - type: service-templates.template.published.v1
-      schema: contracts/asyncapi/service-templates/v1/template.published.json
+      schema: src/api/contracts/asyncapi/service-templates/v1/template.published.json
       retention: 90d
     - type: service-templates.template.lifecycle.v1
-      schema: contracts/asyncapi/service-templates/v1/template.lifecycle.json
+      schema: src/api/contracts/asyncapi/service-templates/v1/template.lifecycle.json
       retention: 90d
     - type: service-templates.scaffold.completed.v1
-      schema: contracts/asyncapi/service-templates/v1/scaffold.completed.json
+      schema: src/api/contracts/asyncapi/service-templates/v1/scaffold.completed.json
       retention: 90d
     - type: service-templates.upgrade.opened.v1
-      schema: contracts/asyncapi/service-templates/v1/upgrade.opened.json
+      schema: src/api/contracts/asyncapi/service-templates/v1/upgrade.opened.json
       retention: 90d
     - type: service-templates.upgrade.updated.v1
-      schema: contracts/asyncapi/service-templates/v1/upgrade.updated.json
+      schema: src/api/contracts/asyncapi/service-templates/v1/upgrade.updated.json
       retention: 90d
   consumes: []
 
@@ -62,10 +62,11 @@ ports:
   - name: merge-engine
     adapters: [git-merge3]
 
-lifecycles: []
+lifecycles:
+  - service-templates-outbox-relay
 
 ingress:
-  rest: contracts/openapi/service-templates/v1/openapi.yaml
+  rest: src/api/contracts/openapi/service-templates/v1/openapi.yaml
 
 tiers: [rules, machine, workflow]
 

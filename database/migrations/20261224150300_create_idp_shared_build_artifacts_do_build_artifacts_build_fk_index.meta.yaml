@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261224150300"
+feature: platform
+contract_rev: "2.0"
+transactional: false
+lock_timeout: 3s
+statement_timeout: 10min
+lock_impact: low
+locks:
+  - object: deployment_orchestrator.build_artifacts
+    mode: share_update_exclusive
+    note: concurrent index change, reads and writes continue
+replica_impact:
+  wal: proportional to table size
+  replay_lag: brief
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

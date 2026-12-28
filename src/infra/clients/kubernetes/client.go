@@ -13,6 +13,7 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/rest"
 	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/util/retry"
 
 	"internal-developer-platform/src/infra/clients/resilience"
 	apperrors "internal-developer-platform/src/shared/errors"
@@ -54,13 +55,17 @@ func isInClusterEndpoint(masterURL string) bool {
 	return trimmed == "" || strings.HasPrefix(trimmed, "https://kubernetes.default.svc") || strings.Contains(trimmed, "k8s-api.internal")
 }
 
+// ServerOverride drops in-cluster aliases, which must not replace a kubeconfig server.
+func ServerOverride(masterURL string) string {
+	if isInClusterEndpoint(masterURL) {
+		return ""
+	}
+	return masterURL
+}
+
 func resolveRestConfig(kubeconfigPath string, masterURL string) (*rest.Config, error) {
 	if kubeconfigPath != "" {
-		serverOverride := masterURL
-		if isInClusterEndpoint(masterURL) {
-			serverOverride = ""
-		}
-		return clientcmd.BuildConfigFromFlags(serverOverride, kubeconfigPath)
+		return clientcmd.BuildConfigFromFlags(ServerOverride(masterURL), kubeconfigPath)
 	}
 	if isInClusterEndpoint(masterURL) {
 		if restConfig, err := rest.InClusterConfig(); err == nil {
@@ -191,24 +196,38 @@ func (c *KubernetesClient) CreateOrUpdateDeploymentGuarded(ctx context.Context, 
 }
 
 func (c *KubernetesClient) upsertDeployment(ctx context.Context, namespace string, deploy *appsv1.Deployment, guard DeploymentGuard) (*appsv1.Deployment, error) {
-	deployments := c.clientset.AppsV1().Deployments(namespace)
-	existing, getErr := deployments.Get(ctx, deploy.Name, metav1.GetOptions{})
-	if k8serrors.IsNotFound(getErr) {
-		created, createErr := deployments.Create(ctx, deploy, metav1.CreateOptions{})
-		return created, c.mapKubernetesError(createErr)
+	var out *appsv1.Deployment
+	var refused error
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var writeErr error
+		out, refused, writeErr = c.writeDeployment(ctx, namespace, deploy, guard)
+		return writeErr
+	})
+	if refused != nil {
+		return nil, refused
 	}
-	if getErr != nil {
-		return nil, c.mapKubernetesError(getErr)
+	return out, c.mapKubernetesError(err)
+}
+
+func (c *KubernetesClient) writeDeployment(ctx context.Context, namespace string, deploy *appsv1.Deployment, guard DeploymentGuard) (out *appsv1.Deployment, refused, err error) {
+	deployments := c.clientset.AppsV1().Deployments(namespace)
+	existing, err := deployments.Get(ctx, deploy.Name, metav1.GetOptions{})
+	if k8serrors.IsNotFound(err) {
+		out, err = deployments.Create(ctx, deploy, metav1.CreateOptions{})
+		return out, nil, err
+	}
+	if err != nil {
+		return nil, nil, err
 	}
 	if guard != nil {
-		if guardErr := guard(existing); guardErr != nil {
-			return nil, guardErr
+		if refused = guard(existing); refused != nil {
+			return nil, refused, nil
 		}
 	}
 	existing.Spec = deploy.Spec
 	existing.Labels = deploy.Labels
-	updated, updateErr := deployments.Update(ctx, existing, metav1.UpdateOptions{})
-	return updated, c.mapKubernetesError(updateErr)
+	out, err = deployments.Update(ctx, existing, metav1.UpdateOptions{})
+	return out, nil, err
 }
 
 func (c *KubernetesClient) GetDeployment(ctx context.Context, namespace string, name string) (*appsv1.Deployment, error) {

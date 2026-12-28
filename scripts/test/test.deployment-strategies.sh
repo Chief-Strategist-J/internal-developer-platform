@@ -122,7 +122,7 @@ CREATE_PLAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   }")
 
 echo "${CREATE_PLAN_RESP}"
-if echo "${CREATE_PLAN_RESP}" | grep -q "201 Created" && echo "${CREATE_PLAN_RESP}" | grep -q "${TEST_PLAN_ID}"; then
+if grep -q "201 Created" <<<"${CREATE_PLAN_RESP}" && grep -q "${TEST_PLAN_ID}" <<<"${CREATE_PLAN_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/deployment-strategies/plans returned 201 Created"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with ${TEST_PLAN_ID}"
@@ -161,7 +161,7 @@ START_ROLLOUT_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PO
   }")
 
 echo "${START_ROLLOUT_RESP}"
-if echo "${START_ROLLOUT_RESP}" | grep -q "202 Accepted"; then
+if grep -q "202 Accepted" <<<"${START_ROLLOUT_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/deployment-strategies/rollouts returned 202 Accepted"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 202 Accepted"
@@ -195,7 +195,7 @@ GET_ROLLOUT_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}
   -H "X-Tenant-Id: ${TEST_TENANT}")
 
 echo "${GET_ROLLOUT_RESP}"
-if echo "${GET_ROLLOUT_RESP}" | grep -q "200 OK" && echo "${GET_ROLLOUT_RESP}" | grep -q "${EXEC_ID}"; then
+if grep -q "200 OK" <<<"${GET_ROLLOUT_RESP}" && grep -q "${EXEC_ID}" <<<"${GET_ROLLOUT_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/deployment-strategies/rollouts/${EXEC_ID} returned 200 OK"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with execution ID"
@@ -230,7 +230,7 @@ UNAUTH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -d '{"name":"invalid"}')
 
 echo "${UNAUTH_RESP}"
-if echo "${UNAUTH_RESP}" | grep -qE "401 Unauthorized|403 Forbidden"; then
+if grep -qE "401 Unauthorized|403 Forbidden" <<<"${UNAUTH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Unauthenticated request correctly rejected"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 401 or 403 for unauthenticated request"
@@ -250,7 +250,7 @@ FENCE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api/
   -H "X-Tenant-Id: ${TEST_TENANT}" \
   -d '{"authority":"DR_REPLICA"}')
 
-if echo "${FENCE_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${FENCE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Fenced dataset/workload ${FENCED_WORKLOAD} via DR API"
 else
     echo "${FENCE_RESP}"
@@ -270,7 +270,7 @@ FENCED_ROLLOUT_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_P
   }")
 
 echo "${FENCED_ROLLOUT_RESP}"
-if echo "${FENCED_ROLLOUT_RESP}" | grep -q "disaster recovery fencing active for workload"; then
+if grep -q "disaster recovery fencing active for workload" <<<"${FENCED_ROLLOUT_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Rollout aborted by DR fencing bridge as expected"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected rollout to be aborted by DR fencing bridge"

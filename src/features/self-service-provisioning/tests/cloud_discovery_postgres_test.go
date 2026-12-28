@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/app/apptest"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/adapters"
@@ -103,7 +104,7 @@ func buildSSPModuleMux(t *testing.T, pool *sql.DB, cfg *config.AppConfig) http.H
 		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mod.RegisterRoutes(mux)
-	return middlewaretest.As(mux)
+	return apptest.As(mux)
 }
 
 func doSSPReq(h http.Handler, method, path, tenant string, body any) (*httptest.ResponseRecorder, types.ApiResponse) {
@@ -169,7 +170,7 @@ func verifySSPOpAndLinkPersistence(t *testing.T, repo *adapters.PostgresCloudDis
 	if err != nil || link.ClusterID == "" {
 		t.Fatalf("upsert cluster infra link failed: %v", err)
 	}
-	if err = repo.MarkCloudResourceDeleted(ctx, a.tA, a.resID); err != nil {
+	if err = repo.MarkCloudResourceDeleted(ctx, a.tA, a.resID, 1); err != nil {
 		t.Fatalf("soft delete resource failed: %v", err)
 	}
 }

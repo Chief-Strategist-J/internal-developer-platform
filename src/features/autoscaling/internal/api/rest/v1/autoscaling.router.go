@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: AUTOSCALING REST ROUTER (V.3 role 01, API In
    - Mounts the evaluate endpoint (path from shared constants, mirrored in config/endpoints.yaml) behind
      RBAC (infrastructure:scale) and idempotency middleware when supplied.
 2. Invariants:
-   - Zero business logic; route paths stay in step with contracts/openapi/v1.yaml.
+   - Zero business logic; route paths stay in step with src/api/contracts/openapi/v1.yaml.
    - Zero inline comments below this header.
 */
 

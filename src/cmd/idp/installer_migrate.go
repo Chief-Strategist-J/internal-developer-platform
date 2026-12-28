@@ -11,6 +11,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INSTALLER DATABASE MIGRATIONS (D-02, DC-119)
 package main
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"fmt"
@@ -32,6 +33,8 @@ const (
 	migrationPortForwardWait = 30 * time.Second
 	migrationLockRetries     = 3
 	migrationLockBackoff     = 2 * time.Second
+	postgresSecretName       = "postgres-credentials"
+	platformSecretName       = "platform-credentials"
 )
 
 func applyDatabaseMigrations() error {
@@ -39,7 +42,7 @@ func applyDatabaseMigrations() error {
 	if err := ensureDatabaseExists(); err != nil {
 		return err
 	}
-	password, err := readClusterSecretKey(platformNamespace, "POSTGRES_PASSWORD")
+	password, err := readClusterSecretKey(platformNamespace, postgresSecretName, "POSTGRES_PASSWORD")
 	if err != nil {
 		return err
 	}
@@ -54,10 +57,14 @@ func applyDatabaseMigrations() error {
 		return err
 	}
 	defer func() { _ = conn.Close() }()
-	return runEmbeddedMigrations(conn)
+	gatewayPassword, err := readClusterSecretKey(platformNamespace, postgresSecretName, "GATEWAY_PASSWORD")
+	if err != nil {
+		return err
+	}
+	return runEmbeddedMigrations(conn, cmp.Or(config.DevGatewayPassword(), gatewayPassword))
 }
 
-func runEmbeddedMigrations(conn *sql.DB) error {
+func runEmbeddedMigrations(conn *sql.DB, gatewayPassword string) error {
 	rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql")
 	if err != nil {
 		return err
@@ -68,7 +75,7 @@ func runEmbeddedMigrations(conn *sql.DB) error {
 	}
 	runner := &db.Runner{DB: conn, FS: idpassets.Assets, Opts: db.RunnerOptions{
 		Env: db.EnvDevelopment, Operator: operator, LockRetries: migrationLockRetries, LockBackoff: migrationLockBackoff,
-		RolesSQL: string(rolesSQL), RolesConfig: map[string]string{"idp.gateway_password": config.DevGatewayPassword()},
+		RolesSQL: string(rolesSQL), RolesConfig: map[string]string{"idp.gateway_password": gatewayPassword},
 		Logf: func(format string, a ...any) { fmt.Printf(format+"\n", a...) },
 	}}
 	_, err = runner.Up(context.Background())

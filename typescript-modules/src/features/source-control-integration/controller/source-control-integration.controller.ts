@@ -22,6 +22,7 @@ import {
   DEFAULT_COMMIT_FILTERS, DEFAULT_WORKFLOW_FILTERS, noticeFromScmError, SliceLoadingState,
   SourceControlIntegrationState
 } from "../state/source-control-integration.state";
+import { allPages } from "../../../shared/utils.pages";
 
 export type Problems<K extends string> = Partial<Record<K, string>>;
 
@@ -759,9 +760,10 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
       return false;
     }
     let next = [...this.state.repos];
-    for (const r of res.data) next = mergeById(next, r);
+    const { repositories, warnings } = res.data;
+    for (const r of repositories) next = mergeById(next, r);
     this.state.repos = next;
-    this.state.notice = { ok: true, text: `Synchronized ${res.data.length} repositories.` };
+    this.state.notice = { ok: warnings.length === 0, text: [`Synchronized ${repositories.length} repositories.`, ...warnings].join(" ") };
     this.emit();
     return true;
   }
@@ -894,7 +896,7 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
 
     const [branchesRes, bindingsRes, wfRes, runsRes, localStatusRes, localJobsRes] = await Promise.all([
       this.api.branchesPage(token, repoId, "", 30, bSlice.signal),
-      this.api.ciBindingsPage(token, repoId, "", 30, cSlice.signal),
+      allPages((c) => this.api.ciBindingsPage(token, repoId, c, 30, cSlice.signal)),
       this.api.workflowsPage(token, repoId, "", 30, wSlice.signal),
       this.api.workflowRunsPage(token, repoId, { ...this.state.workflowFilters, limit: 30 }, wrSlice.signal),
       this.api.localStatus(token, repoId, lSlice.signal),
@@ -1085,8 +1087,8 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
       this.api.commitDetail(token, repoId, sha, signal),
       this.api.commitFilesPage(token, repoId, sha, "", 30, signal),
       this.api.commitDiff(token, repoId, sha, signal),
-      this.api.commitPullRequestsPage(token, repoId, sha, "", 30, signal),
-      this.api.commitWorkflowsPage(token, repoId, sha, "", 30, signal)
+      allPages((c) => this.api.commitPullRequestsPage(token, repoId, sha, c, 30, signal)),
+      allPages((c) => this.api.commitWorkflowsPage(token, repoId, sha, c, 30, signal))
     ]);
     if (!this.isCurrent("commitDetail", seq)) return;
     this.endSlice("commitDetail", seq);
@@ -1185,9 +1187,9 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
 
     const [runRes, jobsRes, logsRes, artsRes] = await Promise.all([
       this.api.workflowRun(token, repoId, runId, signal),
-      this.api.workflowRunJobsPage(token, repoId, runId, "", 30, signal),
+      allPages((c) => this.api.workflowRunJobsPage(token, repoId, runId, c, 30, signal)),
       this.api.workflowRunLogs(token, repoId, runId, jobId, signal),
-      this.api.workflowRunArtifactsPage(token, repoId, runId, "", 30, signal)
+      allPages((c) => this.api.workflowRunArtifactsPage(token, repoId, runId, c, 30, signal))
     ]);
     if (!this.isCurrent("runDetail", seq)) return;
     this.endSlice("runDetail", seq);
@@ -1230,7 +1232,7 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
         const { seq, signal } = this.beginPoll("workflowRun");
         const [runRes, jobsRes] = await Promise.all([
           this.api.workflowRun(token, repoId, selectedRunId, signal),
-          this.api.workflowRunJobsPage(token, repoId, selectedRunId, "", 30, signal)
+          allPages((c) => this.api.workflowRunJobsPage(token, repoId, selectedRunId, c, 30, signal))
         ]);
         if (!this.isPollCurrent("workflowRun", seq, repoId, signal) || this.state.selectedRunId !== selectedRunId) return;
         if (runRes.success) {
@@ -1369,7 +1371,7 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
     if (!token || !bindingId) return;
     const { seq, signal } = this.beginSlice("ciBindings");
     this.emit();
-    const res = await this.api.ciRunsPage(token, bindingId, "", 30, signal);
+    const res = await allPages((c) => this.api.ciRunsPage(token, bindingId, c, 30, signal));
     if (!this.isCurrent("ciBindings", seq)) return;
     this.endSlice("ciBindings", seq);
     if (!res.success) {

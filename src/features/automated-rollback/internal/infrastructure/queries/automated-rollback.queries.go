@@ -55,6 +55,16 @@ FROM automated_rollback.rollback_events
 WHERE tenant_id = $1
 ORDER BY created_at DESC, id DESC;`
 
+	QueryPageRollbacksByTenant = `
+SELECT id, public_id, tenant_id, service_name, rollout_id, aborted_sha, target_sha, mode, status,
+       reason, revert_pr_url, argocd_synced_sha, quarantined_pod, forensic_bundle_ref,
+       correlation_id, version, created_at, updated_at, page_outcome, outcome, stable_at, git_synced_at, outcome_at,
+       deploy_run_id, image_digest
+FROM automated_rollback.rollback_events
+WHERE tenant_id = $1 AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM automated_rollback.rollback_events WHERE tenant_id = $1 AND public_id = $2))
+ORDER BY created_at DESC, id DESC
+LIMIT $3;`
+
 	QueryUpdateRollbackStatusCAS = `
 UPDATE automated_rollback.rollback_events
 SET status = $1,

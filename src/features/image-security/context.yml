@@ -23,7 +23,7 @@ projections:
 
 ports:
   - name: scanner
-    adapters: [http, gcp]
+    adapters: [http, gcp, trivy]
   - name: waivers
     adapters: [postgres]
   - name: scans
@@ -49,6 +49,7 @@ ports:
 
 lifecycles:
   - name: runtime-inventory-freshness-rescan
+  - name: image-security-outbox-relay
 
 tiers: [rules, machine, workflow, postgres, rest, lifecycle]
 

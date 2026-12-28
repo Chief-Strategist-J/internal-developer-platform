@@ -21,6 +21,7 @@ import {
   PolicySource,
   PolicyViolationRecord
 } from "../adapter/policy-as-code.adapter";
+import { allPages } from "../../../shared/utils.pages";
 
 const LIFECYCLE_COLOR: Record<PolicyLifecycleState, string> = {
   DRAFT: "gray",
@@ -184,7 +185,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
 
   const loadViolations = async (policy: PolicyRecord) => {
     setSelectedPolicy(policy);
-    const res = await api.listViolations(token, policy.ID);
+    const res = await allPages((c) => api.listViolations(token, policy.ID, "", c));
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
       setViolations([]);

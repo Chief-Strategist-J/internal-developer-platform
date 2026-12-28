@@ -19,12 +19,14 @@ import (
 	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 const (
 	gcpConnectionMissingMessage = "gcp connection is not configured for this tenant"
 	gcpCredentialMissingMessage = "gcp credential could not be resolved"
+	spanCredentialResolve       = "self_service.adapter.gcp_credentials.resolve"
 )
 
 type TenantGKEClusterAdapter struct {
@@ -41,18 +43,21 @@ func NewTenantGKEClusterAdapter(connections ports.GCPConnectionPort, credentials
 func (a *TenantGKEClusterAdapter) ProvisionCluster(ctx context.Context, spec contracts.ClusterSpec) (*contracts.ClusterRecord, error) {
 	sc, err := db.ScopeFromContext(ctx)
 	if err != nil || sc.TenantID == "" {
-		return nil, sharedErrors.NewUnauthorizedError("tenant scope is required")
+		return nil, contracts.WithCause(sharedErrors.NewUnauthorizedError("tenant scope is required"), instrument.FromExternal(err))
 	}
 	conn, err := a.connections.GetConnection(ctx, sc.TenantID)
 	if err != nil {
 		if sharedErrors.IsNotFoundError(err) {
-			return nil, sharedErrors.NewDownstreamUnavailableError(gcpConnectionMissingMessage)
+			return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError(gcpConnectionMissingMessage), err)
 		}
 		return nil, err
 	}
-	token, err := a.credentials.Resolve(ctx, sc.TenantID, conn.CredentialRef)
+	token, err := instrument.ClientSpanResult(ctx, spanCredentialResolve, func(ctx context.Context) (string, error) {
+		value, resolveErr := a.credentials.Resolve(ctx, sc.TenantID, conn.CredentialRef)
+		return value, instrument.FromExternal(resolveErr)
+	})
 	if err != nil || token == "" {
-		return nil, sharedErrors.NewDownstreamUnavailableError(gcpCredentialMissingMessage)
+		return nil, contracts.WithCause(sharedErrors.NewDownstreamUnavailableError(gcpCredentialMissingMessage), err)
 	}
 	client := cluster.NewGKEClusterClient(cluster.GKEConfig{
 		BaseURL: conn.APIBaseURL, AllowedBaseURLs: a.allowedURLs, Token: token, ProjectID: conn.ProjectID,

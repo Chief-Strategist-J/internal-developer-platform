@@ -51,8 +51,39 @@ func NewPostgresIdempotencyStore(db *sql.DB) *PostgresIdempotencyStore {
 	return &PostgresIdempotencyStore{db: db}
 }
 
+func (s *PostgresIdempotencyStore) inPlatformRole(ctx context.Context, fn func(*sql.Tx) error) error {
+	tx, err := BeginFeatureTx(ctx, s.db, FeatureTxScope{Schema: PlatformFeature, Role: "svc_" + PlatformFeature})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *PostgresIdempotencyStore) exec(ctx context.Context, query string, args ...any) (int64, error) {
+	var affected int64
+	err := s.inPlatformRole(ctx, func(tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		affected, err = res.RowsAffected()
+		return err
+	})
+	return affected, err
+}
+
+func (s *PostgresIdempotencyStore) queryRow(ctx context.Context, dest []any, query string, args ...any) error {
+	return s.inPlatformRole(ctx, func(tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, query, args...).Scan(dest...)
+	})
+}
+
 func (s *PostgresIdempotencyStore) tryInsertFresh(ctx context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (bool, error) {
-	res, err := s.db.ExecContext(
+	n, err := s.exec(
 		ctx,
 		queries.InsertFreshIdempotencyRecordSQL,
 		scope.PrincipalID, scope.RouteTpl, scope.Key, scope.Fingerprint,
@@ -61,19 +92,19 @@ func (s *PostgresIdempotencyStore) tryInsertFresh(ctx context.Context, scope typ
 	if err != nil {
 		return false, instrument.FromExternal(err)
 	}
-	n, rErr := res.RowsAffected()
-	return rErr == nil && n == 1, nil
+	return n == 1, nil
 }
 
 func (s *PostgresIdempotencyStore) fetchRecord(ctx context.Context, scope types.IdempotencyScope) (pgIdempotencyRow, error) {
 	var row pgIdempotencyRow
-	err := s.db.QueryRowContext(
+	err := s.queryRow(
 		ctx,
+		[]any{
+			&row.fingerprint, &row.state, &row.fence, &row.respStatus,
+			&row.headersRaw, &row.body, &row.operationID, &row.leaseUntil, &row.expiresAt,
+		},
 		queries.SelectIdempotencyRecordSQL,
 		scope.PrincipalID, scope.RouteTpl, scope.Key,
-	).Scan(
-		&row.fingerprint, &row.state, &row.fence, &row.respStatus,
-		&row.headersRaw, &row.body, &row.operationID, &row.leaseUntil, &row.expiresAt,
 	)
 	if err != nil {
 		return row, instrument.FromExternal(err)
@@ -83,12 +114,13 @@ func (s *PostgresIdempotencyStore) fetchRecord(ctx context.Context, scope types.
 
 func (s *PostgresIdempotencyStore) reclaimExpired(ctx context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) (*types.IdempotencyAcquireResult, error) {
 	var newFence int64
-	err := s.db.QueryRowContext(
+	err := s.queryRow(
 		ctx,
+		[]any{&newFence},
 		queries.ReclaimExpiredIdempotencyRecordSQL,
 		scope.PrincipalID, scope.RouteTpl, scope.Key, scope.Fingerprint,
 		float64(cfg.LeaseSeconds), float64(cfg.RetentionSeconds),
-	).Scan(&newFence)
+	)
 	if err == nil {
 		return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeAcquired, Fence: newFence}, nil
 	}
@@ -100,11 +132,12 @@ func (s *PostgresIdempotencyStore) reclaimExpired(ctx context.Context, scope typ
 
 func (s *PostgresIdempotencyStore) takeoverLease(ctx context.Context, scope types.IdempotencyScope, cfg config.APIIdempotencyConfig) *types.IdempotencyAcquireResult {
 	var newFence int64
-	err := s.db.QueryRowContext(
+	err := s.queryRow(
 		ctx,
+		[]any{&newFence},
 		queries.TakeoverExpiredLeaseIdempotencySQL,
 		scope.PrincipalID, scope.RouteTpl, scope.Key, float64(cfg.LeaseSeconds),
-	).Scan(&newFence)
+	)
 	if err == nil {
 		return &types.IdempotencyAcquireResult{Outcome: types.IdempotencyOutcomeAcquired, Fence: newFence}
 	}
@@ -184,7 +217,7 @@ func (s *PostgresIdempotencyStore) Complete(ctx context.Context, in types.Idempo
 		if len(hdrJSON) == 0 {
 			hdrJSON = []byte("{}")
 		}
-		_, err := s.db.ExecContext(
+		_, err := s.exec(
 			sCtx,
 			queries.CompleteIdempotencyRecordSQL,
 			in.Scope.PrincipalID, in.Scope.RouteTpl, in.Scope.Key, in.Fence,
@@ -196,7 +229,7 @@ func (s *PostgresIdempotencyStore) Complete(ctx context.Context, in types.Idempo
 
 func (s *PostgresIdempotencyStore) MarkPending(ctx context.Context, scope types.IdempotencyScope, fence int64, opID string) {
 	_ = instrument.Span(ctx, "db.idempotency.mark_pending", func(sCtx context.Context) error {
-		_, err := s.db.ExecContext(
+		_, err := s.exec(
 			sCtx,
 			queries.MarkPendingIdempotencyRecordSQL,
 			scope.PrincipalID, scope.RouteTpl, scope.Key, fence, opID,
@@ -207,11 +240,20 @@ func (s *PostgresIdempotencyStore) MarkPending(ctx context.Context, scope types.
 
 func (s *PostgresIdempotencyStore) Release(ctx context.Context, scope types.IdempotencyScope, fence int64) {
 	_ = instrument.Span(ctx, "db.idempotency.release", func(sCtx context.Context) error {
-		_, err := s.db.ExecContext(
+		_, err := s.exec(
 			sCtx,
 			queries.ReleaseIdempotencyRecordSQL,
 			scope.PrincipalID, scope.RouteTpl, scope.Key, fence,
 		)
 		return instrument.FromExternal(err)
 	})
+}
+
+func (s *PostgresIdempotencyStore) FindOperation(ctx context.Context, principalID, opID string) (string, int, error) {
+	var state string
+	var status int
+	err := instrument.Span(ctx, "db.idempotency.find_operation", func(sCtx context.Context) error {
+		return s.queryRow(sCtx, []any{&state, &status}, queries.SelectOperationSQL, principalID, opID)
+	}, attribute.String("idempotency.operation_id", opID))
+	return state, status, err
 }

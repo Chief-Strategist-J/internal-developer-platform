@@ -365,4 +365,5 @@ type FilterCriteria struct {
 	Status    WorkloadStatus
 	Limit     int
 	Offset    int
+	LastID    string
 }

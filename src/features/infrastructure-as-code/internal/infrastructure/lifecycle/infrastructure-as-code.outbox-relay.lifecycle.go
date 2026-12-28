@@ -15,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -78,7 +79,11 @@ func (l *OutboxRelayLifecycle) run(ctx context.Context) {
 func (l *OutboxRelayLifecycle) relayOnce(ctx context.Context) {
 	tick, cancel := context.WithTimeout(ctx, l.timeout*time.Duration(l.batch))
 	defer cancel()
-	if _, err := l.svc.RelayOutbox(tick, l.batch); err != nil {
+	err := instrument.LinkedRootSpan(tick, contracts.SpanOutboxRelayRun, nil, func(ctx context.Context) error {
+		_, err := l.svc.RelayOutbox(ctx, l.batch)
+		return err
+	})
+	if err != nil {
 		observability.GetLogger().Warn(tick, "infrastructure-as-code outbox relay failed", observability.String("error", err.Error()))
 	}
 }

@@ -10,10 +10,7 @@ import (
 	"context"
 	"fmt"
 
-	"go.opentelemetry.io/otel/attribute"
-
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
-	"internal-developer-platform/src/infra/observability"
 )
 
 const (
@@ -26,9 +23,9 @@ type DecommissionDAGStep struct {
 	Passed bool
 }
 
-func ExecuteDecommissionDAG(ctx context.Context, cmd contracts.WorkloadDecommissionCommand) ([]contracts.DecommissionExecutionStep, error) {
+func ExecuteDecommissionDAG(ctx context.Context, cmd contracts.WorkloadDecommissionCommand, tracers ...StepTracer) ([]contracts.DecommissionExecutionStep, error) {
 	executed := make([]contracts.DecommissionExecutionStep, 0, 7)
-	err := observability.WithSpan(ctx, SpanWorkloadDecommissionDAG, func(ctx context.Context) error {
+	err := runTraced(ctx, tracers, SpanWorkloadDecommissionDAG, func(ctx context.Context) error {
 		steps := []contracts.DecommissionExecutionStep{
 			contracts.StepDecommissionDrainTraffic,
 			contracts.StepDecommissionRemoveWorkload,
@@ -40,16 +37,16 @@ func ExecuteDecommissionDAG(ctx context.Context, cmd contracts.WorkloadDecommiss
 		}
 
 		for _, step := range steps {
-			stepErr := observability.WithSpan(ctx, fmt.Sprintf("kubernetes.workload.decommission.step.%s", step), func(ctx context.Context) error {
+			stepErr := runTraced(ctx, tracers, fmt.Sprintf("kubernetes.workload.decommission.step.%s", step), func(ctx context.Context) error {
 				executed = append(executed, step)
 				return nil
-			}, attribute.String(AttrDecommissionStep, string(step)))
+			})
 			if stepErr != nil {
 				return stepErr
 			}
 		}
 		return nil
-	}, attribute.String(AttrWorkloadID, cmd.WorkloadName), attribute.String(AttrDAGName, "workload_decommission_dag"))
+	})
 
 	if err != nil {
 		return executed, err

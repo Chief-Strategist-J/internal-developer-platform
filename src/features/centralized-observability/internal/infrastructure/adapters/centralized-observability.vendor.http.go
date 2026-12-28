@@ -22,25 +22,39 @@ import (
 	"strconv"
 	"time"
 
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
 )
 
+const integrationPrefix = "centralized-observability-"
+
 type VendorOptions struct {
-	Timeout  time.Duration
-	MaxBytes int64
+	Timeout    time.Duration
+	MaxBytes   int64
+	Resilience resilience.ResilienceConfig
 }
 
 type vendorClient struct {
-	name   string
-	client *http.Client
-	opts   VendorOptions
+	name     string
+	client   *http.Client
+	opts     VendorOptions
+	executor *resilience.ResilienceExecutor
+}
+
+func newExecutor(base resilience.ResilienceConfig, vendor string) *resilience.ResilienceExecutor {
+	if base.MaxRetries == 0 && base.FailureThreshold == 0 {
+		base = resilience.DefaultResilienceConfig()
+	}
+	id := integrationPrefix + vendor
+	base.IntegrationID, base.KillSwitchKey, base.Provider = id, id, id
+	return resilience.NewResilienceExecutor(base)
 }
 
 func newVendorClient(name string, client *http.Client, opts VendorOptions) vendorClient {
 	own := *client
 	own.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return vendorClient{name: name, client: &own, opts: opts}
+	return vendorClient{name: name, client: &own, opts: opts, executor: newExecutor(opts.Resilience, name)}
 }
 
 func portError(kind kernel.PortErrorKind, message string, cause error) error {
@@ -82,7 +96,7 @@ func retryAfter(resp *http.Response) time.Duration {
 
 func (v vendorClient) failure(err error) error {
 	if isTimeout(err) {
-		return portError(kernel.PortErrorUnavailable, v.name+" request deadline exceeded", context.DeadlineExceeded)
+		return portError(kernel.PortErrorUnavailable, v.name+" request deadline exceeded", errors.Join(context.DeadlineExceeded, err))
 	}
 	return portError(kernel.PortErrorUnavailable, v.name+" request failed", err)
 }
@@ -111,13 +125,28 @@ func (v vendorClient) read(resp *http.Response) ([]byte, error) {
 	return body, nil
 }
 
-func (v vendorClient) get(ctx context.Context, target string) ([]byte, error) {
+func (v vendorClient) get(ctx context.Context, operation, target string) ([]byte, error) {
+	var body []byte
+	err := v.executor.Execute(ctx, true, func(ctx context.Context) error {
+		return instrument.ClientSpan(ctx, "GET "+v.name+" "+operation, func(ctx context.Context) (e error) {
+			body, e = v.attempt(ctx, target)
+			return
+		})
+	})
+	if err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+func (v vendorClient) attempt(ctx context.Context, target string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(ctx, v.opts.Timeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, nil)
 	if err != nil || req.URL.Host == "" {
-		return nil, portError(kernel.PortErrorUnavailable, v.name+" is not configured", nil)
+		return nil, portError(kernel.PortErrorUnavailable, v.name+" is not configured", err)
 	}
+	instrument.InjectHTTPHeaders(ctx, req.Header)
 	resp, err := v.client.Do(req)
 	if err != nil {
 		return nil, v.failure(err)

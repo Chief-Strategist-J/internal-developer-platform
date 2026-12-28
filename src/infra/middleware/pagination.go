@@ -35,6 +35,8 @@ import (
 
 type pageMetaContextKey struct{}
 
+type nextOperationsContextKey struct{}
+
 type PageRequest struct {
 	Limit      int
 	LastID     string
@@ -55,6 +57,21 @@ func WithPageMeta(r *http.Request, page *types.PageMeta) *http.Request {
 		return r
 	}
 	return r.WithContext(context.WithValue(r.Context(), pageMetaContextKey{}, page))
+}
+
+func WithNextOperations(r *http.Request, ops []string) *http.Request {
+	if r == nil || len(ops) == 0 {
+		return r
+	}
+	return r.WithContext(context.WithValue(r.Context(), nextOperationsContextKey{}, ops))
+}
+
+func nextOperationsFromContext(ctx context.Context) []string {
+	if ctx == nil {
+		return nil
+	}
+	ops, _ := ctx.Value(nextOperationsContextKey{}).([]string)
+	return ops
 }
 
 func pageMetaFromContext(ctx context.Context) *types.PageMeta {
@@ -160,7 +177,7 @@ func findCursorStartIndex[T any](items []T, idFn func(T) string, lastID string) 
 			return i + 1
 		}
 	}
-	return len(items)
+	return -1
 }
 
 func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filterHash string) ([]T, *http.Request, error) {
@@ -169,6 +186,9 @@ func PaginateSlice[T any](r *http.Request, items []T, idFn func(T) string, filte
 		return nil, r, err
 	}
 	startIdx := findCursorStartIndex(items, idFn, pageReq.LastID)
+	if startIdx < 0 {
+		return nil, r, appErrors.NewCursorInvalidError("The row this cursor points at no longer exists. Restart the listing without a cursor.")
+	}
 	endIdx := startIdx + min(pageReq.Limit, len(items)-startIdx)
 	paged := append([]T{}, items[startIdx:endIdx]...)
 	hasMore := endIdx < len(items)

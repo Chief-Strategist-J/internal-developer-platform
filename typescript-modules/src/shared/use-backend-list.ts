@@ -3,14 +3,15 @@
 import { useCallback, useEffect, useState } from "react";
 import { listRows, listUrl, parseListOptions, type BackendListKind, type BackendListOption, type ListRows } from "./backend-lists";
 import { authHeaders } from "./utils.live";
+import { fetchAllPages } from "./utils.pages";
 
 /** `rows` is null when the fetch failed, so callers keep what they had instead of treating a failure as an empty list. */
 async function fetchRows(kind: BackendListKind, token: string, baseUrl: string): Promise<{ rows: ListRows | null; error: string }> {
   try {
     const headers = authHeaders(token);
-    const res = await fetch(listUrl(kind, baseUrl, headers["X-Tenant-ID"] ?? ""), { headers, cache: "no-store" });
+    const { response: res, body } = await fetchAllPages(listUrl(kind, baseUrl, headers["X-Tenant-ID"] ?? ""), { headers, cache: "no-store" });
     if (!res.ok) return { rows: null, error: `Could not load ${kind} (HTTP ${res.status}).` };
-    return { rows: listRows(await res.json().catch(() => null)), error: "" };
+    return { rows: listRows(body), error: "" };
   } catch {
     return { rows: null, error: `Could not load ${kind}.` };
   }

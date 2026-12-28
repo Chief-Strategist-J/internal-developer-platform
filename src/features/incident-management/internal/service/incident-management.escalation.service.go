@@ -16,9 +16,12 @@ import (
 	stderrors "errors"
 	"strconv"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/machines"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (s *IncidentService) Escalate(ctx context.Context) error {
@@ -36,9 +39,12 @@ func (s *IncidentService) Escalate(ctx context.Context) error {
 		leaseUntil, budget := now.Add(s.cfg.PageLease), s.cfg.ItemBudget()
 		for _, inc := range due {
 			if ctx.Err() != nil || s.rt.Clock.Now().Add(budget).After(leaseUntil) {
+				instrument.AddEvent(ctx, "escalation.deferred_to_lease_expiry")
 				break
 			}
-			failed = append(failed, s.escalateOne(ctx, inc))
+			failed = append(failed, itemSpan(ctx, contracts.SpanEscalateItem, func(ctx context.Context) error {
+				return s.escalateOne(ctx, inc)
+			}))
 		}
 		return stderrors.Join(failed...)
 	})
@@ -49,6 +55,7 @@ func (s *IncidentService) escalateOne(ctx context.Context, claimed contracts.Inc
 	if claimed.Tier >= len(tiers) {
 		return s.exhaust(ctx, claimed)
 	}
+	instrument.SetAttrs(ctx, attribute.Int("attempt.number", claimed.Attempts+1))
 	pageErr := s.pageTier(ctx, claimed, tiers[claimed.Tier])
 	return stderrors.Join(pageErr, s.recordStep(ctx, claimed, pageErr == nil))
 }
@@ -58,7 +65,7 @@ func (s *IncidentService) pageTier(ctx context.Context, inc contracts.Incident, 
 	for _, name := range tier.Targets {
 		target, ok := s.targets[contracts.TargetKey(inc.TenantID, name)]
 		if !ok {
-			failed = append(failed, contracts.ErrNoTarget)
+			failed = append(failed, typed(contracts.ErrNoTarget))
 			continue
 		}
 		failed = append(failed, s.pager.Page(ctx, target, contracts.Page{
@@ -89,14 +96,17 @@ func (s *IncidentService) recordStep(ctx context.Context, claimed contracts.Inci
 		if err != nil || !ok {
 			return err
 		}
-		step := rules.AfterPage(inc, paged, s.cfg)
+		step, err := s.afterPage(ctx, inc, paged)
+		if err != nil {
+			return err
+		}
 		kind := contracts.EntryPageFailed
 		if paged {
 			kind = contracts.EntryPage
 			if inc.State == contracts.StateDeclared {
 				inc.Version++
 			}
-			inc.State, err = machines.Transition(inc.State, contracts.CommandPage)
+			inc.State, err = s.nextState(ctx, inc.State, contracts.CommandPage)
 		}
 		if err != nil {
 			return err
@@ -104,6 +114,14 @@ func (s *IncidentService) recordStep(ctx context.Context, claimed contracts.Inci
 		detail := map[string]string{"tier": strconv.Itoa(inc.Tier + 1)}
 		return s.applyStep(ctx, inc, step, contracts.TimelineEntry{Kind: kind, Detail: detail})
 	})
+}
+
+func (s *IncidentService) afterPage(ctx context.Context, inc contracts.Incident, paged bool) (step contracts.Step, err error) {
+	err = instrument.WrapRole(ctx, role("rules", "after_page"), func(context.Context) error {
+		step = rules.AfterPage(inc, paged, s.cfg)
+		return nil
+	})
+	return step, err
 }
 
 func (s *IncidentService) applyStep(ctx context.Context, inc contracts.Incident, step contracts.Step, entry contracts.TimelineEntry) error {

@@ -16,9 +16,13 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
+
+	"k8s.io/client-go/kubernetes"
 
 	restv1 "internal-developer-platform/src/features/centralized-observability/internal/api/rest/v1"
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
+	"internal-developer-platform/src/features/centralized-observability/internal/domain/rules"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
@@ -35,12 +39,24 @@ type ModuleDeps struct {
 	PrometheusClient *http.Client
 	AppLookup        ObsAppLookupBridge
 	DockerMetrics    DockerHostMetricsBridge
+	Mesh             MeshDeps
+	Resilience       resilience.ResilienceConfig
+}
+
+type MeshLimits = contracts.MeshLimits
+
+type MeshDeps struct {
+	Kubernetes     kubernetes.Interface
+	ClusterIDs     []string
+	TenantLabelKey string
+	Limits         func(context.Context) (MeshLimits, error)
 }
 
 type CentralizedObservabilityModule struct {
 	svc    *service.ObservabilityService
 	router *restv1.ObservabilityRouter
 	kill   *contracts.KillSwitch
+	mesh   *service.MeshObservabilityService
 }
 
 func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
@@ -51,7 +67,7 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	if cfg.Enabled && (deps.LokiClient == nil || deps.TempoClient == nil) {
 		return nil, fmt.Errorf("%s: store HTTP clients must be injected", contracts.FeatureName)
 	}
-	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes}
+	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes, Resilience: deps.Resilience}
 	svc := service.NewObservabilityService(
 		adapters.NewLokiAdapter(cfg.LokiURL, orDefault(deps.LokiClient, cfg), opts),
 		adapters.NewTempoAdapter(cfg.TempoURL, orDefault(deps.TempoClient, cfg), opts),
@@ -60,7 +76,35 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	configurePromAndBridges(svc, cfg, deps, opts)
 	kill := contracts.NewKillSwitch(cfg.Enabled)
 	handler := restv1.NewObservabilityHandler(svc, cfg.Limits())
-	return &CentralizedObservabilityModule{svc: svc, router: restv1.NewObservabilityRouter(handler, deps.RBACMiddleware, kill), kill: kill}, nil
+	meshSvc := buildMesh(svc, deps, opts)
+	router := restv1.NewObservabilityRouter(restv1.NewMeshObservabilityHandler(meshSvc, handler), deps.RBACMiddleware, kill)
+	return &CentralizedObservabilityModule{svc: svc, router: router, kill: kill, mesh: meshSvc}, nil
+}
+
+func buildMesh(svc *service.ObservabilityService, deps ModuleDeps, opts adapters.VendorOptions) *service.MeshObservabilityService {
+	cfg := deps.Config
+	return service.NewMeshObservabilityService(service.MeshPorts{
+		Metrics: adapters.NewMeshPrometheusAdapter(cfg.PrometheusURL, orDefault(deps.PrometheusClient, cfg), opts),
+		Traces:  adapters.NewTempoAdapter(cfg.TempoURL, orDefault(deps.TempoClient, cfg), opts),
+		Cluster: adapters.NewMeshNamespaceAdapter(deps.Mesh.Kubernetes, deps.Mesh.TenantLabelKey, opts),
+		Limits:  deps.Mesh.Limits,
+	}, svc, contracts.MeshSettings{
+		ClusterIDs:         deps.Mesh.ClusterIDs,
+		DefaultStepSeconds: cfg.DefaultStepSeconds, MaxStepSeconds: cfg.MaxStepSeconds,
+	})
+}
+
+func (m *CentralizedObservabilityModule) TrafficSample(ctx context.Context, clusterID, namespace, host string) (float64, float64, error) {
+	name, namespace := rules.HostService(host, namespace)
+	limits, err := m.mesh.Limits(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	now, window := time.Now().UTC(), limits.SampleWindow
+	sample, err := m.mesh.TrafficSample(ctx,
+		ports.MeshScope{ClusterID: clusterID, Namespaces: []string{namespace}, ServiceName: name},
+		ports.MeshWindow{From: now.Add(-window), To: now, Step: window, Rate: window})
+	return sample.ErrorRatio, sample.P99LatencyMs, err
 }
 
 func configurePromAndBridges(svc *service.ObservabilityService, cfg Config, deps ModuleDeps, opts adapters.VendorOptions) {

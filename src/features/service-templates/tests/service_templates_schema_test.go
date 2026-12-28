@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES SCHEMA & ERROR MAPPING TES
     - Verifies exhaustive DomainErrorKind -> sharedErrors.ApplicationError mapping against the
     problem catalog (AP-04).
     - Verifies PublishDTOToDomain / InstantiateDTOToDomain anti-corruption mappings and
-    contracts/openapi/service-templates/v1/openapi.yaml 3.1.0 parity.
+    src/api/contracts/openapi/service-templates/v1/openapi.yaml 3.1.0 parity.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */
@@ -82,7 +82,7 @@ func TestSchema_DTOConversions(t *testing.T) {
 }
 
 func TestSchema_OpenAPISpecParity(t *testing.T) {
-	path := filepath.Join("..", "..", "..", "..", "contracts", "openapi", "service-templates", "v1", "openapi.yaml")
+	path := filepath.Join("..", "..", "..", "..", "src", "api", "contracts", "openapi", "service-templates", "v1", "openapi.yaml")
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read openapi spec: %v", err)

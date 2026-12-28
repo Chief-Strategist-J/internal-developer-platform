@@ -266,6 +266,7 @@ type Transition struct {
 }
 
 type Run struct {
+	TraceContext      map[string]string `json:"-"`
 	ID                string            `json:"-"`
 	PublicID          string            `json:"id"`
 	TenantID          string            `json:"tenantId"`
@@ -296,7 +297,6 @@ type Run struct {
 	Automated         bool              `json:"automated"`
 	SourceRef         string            `json:"sourceRef,omitempty"`
 	Transitions       []Transition      `json:"transitions"`
-	TraceContext      map[string]string `json:"traceContext,omitempty"`
 	PlannedAt         time.Time         `json:"plannedAt"`
 	CreatedAt         time.Time         `json:"createdAt"`
 	UpdatedAt         time.Time         `json:"updatedAt"`
@@ -464,6 +464,12 @@ type DriftScan struct {
 type RunFilter struct {
 	Status string
 	Limit  int
+}
+
+// PageAfter asks for the rows following ID; a zero Limit asks for all of them.
+type PageAfter struct {
+	ID    string
+	Limit int
 }
 
 type ResourceFilter struct {

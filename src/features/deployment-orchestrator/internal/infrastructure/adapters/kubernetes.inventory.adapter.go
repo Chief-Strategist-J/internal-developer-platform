@@ -42,11 +42,13 @@ func (a *KubernetesInventoryAdapter) ListWorkloads(ctx context.Context, tenantID
 		defer cancel()
 		var list *appsv1.DeploymentList
 		err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) (e error) {
-			list, e = a.client.Clientset().AppsV1().Deployments(metav1.NamespaceAll).List(opCtx, metav1.ListOptions{Limit: int64(a.limit)})
-			return e
+			return instrument.ClientSpan(opCtx, "GET kubernetes list_deployments", func(c context.Context) error {
+				list, e = a.client.Clientset().AppsV1().Deployments(metav1.NamespaceAll).List(c, metav1.ListOptions{Limit: int64(a.limit)})
+				return instrument.FromExternal(e)
+			})
 		})
 		if err != nil {
-			return contracts.WorkloadInventory{}, sharedErrors.NewDownstreamUnavailableError("kubernetes inventory could not be read")
+			return contracts.WorkloadInventory{}, atBoundary(sharedErrors.NewDownstreamUnavailableError("kubernetes inventory could not be read"), err)
 		}
 		out := contracts.WorkloadInventory{Cluster: a.client.Host(), Workloads: []contracts.Workload{}, Truncated: list.Continue != ""}
 		for _, item := range list.Items {

@@ -1,0 +1,15 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "iac.cloud_connection.approved",
+  "description": "A cloud connection was approved. Event payload.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "connectionId"
+  ],
+  "properties": {
+    "connectionId": {
+      "type": "string"
+    }
+  }
+}

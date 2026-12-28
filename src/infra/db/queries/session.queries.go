@@ -12,6 +12,8 @@ package queries
 const (
 	SetCurrentTenantSessionSQL = `SELECT set_config('app.current_tenant_id', $1, true)`
 	SetTenantIDSessionSQL      = `SELECT set_config('app.tenant_id', $1, true)`
+	SetTraceparentSessionSQL   = `SELECT set_config('app.traceparent', $1, true)`
+
 	SetPlatformScopeSessionSQL = `SELECT set_config('app.statement_scope', 'platform', true)`
 	TryAdvisoryLockSQL         = `SELECT pg_try_advisory_lock(hashtext($1))`
 	AdvisoryUnlockSQL          = `SELECT pg_advisory_unlock(hashtext($1))`

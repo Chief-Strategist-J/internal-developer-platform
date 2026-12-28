@@ -48,7 +48,7 @@ func NormalizeAndValidateWith(req contracts.DeployRequest, policy BuildPolicy) (
 	if !serviceNamePattern.MatchString(req.ServiceName) {
 		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)")
 	}
-	if isProtectedNamespace(req.Namespace) {
+	if isProtectedNamespace(req.Namespace) || slices.Contains(policy.ProtectedNamespaces, req.Namespace) {
 		return req, sharedErrors.NewForbiddenError("namespace is reserved for the platform")
 	}
 	if err := validateImageRef(req, policy); err != nil {

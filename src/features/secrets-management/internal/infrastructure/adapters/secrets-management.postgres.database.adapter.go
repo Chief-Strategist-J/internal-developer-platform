@@ -24,6 +24,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"net"
 	"net/netip"
 	"net/url"
@@ -34,6 +35,7 @@ import (
 	"time"
 
 	"github.com/lib/pq"
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
@@ -44,6 +46,7 @@ import (
 
 const (
 	defaultPostgresPort       = 5432
+	attrQueryText             = "db.query.text"
 	scramIterations           = 4096
 	scramSaltBytes            = 16
 	sqlStateClassAuth         = "28"
@@ -209,19 +212,54 @@ func (g guardedDialer) DialContext(ctx context.Context, network, address string)
 		return nil, contracts.ErrTargetRejected
 	}
 	addrs, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
-	if err != nil || slices.ContainsFunc(addrs, func(a netip.Addr) bool { return !DialableAddress(host, a) }) {
+	if err != nil {
+		return nil, originate(fmt.Errorf("%w: %T", contracts.ErrTargetRejected, err))
+	}
+	if slices.ContainsFunc(addrs, func(a netip.Addr) bool { return !DialableAddress(host, a) }) {
 		return nil, contracts.ErrTargetRejected
 	}
 	var conn net.Conn
 	for _, a := range addrs {
 		if conn, err = g.dialer.DialContext(ctx, network, net.JoinHostPort(a.Unmap().String(), port)); err == nil {
 			if dl, ok := ctx.Deadline(); ok {
-				_ = conn.SetDeadline(dl)
+				return withDeadline(conn, dl)
 			}
 			break
 		}
 	}
 	return conn, err
+}
+
+func withDeadline(conn net.Conn, deadline time.Time) (net.Conn, error) {
+	if err := conn.SetDeadline(deadline); err != nil {
+		return nil, instrument.FromExternal(errors.Join(err, conn.Close()))
+	}
+	return conn, nil
+}
+
+type targetStatement struct{ span, template string }
+
+type targetExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+type targetQuerier interface {
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func execTarget(ctx context.Context, on targetExecer, st targetStatement, statement string, args ...any) error {
+	return instrument.ClientSpan(ctx, st.span, func(ctx context.Context) error {
+		_, err := on.ExecContext(ctx, statement, args...)
+		return originate(sanitize(err))
+	}, attribute.String(attrQueryText, st.template))
+}
+
+func queryTargetBool(ctx context.Context, on targetQuerier, st targetStatement, arg string) (bool, error) {
+	var found bool
+	err := instrument.ClientSpan(ctx, st.span, func(ctx context.Context) error {
+		return originate(sanitize(on.QueryRowContext(ctx, st.template, arg).Scan(&found)))
+	}, attribute.String(attrQueryText, st.template))
+	return found, err
 }
 
 func openGuarded(dsn contracts.SecretValue, env string) (*sql.DB, error) {
@@ -268,7 +306,7 @@ func inTx(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
 	if err = fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 const grantRolesOption = "grant_roles"
@@ -288,14 +326,15 @@ func allowedGrants(dsn contracts.SecretValue, env string, grants []string) error
 }
 
 func checkGrant(ctx context.Context, tx *sql.Tx, role string) error {
-	var exists, privileged bool
-	if err := tx.QueryRowContext(ctx, queries.TargetRoleExists, role).Scan(&exists); err != nil {
+	exists, err := queryTargetBool(ctx, tx, targetStatement{"db.select pg_roles", queries.TargetRoleExists}, role)
+	if err != nil {
 		return err
 	}
 	if !exists {
 		return contracts.ErrGrantRejected
 	}
-	if err := tx.QueryRowContext(ctx, queries.TargetRolePrivileged, role).Scan(&privileged); err != nil {
+	privileged, err := queryTargetBool(ctx, tx, targetStatement{"db.select pg_roles", queries.TargetRolePrivileged}, role)
+	if err != nil {
 		return err
 	}
 	if privileged {
@@ -356,8 +395,7 @@ func (p *PostgresProvisioner) Create(ctx context.Context, dsn contracts.SecretVa
 					return err
 				}
 			}
-			_, err := tx.ExecContext(ctx, statement)
-			return err
+			return execTarget(ctx, tx, targetStatement{"db.create pg_roles", queries.TargetCreateRole}, statement)
 		})
 	})
 }
@@ -367,24 +405,25 @@ func (p *PostgresProvisioner) Extend(ctx context.Context, dsn contracts.SecretVa
 		return contracts.ErrInvalid
 	}
 	return p.with(ctx, "db.target extend_role", dsn, func(ctx context.Context, pool *sql.DB) error {
-		_, err := pool.ExecContext(ctx, fmt.Sprintf(queries.TargetExtendRole, pq.QuoteIdentifier(username), validUntil(until)))
-		return err
+		statement := fmt.Sprintf(queries.TargetExtendRole, pq.QuoteIdentifier(username), validUntil(until))
+		return execTarget(ctx, pool, targetStatement{"db.alter pg_roles", queries.TargetExtendRole}, statement)
 	})
 }
 
 func dropRole(ctx context.Context, pool *sql.DB, username string) error {
 	quoted := pq.QuoteIdentifier(username)
-	for _, statement := range []string{queries.TargetAdoptRole, queries.TargetDisableRole} {
-		if _, err := pool.ExecContext(ctx, fmt.Sprintf(statement, quoted)); err != nil {
+	for _, st := range []targetStatement{{"db.grant pg_roles", queries.TargetAdoptRole}, {"db.alter pg_roles", queries.TargetDisableRole}} {
+		if err := execTarget(ctx, pool, st, fmt.Sprintf(st.template, quoted)); err != nil {
 			return err
 		}
 	}
-	if _, err := pool.ExecContext(ctx, queries.TargetTerminateSessions, username); err != nil {
+	terminate := targetStatement{"db.select pg_stat_activity", queries.TargetTerminateSessions}
+	if err := execTarget(ctx, pool, terminate, terminate.template, username); err != nil {
 		return err
 	}
 	return inTx(ctx, pool, func(tx *sql.Tx) error {
-		for _, statement := range []string{queries.TargetReassignOwned, queries.TargetDropOwned, queries.TargetDropRole} {
-			if _, err := tx.ExecContext(ctx, fmt.Sprintf(statement, quoted)); err != nil {
+		for _, st := range []targetStatement{{"db.reassign pg_roles", queries.TargetReassignOwned}, {"db.drop pg_owned", queries.TargetDropOwned}, {"db.drop pg_roles", queries.TargetDropRole}} {
+			if err := execTarget(ctx, tx, st, fmt.Sprintf(st.template, quoted)); err != nil {
 				return err
 			}
 		}
@@ -397,8 +436,8 @@ func (p *PostgresProvisioner) Revoke(ctx context.Context, dsn contracts.SecretVa
 		return contracts.ErrInvalid
 	}
 	return p.with(ctx, "db.target drop_role", dsn, func(ctx context.Context, pool *sql.DB) error {
-		var exists bool
-		if err := pool.QueryRowContext(ctx, queries.TargetRoleExists, username).Scan(&exists); err != nil || !exists {
+		exists, err := queryTargetBool(ctx, pool, targetStatement{"db.select pg_roles", queries.TargetRoleExists}, username)
+		if err != nil || !exists {
 			return err
 		}
 		return dropRole(ctx, pool, username)

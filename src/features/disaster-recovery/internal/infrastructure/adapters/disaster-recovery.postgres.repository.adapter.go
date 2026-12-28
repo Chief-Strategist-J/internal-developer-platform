@@ -20,18 +20,27 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
+	stderrors "errors"
+	"fmt"
+	"internal-developer-platform/src/infra/effect"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/infrastructure/queries"
 	infradb "internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
 const (
 	drSchema = "disaster_recovery"
 	drRole   = "svc_disaster_recovery"
+
+	attrDBQueryText = "db.query.text"
 )
 
 type PostgresDRRepositoryAdapter struct {
@@ -42,24 +51,43 @@ func NewPostgresDRRepositoryAdapter(db *sql.DB) *PostgresDRRepositoryAdapter {
 	return &PostgresDRRepositoryAdapter{db: db}
 }
 
-func (a *PostgresDRRepositoryAdapter) inTx(ctx context.Context, scope infradb.FeatureTxScope, fn func(*sql.Tx) error) error {
+func (a *PostgresDRRepositoryAdapter) inTx(ctx context.Context, query string, scope infradb.FeatureTxScope, fn func(*sql.Tx) error) error {
+	name := contracts.SpanRepository + strings.TrimPrefix(queries.SpanNames[query], "db.")
+	noRows := false
+	err := instrument.SpanWithDepth(ctx, name, instrument.D2, func(repoCtx context.Context) error {
+		return instrument.ClientSpan(repoCtx, queries.SpanNames[query], func(spanCtx context.Context) error {
+			err := a.runTx(spanCtx, scope, fn)
+			if err == sql.ErrNoRows {
+				noRows = true
+				return nil
+			}
+			return mapPostgresError(err)
+		}, attribute.String(attrDBQueryText, query))
+	})
+	if noRows {
+		return sql.ErrNoRows
+	}
+	return err
+}
+
+func (a *PostgresDRRepositoryAdapter) runTx(ctx context.Context, scope infradb.FeatureTxScope, fn func(*sql.Tx) error) error {
 	if a.db == nil {
 		return errors.NewInternalError("database connection uninitialized")
 	}
 	scope.Schema, scope.Role = drSchema, drRole
 	tx, err := infradb.BeginFeatureTx(ctx, a.db, scope)
 	if err != nil {
-		return mapPostgresError(err)
+		return err
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return mapPostgresError(tx.Commit())
+	return effect.Commit(ctx, tx)
 }
 
 func (a *PostgresDRRepositoryAdapter) SavePlan(ctx context.Context, plan contracts.DRPlanRecord) error {
-	return a.inTx(ctx, infradb.FeatureTxScope{TenantID: plan.TenantID}, func(tx *sql.Tx) error {
+	return a.inTx(ctx, queries.FlowInsertDRPlan, infradb.FeatureTxScope{TenantID: plan.TenantID}, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.FlowInsertDRPlan,
 			plan.ID, plan.PublicID, plan.TenantID, plan.Source, plan.ExternalID, plan.CorrelationID,
 			plan.PlanName, plan.IncidentTier, plan.PrimaryRegion, plan.DRRegion, string(plan.Topology),
@@ -84,10 +112,13 @@ func (a *PostgresDRRepositoryAdapter) GetPlanByIdempotencyKey(ctx context.Contex
 
 func (a *PostgresDRRepositoryAdapter) getPlan(ctx context.Context, query, tenantID, key string) (*contracts.DRPlanRecord, error) {
 	var plan *contracts.DRPlanRecord
-	err := a.inTx(ctx, infradb.FeatureTxScope{TenantID: tenantID}, func(tx *sql.Tx) (err error) {
+	err := a.inTx(ctx, query, infradb.FeatureTxScope{TenantID: tenantID}, func(tx *sql.Tx) (err error) {
 		plan, err = scanDRPlan(tx.QueryRowContext(ctx, query, tenantID, key))
 		return err
 	})
+	if err == sql.ErrNoRows {
+		return nil, errors.NewNotFoundError("dr plan not found")
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -95,12 +126,19 @@ func (a *PostgresDRRepositoryAdapter) getPlan(ctx context.Context, query, tenant
 }
 
 func (a *PostgresDRRepositoryAdapter) ListPlans(ctx context.Context, tenantID string) ([]contracts.DRPlanRecord, error) {
-	scope, query, args := infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowListDRPlansByTenant, []any{tenantID}
 	if tenantID == "" {
-		scope, query, args = infradb.FeatureTxScope{Platform: true}, queries.FlowListAllDRPlans, nil
+		return a.queryPlans(ctx, infradb.FeatureTxScope{Platform: true}, queries.FlowListAllDRPlans)
 	}
+	return a.queryPlans(ctx, infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowListDRPlansByTenant, tenantID)
+}
+
+func (a *PostgresDRRepositoryAdapter) PagePlans(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.DRPlanRecord, error) {
+	return a.queryPlans(ctx, infradb.FeatureTxScope{TenantID: tenantID}, queries.FlowPageDRPlansByTenant, tenantID, lastID, limit)
+}
+
+func (a *PostgresDRRepositoryAdapter) queryPlans(ctx context.Context, scope infradb.FeatureTxScope, query string, args ...any) ([]contracts.DRPlanRecord, error) {
 	result := make([]contracts.DRPlanRecord, 0)
-	err := a.inTx(ctx, scope, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, query, scope, func(tx *sql.Tx) error {
 		rows, err := tx.QueryContext(ctx, query, args...)
 		if err != nil {
 			return mapPostgresError(err)
@@ -125,7 +163,15 @@ func mapPostgresError(err error) error {
 	if err == nil {
 		return nil
 	}
-	msg := err.Error()
+	var appErr *errors.ApplicationError
+	if stderrors.As(err, &appErr) {
+		return err
+	}
+	mapped := classifyPostgresError(err.Error())
+	return instrument.Originate(observability.ErrorKind(mapped), fmt.Errorf("%w: %w", mapped, err))
+}
+
+func classifyPostgresError(msg string) error {
 	if strings.Contains(msg, "22P02") || strings.Contains(msg, "invalid input syntax for type uuid") {
 		return errors.NewValidationError("invalid UUID format for tenantId or resource identifier")
 	}
@@ -136,13 +182,17 @@ func mapPostgresError(err error) error {
 }
 
 func (a *PostgresDRRepositoryAdapter) UpdatePlan(ctx context.Context, plan contracts.DRPlanRecord) error {
-	return a.inTx(ctx, infradb.FeatureTxScope{TenantID: plan.TenantID}, func(tx *sql.Tx) error {
+	return a.inTx(ctx, queries.FlowUpdateDRPlanStatus, infradb.FeatureTxScope{TenantID: plan.TenantID}, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, queries.FlowUpdateDRPlanStatus,
 			string(plan.Status), plan.LastDrillAt, plan.LastDrillResult, plan.TenantID, plan.ID, plan.Version)
 		if err != nil {
 			return mapPostgresError(err)
 		}
-		if affected, _ := res.RowsAffected(); affected == 0 {
+		affected, err := res.RowsAffected()
+		if err != nil {
+			return mapPostgresError(err)
+		}
+		if affected == 0 {
 			return errors.NewConflictError("concurrent update conflict on dr plan")
 		}
 		return nil
@@ -150,7 +200,7 @@ func (a *PostgresDRRepositoryAdapter) UpdatePlan(ctx context.Context, plan contr
 }
 
 func (a *PostgresDRRepositoryAdapter) SaveFencingEpoch(ctx context.Context, epoch contracts.FencingEpochRecord) error {
-	return a.inTx(ctx, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
+	return a.inTx(ctx, queries.FlowInsertFencingEpoch, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.FlowInsertFencingEpoch, epoch.DatasetID, epoch.Authority, epoch.Epoch, epoch.FencedAt)
 		return mapPostgresError(err)
 	})
@@ -158,7 +208,7 @@ func (a *PostgresDRRepositoryAdapter) SaveFencingEpoch(ctx context.Context, epoc
 
 func (a *PostgresDRRepositoryAdapter) GetFencingEpoch(ctx context.Context, datasetID string) (*contracts.FencingEpochRecord, error) {
 	var rec contracts.FencingEpochRecord
-	err := a.inTx(ctx, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, queries.FlowSelectFencingEpoch, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, queries.FlowSelectFencingEpoch, datasetID).Scan(&rec.DatasetID, &rec.Authority, &rec.Epoch, &rec.FencedAt)
 	})
 	if err == sql.ErrNoRows {
@@ -202,20 +252,20 @@ func nullableText(v string) any {
 func marshalJSON(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
-		return nil, errors.NewInternalError("failed to encode dr record")
+		return nil, instrument.Originate("internal", fmt.Errorf("%w: %w", errors.NewInternalError("failed to encode dr record"), err))
 	}
 	return raw, nil
 }
 
 func (a *PostgresDRRepositoryAdapter) exec(ctx context.Context, scope infradb.FeatureTxScope, query string, args ...any) (int64, error) {
 	var affected int64
-	err := a.inTx(ctx, scope, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, query, scope, func(tx *sql.Tx) error {
 		res, err := tx.ExecContext(ctx, query, args...)
 		if err != nil {
 			return mapPostgresError(err)
 		}
-		affected, _ = res.RowsAffected()
-		return nil
+		affected, err = res.RowsAffected()
+		return mapPostgresError(err)
 	})
 	return affected, err
 }
@@ -240,7 +290,7 @@ type rowQuery struct {
 }
 
 func (a *PostgresDRRepositoryAdapter) queryRow(ctx context.Context, q rowQuery) error {
-	err := a.inTx(ctx, q.scope, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, q.query, q.scope, func(tx *sql.Tx) error {
 		return q.scan(tx.QueryRowContext(ctx, q.query, q.args...))
 	})
 	if err == sql.ErrNoRows {
@@ -279,7 +329,7 @@ func (a *PostgresDRRepositoryAdapter) GetIncidentByID(ctx context.Context, tenan
 }
 
 func (a *PostgresDRRepositoryAdapter) UpdateIncident(ctx context.Context, inc contracts.DRIncidentRecord) error {
-	return a.execOne(ctx, infradb.FeatureTxScope{TenantID: inc.TenantID}, "incident not found", queries.FlowUpdateIncidentState,
+	return a.changeOp(ctx, inc.TenantID, "incident is already approved", queries.FlowUpdateIncidentState,
 		inc.State, nullableText(inc.SecondApprover), inc.TenantID, inc.ID)
 }
 
@@ -313,12 +363,34 @@ func (a *PostgresDRRepositoryAdapter) GetFailoverOpByID(ctx context.Context, ten
 	return &op, nil
 }
 
+func (a *PostgresDRRepositoryAdapter) ClaimFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error {
+	return a.changeOp(ctx, op.TenantID, "failover is already approved or no longer declared", queries.FlowClaimFailoverOp,
+		op.Approver, op.UpdatedAt, op.TenantID, op.ID)
+}
+
+func (a *PostgresDRRepositoryAdapter) AbortFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error {
+	steps, err := marshalJSON(op.StepResults)
+	if err != nil {
+		return err
+	}
+	return a.changeOp(ctx, op.TenantID, "failover can no longer be aborted", queries.FlowAbortFailoverOp,
+		string(op.State), steps, op.UpdatedAt, op.TenantID, op.ID)
+}
+
+func (a *PostgresDRRepositoryAdapter) changeOp(ctx context.Context, tenantID, conflict, query string, args ...any) error {
+	affected, err := a.exec(ctx, infradb.FeatureTxScope{TenantID: tenantID}, query, args...)
+	if err != nil || affected > 0 {
+		return err
+	}
+	return errors.NewConflictError(conflict)
+}
+
 func (a *PostgresDRRepositoryAdapter) UpdateFailoverOp(ctx context.Context, op contracts.DRFailoverOperationRecord) error {
 	steps, err := marshalJSON(op.StepResults)
 	if err != nil {
 		return err
 	}
-	return a.execOne(ctx, infradb.FeatureTxScope{TenantID: op.TenantID}, "failover op not found", queries.FlowUpdateFailoverOp,
+	return a.changeOp(ctx, op.TenantID, "failover is already finished", queries.FlowUpdateFailoverOp,
 		nullableText(op.Approver), string(op.State), op.ProjectedRPO, op.MeasuredRTO, steps, op.UpdatedAt, op.TenantID, op.ID)
 }
 
@@ -441,9 +513,6 @@ func (a *PostgresDRRepositoryAdapter) GetBreakglassGrantByID(ctx context.Context
 }
 
 func mapScanError(err error) error {
-	if _, ok := err.(*errors.ApplicationError); ok {
-		return err
-	}
 	return mapPostgresError(err)
 }
 
@@ -464,7 +533,7 @@ func scanDRPlan(s scanner) (*contracts.DRPlanRecord, error) {
 		&p.IdempotencyKey, &p.Version, &p.CreatedAt, &p.UpdatedAt,
 	)
 	if err == sql.ErrNoRows {
-		return nil, errors.NewNotFoundError("dr plan not found")
+		return nil, err
 	}
 	if err != nil {
 		return nil, mapPostgresError(err)

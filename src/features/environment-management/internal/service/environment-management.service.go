@@ -21,7 +21,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/domain/machines"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -53,27 +53,34 @@ func newID(prefix string) string {
 }
 
 func (s *EnvironmentManagementService) InitializeProject(ctx context.Context, cmd contracts.InitializeProjectCommand) (contracts.TenantProjectRecord, error) {
-	return observability.RunTraced(ctx, "environment_management.initialize_project", func(spanCtx context.Context) (contracts.TenantProjectRecord, error) {
-		if err := contracts.ValidateInitializeProjectCommand(cmd); err != nil {
-			return contracts.TenantProjectRecord{}, err
-		}
-		if s.provisioner == nil || s.repo == nil {
-			return contracts.TenantProjectRecord{}, errors.NewDownstreamUnavailableError("environment-management dependencies unavailable: fail-closed")
-		}
-		existing, err := s.repo.GetProject(spanCtx, cmd.TenantID, cmd.GCPProjectID)
-		if err != nil {
-			return contracts.TenantProjectRecord{}, err
-		}
-		if existing != nil && existing.Status == contracts.OnboardingStatusActive {
-			return *existing, nil
-		}
-		return s.provisionAndSave(spanCtx, cmd, existing)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"initialize_project", func(ctx context.Context) (contracts.TenantProjectRecord, error) {
+		return s.initializeProject(ctx, cmd)
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("gcp.project_id", cmd.GCPProjectID))
+}
+
+func (s *EnvironmentManagementService) initializeProject(ctx context.Context, cmd contracts.InitializeProjectCommand) (contracts.TenantProjectRecord, error) {
+	if err := traceRule(ctx, contracts.SpanSchemaPrefix+"initialize_project", func() error { return contracts.ValidateInitializeProjectCommand(cmd) }); err != nil {
+		return contracts.TenantProjectRecord{}, err
+	}
+	if s.provisioner == nil || s.repo == nil {
+		return contracts.TenantProjectRecord{}, errors.NewDownstreamUnavailableError("environment-management dependencies unavailable: fail-closed")
+	}
+	existing, err := s.repo.GetProject(ctx, cmd.TenantID, cmd.GCPProjectID)
+	if err != nil {
+		return contracts.TenantProjectRecord{}, err
+	}
+	if existing != nil && existing.Status == contracts.OnboardingStatusActive {
+		return *existing, nil
+	}
+	return s.provisionAndSave(ctx, cmd, existing)
 }
 
 func (s *EnvironmentManagementService) provisionAndSave(ctx context.Context, cmd contracts.InitializeProjectCommand, existing *contracts.TenantProjectRecord) (contracts.TenantProjectRecord, error) {
 	rec := s.buildInitialProjectRecord(cmd, existing)
-	if _, tErr := machines.TransitionOnboardingState(contracts.OnboardingStatusPending, contracts.OnboardingStatusProvisioning); tErr != nil {
+	if tErr := traceTransition(ctx, "onboarding", string(contracts.OnboardingStatusPending), string(contracts.OnboardingStatusProvisioning), func() error {
+		_, tErr := machines.TransitionOnboardingState(contracts.OnboardingStatusPending, contracts.OnboardingStatusProvisioning)
+		return tErr
+	}); tErr != nil {
 		return contracts.TenantProjectRecord{}, tErr
 	}
 	if err := s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusPending, "onboarding started"); err != nil {
@@ -83,7 +90,9 @@ func (s *EnvironmentManagementService) provisionAndSave(ctx context.Context, cmd
 		rec.Status = contracts.OnboardingStatusFailed
 		rec.ErrorMessage = stepErr.Error()
 		rec.UpdatedAt = s.now()
-		_ = s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusProvisioning, stepErr.Error())
+		if err := s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusProvisioning, stepErr.Error()); err != nil {
+			recovered(ctx, "failure_status_not_persisted", err)
+		}
 		return rec, stepErr
 	}
 	rec.Status = contracts.OnboardingStatusActive
@@ -131,6 +140,12 @@ func (s *EnvironmentManagementService) executeGCPSteps(ctx context.Context, cmd 
 }
 
 func (s *EnvironmentManagementService) ListProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_projects", func(ctx context.Context) ([]contracts.TenantProjectRecord, error) {
+		return s.listProjects(ctx, tenantID)
+	})
+}
+
+func (s *EnvironmentManagementService) listProjects(ctx context.Context, tenantID string) ([]contracts.TenantProjectRecord, error) {
 	if s.repo == nil {
 		return nil, errors.NewDownstreamUnavailableError("repository unavailable")
 	}
@@ -138,4 +153,16 @@ func (s *EnvironmentManagementService) ListProjects(ctx context.Context, tenantI
 		return nil, errors.NewValidationError("tenantId is required")
 	}
 	return s.repo.ListProjects(ctx, tenantID)
+}
+
+func (s *EnvironmentManagementService) PageProjects(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.TenantProjectRecord, error) {
+	if s.repo == nil {
+		return nil, errors.NewDownstreamUnavailableError("repository unavailable")
+	}
+	if tenantID == "" {
+		return nil, errors.NewValidationError("tenantId is required")
+	}
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"page_projects", func(ctx context.Context) ([]contracts.TenantProjectRecord, error) {
+		return s.repo.PageProjects(ctx, tenantID, lastID, limit)
+	})
 }

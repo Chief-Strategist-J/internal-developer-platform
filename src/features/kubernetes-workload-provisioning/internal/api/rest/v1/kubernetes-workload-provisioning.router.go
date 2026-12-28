@@ -64,9 +64,8 @@ func (r *KubernetesWorkloadRouter) RegisterRoutes(mux *http.ServeMux) {
 
 	if r.rbacMiddle != nil {
 		r.registerSecuredRoutes(mux, workloadHandler, singleWorkloadHandler)
-		mux.HandleFunc(constants.EndpointTimelinePrefix, r.rbacMiddle.RequirePermission(
+		mux.HandleFunc(constants.EndpointTimelinePrefix, r.guardByMethod(
 			authz.ResourceInfrastructure,
-			authz.ActionRead,
 			r.wrapIdem(constants.EndpointTimelinePrefix, timelineHandler),
 		))
 		return
@@ -109,6 +108,18 @@ func (r *KubernetesWorkloadRouter) registerSecuredRoutes(mux *http.ServeMux, wh,
 		authz.ActionRead,
 		swh,
 	))
+}
+
+func (r *KubernetesWorkloadRouter) guardByMethod(resource authz.Resource, next http.HandlerFunc) http.HandlerFunc {
+	read := r.rbacMiddle.RequirePermission(resource, authz.ActionRead, next)
+	write := r.rbacMiddle.RequirePermission(resource, authz.ActionWrite, next)
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet {
+			read(w, req)
+			return
+		}
+		write(w, req)
+	}
 }
 
 func (r *KubernetesWorkloadRouter) registerUnsecuredRoutes(mux *http.ServeMux, wh, swh http.HandlerFunc) {

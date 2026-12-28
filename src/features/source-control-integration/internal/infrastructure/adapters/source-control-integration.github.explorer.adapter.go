@@ -34,8 +34,12 @@ func (g *GitHubAdapter) ListCommitsPage(ctx context.Context, t contracts.Provide
 	if err != nil {
 		return nil, err
 	}
-	items, err := g.gh.ListCommitsWithQuery(ctx, opts, ghRepoRef(repo), github.CommitListQuery{
-		Branch: q.Branch, Author: q.Author, Path: q.Path, Since: q.Since, Until: q.Until, Page: ghPage(q.Page),
+	var items []github.CommitItem
+	err = ghSpan(ctx, "list_commits_with_query", func(ctx context.Context) (e error) {
+		items, e = g.gh.ListCommitsWithQuery(ctx, opts, ghRepoRef(repo), github.CommitListQuery{
+			Branch: q.Branch, Author: q.Author, Path: q.Path, Since: q.Since, Until: q.Until, Page: ghPage(q.Page),
+		})
+		return e
 	})
 	if err != nil {
 		return nil, mapGitHubError(err)
@@ -48,7 +52,11 @@ func (g *GitHubAdapter) GetCommit(ctx context.Context, t contracts.ProviderTarge
 	if err != nil {
 		return contracts.CommitDetail{}, err
 	}
-	res, err := g.gh.GetCommit(ctx, opts, ghRepoRef(repo), sha)
+	var res github.CommitDetailResponse
+	err = ghSpan(ctx, "get_commit", func(ctx context.Context) (e error) {
+		res, e = g.gh.GetCommit(ctx, opts, ghRepoRef(repo), sha)
+		return e
+	})
 	if err != nil {
 		return contracts.CommitDetail{}, mapGitHubError(err)
 	}
@@ -80,7 +88,11 @@ func (g *GitHubAdapter) GetCommitDiff(ctx context.Context, t contracts.ProviderT
 	if err != nil {
 		return contracts.CommitDiff{}, err
 	}
-	diff, err := g.gh.GetCommitDiff(ctx, opts, ghRepoRef(repo), sha)
+	var diff string
+	err = ghSpan(ctx, "get_commit_diff", func(ctx context.Context) (e error) {
+		diff, e = g.gh.GetCommitDiff(ctx, opts, ghRepoRef(repo), sha)
+		return e
+	})
 	if err != nil {
 		return contracts.CommitDiff{}, mapGitHubError(err)
 	}
@@ -92,7 +104,11 @@ func (g *GitHubAdapter) ListCommitPullRequests(ctx context.Context, t contracts.
 	if err != nil {
 		return nil, err
 	}
-	items, err := g.gh.ListCommitPullRequests(ctx, opts, ghRepoRef(repo), q.SHA, ghPage(q.Page))
+	var items []github.CommitPullRequest
+	err = ghSpan(ctx, "list_commit_pull_requests", func(ctx context.Context) (e error) {
+		items, e = g.gh.ListCommitPullRequests(ctx, opts, ghRepoRef(repo), q.SHA, ghPage(q.Page))
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -118,7 +134,11 @@ func (g *GitHubAdapter) ListWorkflows(ctx context.Context, t contracts.ProviderT
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.gh.ListWorkflows(ctx, opts, ghRepoRef(repo), ghPage(page))
+	var res github.WorkflowsResponse
+	err = ghSpan(ctx, "list_workflows", func(ctx context.Context) (e error) {
+		res, e = g.gh.ListWorkflows(ctx, opts, ghRepoRef(repo), ghPage(page))
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -137,7 +157,11 @@ func (g *GitHubAdapter) GetWorkflowInfo(ctx context.Context, t contracts.Provide
 	if err != nil {
 		return contracts.Workflow{}, err
 	}
-	wf, err := g.gh.GetWorkflow(ctx, opts, repo.Owner, repo.Name, workflowID)
+	var wf github.WorkflowResponse
+	err = ghSpan(ctx, "get_workflow", func(ctx context.Context) (e error) {
+		wf, e = g.gh.GetWorkflow(ctx, opts, repo.Owner, repo.Name, workflowID)
+		return e
+	})
 	if err != nil {
 		mapped := mapGitHubError(err)
 		if errors.Is(mapped, contracts.ErrNotFound) {
@@ -153,7 +177,11 @@ func (g *GitHubAdapter) GetWorkflowFile(ctx context.Context, t contracts.Provide
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.gh.GetRepoContent(ctx, opts, ghRepoRef(repo), filePath, q.Ref)
+	var res github.RepoContentResponse
+	err = ghSpan(ctx, "get_repo_content", func(ctx context.Context) (e error) {
+		res, e = g.gh.GetRepoContent(ctx, opts, ghRepoRef(repo), filePath, q.Ref)
+		return e
+	})
 	if err != nil {
 		mapped := mapGitHubError(err)
 		if errors.Is(mapped, contracts.ErrNotFound) {
@@ -174,8 +202,12 @@ func (g *GitHubAdapter) ListWorkflowRuns(ctx context.Context, t contracts.Provid
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.gh.ListWorkflowRunsFiltered(ctx, opts, ghRepoRef(repo), github.WorkflowRunsQuery{
-		WorkflowID: q.WorkflowID, Branch: q.Branch, Status: q.Status, Event: q.Event, HeadSHA: q.HeadSHA, Page: ghPage(q.Page),
+	var res github.WorkflowRunsResponse
+	err = ghSpan(ctx, "list_workflow_runs_filtered", func(ctx context.Context) (e error) {
+		res, e = g.gh.ListWorkflowRunsFiltered(ctx, opts, ghRepoRef(repo), github.WorkflowRunsQuery{
+			WorkflowID: q.WorkflowID, Branch: q.Branch, Status: q.Status, Event: q.Event, HeadSHA: q.HeadSHA, Page: ghPage(q.Page),
+		})
+		return e
 	})
 	if err != nil {
 		return nil, mapGitHubError(err)
@@ -192,7 +224,11 @@ func (g *GitHubAdapter) GetWorkflowRun(ctx context.Context, t contracts.Provider
 	if err != nil {
 		return contracts.WorkflowRunDetail{}, err
 	}
-	run, err := g.gh.GetWorkflowRun(ctx, opts, repo.Owner, repo.Name, runID)
+	var run github.WorkflowRun
+	err = ghSpan(ctx, "get_workflow_run", func(ctx context.Context) (e error) {
+		run, e = g.gh.GetWorkflowRun(ctx, opts, repo.Owner, repo.Name, runID)
+		return e
+	})
 	if err != nil {
 		return contracts.WorkflowRunDetail{}, mapGitHubError(err)
 	}
@@ -214,7 +250,11 @@ func (g *GitHubAdapter) ListWorkflowRunJobs(ctx context.Context, t contracts.Pro
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.gh.ListWorkflowRunJobs(ctx, opts, ghRepoRef(repo), q.RunID, ghPage(q.Page))
+	var res github.WorkflowJobsResponse
+	err = ghSpan(ctx, "list_workflow_run_jobs", func(ctx context.Context) (e error) {
+		res, e = g.gh.ListWorkflowRunJobs(ctx, opts, ghRepoRef(repo), q.RunID, ghPage(q.Page))
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -246,7 +286,12 @@ func (g *GitHubAdapter) GetWorkflowRunLogs(ctx context.Context, t contracts.Prov
 		return contracts.WorkflowLogsResult{}, err
 	}
 	if q.JobID != "" {
-		text, jErr := g.gh.GetWorkflowJobLogs(ctx, opts, ghRepoRef(repo), q.JobID)
+		var text string
+		var jErr error
+		jErr = ghSpan(ctx, "get_workflow_job_logs", func(ctx context.Context) (e error) {
+			text, e = g.gh.GetWorkflowJobLogs(ctx, opts, ghRepoRef(repo), q.JobID)
+			return e
+		})
 		if jErr != nil {
 			return contracts.WorkflowLogsResult{}, mapGitHubError(jErr)
 		}
@@ -255,7 +300,11 @@ func (g *GitHubAdapter) GetWorkflowRunLogs(ctx context.Context, t contracts.Prov
 			Entries: []contracts.WorkflowLogEntry{{Name: "job-" + q.JobID + ".log", Content: rules.RedactLogSecrets(text)}},
 		}, nil
 	}
-	res, err := g.gh.GetWorkflowRunLogs(ctx, opts, ghRepoRef(repo), q.RunID)
+	var res github.LogArchiveResult
+	err = ghSpan(ctx, "get_workflow_run_logs", func(ctx context.Context) (e error) {
+		res, e = g.gh.GetWorkflowRunLogs(ctx, opts, ghRepoRef(repo), q.RunID)
+		return e
+	})
 	if err != nil {
 		return contracts.WorkflowLogsResult{}, mapGitHubError(err)
 	}
@@ -275,7 +324,11 @@ func (g *GitHubAdapter) ListWorkflowRunArtifacts(ctx context.Context, t contract
 	if err != nil {
 		return nil, err
 	}
-	res, err := g.gh.ListWorkflowRunArtifacts(ctx, opts, ghRepoRef(repo), q.RunID, ghPage(q.Page))
+	var res github.WorkflowArtifactsResponse
+	err = ghSpan(ctx, "list_workflow_run_artifacts", func(ctx context.Context) (e error) {
+		res, e = g.gh.ListWorkflowRunArtifacts(ctx, opts, ghRepoRef(repo), q.RunID, ghPage(q.Page))
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -296,7 +349,9 @@ func (g *GitHubAdapter) DispatchWorkflow(ctx context.Context, t contracts.Provid
 		return err
 	}
 	req := github.WorkflowDispatchRequest{Ref: cmd.Ref, Inputs: cmd.Inputs}
-	return mapGitHubError(g.gh.DispatchWorkflow(ctx, opts, ghRepoRef(repo), cmd.WorkflowID, req))
+	return mapGitHubError(ghSpan(ctx, "dispatch_workflow", func(ctx context.Context) error {
+		return g.gh.DispatchWorkflow(ctx, opts, ghRepoRef(repo), cmd.WorkflowID, req)
+	}))
 }
 
 func (g *GitHubAdapter) RerunWorkflow(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) error {
@@ -304,7 +359,7 @@ func (g *GitHubAdapter) RerunWorkflow(ctx context.Context, t contracts.ProviderT
 	if err != nil {
 		return err
 	}
-	return mapGitHubError(g.gh.RerunWorkflow(ctx, opts, ghRepoRef(repo), runID))
+	return mapGitHubError(ghSpan(ctx, "rerun_workflow", func(ctx context.Context) error { return g.gh.RerunWorkflow(ctx, opts, ghRepoRef(repo), runID) }))
 }
 
 func (g *GitHubAdapter) RerunFailedJobs(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) error {
@@ -312,7 +367,7 @@ func (g *GitHubAdapter) RerunFailedJobs(ctx context.Context, t contracts.Provide
 	if err != nil {
 		return err
 	}
-	return mapGitHubError(g.gh.RerunFailedJobs(ctx, opts, ghRepoRef(repo), runID))
+	return mapGitHubError(ghSpan(ctx, "rerun_failed_jobs", func(ctx context.Context) error { return g.gh.RerunFailedJobs(ctx, opts, ghRepoRef(repo), runID) }))
 }
 
 func (g *GitHubAdapter) CancelWorkflowRun(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, runID string) error {
@@ -320,7 +375,7 @@ func (g *GitHubAdapter) CancelWorkflowRun(ctx context.Context, t contracts.Provi
 	if err != nil {
 		return err
 	}
-	return mapGitHubError(g.gh.CancelWorkflowRun(ctx, opts, ghRepoRef(repo), runID))
+	return mapGitHubError(ghSpan(ctx, "cancel_workflow_run", func(ctx context.Context) error { return g.gh.CancelWorkflowRun(ctx, opts, ghRepoRef(repo), runID) }))
 }
 
 func (g *GitHubAdapter) ReadRepoFile(ctx context.Context, t contracts.ProviderTarget, repo contracts.Repository, ref, filePath string) (contracts.FileContent, error) {
@@ -328,7 +383,11 @@ func (g *GitHubAdapter) ReadRepoFile(ctx context.Context, t contracts.ProviderTa
 	if err != nil {
 		return contracts.FileContent{}, err
 	}
-	res, err := g.gh.GetRepoContent(ctx, opts, ghRepoRef(repo), filePath, ref)
+	var res github.RepoContentResponse
+	err = ghSpan(ctx, "get_repo_content", func(ctx context.Context) (e error) {
+		res, e = g.gh.GetRepoContent(ctx, opts, ghRepoRef(repo), filePath, ref)
+		return e
+	})
 	if err != nil {
 		return contracts.FileContent{}, mapGitHubError(err)
 	}

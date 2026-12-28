@@ -110,8 +110,10 @@ func (s *SLOManagementService) CreateSLODefinition(ctx context.Context, slo cont
 func (s *SLOManagementService) validateSLOInRole(ctx context.Context, slo contracts.SLODefinition) error {
 	return instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "rules", Op: "validate_slo_spec", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
-		return instrument.FromExternal(rules.ValidateSLODefinition(slo, s.deps.PolicyConfig))
+	}, func(c context.Context) error {
+		err := rules.ValidateSLODefinition(slo, s.deps.PolicyConfig)
+		addValidationResult(c, err)
+		return instrument.FromExternal(err)
 	})
 }
 
@@ -198,11 +200,18 @@ func (s *SLOManagementService) planEvaluationInRole(
 	var plan workflows.EvaluationPlan
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "workflow", Op: "plan_evaluation", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
+	}, func(c context.Context) error {
 		var pErr error
 		plan, pErr = workflows.BuildEvaluationPlan(workflows.EvaluationPlanInput{
 			SLO: slo, Sample: sample, WindowBucket: bucket, PolicyConfig: s.deps.PolicyConfig, Now: now,
 		})
+		addWorkflowStep(c, "plan_evaluation", pErr)
+		instrument.AddEvent(c, "rule.decision",
+			attribute.String("rule.table", "burn_rate"),
+			attribute.String("decision", string(plan.BurnDecision.Classification)),
+			attribute.Bool("dispatch", plan.BurnDecision.ShouldDispatch),
+			attribute.Bool("freeze", plan.ShouldFreeze),
+			attribute.Bool("recover_freeze", plan.ShouldRecoverFreeze))
 		return instrument.FromExternal(pErr)
 	})
 	return plan, err
@@ -367,9 +376,10 @@ func (s *SLOManagementService) validateOverrideInRole(
 	var role string
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "rules", Op: "validate_override", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
+	}, func(c context.Context) error {
 		var rErr error
 		role, rErr = rules.ValidateCreateOverride(slo, cmd, freezeActive, s.deps.PolicyConfig)
+		addValidationResult(c, rErr)
 		return instrument.FromExternal(rErr)
 	})
 	return role, err
@@ -480,6 +490,7 @@ func (s *SLOManagementService) loadBudgetAndFreezeState(ctx context.Context, slo
 	if evalErr != nil && !isPortNotFound(evalErr) {
 		return 0, false, mapPortErr(evalErr)
 	}
+	addRecovered(ctx, evalErr, "default_budget")
 	remPpm := contracts.PpmScale
 	if latestEval != nil {
 		remPpm = latestEval.RemainingBudgetPpm
@@ -504,9 +515,15 @@ func (s *SLOManagementService) planGateInRole(ctx context.Context, in workflows.
 	var plan workflows.GatePlan
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "workflow", Op: "plan_deployment_gate", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
+	}, func(c context.Context) error {
 		var pErr error
 		plan, pErr = workflows.PlanDeploymentGate(in)
+		addWorkflowStep(c, "plan_deployment_gate", pErr)
+		instrument.AddEvent(c, "rule.decision",
+			attribute.String("rule.table", "freeze_gate"),
+			attribute.String("rule.id", plan.Decision.ReasonCode),
+			attribute.Bool("decision", plan.Decision.Allowed),
+			attribute.Bool("override.consumed", plan.ConsumeOverride))
 		return instrument.FromExternal(pErr)
 	})
 	return plan, err
@@ -551,6 +568,7 @@ func (s *SLOManagementService) collectScorecardItems(ctx context.Context, tenant
 		if err != nil && !isPortNotFound(err) {
 			return nil, mapPortErr(err)
 		}
+		addRecovered(ctx, err, "default_budget")
 		sliPpm, remPpm := contracts.PpmScale, contracts.PpmScale
 		if eval != nil {
 			sliPpm, remPpm = eval.SLIPpm, eval.RemainingBudgetPpm
@@ -560,21 +578,17 @@ func (s *SLOManagementService) collectScorecardItems(ctx context.Context, tenant
 	return items, nil
 }
 
-func (s *SLOManagementService) persistMonthlyScorecard(
-	ctx context.Context,
-	tenantID string,
-	periodMonth string,
-	items []workflows.ServiceScorecardInput,
-) (*contracts.MonthlyScorecard, error) {
+func (s *SLOManagementService) persistMonthlyScorecard(ctx context.Context, tenantID, periodMonth string, items []workflows.ServiceScorecardInput) (*contracts.MonthlyScorecard, error) {
 	now := s.deps.Clock.NowUTC()
 	var sc contracts.MonthlyScorecard
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "workflow", Op: "build_monthly_scorecard", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
+	}, func(c context.Context) error {
 		var pErr error
 		sc, pErr = workflows.BuildMonthlyScorecardPlan(workflows.ScorecardPlanInput{
 			TenantID: tenantID, PeriodMonth: periodMonth, Items: items, Now: now,
 		})
+		addWorkflowStep(c, "build_monthly_scorecard", pErr)
 		return instrument.FromExternal(pErr)
 	})
 	if err != nil {
@@ -630,9 +644,10 @@ func (s *SLOManagementService) transitionSLOInRole(ctx context.Context, current 
 	var next contracts.SLOStatus
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "machine", Op: "slo_lifecycle", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
+	}, func(c context.Context) error {
 		var tErr error
 		next, tErr = machines.TransitionSLOStatus(current, event)
+		addStateTransition(c, string(current), string(next), string(event), tErr)
 		return instrument.FromExternal(tErr)
 	})
 	return next, err
@@ -642,9 +657,10 @@ func (s *SLOManagementService) transitionOverrideInRole(ctx context.Context, cur
 	var next contracts.OverrideStatus
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{
 		Feature: "slo-management", Role: "machine", Op: "override_lifecycle", MinDepth: instrument.D1,
-	}, func(_ context.Context) error {
+	}, func(c context.Context) error {
 		var tErr error
 		next, tErr = machines.TransitionOverrideStatus(current, event)
+		addStateTransition(c, string(current), string(next), string(event), tErr)
 		return instrument.FromExternal(tErr)
 	})
 	return next, err
@@ -658,6 +674,34 @@ func checkExpectedVersion(actual int64, expected int64) error {
 		return instrument.FromExternal(contracts.NewDomainError(contracts.DomainErrPreconditionFailed, "SLO-VER-STALE", "resource version changed since read"))
 	}
 	return nil
+}
+
+func addValidationResult(ctx context.Context, err error) {
+	instrument.AddEvent(ctx, "validation.result", attribute.String("outcome", outcomeOf(err)))
+}
+
+func addWorkflowStep(ctx context.Context, step string, err error) {
+	instrument.AddEvent(ctx, "workflow.step", attribute.String("step.id", step), attribute.String("outcome", outcomeOf(err)))
+}
+
+func addStateTransition(ctx context.Context, from string, to string, event string, err error) {
+	instrument.AddEvent(ctx, "state.transition", attribute.String("from", from), attribute.String("to", to),
+		attribute.String("event", event), attribute.String("guard.result", outcomeOf(err)))
+}
+
+func outcomeOf(err error) string {
+	if err != nil {
+		return "rejected"
+	}
+	return "passed"
+}
+
+func addRecovered(ctx context.Context, err error, kind string) {
+	var origin interface{ OriginSpanID() string }
+	if stderrors.As(err, &origin) {
+		instrument.AddEvent(ctx, "error.recovered",
+			attribute.String("app.error.origin_span_id", origin.OriginSpanID()), attribute.String("recovery.kind", kind))
+	}
 }
 
 func isPortNotFound(err error) bool {

@@ -23,6 +23,7 @@ import { STRATEGY_CREATE_LABELS, STRATEGY_HINTS } from "../models/deployment-str
 import { EMPTY_PLAN_FORM, buildPlanInput, planFormError, type PlanFormValues } from "../models/deployment-strategies.plan-form";
 import { findRunOption, rolloutTargetFromRun, type DeployRunOption } from "../models/deployment-strategies.run-option";
 import { PlanFormFields } from "./plan-form-fields";
+import { AppRolloutsPanel } from "./app-rollouts-panel";
 
 const STATUS_COLORS: Record<RolloutStatus, string> = {
   INITIALIZING: THEME_STATUS_COLOR.active,
@@ -313,6 +314,8 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           </Table.ScrollContainer>
         )}
       </SectionCard>
+
+      <AppRolloutsPanel token={token} baseUrl={baseUrl} plans={plans} deployRuns={deployRuns} />
 
       {selected && (
         <SectionCard

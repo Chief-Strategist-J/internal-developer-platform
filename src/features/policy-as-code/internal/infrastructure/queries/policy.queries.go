@@ -135,7 +135,7 @@ SELECT id, public_id, tenant_id, policy_id, source, external_id,
        status, message, detection_pair, version, created_at, updated_at
 FROM policy_as_code.policy_violations
 WHERE tenant_id = $1 AND policy_id = $2 AND status = 'ACTIVE'
-ORDER BY created_at DESC
+ORDER BY created_at DESC, id
 `
 
 	FLOW_COUNT_ACTIVE_VIOLATIONS_BY_POLICY = `
@@ -171,6 +171,18 @@ INSERT INTO policy_as_code.terraform_plan_checks (
 	FLOW_INSERT_TFP_OUTBOX = `
 INSERT INTO policy_as_code.outbox (
     id, tenant_id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at
-) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, '{}'::jsonb, $6)
+) VALUES ($1::uuid, $2, 'terraform_plan_check', $3, 1, $4, 'v1', $5::jsonb, $7::jsonb, $6)
 `
+)
+
+const (
+	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
+	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
+	FROM policy_as_code.outbox
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_policy_as_code', true), set_config('app.current_tenant_id', $1, true)`
+	RelayMark        = `UPDATE policy_as_code.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2::uuid`
+
+	RelayFail = `UPDATE policy_as_code.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid`
 )

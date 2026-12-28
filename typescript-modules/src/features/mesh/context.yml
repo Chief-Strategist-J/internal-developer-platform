@@ -1,0 +1,13 @@
+feature: mesh
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - src/api/contracts/openapi/mesh/v1/openapi.yaml
+  - src/api/contracts/openapi/centralized-observability/v1/openapi.yaml
+tiers: []
+deviations: []
+waivers: []

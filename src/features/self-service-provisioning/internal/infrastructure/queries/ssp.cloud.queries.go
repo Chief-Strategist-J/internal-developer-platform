@@ -32,7 +32,7 @@ WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETED'`
 const FlowSoftDeleteCloudResource = `
 UPDATE self_service_provisioning.cloud_resources
 SET status = 'DELETED', last_synced_at = NOW(), version = version + 1
-WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETED'`
+WHERE tenant_id = $1 AND id = $2 AND status <> 'DELETED' AND version = $3`
 
 const FlowSelectCloudResourceHistory = `
 SELECT tenant_id, id, resource_id, occurred_at, kind, actor_id, run_id, summary, changes

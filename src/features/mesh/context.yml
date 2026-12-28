@@ -1,0 +1,42 @@
+feature: mesh
+type: backend
+owners: "@platform-core"
+status: active
+aliases: []
+
+provides: []
+exposes:
+  - ReadyEndpoints
+  - PlatformLimits
+asks: []
+
+events:
+  produces:
+    - mesh.namespace.enroll.v1
+    - mesh.namespace.unenroll.v1
+    - mesh.platform-settings.updated.v1
+  consumes: []
+
+projections: []
+
+ports:
+  - name: cluster
+    adapters: [kubernetes]
+  - name: telemetry
+    adapters: [prometheus]
+  - name: store
+    adapters: [postgres]
+
+lifecycles: []
+
+ingress:
+  rest: src/api/contracts/openapi/mesh/v1/openapi.yaml
+
+tiers: [rules]
+
+deviations:
+  - "Mesh state is never stored: only operator settings and the audit outbox are persisted."
+  - "POST /namespaces/{namespace}/validate keeps the requested /validate name (AG-05 wants :validate)."
+  - "Enroll and unenroll are synchronous label patches and answer 200, not 202."
+  - "Settings are platform-wide: a singleton table without tenant_id, written by PlatformAdmin only."
+waivers: []

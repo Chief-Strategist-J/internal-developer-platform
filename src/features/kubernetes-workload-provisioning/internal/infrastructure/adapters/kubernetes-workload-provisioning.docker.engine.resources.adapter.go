@@ -194,22 +194,23 @@ func (a *DockerEngineAdapter) PullImage(ctx context.Context, t contracts.DockerT
 	if platform != "" {
 		params.Set("platform", platform)
 	}
-	resp, err := a.send(ctx, engineRequest{target: t, method: http.MethodPost, path: "/images/create", query: params})
-	if err != nil {
-		return mapEngineError(err)
-	}
-	defer resp.Body.Close()
-	dec := json.NewDecoder(io.LimitReader(resp.Body, a.params.MaxResponseBytes))
-	for {
-		var rec struct{ Error string }
-		if dErr := dec.Decode(&rec); dErr != nil {
-			if errors.Is(dErr, io.EOF) {
-				return nil
+	return a.stream(ctx, engineRequest{target: t, method: http.MethodPost, path: "/images/create", query: params}, drainPull(a.params.MaxResponseBytes))
+}
+
+func drainPull(limit int64) func(io.Reader) error {
+	return func(body io.Reader) error {
+		dec := json.NewDecoder(io.LimitReader(body, limit))
+		for {
+			var rec struct{ Error string }
+			if dErr := dec.Decode(&rec); dErr != nil {
+				if errors.Is(dErr, io.EOF) {
+					return nil
+				}
+				return mapEngineError(dErr)
 			}
-			return mapEngineError(dErr)
-		}
-		if rec.Error != "" {
-			return sharedErrors.NewRuleViolationError(contracts.DockerRulePullFailed, "image pull failed on the docker host")
+			if rec.Error != "" {
+				return sharedErrors.NewRuleViolationError(contracts.DockerRulePullFailed, "image pull failed on the docker host")
+			}
 		}
 	}
 }

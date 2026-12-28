@@ -13,7 +13,9 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"go.opentelemetry.io/otel/attribute"
 	"internal-developer-platform/src/shared/snapshot"
 	"strings"
 
@@ -21,6 +23,8 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
+	sharederrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 type Deps struct {
@@ -64,6 +68,63 @@ func (s *SourceControlService) observe(ctx context.Context, op string, fn func(c
 		err := fn(ctx)
 		return instrument.Originate(contracts.ErrorType(err), err)
 	}))
+}
+
+func (s *SourceControlService) decide(ctx context.Context, name string, fn func() error) error {
+	return instrument.HelperSpan(ctx, name, func(context.Context) error {
+		err := fn()
+		return instrument.Originate(contracts.ErrorType(err), err)
+	})
+}
+
+func (s *SourceControlService) check(ctx context.Context, name string, fn func() bool) (ok bool) {
+	if err := instrument.HelperSpan(ctx, name, func(context.Context) error {
+		ok = fn()
+		return nil
+	}); err != nil {
+		return false
+	}
+	return ok
+}
+
+func (s *SourceControlService) machineStep(ctx context.Context, name, from, to string, move func(string, string) (string, error)) (next string, err error) {
+	err = instrument.HelperSpan(ctx, name, func(ctx context.Context) error {
+		instrument.AddEvent(ctx, contracts.EventStateTransition, attribute.String("from", from), attribute.String("to", to))
+		var moveErr error
+		next, moveErr = move(from, to)
+		return instrument.Originate(contracts.ErrorType(moveErr), moveErr)
+	})
+	return next, err
+}
+
+func (s *SourceControlService) resolveSecret(ctx context.Context, tenantID, ref string) (value contracts.Credential, err error) {
+	err = instrument.HelperSpan(ctx, contracts.SpanPortPrefix+"secrets.resolve", func(ctx context.Context) error {
+		var resolveErr error
+		value, resolveErr = s.secrets.Resolve(ctx, tenantID, ref)
+		return originateSecret(resolveErr)
+	})
+	return value, err
+}
+
+func (s *SourceControlService) storeSecret(ctx context.Context, tenantID, name string, value contracts.Credential) (ref string, err error) {
+	err = instrument.HelperSpan(ctx, contracts.SpanPortPrefix+"secrets.store", func(ctx context.Context) error {
+		var storeErr error
+		ref, storeErr = s.secrets.Store(ctx, tenantID, name, value)
+		return originateSecret(storeErr)
+	})
+	return ref, err
+}
+
+func originateSecret(err error) error {
+	if err == nil {
+		return nil
+	}
+	cause := fmt.Errorf("%w: %w", contracts.ErrSecretUnresolved, err)
+	var port *kernel.PortError
+	if sharederrors.IsNotFoundError(err) || errors.As(err, &port) && port.Kind == kernel.PortErrorNotFound {
+		cause = fmt.Errorf("%w: %v", contracts.ErrSecretUnresolved, err)
+	}
+	return instrument.Originate(contracts.ErrorType(contracts.ErrSecretUnresolved), cause)
 }
 
 type auditRecord struct {
@@ -126,8 +187,11 @@ func (s *SourceControlService) provider(kind string) (ports.GitProvider, error) 
 func (s *SourceControlService) credentials(ctx context.Context, conn contracts.Connection) (map[string]contracts.Credential, error) {
 	out := make(map[string]contracts.Credential, len(conn.CredentialRefs))
 	for key, ref := range conn.CredentialRefs {
-		value, err := s.secrets.Resolve(ctx, conn.TenantID, ref)
-		if err != nil || value.Empty() {
+		value, err := s.resolveSecret(ctx, conn.TenantID, ref)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", key, err)
+		}
+		if value.Empty() {
 			return nil, fmt.Errorf("%w: %s", contracts.ErrSecretUnresolved, key)
 		}
 		out[key] = value
@@ -185,9 +249,9 @@ func (s *SourceControlService) caBundle(ctx context.Context, conn contracts.Conn
 	if conn.CABundleRef == "" {
 		return contracts.Credential{}, nil
 	}
-	pem, err := s.secrets.Resolve(ctx, conn.TenantID, conn.CABundleRef)
+	pem, err := s.resolveSecret(ctx, conn.TenantID, conn.CABundleRef)
 	if err != nil {
-		return pem, fmt.Errorf("%w: ca bundle", contracts.ErrSecretUnresolved)
+		return pem, fmt.Errorf("ca bundle: %w", err)
 	}
 	return pem, nil
 }

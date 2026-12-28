@@ -198,7 +198,9 @@ function FailureGuide({ run, guides }: { run: DeploymentRunModel; guides: readon
   );
 }
 
-export function RunDetails({ run, guides = [] }: { run: DeploymentRunModel; guides?: readonly FailureGuideWire[] }) {
+export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunModel; guides?: readonly FailureGuideWire[] }) {
+  // Go serialises a nil slice as "stages": null.
+  const run = { ...wireRun, stages: wireRun.stages ?? [] };
   const repository = run.repository_owner && run.repository_name ? `${run.repository_owner}/${run.repository_name}` : run.repository_id;
   const elapsed = runElapsedMs(run);
   const repoLink = repositoryLinkUrl(run);

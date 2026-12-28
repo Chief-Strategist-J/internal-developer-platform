@@ -46,6 +46,14 @@ func insertAsyncOpInTx(ctx context.Context, tx *sql.Tx, tenantID string, op cont
 }
 
 func mapAppsDBError(err error) error {
+	mapped := classifyAppsDBError(err)
+	if mapped == err {
+		return mapped
+	}
+	return atBoundary(mapped, err)
+}
+
+func classifyAppsDBError(err error) error {
 	if err == nil {
 		return nil
 	}
@@ -293,15 +301,17 @@ func scanApplicationRow(row appRowScanner) (contracts.Application, error) {
 	}
 	if len(srcRaw) > 2 {
 		var src contracts.AppSource
-		if json.Unmarshal(srcRaw, &src) == nil {
-			out.Source = &src
+		if err := decodeJSON(srcRaw, &src); err != nil {
+			return out, err
 		}
+		out.Source = &src
 	}
 	if len(lblRaw) > 2 {
 		var lbls map[string]string
-		if json.Unmarshal(lblRaw, &lbls) == nil {
-			out.Labels = lbls
+		if err := decodeJSON(lblRaw, &lbls); err != nil {
+			return out, err
 		}
+		out.Labels = lbls
 	}
 	return out, nil
 }
@@ -313,13 +323,12 @@ func scanAppEnvRow(row appRowScanner) (contracts.AppEnvironment, error) {
 	if err != nil {
 		return out, err
 	}
-	_ = json.Unmarshal(targetRaw, &out.Target)
-	return out, nil
+	return out, decodeJSON(targetRaw, &out.Target)
 }
 
 func (r *PostgresOrchestratorRepository) ListAppActivity(ctx context.Context, f contracts.AppActivityFilter) ([]contracts.ApplicationActivityEntry, error) {
 	return instrument.ClientSpanResult(ctx, "db.select application_deployments", func(ctx context.Context) ([]contracts.ApplicationActivityEntry, error) {
-		deps, err := r.ListAppDeployments(ctx, contracts.AppDeployFilter{TenantID: f.TenantID, AppID: f.AppID, Environment: f.Env, Limit: f.Limit})
+		deps, err := r.ListAppDeployments(ctx, contracts.AppDeployFilter{TenantID: f.TenantID, AppID: f.AppID, Environment: f.Env, Limit: f.Limit, LastID: f.LastID})
 		if err != nil {
 			return nil, err
 		}

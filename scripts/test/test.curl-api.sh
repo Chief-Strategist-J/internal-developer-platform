@@ -16,7 +16,11 @@ cd "${PROJECT_ROOT}"
 
 # dev.sh owns the cluster and its port-forwards; skipped when the caller brings their own database.
 if [ -z "${DATABASE_URL:-}" ]; then
-  DEV_TOOLS=none bash "${SCRIPT_DIR}/../run/dev.sh" deps
+  dev_env="$(mktemp)"
+  DEV_TOOLS=none DEV_ENV_FILE="${dev_env}" bash "${SCRIPT_DIR}/../run/dev.sh" deps
+  # shellcheck disable=SC1090
+  source "${dev_env}"
+  rm -f "${dev_env}"
 fi
 
 CLI_PORT="${CLI_PORT:-38081}"
@@ -62,7 +66,11 @@ export METRICS_PORT="${CLI_METRICS_PORT}"
 export JWT_SECRET="${SECRET}"
 export API_PAGE_CURSOR_SECRET="${API_PAGE_CURSOR_SECRET:-real-curl-cursor-hmac-secret-32bytes}"
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
-export ARGOCD_TOKEN=""
+# Suites sync applications, so only the local ArgoCD keeps its token.
+case "${ARGOCD_SERVER_URL:-}" in
+  https://localhost:*|https://127.0.0.1:*) ;;
+  *) export ARGOCD_TOKEN="" ;;
+esac
 cleanup_ssp_test_data
 
 echo -e "\033[1;34m[BUILD]\033[0m Compiling platform binary..."
@@ -124,7 +132,8 @@ run_sourced() {
 }
 
 for suite in auth-catalog-workloads health-and-tracing regime-rbac-ssp-policy disaster-recovery \
-  gitops-rbac-clusters cost-image-security identity-integration deployment-orchestrator; do
+  gitops-rbac-clusters cost-image-security identity-integration deployment-orchestrator \
+  autoscaling-deployment-strategies; do
   run_sourced "${suite}"
 done
 
@@ -139,7 +148,7 @@ for suite in cluster-management cost-allocation infrastructure-as-code incident-
   image-security-registries service-catalog-domains policy-as-code-tfp self-service-cloud docker-hosts \
   infrastructure-as-code-program self-service-provisioning-all deployment-orchestrator-apps \
   kubernetes-workload-provisioning-docker environment-management-new image-security-new service-catalog-new \
-  centralized-observability-new incident-management-new policy-as-code-new; do
+  centralized-observability-new incident-management-new policy-as-code-new mesh routing; do
   API_BASE="http://127.0.0.1:${CLI_PORT}" RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET}" \
     bash "${SCRIPT_DIR}/features/${suite}.curl.sh" || FAILED_SUITES+=("${suite}")
 done

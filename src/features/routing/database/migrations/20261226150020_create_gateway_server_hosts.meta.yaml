@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261226150020"
+feature: routing
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: none
+locks:
+  - object: routing.gateway_server_hosts
+    mode: none
+    note: new table
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

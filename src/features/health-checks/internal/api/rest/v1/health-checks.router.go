@@ -3,7 +3,9 @@ package restv1
 import (
 	"net/http"
 
+	healthContracts "internal-developer-platform/src/features/health-checks/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 )
 
@@ -25,16 +27,24 @@ func registerHealthGET(mux *http.ServeMux, pattern string, fn http.HandlerFunc) 
 	})
 }
 
+func (r *HealthCheckRouter) liveness() http.HandlerFunc {
+	return instrument.TracedHandler(healthContracts.SpanLivenessHandler, r.handler.HandleLiveness)
+}
+
+func (r *HealthCheckRouter) readiness() http.HandlerFunc {
+	return instrument.TracedHandler(healthContracts.SpanReadinessHandler, r.handler.HandleReadiness)
+}
+
 func (r *HealthCheckRouter) RegisterAdminRoutes(mux *http.ServeMux) {
-	registerHealthGET(mux, constants.EndpointHealthz, r.handler.HandleLiveness)
-	registerHealthGET(mux, constants.EndpointLivez, r.handler.HandleLiveness)
-	registerHealthGET(mux, constants.EndpointReadyz, r.handler.HandleReadiness)
-	registerHealthGET(mux, constants.EndpointHealthLive, r.handler.HandleLiveness)
-	registerHealthGET(mux, constants.EndpointHealthReady, r.handler.HandleReadiness)
+	registerHealthGET(mux, constants.EndpointHealthz, r.liveness())
+	registerHealthGET(mux, constants.EndpointLivez, r.liveness())
+	registerHealthGET(mux, constants.EndpointReadyz, r.readiness())
+	registerHealthGET(mux, constants.EndpointHealthLive, r.liveness())
+	registerHealthGET(mux, constants.EndpointHealthReady, r.readiness())
 }
 
 func (r *HealthCheckRouter) RegisterPublicRoutes(mux *http.ServeMux) {
-	registerHealthGET(mux, constants.EndpointHealthz, r.handler.HandleLiveness)
-	registerHealthGET(mux, constants.EndpointReadyz, r.handler.HandleReadiness)
-	registerHealthGET(mux, constants.EndpointHealthSystem, r.handler.HandleSystemHealth)
+	registerHealthGET(mux, constants.EndpointHealthz, r.liveness())
+	registerHealthGET(mux, constants.EndpointReadyz, r.readiness())
+	registerHealthGET(mux, constants.EndpointHealthSystem, instrument.TracedHandler(healthContracts.SpanSystemHealthHandler, r.handler.HandleSystemHealth))
 }

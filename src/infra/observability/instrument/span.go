@@ -30,6 +30,8 @@ import (
 
 const tracerName = "internal-developer-platform"
 
+type rootSpanKey struct{}
+
 type markedError struct {
 	wrapped      error
 	originSpanID string
@@ -58,7 +60,13 @@ func codeAttrs(skip int) []attribute.KeyValue {
 }
 
 func start(ctx context.Context, name string, opts ...trace.SpanStartOption) (context.Context, trace.Span) {
-	return otel.Tracer(tracerName).Start(observability.WithErrorLedger(ctx), name, opts...)
+	parent := trace.SpanContextFromContext(ctx)
+	config := trace.NewSpanStartConfig(opts...)
+	ctx, span := otel.Tracer(tracerName).Start(observability.WithErrorLedger(ctx), name, opts...)
+	if !parent.IsValid() || parent.IsRemote() || config.NewRoot() {
+		ctx = context.WithValue(ctx, rootSpanKey{}, span)
+	}
+	return ctx, span
 }
 
 func recordAtOriginOrFlag(ctx context.Context, span trace.Span, err error) {
@@ -125,13 +133,14 @@ type RoleSpanSpec struct {
 	Role     string
 	Op       string
 	MinDepth Depth
+	Skip     int
 }
 
 func WrapRole(ctx context.Context, spec RoleSpanSpec, fn func(context.Context) error, extra ...attribute.KeyValue) error {
 	if ActiveDepth(ctx) < spec.MinDepth {
 		return fn(ctx)
 	}
-	attrs := append(codeAttrs(1), attribute.String("app.feature", spec.Feature), attribute.String("app.role", spec.Role))
+	attrs := append(codeAttrs(1+spec.Skip), attribute.String("app.feature", spec.Feature), attribute.String("app.role", spec.Role))
 	attrs = append(attrs, extra...)
 	ctx, span := start(ctx, spec.Feature+"."+spec.Role+"."+spec.Op,
 		trace.WithSpanKind(trace.SpanKindInternal), trace.WithAttributes(attrs...))

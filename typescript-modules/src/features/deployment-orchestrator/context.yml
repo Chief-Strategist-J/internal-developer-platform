@@ -8,6 +8,9 @@ asks: []
 contracts:
   - /api/v1/deployments
   - /api/v1/deployments/{id}
+  - /api/v1/apps
+  - /api/v1/apps/{appId}/deployments
+  - /api/v1/apps/{appId}/environments
 tiers: []
 deviations: []
 waivers: []

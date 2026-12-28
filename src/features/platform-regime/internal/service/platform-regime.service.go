@@ -11,6 +11,7 @@ package service
 
 import (
 	"context"
+	stderrors "errors"
 	"time"
 
 	"github.com/google/uuid"
@@ -57,7 +58,7 @@ func (s *PlatformRegimeService) RegisterRegimePolicy(ctx context.Context, cmd co
 			return nil, err
 		}
 		if err := contracts.ValidateCreateRegimePolicyCommand(cmd); err != nil {
-			return nil, err
+			return nil, instrument.Originate("validation", err)
 		}
 		record := buildRegimePolicyRecord(cmd, s.currentTime())
 		if err := s.repo.Save(ctx, record); err != nil {
@@ -73,7 +74,7 @@ func (s *PlatformRegimeService) GetActiveRegimePolicy(ctx context.Context, tenan
 			return nil, err
 		}
 		if tenantID == "" {
-			return nil, errors.NewValidationError("tenantId must not be empty")
+			return nil, instrument.Originate("validation", errors.NewValidationError("tenantId must not be empty"))
 		}
 		record, err := s.repo.GetActive(ctx, tenantID)
 		if err == nil && record != nil {
@@ -82,6 +83,7 @@ func (s *PlatformRegimeService) GetActiveRegimePolicy(ctx context.Context, tenan
 		if err != nil && !errors.IsNotFoundError(err) {
 			return nil, err
 		}
+		recordBaselineFallback(ctx, err)
 		fallback := s.defaultBaseline
 		fallback.TenantID = tenantID
 		return &fallback, nil
@@ -102,9 +104,9 @@ func (s *PlatformRegimeService) EvaluateWorkloadCompliance(ctx context.Context, 
 			return complianceEval{}, err
 		}
 		if regime == nil {
-			return complianceEval{}, errors.NewInternalError("active platform regime policy unavailable")
+			return complianceEval{}, instrument.Originate("internal", errors.NewInternalError("active platform regime policy unavailable"))
 		}
-		ok, violations := rules.ValidateWorkloadAgainstRegime(input, *regime)
+		ok, violations := evaluateRegimeRules(ctx, input, *regime)
 		instrument.SetAttrs(ctx, attribute.Bool("regime.compliant", ok), attribute.Int("regime.violations", len(violations)))
 		return complianceEval{ok: ok, violations: violations}, nil
 	}, attribute.String("tenant.id", tenantID), attribute.String("namespace", input.Namespace))
@@ -114,11 +116,35 @@ func (s *PlatformRegimeService) EvaluateWorkloadCompliance(ctx context.Context, 
 	return res.ok, res.violations, nil
 }
 
+func recordBaselineFallback(ctx context.Context, err error) {
+	var origin interface{ OriginSpanID() string }
+	if stderrors.As(err, &origin) {
+		instrument.AddEvent(ctx, "error.recovered",
+			attribute.String("app.error.origin_span_id", origin.OriginSpanID()),
+			attribute.String("recovery.kind", "baseline_fallback"))
+	}
+}
+
+func evaluateRegimeRules(ctx context.Context, input contracts.WorkloadComplianceInput, regime contracts.PlatformRegimePolicyRecord) (bool, []contracts.ComplianceViolation) {
+	var ok bool
+	var violations []contracts.ComplianceViolation
+	instrument.Step(ctx, "platform_regime.rules.validate_workload", func(ctx context.Context) string {
+		ok, violations = rules.ValidateWorkloadAgainstRegime(input, regime)
+		ids := make([]string, 0, len(violations))
+		for _, v := range violations {
+			ids = append(ids, v.Rule)
+		}
+		instrument.AddEvent(ctx, "rule.decision", attribute.String("rule.table", "workload_regime"), attribute.Bool("decision", ok), attribute.StringSlice("rule.id", ids))
+		return ""
+	})
+	return ok, violations
+}
+
 func (s *PlatformRegimeService) ensureServiceReady(ctx context.Context) error {
 	if s == nil || s.repo == nil {
-		return errors.NewDownstreamUnavailableError("platform regime repository unavailable: fail-closed")
+		return instrument.Originate("unavailable", errors.NewDownstreamUnavailableError("platform regime repository unavailable: fail-closed"))
 	}
-	return resilience.ValidateDeadlineBudget(ctx, regimeDeadlineMargin, 0)
+	return instrument.Originate("unavailable", resilience.ValidateDeadlineBudget(ctx, regimeDeadlineMargin, 0))
 }
 
 func buildRegimePolicyRecord(cmd contracts.CreateRegimePolicyCommand, now time.Time) contracts.PlatformRegimePolicyRecord {

@@ -75,7 +75,7 @@ func ValidateOIDCTokenClaims(claims contracts.OIDCTokenClaims, issuer contracts.
 	if !claims.NotBefore.IsZero() && claims.NotBefore.After(now.Add(skew)) {
 		return errors.NewUnauthorizedError("ID-05 violation: token not yet valid")
 	}
-	if expectedNonce != "" && claims.Nonce != expectedNonce {
+	if expectedNonce == "" || claims.Nonce != expectedNonce {
 		return errors.NewUnauthorizedError("ID-05 violation: nonce mismatch")
 	}
 	return nil
@@ -187,4 +187,9 @@ func GenerateCITrustTerraformHCL(trust contracts.CITrustPolicy, identityProjectI
 		"resource \"google_iam_workload_identity_pool_provider\" \"ci_%s\" {\n  project = %q\n  attribute_condition = %q\n}\n\nresource \"google_service_account_iam_member\" \"ci_deployer_%s_%s\" {\n  role   = \"roles/iam.workloadIdentityUser\"\n  member = \"principalSet://iam.googleapis.com/projects/%s/locations/global/workloadIdentityPools/ci-pool/attribute.repository_id/%s\"\n}\n",
 		trust.ServiceName, proj, trust.OwnerIDCondition, trust.ServiceName, trust.Environment, proj, repoID,
 	), nil
+}
+
+// EarnsPortalToken requires an approved user and a code exchange bound to a state.
+func EarnsPortalToken(req contracts.OIDCCallbackRequest, user contracts.IdentityUser) bool {
+	return user.Status == contracts.UserStatusActive && req.State != "" && req.Code != ""
 }

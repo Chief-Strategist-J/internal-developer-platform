@@ -22,7 +22,7 @@ paths:
       description: Start OIDC authorization code flow with PKCE
       operationId: getApiV1IdentityOidcAuthorize
   /api/v1/identity/oidc/callback:
-    get:
+    post:
       summary: Exchange OIDC code and mint server-side session
       tags:
       - identity-integration
@@ -32,33 +32,20 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/IdentityEnvelope'
+                $ref: '#/components/schemas/OIDCSessionEnvelope'
         '400':
           description: Request validation or cursor failure
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Exchange OIDC code and mint server-side session
-      operationId: getApiV1IdentityOidcCallback
-    post:
-      summary: Exchange OIDC code or ID token and mint server-side session
-      tags:
-      - identity-integration
-      responses:
-        '200':
-          description: Session established
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/IdentityEnvelope'
-        '400':
-          description: Request validation or cursor failure
+        '422':
+          description: The identity provider rejected the authorization code
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
-      description: Exchange OIDC code or ID token and mint server-side session
+      description: Exchange OIDC code and mint server-side session. An ACTIVE user who posts a code and state also gets data.accessToken.
       operationId: postApiV1IdentityOidcCallback
   /api/v1/identity/sessions:refresh:
     post:
@@ -616,6 +603,40 @@ components:
         data:
           type: object
           additionalProperties: true
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    OIDCSessionEnvelope:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+        statusCode:
+          type: integer
+        data:
+          type: object
+          additionalProperties: false
+          required:
+          - session
+          - user
+          properties:
+            session:
+              type: object
+              additionalProperties: true
+            user:
+              type: object
+              additionalProperties: true
+            accessToken:
+              type: string
+              description: Portal token; only for an ACTIVE user.
+            idToken:
+              type: string
+              description: Provider ID token, sent with accessToken; used as id_token_hint at sign-out.
         meta:
           $ref: '#/components/schemas/ResponseMeta'
     PageMeta:

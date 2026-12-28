@@ -136,7 +136,7 @@ const (
 	FlowOpenRuns = `SELECT tenant_id, public_id
 	FROM source_control_integration.ci_runs
 	WHERE state IN ('QUEUED', 'RUNNING') AND deleted_at IS NULL
-	ORDER BY updated_at, public_id LIMIT $1`
+	ORDER BY updated_at, public_id, id LIMIT $1`
 
 	FlowReserveOperation = `INSERT INTO source_control_integration.operation_ledger
 	(id, tenant_id, op_key, integration_id, ordinal, params_digest, state, branch, commit_sha, result_url, direct, created_at, updated_at)

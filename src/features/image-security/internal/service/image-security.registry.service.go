@@ -55,7 +55,9 @@ func (s *ImageSecurityService) CreateRegistry(ctx context.Context, tenantID stri
 		if err := s.requireRegRepo(); err != nil {
 			return contracts.Registry{}, err
 		}
-		if err := rules.ValidateCreateRegistry(req, s.regCfg.AllowInsecureLoopback, s.regCfg.AllowedRegistryHosts); err != nil {
+		if err := instrument.Span(ctx, "image-security.rules.validate_create_registry", func(context.Context) error {
+			return rules.ValidateCreateRegistry(req, s.regCfg.AllowInsecureLoopback, s.regCfg.AllowedRegistryHosts)
+		}); err != nil {
 			return contracts.Registry{}, err
 		}
 		if err := s.enforceRegistryQuota(ctx, tenantID); err != nil {
@@ -106,8 +108,10 @@ func (s *ImageSecurityService) sealRegistryCredentials(ctx context.Context, reg 
 	if s.regSecrets == nil {
 		return sharedErrors.NewDownstreamUnavailableError("secrets-management bridge is unavailable")
 	}
-	ref, err := s.regSecrets.StoreRegistrySecret(ctx, reg.TenantID, reg.ID, ports.RegistrySecretPayload{
-		Username: creds.Username, Secret: creds.Secret,
+	ref, err := instrument.ClientSpanResult(ctx, "image-security.adapter.registry_secrets.store", func(ctx context.Context) (string, error) {
+		return s.regSecrets.StoreRegistrySecret(ctx, reg.TenantID, reg.ID, ports.RegistrySecretPayload{
+			Username: creds.Username, Secret: creds.Secret,
+		})
 	})
 	if err != nil {
 		return err
@@ -162,7 +166,10 @@ func (s *ImageSecurityService) UpdateRegistry(ctx context.Context, tenantID, reg
 }
 
 func (s *ImageSecurityService) commitRegistryPatch(ctx context.Context, cur contracts.Registry, req contracts.UpdateRegistryRequest, want int64) (contracts.Registry, error) {
-	next, _, err := rules.ApplyRegistryPatch(cur, req, s.regCfg.AllowInsecureLoopback, s.regCfg.AllowedRegistryHosts)
+	next, err := instrument.SpanResult(ctx, "image-security.rules.apply_registry_patch", func(context.Context) (contracts.Registry, error) {
+		patched, _, patchErr := rules.ApplyRegistryPatch(cur, req, s.regCfg.AllowInsecureLoopback, s.regCfg.AllowedRegistryHosts)
+		return patched, patchErr
+	})
 	if err != nil {
 		return contracts.Registry{}, err
 	}
@@ -209,7 +216,9 @@ func (s *ImageSecurityService) ensureRegistryUnused(ctx context.Context, tenantI
 	if s.regUsage == nil {
 		return nil
 	}
-	used, err := s.regUsage.IsRegistryReferenced(ctx, tenantID, registryID)
+	used, err := instrument.ClientSpanResult(ctx, "image-security.adapter.registry_usage.is_referenced", func(ctx context.Context) (bool, error) {
+		return s.regUsage.IsRegistryReferenced(ctx, tenantID, registryID)
+	})
 	if err != nil {
 		return err
 	}
@@ -243,7 +252,9 @@ func (s *ImageSecurityService) TestRegistry(ctx context.Context, tenantID, regis
 		if res.Reachable && res.Authenticated {
 			nextStatus = contracts.RegistryStatusVerified
 		}
-		_ = s.regRepo.UpdateRegistryTestResult(ctx, tenantID, registryID, nextStatus, res)
+		if err := s.regRepo.UpdateRegistryTestResult(ctx, tenantID, registryID, nextStatus, res); err != nil {
+			return contracts.RegistryTestResult{}, err
+		}
 		return res, nil
 	})
 }
@@ -255,7 +266,9 @@ func (s *ImageSecurityService) loadRegistrySecret(ctx context.Context, reg contr
 	if s.regSecrets == nil {
 		return nil, sharedErrors.NewDownstreamUnavailableError("secrets-management bridge is unavailable")
 	}
-	payload, err := s.regSecrets.ReadRegistrySecret(ctx, reg.TenantID, reg.CredentialRef)
+	payload, err := instrument.ClientSpanResult(ctx, "image-security.adapter.registry_secrets.read", func(ctx context.Context) (ports.RegistrySecretPayload, error) {
+		return s.regSecrets.ReadRegistrySecret(ctx, reg.TenantID, reg.CredentialRef)
+	})
 	if err != nil {
 		return nil, err
 	}

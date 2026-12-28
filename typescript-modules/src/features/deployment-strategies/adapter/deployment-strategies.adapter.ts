@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const PLANS_PATH = "/api/v1/deployment-strategies/plans";
 const ROLLOUTS_PATH = "/api/v1/deployment-strategies/rollouts";
@@ -82,16 +83,24 @@ interface Envelope<T> {
   traceId?: string;
 }
 
-function buildAuthHeaders(token: string): Record<string, string> {
+// W3C trace context: a new trace per request, sampled.
+function traceparent(): string {
+  const hex = () => newIdempotencyKey().replaceAll("-", "");
+  return `00-${hex()}-${hex().slice(16)}-01`;
+}
+
+export function buildAuthHeaders(token: string): Record<string, string> {
+  const trace = { traceparent: traceparent() };
   try {
     const part = token.split(".")[1] ?? "";
     const claims = JSON.parse(atob(part.replaceAll("-", "+").replaceAll("_", "/"))) as { tenantId?: string };
     return {
+      ...trace,
       Authorization: `Bearer ${token}`,
       ...(claims.tenantId ? { "X-Tenant-Id": claims.tenantId } : {})
     };
   } catch {
-    return { Authorization: `Bearer ${token}` };
+    return { ...trace, Authorization: `Bearer ${token}` };
   }
 }
 
@@ -122,7 +131,7 @@ export class DeploymentStrategiesHttpAdapter {
 
   private async call<T>(token: string, path: string, body?: unknown): Promise<Result<T, Error>> {
     try {
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method: body ? "POST" : "GET",
         headers: {
           ...buildAuthHeaders(token),
@@ -130,7 +139,7 @@ export class DeploymentStrategiesHttpAdapter {
         },
         ...(body ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

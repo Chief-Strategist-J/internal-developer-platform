@@ -78,7 +78,7 @@ func (s *SourceControlService) changePlan(repo contracts.Repository, conn contra
 func (s *SourceControlService) CommitChange(ctx context.Context, cmd contracts.ChangeCommand) (contracts.ChangeOutcome, error) {
 	var out contracts.ChangeOutcome
 	err := s.observe(ctx, contracts.OpCommitChange, func(ctx context.Context) error {
-		if err := cmd.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, cmd.Normalize); err != nil {
 			return err
 		}
 		repo, conn, err := s.resolveRepository(ctx, cmd)

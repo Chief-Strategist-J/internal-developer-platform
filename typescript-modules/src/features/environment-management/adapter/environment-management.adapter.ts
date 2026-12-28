@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const ENV_PATH = "/v1/environments";
 const ENV_PLAN_PATH = "/v1/environments:plan";
@@ -272,7 +273,7 @@ export class EnvironmentManagementHttpAdapter {
   private async call<T>(token: string, method: string, path: string, body?: unknown): Promise<Result<T, Error>> {
     try {
       const isMutation = method === "POST" || method === "PATCH" || method === "PUT";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -281,7 +282,7 @@ export class EnvironmentManagementHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

@@ -4,9 +4,9 @@ All coding agents (Claude, Gemini, Codex, Copilot) MUST enforce these rules befo
 
 1. **Protected `main` Branch (Zero Bypass):** Never commit directly to, create, delete, or force-push `main`. Always branch from updated `main` (`feat/...`, `fix/...`, `docs/...`) and merge only via Pull Request.
 2. **Signed Commits Required (`required_signatures`):** Every commit MUST be cryptographically signed (`git config commit.gpgsign true` + registered SSH/GPG signing key on GitHub). Abort if no signing key is configured.
-3. **Mandatory Pre-Commit & Pre-Push Verification:** Install tracked hooks via `bash scripts/git-hooks/install.sh`. Before any `git push` or PR update:
+3. **Mandatory Pre-Commit & Pre-Push Verification:** Before any `git push` or PR update:
    - Verify no secrets/private keys or `.env` files are staged and no unsigned commits exist in `origin/main..HEAD`.
-   - Check only what changed (the full suite with `-race` runs in PR CI, which skips draft PRs): `bash scripts/check/check-all-contracts.sh` when `src/`, `config/`, `database/`, `contracts/`, `go.mod`/`go.sum`, `assets.go` or `scripts/check/` change; `go test -vet=all` on the changed Go packages only.
+   - Check only what changed (the full suite with `-race` runs in PR CI, which skips draft PRs): `go test -vet=all` on the changed Go packages only.
    - If `deploy/k8s/` changed, validate `kubectl kustomize` on `deploy/k8s/base/observability`, `deploy/k8s/base/apps`, and `deploy/k8s/overlays/dev`.
    - If `typescript-modules/` changed, run `npm run typecheck && npm test` inside `typescript-modules/`.
 4. **PR Merge Gates (`protect-main`):** Do not auto-merge a PR until CI workflows (`.github/workflows/ci-platform-main.yml`, affected `ci-<feature>.yml`), **CodeQL** (`high_or_higher` security / `errors` alerts), and **Code Quality** (`errors` severity) pass, review threads are resolved, and required approvals (including extra approval for unattributed AI/Copilot PRs) are satisfied.
@@ -52,6 +52,14 @@ Whenever the user says `"deploy agent"`, OR whenever you internally spawn, invok
 2. **Decompose First:** Break the task into explicit sub-problems with typed interfaces, dependency order, and verification criteria per `v1.0-part-iv-interfaces-between-sub-problems.md` and `v1.0-part-vi-solving-and-verifying-each-piece.md` before calling `invoke_subagent` or `swarm`.
 3. **Attest:** State the decomposition graph and handoff contracts before spawning agents.
 
+## Load only what the task needs
+
+Questions, chat and status checks load no contract. For a code change, load only the matched sections, when you need them.
+
+1. **Contracts by task:** the gates below, always with TASK-00.
+2. **Wide changes (TASK-15):** never edit file by file. Read past lessons, list all files, pin the target (ask if it has two readings), find sites two ways, write one program with a site list and dry-run diff, try a small batch, test what is affected, search again for leftovers.
+3. **Agents:** spawn only when the user asks, after the agent contract (see "Trigger: `deploy agent`").
+
 ## Contracts by task
 
 The contracts are the files in `../llm-obs-policies/rules/contracts/contracts-by-task/`; edit the part that holds the rule. Run these gates before any change. A word such as "api" selects its TASK code; do not wait to be told which files apply.
@@ -82,3 +90,4 @@ A citation of a file named `vN.N-<name>-contract.md` means the folder `<name>/`.
 | TASK-12 | incident, outage, stuck, production bug | core-domain/008; observability-and-debuggability/003; security-scanning-and-vulnerability-discovery/004,009 | - |
 | TASK-13 | review, PR, merge, done, release | contract-harmonization/005,010; package-feature-structure/004; integration/005; api/004; data/005; core-domain/006; contract-adoption-and-gap-register/* | - |
 | TASK-14 | change a contract, appendix, proof, formula, decision record, or a rule in another list cites one of these sections | contract-harmonization/006,007,008,009,011; core-domain/002,009; integration-measurement/003; package-feature-structure/005,006,007 | - |
+| TASK-15 | wide change: about 20+ sites or 10+ files, rename, migration of a pattern, "change everywhere", target name unclear, several file types | the TASK-15 command in TASKS.md (`../llm-obs-policies/rules/contracts/etc/targeted-search/`) | the change also matches another task: load that too |

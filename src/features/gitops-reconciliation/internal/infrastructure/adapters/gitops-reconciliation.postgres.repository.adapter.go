@@ -11,11 +11,13 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/contracts"
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -28,7 +30,7 @@ func NewPostgresGitOpsRepositoryAdapter(db *sql.DB) *PostgresGitOpsRepositoryAda
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) Save(ctx context.Context, record contracts.ReconciliationRecord) error {
-	return observability.WithSpan(ctx, "postgres.gitops.save", func(ctx context.Context) error {
+	return observability.WithClientSpan(ctx, "postgres.gitops.save", func(ctx context.Context) error {
 		tx, err := beginGitOpsTx(ctx, a.db, record.TenantID, false)
 		if err != nil {
 			return err
@@ -38,9 +40,9 @@ func (a *PostgresGitOpsRepositoryAdapter) Save(ctx context.Context, record contr
 			record.ID, record.TenantID, record.ServiceID, record.AppName, record.TargetRevision, record.CurrentRevision,
 			string(record.SyncPhase), string(record.HealthStatus), record.IdempotencyKey, record.Version, record.CreatedAt, record.UpdatedAt,
 		); err != nil {
-			return errors.NewConflictError(err.Error())
+			return contracts.WithCause(errors.NewConflictError(err.Error()), instrument.FromExternal(err))
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
@@ -57,7 +59,7 @@ func scanReconciliation(scanner interface{ Scan(...any) error }) (contracts.Reco
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) GetByID(ctx context.Context, tenantID string, id string) (*contracts.ReconciliationRecord, error) {
-	return observability.RunTraced(ctx, "postgres.gitops.get_by_id", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
+	return observability.RunTracedClient(ctx, "postgres.gitops.get_by_id", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
 		tx, err := beginGitOpsTx(ctx, a.db, tenantID, false)
 		if err != nil {
 			return nil, err
@@ -70,12 +72,12 @@ func (a *PostgresGitOpsRepositoryAdapter) GetByID(ctx context.Context, tenantID 
 		if err != nil {
 			return nil, err
 		}
-		return &rec, tx.Commit()
+		return &rec, effect.Commit(ctx, tx)
 	})
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) GetByIdempotencyKey(ctx context.Context, tenantID string, key string) (*contracts.ReconciliationRecord, error) {
-	return observability.RunTraced(ctx, "postgres.gitops.get_by_idempotency_key", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
+	return observability.RunTracedClient(ctx, "postgres.gitops.get_by_idempotency_key", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
 		tx, err := beginGitOpsTx(ctx, a.db, tenantID, false)
 		if err != nil {
 			return nil, err
@@ -88,12 +90,12 @@ func (a *PostgresGitOpsRepositoryAdapter) GetByIdempotencyKey(ctx context.Contex
 		if err != nil {
 			return nil, err
 		}
-		return &rec, tx.Commit()
+		return &rec, effect.Commit(ctx, tx)
 	})
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) GetLatestSyncedRecord(ctx context.Context, tenantID string, serviceID string) (*contracts.ReconciliationRecord, error) {
-	return observability.RunTraced(ctx, "postgres.gitops.get_latest_synced", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
+	return observability.RunTracedClient(ctx, "postgres.gitops.get_latest_synced", func(ctx context.Context) (*contracts.ReconciliationRecord, error) {
 		tx, err := beginGitOpsTx(ctx, a.db, tenantID, false)
 		if err != nil {
 			return nil, err
@@ -106,12 +108,12 @@ func (a *PostgresGitOpsRepositoryAdapter) GetLatestSyncedRecord(ctx context.Cont
 		if err != nil {
 			return nil, err
 		}
-		return &rec, tx.Commit()
+		return &rec, effect.Commit(ctx, tx)
 	})
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) List(ctx context.Context, filter contracts.FilterCriteria) ([]contracts.ReconciliationRecord, error) {
-	return observability.RunTraced(ctx, "postgres.gitops.list", func(ctx context.Context) ([]contracts.ReconciliationRecord, error) {
+	return observability.RunTracedClient(ctx, "postgres.gitops.list", func(ctx context.Context) ([]contracts.ReconciliationRecord, error) {
 		limit := filter.Limit
 		if limit <= 0 || limit > 100 {
 			limit = 20
@@ -121,7 +123,7 @@ func (a *PostgresGitOpsRepositoryAdapter) List(ctx context.Context, filter contr
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_RECONCILIATIONS, filter.TenantID, limit, filter.Offset)
+		rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_RECONCILIATIONS, filter.TenantID, filter.ServiceID, string(filter.SyncPhase), filter.LastID, limit+1, filter.Offset)
 		if err != nil {
 			return nil, err
 		}
@@ -130,7 +132,7 @@ func (a *PostgresGitOpsRepositoryAdapter) List(ctx context.Context, filter contr
 		if err != nil {
 			return nil, err
 		}
-		return out, tx.Commit()
+		return out, effect.Commit(ctx, tx)
 	})
 }
 
@@ -147,7 +149,7 @@ func collectReconciliations(rows *sql.Rows) ([]contracts.ReconciliationRecord, e
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) Update(ctx context.Context, record contracts.ReconciliationRecord) error {
-	return observability.WithSpan(ctx, "postgres.gitops.update", func(ctx context.Context) error {
+	return observability.WithClientSpan(ctx, "postgres.gitops.update", func(ctx context.Context) error {
 		tx, err := beginGitOpsTx(ctx, a.db, record.TenantID, false)
 		if err != nil {
 			return err
@@ -167,14 +169,14 @@ func (a *PostgresGitOpsRepositoryAdapter) Update(ctx context.Context, record con
 		if affected == 0 {
 			return errors.NewConflictError("optimistic concurrency conflict on update")
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) UpdateWithOutbox(
 	ctx context.Context, record contracts.ReconciliationRecord, event contracts.OutboxEvent,
 ) error {
-	return observability.WithSpan(ctx, "postgres.gitops.update_with_outbox", func(ctx context.Context) error {
+	return observability.WithClientSpan(ctx, "postgres.gitops.update_with_outbox", func(ctx context.Context) error {
 		tx, err := beginGitOpsTx(ctx, a.db, record.TenantID, false)
 		if err != nil {
 			return err
@@ -188,12 +190,12 @@ func (a *PostgresGitOpsRepositoryAdapter) UpdateWithOutbox(
 		); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
 func execGitOpsUpdateTx(ctx context.Context, tx *sql.Tx, record contracts.ReconciliationRecord) error {
-	return observability.WithSpan(ctx, "postgres.gitops.update", func(ctx context.Context) error {
+	return observability.WithClientSpan(ctx, "postgres.gitops.update", func(ctx context.Context) error {
 		res, err := tx.ExecContext(ctx, queries.FLOW_UPDATE_RECONCILIATION,
 			record.CurrentRevision, string(record.SyncPhase), string(record.HealthStatus),
 			time.Now().UTC(), record.TenantID, record.ID, record.Version,
@@ -215,7 +217,7 @@ func execGitOpsUpdateTx(ctx context.Context, tx *sql.Tx, record contracts.Reconc
 func (a *PostgresGitOpsRepositoryAdapter) SaveWebhookInboxWithOutbox(
 	ctx context.Context, rec contracts.WebhookInboxRecord, ev contracts.OutboxEvent,
 ) error {
-	return observability.WithSpan(ctx, "postgres.gitops.save_webhook_inbox_with_outbox", func(ctx context.Context) error {
+	return observability.WithClientSpan(ctx, "postgres.gitops.save_webhook_inbox_with_outbox", func(ctx context.Context) error {
 		tx, err := beginGitOpsTx(ctx, a.db, rec.TenantID, false)
 		if err != nil {
 			return err
@@ -229,7 +231,7 @@ func (a *PostgresGitOpsRepositoryAdapter) SaveWebhookInboxWithOutbox(
 		); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }
 
@@ -251,7 +253,7 @@ func execWebhookInboxUpsertTx(ctx context.Context, tx *sql.Tx, rec contracts.Web
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) FetchPendingWebhooks(ctx context.Context, limit int) ([]contracts.WebhookInboxRecord, error) {
-	return observability.RunTraced(ctx, "postgres.gitops.fetch_pending_webhooks", func(ctx context.Context) ([]contracts.WebhookInboxRecord, error) {
+	return observability.RunTracedClient(ctx, "postgres.gitops.fetch_pending_webhooks", func(ctx context.Context) ([]contracts.WebhookInboxRecord, error) {
 		if limit <= 0 {
 			limit = 50
 		}
@@ -269,7 +271,7 @@ func (a *PostgresGitOpsRepositoryAdapter) FetchPendingWebhooks(ctx context.Conte
 		if err != nil {
 			return nil, err
 		}
-		return items, tx.Commit()
+		return items, effect.Commit(ctx, tx)
 	})
 }
 
@@ -294,7 +296,7 @@ func (a *PostgresGitOpsRepositoryAdapter) MarkWebhookFailed(ctx context.Context,
 }
 
 func (a *PostgresGitOpsRepositoryAdapter) updateWebhookStatus(ctx context.Context, spanName, query, tenantID, id string) error {
-	return observability.WithSpan(ctx, spanName, func(ctx context.Context) error {
+	return observability.WithClientSpan(ctx, spanName, func(ctx context.Context) error {
 		tx, err := beginGitOpsTx(ctx, a.db, tenantID, false)
 		if err != nil {
 			return err
@@ -303,6 +305,6 @@ func (a *PostgresGitOpsRepositoryAdapter) updateWebhookStatus(ctx context.Contex
 		if _, err := tx.ExecContext(ctx, query, tenantID, id); err != nil {
 			return err
 		}
-		return tx.Commit()
+		return effect.Commit(ctx, tx)
 	})
 }

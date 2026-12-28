@@ -13,6 +13,7 @@ package instrument
 import (
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -38,7 +39,21 @@ type SnapshotField struct {
 
 const maxSnapshotValueLen = 256
 
-var hmacKey = []byte("idp-ob-v4-rotating-hmac-key")
+// Per-process until SetSnapshotHMACKey: hashes then do not match across replicas or restarts.
+var hmacKey = randomKey()
+
+func randomKey() []byte {
+	key := make([]byte, sha256.Size)
+	_, _ = rand.Read(key)
+	return key
+}
+
+// SetSnapshotHMACKey is called once at boot, before requests are served.
+func SetSnapshotHMACKey(key string) {
+	if key != "" {
+		hmacKey = []byte(key)
+	}
+}
 
 func redactValue(val any, class DataClass) (string, bool) {
 	if class == DataClassSecret {

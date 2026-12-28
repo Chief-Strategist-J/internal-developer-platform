@@ -1,0 +1,3 @@
+[submodule "idp-docs"]
+	path = idp-docs
+	url = https://github.com/Chief-Strategist-J/idp-docs.git

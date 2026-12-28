@@ -53,6 +53,13 @@ const (
 		ORDER BY id ASC
 		LIMIT $3`
 
+	ListUsers = `
+		SELECT tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key, version
+		FROM identity_integration.identity_users
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
+
 	InsertUser = `
 		INSERT INTO identity_integration.identity_users (
 			tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key
@@ -95,7 +102,8 @@ const (
 	RevokeSubjectSessions = `
 		UPDATE identity_integration.identity_sessions
 		SET revoked_at = $4, revoke_reason = $5, version = version + 1, updated_at = NOW()
-		WHERE tenant_id = $1 AND issuer = $2 AND subject = $3 AND revoked_at IS NULL`
+		WHERE tenant_id = $1 AND issuer = $2 AND subject = $3 AND (revoked_at IS NULL OR expires_at > $4)
+		RETURNING id`
 
 	InsertGroupMapping = `
 		INSERT INTO identity_integration.identity_group_mappings (
@@ -170,13 +178,15 @@ const (
 
 	InsertOutboxEvent = `
 		INSERT INTO identity_integration.identity_outbox (tenant_id, id, topic, payload)
-		VALUES ($1, $2, $3, json_build_object('userId', $4::text)::text)`
+		VALUES ($1, $2, $3, json_build_object('userId', $4::text, 'traceparent', $5::text)::text)`
 
 	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
-	RelaySelect      = `SELECT id, tenant_id, topic, id, payload, created_at FROM identity_integration.identity_outbox WHERE published = FALSE ORDER BY created_at, id LIMIT $1`
-	RelayTenantScope = `SET LOCAL ROLE svc_identity_integration; SELECT set_config('app.current_tenant_id', $1, true)`
+	RelaySelect      = `SELECT id, tenant_id, topic, id, (payload::jsonb - 'traceparent')::text, created_at, json_build_object('traceparent', payload::jsonb->>'traceparent')::text FROM identity_integration.identity_outbox WHERE published = FALSE ORDER BY attempts, created_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_identity_integration', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE identity_integration.identity_outbox SET published = TRUE WHERE tenant_id = $1 AND id = $2`
+
+	RelayFail = `UPDATE identity_integration.identity_outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
 
 	UpsertRevocationMarker = `
 		INSERT INTO identity_integration.identity_revocation_markers (

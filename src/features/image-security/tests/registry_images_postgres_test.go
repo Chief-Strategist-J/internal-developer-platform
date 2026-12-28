@@ -27,6 +27,7 @@ import (
 
 	_ "github.com/lib/pq"
 
+	"internal-developer-platform/src/app/apptest"
 	imagesecurity "internal-developer-platform/src/features/image-security"
 	"internal-developer-platform/src/features/image-security/internal/contracts"
 	"internal-developer-platform/src/infra/config"
@@ -91,7 +92,7 @@ func buildRegistryTestMux(t *testing.T, db *sql.DB, tenant string) http.Handler 
 	})
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
-	return middlewaretest.As(mux, tenant)
+	return apptest.As(mux, tenant)
 }
 
 func cleanupRegistryTenants(t *testing.T, db *sql.DB, tenants ...string) {

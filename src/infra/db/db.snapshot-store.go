@@ -3,6 +3,7 @@ package db
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 	"time"
 
 	"internal-developer-platform/src/infra/db/queries"
@@ -28,7 +29,7 @@ func (s *snapshotStore) within(ctx context.Context, tenantID string, fn func(*sq
 	if err := fn(tx); err != nil {
 		return err
 	}
-	return tx.Commit()
+	return effect.Commit(ctx, tx)
 }
 
 func (s *snapshotStore) Load(ctx context.Context, tenantID, key string) ([]byte, time.Time, error) {

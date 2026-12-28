@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "kubernetes-workload-provisioning.problem.v1",
-  "description": "RFC 9457 problem body served as application/problem+json. Codes are cataloged in contracts/problems/problem-types.yaml. Identical to components.schemas.ProblemDetails in the kubernetes-workload-provisioning and self-service-provisioning OpenAPI specs.",
+  "description": "RFC 9457 problem body served as application/problem+json. Codes are cataloged in src/api/contracts/problems/problem-types.yaml. Identical to components.schemas.ProblemDetails in the kubernetes-workload-provisioning and self-service-provisioning OpenAPI specs.",
   "type": "object",
   "additionalProperties": false,
   "required": [

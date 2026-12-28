@@ -16,7 +16,6 @@ import (
 	"errors"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
-	"internal-developer-platform/src/features/secrets-management/internal/domain/machines"
 	"internal-developer-platform/src/features/secrets-management/internal/domain/rules"
 	"internal-developer-platform/src/features/secrets-management/internal/infrastructure/ports"
 )
@@ -78,7 +77,7 @@ func (s *SecretsService) liveSecret(ctx context.Context, tenantID, path string) 
 	if err != nil {
 		return secret, err
 	}
-	return secret, rules.DecideChange(secret)
+	return secret, decide(ctx, "secret_change", func() error { return rules.DecideChange(secret) })
 }
 
 func (s *SecretsService) connection(ctx context.Context, tenantID, path string, mustBeActive bool) (contracts.SecretValue, error) {
@@ -89,7 +88,7 @@ func (s *SecretsService) connection(ctx context.Context, tenantID, path string, 
 			return e
 		}
 		if mustBeActive {
-			if e = rules.DecideChange(secret); e != nil {
+			if e = decide(ctx, "secret_change", func() error { return rules.DecideChange(secret) }); e != nil {
 				return e
 			}
 		}
@@ -102,12 +101,12 @@ func (s *SecretsService) connection(ctx context.Context, tenantID, path string, 
 	return s.keys.Open(ctx, version.Envelope, ports.Binding{TenantID: tenantID, Path: path, Version: version.Version})
 }
 
-func (s *SecretsService) allowedTarget(dsn contracts.SecretValue) (contracts.DatabaseTarget, error) {
+func (s *SecretsService) allowedTarget(ctx context.Context, dsn contracts.SecretValue) (contracts.DatabaseTarget, error) {
 	target, err := s.databases.Target(dsn)
 	if err != nil {
 		return target, err
 	}
-	return target, rules.CheckTargetHost(target.Host, s.cfg.AllowedDatabaseHosts)
+	return target, decide(ctx, "target_host", func() error { return rules.CheckTargetHost(target.Host, s.cfg.AllowedDatabaseHosts) })
 }
 
 func (s *SecretsService) newLease(cmd contracts.IssueCommand, role contracts.DatabaseRole, ttl int) (contracts.Lease, contracts.SecretValue, error) {
@@ -175,7 +174,7 @@ func (s *SecretsService) activate(ctx context.Context, issuing contracts.Lease) 
 		if lease, e = s.repo.LockLease(ctx, issuing.TenantID, issuing.PublicID); e != nil {
 			return e
 		}
-		if lease.State, e = machines.TransitionLease(lease.State, contracts.LeaseActive); e != nil {
+		if lease.State, e = transitionLease(ctx, lease.State, contracts.LeaseActive); e != nil {
 			return e
 		}
 		expires := lease.ExpiresAt
@@ -196,7 +195,10 @@ func (s *SecretsService) prepareIssue(ctx context.Context, cmd contracts.IssueCo
 	if err != nil {
 		return role, 0, err
 	}
-	ttl, err = rules.DecideTTL(cmd.TTLSeconds, role, s.cfg.MinLeaseTTLSeconds)
+	err = decide(ctx, "lease_ttl", func() (e error) {
+		ttl, e = rules.DecideTTL(cmd.TTLSeconds, role, s.cfg.MinLeaseTTLSeconds)
+		return e
+	})
 	return role, ttl, err
 }
 
@@ -211,7 +213,7 @@ func (s *SecretsService) issue(ctx context.Context, cmd contracts.IssueCommand) 
 		return out, err
 	}
 	defer dsn.Zeroize()
-	target, err := s.allowedTarget(dsn)
+	target, err := s.allowedTarget(ctx, dsn)
 	if err != nil {
 		return out, err
 	}
@@ -260,8 +262,10 @@ func (s *SecretsService) plannedRenewal(ctx context.Context, ref contracts.Lease
 		if lease, e = s.lockExpected(ctx, ref); e != nil {
 			return e
 		}
-		next, e = rules.RenewedExpiry(lease, s.rt.Clock.Now(), ref.TTLSeconds)
-		return e
+		return decide(ctx, "lease_renewal", func() (err error) {
+			next, err = rules.RenewedExpiry(lease, s.rt.Clock.Now(), ref.TTLSeconds)
+			return err
+		})
 	})
 	return lease, next, err
 }

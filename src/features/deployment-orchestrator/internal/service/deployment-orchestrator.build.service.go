@@ -21,7 +21,6 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
-	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/machines"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -56,9 +55,10 @@ func (s *DeploymentOrchestratorService) WithBuild(builder ports.ImageBuilderPort
 
 func (s *DeploymentOrchestratorService) buildPolicy(ctx context.Context, tenantID, mode string) rules.BuildPolicy {
 	prefix, _ := s.effectiveImagePrefix(ctx, tenantID)
-	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil && prefix != ""}
+	policy := rules.BuildPolicy{ServerEnabled: s.build.settings.ServerEnabled && s.build.builder != nil && prefix != "", ProtectedNamespaces: s.appCfg.ProtectedNamespaces}
 	if mode == contracts.BuildModeCI && s.build.ci != nil && s.build.entitle != nil {
 		allowed, err := s.build.entitle.Allow(ctx, tenantID, mode)
+		recovered(ctx, "build_entitlement_denied", err)
 		policy.CIAllowed = err == nil && allowed && s.build.settings.CIAllowed
 	}
 	return policy
@@ -172,44 +172,50 @@ func failStage(res *contracts.StageResult, msg string, err error) {
 }
 
 func (s *DeploymentOrchestratorService) ClaimPendingBuilds(ctx context.Context, limit int) ([]contracts.DeploymentRun, error) {
-	queue, ok := s.repo.(ports.BuildQueuePort)
-	if !ok || s.build.settings.BatchSize <= 0 || limit <= 0 {
-		return nil, nil
-	}
-	reclaim := time.Now().UTC().Add(-s.build.settings.ClaimLease)
-	runs, err := queue.ListRunsAwaitingBuild(ctx, reclaim, min(limit, s.build.settings.BatchSize))
-	if err != nil {
-		return nil, err
-	}
-	claimed := make([]contracts.DeploymentRun, 0, len(runs))
-	var errs []error
-	for _, run := range runs {
-		at := time.Now().UTC().Truncate(time.Microsecond)
-		won, claimErr := queue.ClaimBuild(ctx, run.TenantID, run.ID, at, reclaim)
-		errs = append(errs, claimErr)
-		if claimErr == nil && won {
-			run.BuildClaimedAt = at
-			claimed = append(claimed, run)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.claim_pending_builds.service", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
+		queue, ok := s.repo.(ports.BuildQueuePort)
+		if !ok || s.build.settings.BatchSize <= 0 || limit <= 0 {
+			return nil, nil
 		}
-	}
-	return claimed, errors.Join(errs...)
+		reclaim := time.Now().UTC().Add(-s.build.settings.ClaimLease)
+		runs, err := queue.ListRunsAwaitingBuild(ctx, reclaim, min(limit, s.build.settings.BatchSize))
+		if err != nil {
+			return nil, err
+		}
+		claimed := make([]contracts.DeploymentRun, 0, len(runs))
+		var errs []error
+		for _, run := range runs {
+			at := time.Now().UTC().Truncate(time.Microsecond)
+			won, claimErr := queue.ClaimBuild(ctx, run.TenantID, run.ID, at, reclaim)
+			errs = append(errs, claimErr)
+			if claimErr == nil && won {
+				run.BuildClaimedAt = at
+				claimed = append(claimed, run)
+			}
+		}
+		return claimed, errors.Join(errs...)
+	})
 }
 
 func (s *DeploymentOrchestratorService) ProcessPendingBuilds(ctx context.Context) (int, error) {
-	runs, err := s.ClaimPendingBuilds(ctx, s.build.settings.BatchSize)
-	errs := []error{err}
-	for _, run := range runs {
-		errs = append(errs, s.AdvanceBuild(ctx, run))
-	}
-	return len(runs), errors.Join(errs...)
+	return instrument.SpanResult(ctx, "deployment-orchestrator.process_pending_builds.service", func(ctx context.Context) (int, error) {
+		runs, err := s.ClaimPendingBuilds(ctx, s.build.settings.BatchSize)
+		errs := []error{err}
+		for _, run := range runs {
+			errs = append(errs, s.AdvanceBuild(ctx, run))
+		}
+		return len(runs), errors.Join(errs...)
+	})
 }
 
 func (s *DeploymentOrchestratorService) AdvanceBuild(ctx context.Context, run contracts.DeploymentRun) error {
-	queue, ok := s.repo.(ports.BuildQueuePort)
-	if !ok {
-		return nil
-	}
-	return s.advanceBuild(ctx, queue, run)
+	return instrument.Span(ctx, "deployment-orchestrator.advance_build.service", func(ctx context.Context) error {
+		queue, ok := s.repo.(ports.BuildQueuePort)
+		if !ok {
+			return nil
+		}
+		return s.advanceBuild(ctx, queue, run)
+	})
 }
 
 func (s *DeploymentOrchestratorService) advanceBuild(ctx context.Context, queue ports.BuildQueuePort, run contracts.DeploymentRun) error {
@@ -221,7 +227,7 @@ func (s *DeploymentOrchestratorService) advanceBuild(ctx context.Context, queue 
 		run.BuildStartedAt = time.Now().UTC()
 	}
 	if time.Since(run.CreatedAt) > s.build.settings.TotalDeadline {
-		return s.finishBuild(ctx, queue, &run, errors.New(contracts.RuleBuildTimeout+": "+contracts.MsgBuildDeadline))
+		return s.finishBuild(ctx, queue, &run, instrument.NewError(contracts.RuleBuildTimeout, contracts.MsgBuildDeadline))
 	}
 	done, err := s.advanceWithinDeadline(ctx, &run)
 	if err != nil {
@@ -241,7 +247,7 @@ func (s *DeploymentOrchestratorService) advanceWithinDeadline(ctx context.Contex
 	defer cancel()
 	done, err := s.advanceByMode(dctx, run)
 	if err != nil && ctx.Err() == nil && errors.Is(dctx.Err(), context.DeadlineExceeded) {
-		err = errors.New(contracts.RuleBuildTimeout + ": " + contracts.MsgBuildDeadline)
+		err = instrument.NewError(contracts.RuleBuildTimeout, contracts.MsgBuildDeadline, err)
 	}
 	return done, err
 }
@@ -293,7 +299,7 @@ func (s *DeploymentOrchestratorService) releaseTo(ctx context.Context, queue por
 func requestFromRun(run contracts.DeploymentRun) (contracts.DeployRequest, error) {
 	var req contracts.DeployRequest
 	if err := json.Unmarshal([]byte(run.BuildRequest), &req); err != nil || req.TenantID != run.TenantID {
-		return req, errors.New(contracts.RuleBuildFailed + ": " + contracts.MsgBuildRequest)
+		return req, instrument.NewError(contracts.RuleBuildFailed, contracts.MsgBuildRequest, err)
 	}
 	return req, nil
 }
@@ -314,7 +320,7 @@ func (s *DeploymentOrchestratorService) finishBuild(ctx context.Context, queue p
 	outcome := contracts.BuildOutcomeSucceeded
 	if cause != nil {
 		outcome = contracts.BuildOutcomeFailed
-		if err := machines.Transition(run, contracts.RunStatusFailed); err != nil {
+		if err := transition(ctx, run, contracts.RunStatusFailed); err != nil {
 			return err
 		}
 		run.FailureReason = bound(cause.Error())

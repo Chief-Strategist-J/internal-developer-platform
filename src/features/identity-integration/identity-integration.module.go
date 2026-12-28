@@ -50,6 +50,7 @@ type ModuleDeps struct {
 	DownstreamRevoker     DownstreamRevocationGuard
 	Repo                  ports.IdentityRepositoryPort
 	Broker                *messaging.Publisher
+	SessionTokens         ports.SessionTokenPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
@@ -116,6 +117,7 @@ func buildIdentityService(deps ModuleDeps, cfg config.IdentityConfig) *service.I
 	oidc, dir, wif, jwks, gitHost := resolveIdentityHTTPClients(deps, cfg)
 	svc := service.NewIdentityService(resolveIdentityRepo(deps), oidc, dir, wif, toIdentityServiceConfig(cfg)).WithClock(time.Now)
 	svc.SetJWKSAndGitHost(jwks, gitHost)
+	svc.SetSessionTokens(deps.SessionTokens)
 	if deps.DownstreamRevoker != nil {
 		svc.SetDownstreamRevoker(deps.DownstreamRevoker)
 	}
@@ -208,7 +210,7 @@ func (l *directoryReconciliationLifecycle) runReconcileLoop(loopCtx context.Cont
 }
 
 func (l *directoryReconciliationLifecycle) runReconcileTick(loopCtx context.Context) {
-	if spanErr := instrument.Span(loopCtx, "identity.lifecycle.reconcile.run", func(iterCtx context.Context) error {
+	if spanErr := instrument.LinkedRootSpan(loopCtx, "identity.lifecycle.reconcile.run", nil, func(iterCtx context.Context) error {
 		_, recErr := l.svc.TriggerReconciliation(iterCtx, "default", nil)
 		if recErr != nil {
 			instrument.Log(iterCtx, observability.LogLevelError, "directory reconciliation run failed",
@@ -273,6 +275,6 @@ func identityRelayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel
 	}
 	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
 		Source: "identity-integration", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
-		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }

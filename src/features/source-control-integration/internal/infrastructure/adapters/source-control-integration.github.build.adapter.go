@@ -19,7 +19,11 @@ func (g *GitHubAdapter) DownloadArchive(ctx context.Context, t contracts.Provide
 	if err != nil {
 		return nil, err
 	}
-	raw, err := g.gh.DownloadTarball(ctx, opts, ghRepoRef(repo), sha, maxBytes)
+	var raw []byte
+	err = ghSpan(ctx, "download_tarball", func(ctx context.Context) (e error) {
+		raw, e = g.gh.DownloadTarball(ctx, opts, ghRepoRef(repo), sha, maxBytes)
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -31,7 +35,11 @@ func (g *GitHubAdapter) ReadArtifactFile(ctx context.Context, t contracts.Provid
 	if err != nil {
 		return "", err
 	}
-	text, err := g.gh.ReadArtifactFile(ctx, opts, ghRepoRef(repo), artifactID, fileName)
+	var text string
+	err = ghSpan(ctx, "read_artifact_file", func(ctx context.Context) (e error) {
+		text, e = g.gh.ReadArtifactFile(ctx, opts, ghRepoRef(repo), artifactID, fileName)
+		return e
+	})
 	if err != nil {
 		return "", mapGitHubError(err)
 	}

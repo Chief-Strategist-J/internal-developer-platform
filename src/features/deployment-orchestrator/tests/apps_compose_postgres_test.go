@@ -21,6 +21,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"internal-developer-platform/src/app/apptest"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/infra/config"
@@ -82,7 +83,7 @@ func sendAppsReq(t *testing.T, mux http.Handler, spec appsReqSpec) *httptest.Res
 		req.Header.Set(constants.HeaderIfMatch, spec.ifMatch)
 	}
 	rec := httptest.NewRecorder()
-	middlewaretest.As(mux).ServeHTTP(rec, req)
+	apptest.As(mux).ServeHTTP(rec, req)
 	return rec
 }
 

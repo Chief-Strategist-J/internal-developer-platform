@@ -15,12 +15,13 @@ package service
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/rules"
-	"internal-developer-platform/src/features/infrastructure-as-code/internal/domain/workflows"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -31,15 +32,27 @@ const (
 	idSuffixLen      = 24
 )
 
-func (s *InfrastructureAsCodeService) ListDrift(ctx context.Context, who contracts.Principal, stackKey string) ([]contracts.DriftFinding, error) {
+func (s *InfrastructureAsCodeService) ListDrift(ctx context.Context, who contracts.Principal, stackKey string, page contracts.PageAfter) ([]contracts.DriftFinding, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_drift", func(ctx context.Context) ([]contracts.DriftFinding, error) {
+		return s.listDrift(ctx, who, stackKey, page)
+	})
+}
+
+func (s *InfrastructureAsCodeService) listDrift(ctx context.Context, who contracts.Principal, stackKey string, page contracts.PageAfter) ([]contracts.DriftFinding, error) {
 	if err := requirePrincipal(who); err != nil {
 		return nil, err
 	}
-	items, err := s.deps.Repo.ListDrift(ctx, who.TenantID, stackKey)
+	items, err := s.deps.Repo.ListDrift(ctx, who.TenantID, stackKey, page)
 	return items, translate(err)
 }
 
 func (s *InfrastructureAsCodeService) ResolveDrift(ctx context.Context, who contracts.Principal, id, action string) (contracts.DriftFinding, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"resolve_drift", func(ctx context.Context) (contracts.DriftFinding, error) {
+		return s.resolveDrift(ctx, who, id, action)
+	})
+}
+
+func (s *InfrastructureAsCodeService) resolveDrift(ctx context.Context, who contracts.Principal, id, action string) (contracts.DriftFinding, error) {
 	if err := requirePrincipal(who); err != nil {
 		return contracts.DriftFinding{}, err
 	}
@@ -47,7 +60,7 @@ func (s *InfrastructureAsCodeService) ResolveDrift(ctx context.Context, who cont
 	if err != nil {
 		return f, translate(err)
 	}
-	if err = rules.ResolveAllowed(s.deps.Policy, f, action, who); err != nil {
+	if err = ruled(ctx, "drift_resolution", func() error { return rules.ResolveAllowed(s.deps.Policy, f, action, who) }); err != nil {
 		return f, err
 	}
 	if action == contracts.ResolveRevert {
@@ -61,7 +74,7 @@ func (s *InfrastructureAsCodeService) ResolveDrift(ctx context.Context, who cont
 }
 
 func (s *InfrastructureAsCodeService) revertRun(ctx context.Context, who contracts.Principal, f contracts.DriftFinding) error {
-	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, contracts.ResourceFilter{})
+	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, contracts.ResourceFilter{}, contracts.PageAfter{})
 	if err != nil {
 		return translate(err)
 	}
@@ -110,8 +123,12 @@ func driftID(tenant, stack, address string) string {
 
 func (s *InfrastructureAsCodeService) recordFinding(ctx context.Context, st contracts.Stack, f contracts.DriftFinding) error {
 	f.PublicID, f.ID, f.TenantID, f.StackKey = driftID(st.TenantID, st.Key, f.Address), driftID(st.TenantID, st.Key, f.Address), st.TenantID, st.Key
-	if _, err := s.deps.Repo.GetDrift(ctx, st.TenantID, f.PublicID); err == nil {
+	_, err := s.deps.Repo.GetDrift(ctx, st.TenantID, f.PublicID)
+	if err == nil {
 		return nil
+	}
+	if !errors.Is(err, contracts.ErrNotFound) {
+		return translate(err)
 	}
 	f.Status, f.CreatedAt = contracts.DriftOpen, s.deps.Now()
 	ev := s.newEvent(st.TenantID, f.PublicID, contracts.EventDrift, map[string]any{"treatment": f.Treatment, "stackKey": st.Key})
@@ -128,18 +145,39 @@ func (s *InfrastructureAsCodeService) scanStack(ctx context.Context, st contract
 		return err
 	}
 	now := s.deps.Now()
-	for _, c := range scan.Changes {
-		treat, due := rules.ClassifyDrift(s.deps.Policy, c, now)
+	pageErr, err := s.recordDrift(ctx, &st, scan.Changes, now)
+	if err != nil {
+		return err
+	}
+	if err = s.recordUnmanaged(ctx, st, scan.Unmanaged, now); err != nil {
+		return err
+	}
+	return pageErr
+}
+
+func (s *InfrastructureAsCodeService) recordDrift(ctx context.Context, st *contracts.Stack, changes []contracts.DriftChange, now time.Time) (error, error) {
+	var pageErr error
+	for _, c := range changes {
+		var treat string
+		var due time.Time
+		if err := ruled(ctx, "drift_classification", func() error {
+			treat, due = rules.ClassifyDrift(s.deps.Policy, c, now)
+			return nil
+		}); err != nil {
+			return nil, err
+		}
 		f := contracts.DriftFinding{Kind: contracts.DriftDrifted, Address: c.Address, Writer: c.WriterKind, WriterPrincipal: c.WriterPrincipal, Security: c.Security, DataBearing: c.DataBearing, Treatment: treat, DueAt: due}
-		if err = s.recordFinding(ctx, st, f); err != nil {
-			return err
+		if err := s.recordFinding(ctx, *st, f); err != nil {
+			return nil, err
 		}
 		if treat == rules.TreatFreeze {
 			st.Status = contracts.StackFrozen
-			_ = s.deps.Repo.AppendOutbox(ctx, s.newEvent(st.TenantID, st.Key, contracts.EventPageSecurity, map[string]any{"reason": "unknown principal changed a resource", "address": c.Address}))
+			if aErr := s.deps.Repo.AppendOutbox(ctx, s.newEvent(st.TenantID, st.Key, contracts.EventPageSecurity, map[string]any{"reason": "unknown principal changed a resource", "address": c.Address})); aErr != nil && pageErr == nil {
+				pageErr = translate(aErr)
+			}
 		}
 	}
-	return s.recordUnmanaged(ctx, st, scan.Unmanaged, now)
+	return pageErr, nil
 }
 
 func (s *InfrastructureAsCodeService) recordUnmanaged(ctx context.Context, st contracts.Stack, items []contracts.Unmanaged, now time.Time) error {
@@ -154,6 +192,12 @@ func (s *InfrastructureAsCodeService) recordUnmanaged(ctx context.Context, st co
 }
 
 func (s *InfrastructureAsCodeService) SweepDrift(ctx context.Context, limit int) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"sweep_drift", func(ctx context.Context) error {
+		return s.sweepDrift(ctx, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) sweepDrift(ctx context.Context, limit int) error {
 	before := s.deps.Now().Add(-s.deps.Policy.DriftInterval)
 	stacks, err := s.deps.Repo.PlatformStacksForDrift(ctx, before, limit)
 	if err != nil {
@@ -169,6 +213,12 @@ func (s *InfrastructureAsCodeService) SweepDrift(ctx context.Context, limit int)
 }
 
 func (s *InfrastructureAsCodeService) SweepExpired(ctx context.Context, limit int) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"sweep_expired", func(ctx context.Context) error {
+		return s.sweepExpired(ctx, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) sweepExpired(ctx context.Context, limit int) error {
 	items, err := s.deps.Repo.PlatformExpiredResources(ctx, s.deps.Now(), limit)
 	if err != nil {
 		return translate(err)
@@ -198,6 +248,12 @@ func (s *InfrastructureAsCodeService) expireOne(ctx context.Context, res contrac
 }
 
 func (s *InfrastructureAsCodeService) SweepLocks(ctx context.Context) error {
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"sweep_locks", func(ctx context.Context) error {
+		return s.sweepLocks(ctx)
+	})
+}
+
+func (s *InfrastructureAsCodeService) sweepLocks(ctx context.Context) error {
 	stuck, err := s.deps.Repo.PlatformStuckLocks(ctx, s.deps.Now().Add(-s.deps.Policy.LockMaxAge))
 	if err != nil {
 		return translate(err)
@@ -212,15 +268,19 @@ func (s *InfrastructureAsCodeService) SweepLocks(ctx context.Context) error {
 }
 
 func (s *InfrastructureAsCodeService) DriveActive(ctx context.Context, limit int) error {
-	runs, err := s.deps.Repo.PlatformActiveRuns(ctx, limit)
+	return instrument.Span(ctx, contracts.SpanServicePrefix+"drive_active", func(ctx context.Context) error {
+		return s.driveActive(ctx, limit)
+	})
+}
+
+func (s *InfrastructureAsCodeService) driveActive(ctx context.Context, limit int) error {
+	now := s.deps.Now()
+	runs, err := s.deps.Repo.PlatformActiveRuns(ctx, now.Add(-s.deps.Policy.ApprovalTimeout), now.Add(-s.deps.Policy.PlanMaxAge), limit)
 	if err != nil {
 		return translate(err)
 	}
 	var first error
 	for _, run := range runs {
-		if !workflows.Resumable(run.Status) && run.Status != contracts.StatusAwaitingApproval {
-			continue
-		}
 		if _, dErr := s.Drive(ctx, run); dErr != nil && first == nil {
 			first = dErr
 		}

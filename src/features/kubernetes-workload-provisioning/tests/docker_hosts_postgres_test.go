@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"internal-developer-platform/src/app/apptest"
 	kubernetesworkloadprovisioning "internal-developer-platform/src/features/kubernetes-workload-provisioning"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/infra/config"
@@ -81,7 +82,7 @@ func buildDockerModuleMux(t *testing.T, pool *sql.DB, cfg *config.AppConfig) htt
 		IdempotencyMiddleware: middlewaretest.NewIdempotencyMiddleware(),
 	})
 	mod.RegisterRoutes(mux)
-	return middlewaretest.As(mux)
+	return apptest.As(mux)
 }
 
 type dockerHTTPReq struct {

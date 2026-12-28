@@ -19,6 +19,7 @@ import (
 	"encoding/base64"
 
 	"internal-developer-platform/src/features/secrets-management/internal/contracts"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 const retrievalTokenBytes = 32
@@ -31,9 +32,10 @@ func retrievalDigest(purpose string, token []byte) []byte {
 func retrievalCipher(token []byte) (cipher.AEAD, error) {
 	block, err := aes.NewCipher(retrievalDigest("key", token))
 	if err != nil {
-		return nil, err
+		return nil, instrument.Originate(contracts.ErrorType(err), err)
 	}
-	return cipher.NewGCMWithRandomNonce(block)
+	aead, err := cipher.NewGCMWithRandomNonce(block)
+	return aead, instrument.Originate(contracts.ErrorType(err), err)
 }
 
 func retrievalAAD(tenantID, publicID string) []byte { return []byte(tenantID + "\x00" + publicID) }
@@ -41,7 +43,7 @@ func retrievalAAD(tenantID, publicID string) []byte { return []byte(tenantID + "
 func (s *SecretsService) sealRetrieval(ctx context.Context, out *contracts.IssuedLease, password contracts.SecretValue) error {
 	raw := make([]byte, retrievalTokenBytes)
 	if _, err := rand.Read(raw); err != nil {
-		return err
+		return instrument.Originate(contracts.ErrorType(err), err)
 	}
 	token := []byte(base64.RawURLEncoding.EncodeToString(raw))
 	aead, err := retrievalCipher(token)
@@ -94,7 +96,7 @@ func (s *SecretsService) takePassword(ctx context.Context, cmd contracts.Retriev
 	}
 	plain, err := aead.Open(nil, nil, sealed, retrievalAAD(cmd.TenantID, cmd.PublicID))
 	if err != nil {
-		return none, err
+		return none, instrument.Originate(contracts.ErrorType(err), err)
 	}
 	return contracts.NewSecretValue(plain), s.audit(ctx, leaseRecord(contracts.EventLeaseRetrieved, lease, cmd.Actor))
 }

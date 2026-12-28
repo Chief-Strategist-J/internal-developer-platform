@@ -27,7 +27,7 @@ const (
 		       masked, source, updated_by, updated_at
 		FROM environment_management.app_env_variables
 		WHERE tenant_id = $1 AND app_id = $2 AND environment = $3
-		ORDER BY var_key ASC`
+		ORDER BY var_key ASC, app_id, environment`
 
 	DeleteAllAppEnvVariables = `
 		DELETE FROM environment_management.app_env_variables

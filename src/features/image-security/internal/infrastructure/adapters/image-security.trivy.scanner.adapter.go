@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -81,9 +82,15 @@ func (a *TrivyScannerAdapter) ScanImage(ctx context.Context, repository string, 
 		ctx, cancel = context.WithTimeout(ctx, a.timeout)
 		defer cancel()
 	}
-	raw, err := a.run(ctx, target)
+	raw, err := instrument.ClientSpanResult(ctx, "image-security.adapter.trivy.scan_image", func(ctx context.Context) ([]byte, error) {
+		out, runErr := a.run(ctx, target)
+		if runErr != nil {
+			return nil, errors.NewDownstreamUnavailableError("trivy scan failed: " + runErr.Error())
+		}
+		return out, nil
+	})
 	if err != nil {
-		return nil, nil, errors.NewDownstreamUnavailableError("trivy scan failed: " + err.Error())
+		return nil, nil, err
 	}
 	return ParseTrivyReport(raw)
 }

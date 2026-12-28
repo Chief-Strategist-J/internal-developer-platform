@@ -10,10 +10,13 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: COMPOSITION OF CENTRALIZED OBSERVABILITY (L-
 package app
 
 import (
+	"cmp"
 	"net/http"
 	"time"
 
+	"internal-developer-platform/src/app/bridges"
 	centralizedobservability "internal-developer-platform/src/features/centralized-observability"
+	"internal-developer-platform/src/features/mesh"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 )
@@ -36,9 +39,15 @@ func buildObservabilityModule(cfg *config.AppConfig, mw sharedMiddleware, out *P
 	client := func() *http.Client {
 		return resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: conf.RequestTimeout, BlockRedirects: true})
 	}
+	conf.PrometheusURL = cmp.Or(conf.PrometheusURL, cfg.Observability.PrometheusURL)
 	var err error
 	out.ObservabilityModule, err = centralizedobservability.BuildModule(centralizedobservability.ModuleDeps{
 		Config: conf, RBACMiddleware: mw.rbacMW, LokiClient: client(), TempoClient: client(),
+		Mesh: centralizedobservability.MeshDeps{
+			Kubernetes: resolveLocalKubeClientset(cfg, mw.resCfg), ClusterIDs: cfg.Mesh.ClusterIDs,
+			TenantLabelKey: cfg.Kubernetes.ClusterInfo.TenantLabelKey,
+			Limits:         bridges.NewObservabilityMeshLimits(func() *mesh.MeshModule { return out.MeshModule }),
+		},
 	})
 	return err
 }

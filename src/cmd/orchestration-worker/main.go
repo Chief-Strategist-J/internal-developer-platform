@@ -62,7 +62,7 @@ func workerDependsOn() []chassis.DownstreamDependency {
 }
 
 func workerContracts() chassis.ServiceContracts {
-	return chassis.ServiceContracts{ApiSchemas: []string{"contracts/openapi/deployment-orchestrator/v1/openapi.yaml"}}
+	return chassis.ServiceContracts{ApiSchemas: []string{"src/api/contracts/openapi/deployment-orchestrator/v1/openapi.yaml"}}
 }
 
 func buildWorkerServices(deps chassis.Dependencies) (*app.PlatformServices, error) {

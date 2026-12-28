@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { NO_DOCKERFILE, NO_SOURCE, type Source } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import { SourceControlHttpAdapter, type Branch, type Commit, type Repository } from "../features/source-control-integration/index";
 import { DEPLOYMENT_HINTS } from "../features/deployment-orchestrator/models/deployment-orchestrator.descriptions";

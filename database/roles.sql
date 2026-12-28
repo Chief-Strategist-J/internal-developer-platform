@@ -82,6 +82,8 @@ SELECT idp_shared.ensure_feature_roles('slo_management', 'slo_management');
 SELECT idp_shared.ensure_feature_roles('source_control_integration', 'source_control_integration');
 SELECT idp_shared.ensure_feature_roles('platform', 'platform');
 SELECT idp_shared.ensure_feature_roles('orchestration', 'orchestration');
+SELECT idp_shared.ensure_feature_roles('routing', 'routing');
+SELECT idp_shared.ensure_feature_roles('mesh', 'mesh');
 
 -- Roles of features that have not migrated to the full role model yet (DML grants live in their migrations).
 -- svc_platform_audit_trail_relay / svc_secrets_management_relay / svc_incident_management_worker are legacy cross-tenant
@@ -109,7 +111,10 @@ DECLARE
         'svc_infrastructure_as_code',
         'svc_service_templates',
         'svc_slo_management',
-        'svc_platform_worker'
+        'svc_platform_worker',
+        'svc_source_control_integration_relay',
+        'cdc_kubernetes_workload_provisioning',
+        'cdc_self_service_provisioning'
     ];
 BEGIN
     FOREACH role_name IN ARRAY role_list LOOP
@@ -136,7 +141,7 @@ BEGIN
     IF v_app_pw IS NOT NULL THEN
         EXECUTE format('ALTER ROLE idp_gateway PASSWORD %L', v_app_pw);
     END IF;
-    FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'svc\_%' AND NOT rolcanlogin LOOP
+    FOR role_name IN SELECT rolname FROM pg_roles WHERE (rolname LIKE 'svc\_%' OR rolname LIKE 'cdc\_%') AND NOT rolcanlogin LOOP
         EXECUTE format('GRANT %I TO idp_gateway', role_name);
     END LOOP;
 END $$;
@@ -179,7 +184,7 @@ BEGIN
     IF v_password IS NOT NULL THEN
         EXECUTE format('ALTER ROLE idp_dev_gateway PASSWORD %L', v_password);
     END IF;
-    FOR role_name IN SELECT rolname FROM pg_roles WHERE rolname LIKE 'svc\_%' AND NOT rolcanlogin LOOP
+    FOR role_name IN SELECT rolname FROM pg_roles WHERE (rolname LIKE 'svc\_%' OR rolname LIKE 'cdc\_%') AND NOT rolcanlogin LOOP
         EXECUTE format('GRANT %I TO idp_dev_gateway', role_name);
     END LOOP;
 END $$;

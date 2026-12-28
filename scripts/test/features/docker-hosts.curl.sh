@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Docker hosts & settings (kubernetes-workload-provisioning): /api/v1/docker/hosts* and /api/v1/docker/settings.
-# Contract: contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (37 Docker operations).
+# Contract: src/api/contracts/openapi/kubernetes-workload-provisioning/v1/openapi.yaml (37 Docker operations).
 set -Eeuo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 # shellcheck disable=SC1091

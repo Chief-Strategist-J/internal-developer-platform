@@ -15,6 +15,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/hmac"
+	"crypto/rand"
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
@@ -267,6 +268,9 @@ func isNonReplayableStatus(status int) bool {
 
 func (m *IdempotencyMiddleware) settleFailure(ctx context.Context, scope types.IdempotencyScope, fence int64, started bool, opID string) {
 	if started {
+		if opID == "" {
+			opID = constants.OperationIDPrefix + rand.Text()
+		}
 		m.store.MarkPending(ctx, scope, fence, opID)
 		return
 	}
@@ -382,7 +386,7 @@ func writeReplayResponse(w http.ResponseWriter, statusCode int, headers map[stri
 
 func writePendingConfirmation(w http.ResponseWriter, r *http.Request, opID string) {
 	if opID != "" {
-		w.Header().Set(constants.HeaderLocation, "/v1/operations/"+opID)
+		w.Header().Set(constants.HeaderLocation, constants.EndpointOperationPrefix+opID)
 	}
 	WriteSuccessEnvelope(w, r, http.StatusAccepted, types.PendingConfirmationPayload{
 		Status:      constants.IdempotencyStatePendingConfirmation,

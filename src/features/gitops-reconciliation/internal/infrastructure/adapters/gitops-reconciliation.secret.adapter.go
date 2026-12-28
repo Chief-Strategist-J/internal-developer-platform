@@ -3,6 +3,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/effect"
 
 	"go.opentelemetry.io/otel/attribute"
 
@@ -11,6 +12,7 @@ import (
 	"internal-developer-platform/src/features/gitops-reconciliation/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
@@ -48,7 +50,9 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 	if a.db == nil {
 		return nil, errors.NewDownstreamUnavailableError(constants.ErrSecretStoreNotConfigured)
 	}
-	if err := a.execConfigureSecretMechanism(ctx, cfg); err != nil {
+	if err := observability.WithClientSpan(ctx, "postgres.gitops.upsert_secret_mechanism", func(ctx context.Context) error {
+		return a.execConfigureSecretMechanism(ctx, cfg)
+	}); err != nil {
 		observability.RecordError(span, err)
 		return nil, err
 	}
@@ -59,17 +63,17 @@ func (a *ConfigurableSecretAdapter) ConfigureSecretMechanism(
 func (a *ConfigurableSecretAdapter) execConfigureSecretMechanism(ctx context.Context, cfg contracts.SecretBackendConfig) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: gitopsDBSchema, Role: gitopsDBRole, TenantID: cfg.TenantID})
 	if err != nil {
-		return errors.NewInternalError(constants.ErrSecretPersistFailed)
+		return contracts.WithCause(errors.NewInternalError(constants.ErrSecretPersistFailed), instrument.FromExternal(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if _, err := tx.ExecContext(ctx, queries.FLOW_UPSERT_SECRET_MECHANISM_CONFIG,
 		cfg.TenantID, string(cfg.Mechanism), cfg.VaultEndpoint, cfg.ClusterScope,
 		cfg.SecretStoreRef, cfg.CSIDriverName, cfg.EncryptionKeyRef, cfg.Enabled,
 	); err != nil {
-		return errors.NewInternalError(constants.ErrSecretPersistFailed)
+		return contracts.WithCause(errors.NewInternalError(constants.ErrSecretPersistFailed), instrument.FromExternal(err))
 	}
-	if err := tx.Commit(); err != nil {
-		return errors.NewInternalError(constants.ErrSecretPersistFailed)
+	if err := effect.Commit(ctx, tx); err != nil {
+		return contracts.WithCause(errors.NewInternalError(constants.ErrSecretPersistFailed), instrument.FromExternal(err))
 	}
 	return nil
 }
@@ -80,7 +84,9 @@ func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(ctx context.Context
 	if a.db == nil {
 		return nil, errors.NewDownstreamUnavailableError(constants.ErrSecretStoreNotConfigured)
 	}
-	cfg, err := a.loadSecretConfigFromDB(ctx, tenantID)
+	cfg, err := observability.RunTracedClient(ctx, "postgres.gitops.get_secret_mechanism", func(ctx context.Context) (*contracts.SecretBackendConfig, error) {
+		return a.loadSecretConfigFromDB(ctx, tenantID)
+	})
 	if err != nil {
 		observability.RecordError(span, err)
 	}
@@ -90,7 +96,7 @@ func (a *ConfigurableSecretAdapter) GetSecretMechanismConfig(ctx context.Context
 func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, tenantID string) (*contracts.SecretBackendConfig, error) {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: gitopsDBSchema, Role: gitopsDBRole, TenantID: tenantID})
 	if err != nil {
-		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
+		return nil, contracts.WithCause(errors.NewInternalError(constants.ErrSecretLoadFailed), instrument.FromExternal(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	var cfg contracts.SecretBackendConfig
@@ -103,10 +109,10 @@ func (a *ConfigurableSecretAdapter) loadSecretConfigFromDB(ctx context.Context, 
 		return nil, errors.NewNotFoundError(constants.ErrSecretConfigNotFound)
 	}
 	if err != nil {
-		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
+		return nil, contracts.WithCause(errors.NewInternalError(constants.ErrSecretLoadFailed), instrument.FromExternal(err))
 	}
-	if err := tx.Commit(); err != nil {
-		return nil, errors.NewInternalError(constants.ErrSecretLoadFailed)
+	if err := effect.Commit(ctx, tx); err != nil {
+		return nil, contracts.WithCause(errors.NewInternalError(constants.ErrSecretLoadFailed), instrument.FromExternal(err))
 	}
 	cfg.Mechanism = contracts.SecretMechanismType(mech)
 	return &cfg, nil

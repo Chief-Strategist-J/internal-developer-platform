@@ -93,7 +93,7 @@ func (s *SourceControlService) ProposeBuildWorkflow(ctx context.Context, cmd con
 			TenantID: cmd.TenantID, Actor: cmd.Actor, RepositoryID: cmd.RepositoryID, TargetBranch: cmd.BaseBranch,
 			Path: templates.BuildWorkflowPath, Content: templates.BuildWorkflow, Message: contracts.BuildWorkflowCommitMsg, IdempotencyKey: cmd.IdempotencyKey,
 		}
-		if err := change.Normalize(); err != nil {
+		if err := s.decide(ctx, contracts.SpanSchema, change.Normalize); err != nil {
 			return err
 		}
 		res, err := s.proposeChange(ctx, change)

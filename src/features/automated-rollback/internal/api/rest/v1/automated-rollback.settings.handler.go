@@ -21,6 +21,7 @@ import (
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharederrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -92,7 +93,7 @@ func (h *AutomatedRollbackHandler) HandleUpdateSettings(w http.ResponseWriter, r
 		var body settingsBody
 		if status, code, dErr := middleware.DecodeStrictJSON(r, &body); dErr != nil || body.Settings == nil {
 			middleware.WriteProblem(w, r, boundedStatus(status), boundedCode(code), invalidBodyDetail)
-			return sharederrors.NewValidationError(invalidBodyDetail)
+			return instrument.Originate(errKindValidation, sharederrors.NewValidationError(invalidBodyDetail))
 		}
 		out, err := h.svc.UpdateSettings(ctx, contracts.UpdateSettingsInput{
 			TenantID: sub.TenantID, ActorID: sub.ID, Settings: body.Settings, Replace: r.Method == http.MethodPut, IfVersion: version,
@@ -128,7 +129,7 @@ func (h *AutomatedRollbackHandler) HandleMarkFalsePositive(w http.ResponseWriter
 		var body falsePositiveBody
 		if status, code, dErr := middleware.DecodeStrictJSON(r, &body); dErr != nil {
 			middleware.WriteProblem(w, r, boundedStatus(status), boundedCode(code), invalidBodyDetail)
-			return sharederrors.NewValidationError(invalidBodyDetail)
+			return instrument.Originate(errKindValidation, sharederrors.NewValidationError(invalidBodyDetail))
 		}
 		id := strings.TrimSuffix(strings.TrimPrefix(r.URL.Path, constants.EndpointAutomatedRollbackPrefix), ":mark-false-positive")
 		ev, err := h.svc.MarkFalsePositive(ctx, contracts.MarkFalsePositiveInput{TenantID: sub.TenantID, PublicID: id, JudgedBy: sub.ID, Reason: strings.TrimSpace(body.Reason)})

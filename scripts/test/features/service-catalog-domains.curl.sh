@@ -62,4 +62,46 @@ call 412 DELETE "${BASE}/${DOM_ID}" "" "999"
 expect_problem
 call 204 DELETE "${BASE}/${DOM_ID}" "" "${DOM_VER}"
 
+NET="/api/v1/domains"
+unauth GET "${NET}"
+expect_problem
+call 400 POST "${NET}" '{"hostname":"bad host","environment":"production","targetPort":8080,"dnsProvider":"TERRAFORM","dnsZoneRef":"zone"}'
+expect_problem
+call 400 POST "${NET}" "{\"hostname\":\"r53-${RUN}.example.com\",\"environment\":\"production\",\"targetPort\":8080,\"dnsProvider\":\"ROUTE53\",\"dnsZoneRef\":\"Z1\"}"
+expect_problem
+
+NET_HOST="net-${RUN}.example.com"
+call 201 POST "${NET}" "{\"hostname\":\"${NET_HOST}\",\"environment\":\"production\",\"targetPort\":8080,\"dnsProvider\":\"TERRAFORM\",\"dnsZoneRef\":\"zone-${RUN}\"}"
+expect_envelope
+expect_keys '.data' id hostname environment targetPort status dnsProvider verification version
+NET_ID="$(field '.data.id')"
+NET_VER="$(field '.data.version')"
+
+call 200 GET "${NET}"
+expect_page
+call 200 GET "${NET}/${NET_ID}"
+expect_envelope
+call 404 GET "${NET}/dom_00000000000000000000000000"
+expect_problem
+call 200 GET "${NET}/${NET_ID}/certificate-status"
+expect '.data.status == "NONE"' "no certificate yet"
+call 200 GET "${NET}/${NET_ID}/records"
+expect_page
+call 409 POST "${NET}/${NET_ID}/records" "{\"type\":\"A\",\"name\":\"${NET_HOST}\",\"ttl\":300,\"values\":[\"192.0.2.1\"]}"
+expect_problem
+call 409 POST "${NET}/${NET_ID}/gateway" '{"gatewayId":"mgw_00000000000000000000000000"}'
+expect_problem
+call 428 PATCH "${NET}/${NET_ID}" '{"targetPort":8443}'
+expect_problem
+call 200 PATCH "${NET}/${NET_ID}" '{"targetPort":8443}' "${NET_VER}"
+NET_VER="$(field '.data.version')"
+call 200 POST "${NET}/${NET_ID}/verify" ""
+NET_VER="$(field '.data.version')"
+call 409 DELETE "${NET}/${NET_ID}/gateway" "" "${NET_VER}"
+expect_problem
+call 412 DELETE "${NET}/${NET_ID}" "" "999"
+expect_problem
+call 202 DELETE "${NET}/${NET_ID}" "" "${NET_VER}"
+expect_envelope
+
 cc_finish

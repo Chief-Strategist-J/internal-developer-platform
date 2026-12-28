@@ -84,14 +84,14 @@ const (
 		SELECT tenant_id, app_id, name, target_json, status, COALESCE(current_deployment_id,''), requires_approval, version, created_at
 		FROM deployment_orchestrator.app_environments
 		WHERE tenant_id = $1 AND app_id = $2 AND ($3 = '' OR name > $3)
-		ORDER BY name ASC
+		ORDER BY name ASC, app_id
 		LIMIT $4`
 
 	ListAppStorageVolumes = `
 		SELECT id, environment, name, volume_type, mount_path, size_bytes, created_at
 		FROM deployment_orchestrator.app_storage_volumes
 		WHERE tenant_id = $1 AND app_id = $2
-		ORDER BY created_at DESC`
+		ORDER BY created_at DESC, id`
 
 	InsertBuild = `
 		INSERT INTO deployment_orchestrator.builds (
@@ -122,7 +122,13 @@ const (
 	UpdateBuildCancel = `
 		UPDATE deployment_orchestrator.builds
 		SET status = 'CANCELLED', completed_at = $3, version = version + 1
-		WHERE tenant_id = $1 AND id = $2`
+		WHERE tenant_id = $1 AND id = $2
+  AND status IN ('QUEUED', 'CHECKING_OUT', 'BUILDING', 'TESTING', 'SCANNING', 'PUSHING')`
+
+	ListExecutionLogsTail = `SELECT * FROM (
+		SELECT sequence, logged_at, stream, source, message FROM deployment_orchestrator.execution_logs
+		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3 AND ($4 = '' OR stage = $4)
+		ORDER BY sequence DESC, resource_kind, resource_id LIMIT $5) recent ORDER BY sequence ASC`
 
 	ListExecutionLogs = `
 		SELECT sequence, logged_at, stream, source, message
@@ -130,7 +136,7 @@ const (
 		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3
 		  AND ($4 = '' OR stage = $4)
 		  AND sequence > $5
-		ORDER BY sequence ASC
+		ORDER BY sequence ASC, resource_kind, resource_id
 		LIMIT $6`
 
 	ListBuildArtifactsCursor = `
@@ -140,6 +146,14 @@ const (
 		  AND ($3 = '' OR id > $3)
 		ORDER BY id ASC
 		LIMIT $4`
+
+	SelectAppDeploymentNetwork = `
+		SELECT mesh_enabled, COALESCE(domain_public_id, ''), COALESCE(path, ''), COALESCE(gateway_public_id, '')
+		FROM deployment_orchestrator.application_deployment_network WHERE tenant_id = $1 AND deployment_id = $2`
+
+	InsertAppDeploymentNetwork = `
+		INSERT INTO deployment_orchestrator.application_deployment_network (tenant_id, deployment_id, mesh_enabled, domain_public_id, path, gateway_public_id)
+		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''))`
 
 	InsertAppDeployment = `
 		INSERT INTO deployment_orchestrator.application_deployments (
@@ -161,7 +175,7 @@ const (
 		       status, phases_json, failure_json, rollback_json, COALESCE(build_id,''),
 		       COALESCE(previous_deployment_id,''), reason, requested_by_json, version, created_at, updated_at, completed_at
 		FROM deployment_orchestrator.application_deployments
-		WHERE tenant_id = $1 AND app_id = $2 AND environment = $3
+		WHERE tenant_id = $1 AND app_id = $2 AND environment = $3 AND status NOT IN ('AWAITING_APPROVAL', 'REJECTED')
 		ORDER BY created_at DESC
 		LIMIT 1`
 
@@ -186,7 +200,7 @@ const (
 		SELECT id, sequence, phase, severity, message, occurred_at
 		FROM deployment_orchestrator.deployment_events
 		WHERE tenant_id = $1 AND deployment_id = $2 AND sequence > $3
-		ORDER BY sequence ASC
+		ORDER BY sequence ASC, deployment_id
 		LIMIT $4`
 
 	InsertComposeProject = `

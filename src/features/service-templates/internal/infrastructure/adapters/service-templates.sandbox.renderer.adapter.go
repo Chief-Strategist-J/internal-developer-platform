@@ -37,19 +37,25 @@ func NewSandboxTemplateRendererAdapter() *SandboxTemplateRendererAdapter {
 
 func (a *SandboxTemplateRendererAdapter) Render(ctx context.Context, in ports.RenderInput) (ports.RenderOutput, error) {
 	return instrument.ClientSpanResult(ctx, "renderer.service_templates.sandbox", func(c context.Context) (ports.RenderOutput, error) {
-		if err := rules.ValidateOutputPathContainment(in.TemplateFiles, in.PolicyConfig); err != nil {
+		if err := checkContainment(c, in.TemplateFiles, in.PolicyConfig); err != nil {
 			return ports.RenderOutput{}, err
 		}
 		data := buildAnswerData(in.Answers)
 		rendered, err := renderAllFiles(in.TemplateFiles, data)
 		if err != nil {
-			return ports.RenderOutput{}, err
+			return ports.RenderOutput{}, instrument.FromExternal(err)
 		}
-		if err := rules.ValidateOutputPathContainment(rendered, in.PolicyConfig); err != nil {
+		if err := checkContainment(c, rendered, in.PolicyConfig); err != nil {
 			return ports.RenderOutput{}, err
 		}
 		return ports.RenderOutput{Files: rendered}, nil
 	}, attribute.String("template.id", in.TemplateID), attribute.Int("template.file_count", len(in.TemplateFiles)))
+}
+
+func checkContainment(ctx context.Context, files []contracts.RenderedFile, cfg contracts.ServiceTemplatesPolicyConfig) error {
+	return instrument.WrapRole(ctx, instrument.RoleSpanSpec{Feature: "service-templates", Role: "rules", Op: "output_path_containment", MinDepth: instrument.D3}, func(context.Context) error {
+		return instrument.FromExternal(rules.ValidateOutputPathContainment(files, cfg))
+	})
 }
 
 func buildAnswerData(answers []contracts.TemplateAnswer) map[string]string {

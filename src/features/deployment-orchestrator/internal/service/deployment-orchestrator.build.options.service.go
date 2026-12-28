@@ -12,9 +12,19 @@ import (
 	"context"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (s *DeploymentOrchestratorService) BuildOptions(ctx context.Context, tenantID string) contracts.BuildOptions {
+	var out contracts.BuildOptions
+	_ = instrument.Span(ctx, "deployment-orchestrator.build_options.service", func(ctx context.Context) error {
+		out = s.buildOptions(ctx, tenantID)
+		return nil
+	})
+	return out
+}
+
+func (s *DeploymentOrchestratorService) buildOptions(ctx context.Context, tenantID string) contracts.BuildOptions {
 	out := contracts.BuildOptions{Options: []contracts.BuildOption{s.serverBuildOption(), s.ciBuildOption(ctx, tenantID)}}
 	for _, o := range out.Options {
 		if o.Available {

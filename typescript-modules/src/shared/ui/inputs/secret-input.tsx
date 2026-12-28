@@ -1,6 +1,5 @@
 "use client";
 
-import React from "react";
 import { Box, PasswordInput, type PasswordInputProps } from "@mantine/core";
 import {
   FieldMetaFooter,

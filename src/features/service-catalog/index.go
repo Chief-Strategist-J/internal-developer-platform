@@ -7,7 +7,18 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE CATALOG INDEX (V.3 role 13, X-05)
 */
 package servicecatalog
 
-import "context"
+import (
+	"context"
+
+	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
+)
+
+type (
+	CloudCredential         = ports.CloudCredential
+	CloudCredentialBridge   = ports.CloudCredentialPort
+	DomainKey               = ports.DomainKey
+	GatewayAttachmentBridge = ports.GatewayAttachmentPort
+)
 
 type CatalogServiceSummary struct {
 	ID     string

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Code, Collapse, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { toSnapshot, type ClusterApp, type ClusterSnapshot, type InventoryWire } from "../../../shared/cluster-inventory";
 import { AppButton } from "../../../shared/ui/action-button";

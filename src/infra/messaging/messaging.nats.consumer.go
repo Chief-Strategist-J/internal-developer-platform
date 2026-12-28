@@ -120,7 +120,11 @@ func (p *Publisher) deadLetter(ctx context.Context, msg jetstream.Msg, policy Re
 		header.Set(headerTraceparent, ev.Traceparent)
 	}
 	out := &nats.Msg{Subject: policy.DeadLetterSubject, Header: header, Data: msg.Data()}
-	if _, err := p.js.PublishMsg(ctx, out); err != nil {
+	ev.carrier = map[string]string{headerTraceparent: ev.Traceparent}
+	if err := publishTraced(ctx, ev, func(ctx context.Context, _ Event) error {
+		_, err := p.js.PublishMsg(ctx, out)
+		return err
+	}); err != nil {
 		logBroker("dead-letter", err)
 		logBroker("retry", msg.NakWithDelay(policy.InitialInterval))
 		return
@@ -164,7 +168,11 @@ func (p *Publisher) replay(ctx context.Context, msg jetstream.Msg) error {
 	if err := json.Unmarshal(msg.Data(), &ev); err != nil || ev.Type == "" {
 		return fmt.Errorf("dead letter on %s has no event type: %w", msg.Subject(), errors.Join(ErrPermanent, err))
 	}
-	if _, err := p.js.Publish(ctx, p.cfg.Subject+"."+ev.Type, msg.Data()); err != nil {
+	ev.carrier = map[string]string{headerTraceparent: ev.Traceparent}
+	if err := publishTraced(ctx, ev, func(ctx context.Context, _ Event) error {
+		_, err := p.js.Publish(ctx, p.cfg.Subject+"."+ev.Type, msg.Data())
+		return err
+	}); err != nil {
 		return fmt.Errorf("replay %s: %w", ev.ID, err)
 	}
 	return msg.Ack()

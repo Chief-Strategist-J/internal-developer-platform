@@ -99,6 +99,7 @@ type FilterCriteria struct {
 	SyncPhase SyncPhase
 	Limit     int
 	Offset    int
+	LastID    string
 }
 
 type GitOpsWebhookPayload struct {
@@ -220,7 +221,20 @@ type OutboxEvent struct {
 	AppName     string          `json:"appName"`
 	Revision    string          `json:"revision"`
 	OccurredAt  time.Time       `json:"occurredAt"`
+	Traceparent string          `json:"-"`
 }
+
+const (
+	SpanOutboxRelayRun         = "gitops-reconciliation.lifecycle.outbox-relay.run"
+	SpanWebhookInboxRun        = "gitops-reconciliation.lifecycle.webhook-inbox.run"
+	SpanWebhookInboxItem       = "gitops-reconciliation.webhook-inbox.process_item"
+	SpanRetryAttempt           = "gitops.reconciliation.retry_tx.attempt"
+	SpanTaskLease              = "gitops-reconciliation.task-lease.evaluate"
+	SpanArgoTriggerSync        = "POST argocd trigger_sync"
+	SpanArgoGetApplication     = "GET argocd get_application"
+	SpanArgoListApplications   = "GET argocd list_applications"
+	SpanArgoRefreshApplication = "GET argocd refresh_application"
+)
 
 type ClusterRing string
 

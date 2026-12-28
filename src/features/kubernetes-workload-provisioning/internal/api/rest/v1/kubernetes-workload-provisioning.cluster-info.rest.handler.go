@@ -20,7 +20,7 @@ import (
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
@@ -61,7 +61,7 @@ func writeTagged(w http.ResponseWriter, r *http.Request, data any, etag string) 
 }
 
 func serveScoped[T any](h *ClusterInfoHandler, w http.ResponseWriter, r *http.Request, load func(context.Context, string, string) (contracts.ListPage[T], error), id func(T) string) {
-	_ = observability.WithSpan(r.Context(), "cluster_info.handler.list", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "cluster_info.handler.list", func(ctx context.Context) error {
 		tenant, ok := clusterTenant(w, r)
 		if !ok {
 			return nil

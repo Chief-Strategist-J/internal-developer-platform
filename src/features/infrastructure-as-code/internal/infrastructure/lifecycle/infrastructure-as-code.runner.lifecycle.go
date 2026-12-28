@@ -6,6 +6,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRASTRUCTURE AS CODE RUNNER LIFECYCLE (V.3
      TTL, drift and stuck-lock sweeps. Started only by the composition root through Lifecycle.Start.
 2. Invariants:
    - No timers or goroutines in constructors; the loop starts in Start via instrument.Launch and stops on Stop (safe to call twice).
+   - Only the replica holding the advisory lock drives runs, so one run is never applied twice at once; the lock dies with its session.
    - A failing tick is logged and retried next tick; it never marks work done.
    - Zero inline comments below this header.
 */
@@ -17,7 +18,10 @@ import (
 	"sync/atomic"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -31,11 +35,15 @@ type RunnerLifecycle struct {
 	ready    atomic.Bool
 	cancel   context.CancelFunc
 	done     chan struct{}
+
+	exclusive db.Exclusive
 }
 
 func NewRunnerLifecycle(svc *service.InfrastructureAsCodeService, interval, sweep, step time.Duration, limit int) *RunnerLifecycle {
 	return &RunnerLifecycle{svc: svc, interval: interval, sweep: sweep, step: step, limit: limit, done: make(chan struct{})}
 }
+
+func (l *RunnerLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *RunnerLifecycle) Name() string {
 	return "infrastructure-as-code.runner"
@@ -74,11 +82,15 @@ func (l *RunnerLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-runTick.C:
-			l.guarded(ctx, "drive", func(c context.Context) error { return l.svc.DriveActive(c, l.limit) })
+			l.exclusive.Run(ctx, l.driveOnce)
 		case <-sweepTick.C:
 			l.sweepOnce(ctx)
 		}
 	}
+}
+
+func (l *RunnerLifecycle) driveOnce(ctx context.Context) {
+	l.guarded(ctx, "drive", func(c context.Context) error { return l.svc.DriveActive(c, l.limit) })
 }
 
 func (l *RunnerLifecycle) sweepOnce(ctx context.Context) {
@@ -90,7 +102,7 @@ func (l *RunnerLifecycle) sweepOnce(ctx context.Context) {
 func (l *RunnerLifecycle) guarded(ctx context.Context, name string, fn func(context.Context) error) {
 	tick, cancel := context.WithTimeout(ctx, l.step)
 	defer cancel()
-	if err := fn(tick); err != nil {
+	if err := instrument.LinkedRootSpan(tick, contracts.SpanRunnerRun, nil, fn, attribute.String(contracts.AttrStepName, name)); err != nil {
 		observability.GetLogger().Warn(tick, "infrastructure-as-code runner tick failed", observability.String("tick", name), observability.String("error", err.Error()))
 	}
 }

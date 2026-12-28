@@ -22,6 +22,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -37,15 +38,24 @@ type regimeBridgeAdapter struct {
 	svc *service.PlatformRegimeService
 }
 
-func (a *regimeBridgeAdapter) EvaluateWorkloadCompliance(ctx context.Context, tenantID string, input WorkloadComplianceEvalInput) (bool, []WorkloadComplianceEvalViolation, error) {
+func (a *regimeBridgeAdapter) EvaluateWorkloadCompliance(ctx context.Context, tenantID string, input WorkloadComplianceEvalInput) (ok bool, violations []WorkloadComplianceEvalViolation, err error) {
+	err = instrument.Span(ctx, "platform_regime.port.evaluate_workload_compliance", func(ctx context.Context) error {
+		var evalErr error
+		ok, violations, evalErr = a.evaluate(ctx, tenantID, input)
+		return evalErr
+	})
+	return ok, violations, err
+}
+
+func (a *regimeBridgeAdapter) evaluate(ctx context.Context, tenantID string, input WorkloadComplianceEvalInput) (bool, []WorkloadComplianceEvalViolation, error) {
 	start := time.Now()
 	if a == nil || a.svc == nil {
 		observability.RecordIntegrationCall("platform-regime", "evaluate_workload_compliance", "error", "unavailable", time.Since(start))
-		return false, nil, errors.NewDownstreamUnavailableError("platform-regime service unavailable: fail-closed")
+		return false, nil, instrument.Originate("unavailable", errors.NewDownstreamUnavailableError("platform-regime service unavailable: fail-closed"))
 	}
 	if err := resilience.ValidateDeadlineBudget(ctx, 50*time.Millisecond, 0); err != nil {
 		observability.RecordIntegrationCall("platform-regime", "evaluate_workload_compliance", "error", "deadline", time.Since(start))
-		return false, nil, err
+		return false, nil, instrument.Originate("unavailable", err)
 	}
 	ok, violations, err := a.svc.EvaluateWorkloadCompliance(ctx, tenantID, contracts.WorkloadComplianceInput{
 		Namespace: input.Namespace, AuditRetentionDays: input.AuditRetentionDays,

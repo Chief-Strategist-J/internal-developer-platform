@@ -2,7 +2,7 @@
 //
 // Architectural Blueprint:
 // - Step 06 Service: Domain orchestrator for service registry and discovery.
-// - Enforces OpenTelemetry child span propagation via observability.RunTraced.
+// - Enforces child span propagation via the instrument package.
 // - 100% comment-free function bodies.
 package service
 
@@ -13,7 +13,7 @@ import (
 
 	catalogContracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	catalogPorts "internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -44,8 +44,8 @@ func (s *ServiceCatalogService) WithClock(clock kernel.Clock) *ServiceCatalogSer
 }
 
 func (s *ServiceCatalogService) RegisterService(ctx context.Context, input catalogContracts.RegisterServiceInput) (*catalogContracts.ServiceDescriptor, error) {
-	return observability.RunTraced(ctx, "service_catalog.service.register", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
-		if err := catalogContracts.ValidateRegisterServiceInput(input); err != nil {
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"register", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
+		if err := instrument.SpanWithDepth(ctx, catalogContracts.SpanSchemaPrefix+"register", instrument.D2, func(context.Context) error { return catalogContracts.ValidateRegisterServiceInput(input) }); err != nil {
 			return nil, err
 		}
 		now := s.clock.Now().UTC().Format(catalogContracts.TimeLayout)
@@ -76,18 +76,18 @@ type pagedCatalogRepo interface {
 }
 
 func (s *ServiceCatalogService) ListServices(ctx context.Context, tenantID string) ([]catalogContracts.ServiceDescriptor, error) {
-	return observability.RunTraced(ctx, "service_catalog.service.list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"list", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
 		if tenantID == "" {
-			return nil, errors.NewValidationError("tenantId is required")
+			return nil, instrument.FromExternal(errors.NewValidationError("tenantId is required"))
 		}
 		return s.repo.ListServices(ctx, tenantID)
 	}, attribute.String("tenant_id", tenantID))
 }
 
 func (s *ServiceCatalogService) ListServicesPage(ctx context.Context, tenantID, cursor string, limit int) ([]catalogContracts.ServiceDescriptor, error) {
-	return observability.RunTraced(ctx, "service_catalog.service.list_page", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"list_page", func(ctx context.Context) ([]catalogContracts.ServiceDescriptor, error) {
 		if tenantID == "" {
-			return nil, errors.NewValidationError("tenantId is required")
+			return nil, instrument.FromExternal(errors.NewValidationError("tenantId is required"))
 		}
 		if p, ok := s.repo.(pagedCatalogRepo); ok {
 			return p.ListServicesPage(ctx, tenantID, cursor, limit)
@@ -97,9 +97,9 @@ func (s *ServiceCatalogService) ListServicesPage(ctx context.Context, tenantID, 
 }
 
 func (s *ServiceCatalogService) GetService(ctx context.Context, tenantID string, id string) (*catalogContracts.ServiceDescriptor, error) {
-	return observability.RunTraced(ctx, "service_catalog.service.get", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
+	return instrument.SpanResult(ctx, catalogContracts.SpanServicePrefix+"get", func(ctx context.Context) (*catalogContracts.ServiceDescriptor, error) {
 		if tenantID == "" || id == "" {
-			return nil, errors.NewValidationError("tenantId and id are required")
+			return nil, instrument.FromExternal(errors.NewValidationError("tenantId and id are required"))
 		}
 		return s.repo.GetServiceByID(ctx, tenantID, id)
 	}, attribute.String("tenant_id", tenantID), attribute.String("service_id", id))

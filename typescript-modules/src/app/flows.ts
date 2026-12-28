@@ -128,10 +128,6 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Residency", "regions", "Allowed geographic regions", "Permitted cloud regions enforced for tenant data storage and compute.", ""]]
   },
   {
-    id: "service-templates", name: "Service templates", category: "Developer Experience", summary: "Create new services from approved templates and keep them upgraded.",
-    settings: []
-  },
-  {
     id: "platform-audit-trail", name: "Audit trail", category: "Governance", summary: "Tamper-evident audit record of platform actions.",
     settings: [["Retention", "retention", "Audit record retention period", "Minimum duration immutable audit records remain queryable.", ""]]
   },

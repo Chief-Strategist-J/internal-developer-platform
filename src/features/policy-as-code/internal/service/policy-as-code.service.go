@@ -13,6 +13,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	stdErrors "errors"
 	"fmt"
 
 	"github.com/google/uuid"
@@ -23,7 +24,7 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/rules"
 	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
-	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -50,6 +51,12 @@ func (s *PolicyAsCodeService) WithClock(clock kernel.Clock) *PolicyAsCodeService
 }
 
 func (s *PolicyAsCodeService) GetActiveExceptionForWorkload(ctx context.Context, tenantID, namespace, workloadName string) (*contracts.PolicyExceptionRecord, error) {
+	return instrument.SpanResultWithDepth(ctx, contracts.SpanServiceGetActiveException, instrument.D1, func(ctx context.Context) (*contracts.PolicyExceptionRecord, error) {
+		return s.findActiveException(ctx, tenantID, namespace, workloadName)
+	}, attribute.String("tenant.id", tenantID))
+}
+
+func (s *PolicyAsCodeService) findActiveException(ctx context.Context, tenantID, namespace, workloadName string) (*contracts.PolicyExceptionRecord, error) {
 	if s.repo == nil {
 		return nil, nil
 	}
@@ -62,8 +69,12 @@ func (s *PolicyAsCodeService) GetActiveExceptionForWorkload(ctx context.Context,
 }
 
 func (s *PolicyAsCodeService) CreatePolicy(ctx context.Context, p contracts.PolicyRecord) (*contracts.PolicyRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.create_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
-		if err := rules.ValidateCELRuleExpression(p.RuleExpression); err != nil {
+	return instrument.SpanResult(ctx, "policy.service.create_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
+		if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesCELExpression, instrument.D2, func(ctx context.Context) error {
+			err := rules.ValidateCELRuleExpression(p.RuleExpression)
+			instrument.AddEvent(ctx, contracts.EventValidationResult, decisionAttrs("cel_rule_expression", err)...)
+			return err
+		}); err != nil {
 			return nil, err
 		}
 		prepared := prepareNewPolicy(p, s.clock.Now().UTC())
@@ -100,7 +111,7 @@ func prepareNewPolicy(p contracts.PolicyRecord, now contracts.Instant) contracts
 }
 
 func (s *PolicyAsCodeService) GetPolicy(ctx context.Context, tenantID string, id string) (*contracts.PolicyRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.get_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.get_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
 		if tenantID == "" || id == "" {
 			return nil, errors.NewValidationError("tenantId and id are required")
 		}
@@ -141,7 +152,7 @@ func (patch PolicyPatch) apply(current *contracts.PolicyRecord) {
 }
 
 func (s *PolicyAsCodeService) UpdatePolicy(ctx context.Context, tenantID, id string, expectedVersion int64, patch PolicyPatch) (*contracts.PolicyRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.update_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.update_policy", func(ctx context.Context) (*contracts.PolicyRecord, error) {
 		current, err := s.GetPolicy(ctx, tenantID, id)
 		if err != nil {
 			return nil, err
@@ -158,7 +169,7 @@ func (s *PolicyAsCodeService) UpdatePolicy(ctx context.Context, tenantID, id str
 }
 
 func (s *PolicyAsCodeService) ListPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.list", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.list", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
 		if tenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
@@ -167,7 +178,7 @@ func (s *PolicyAsCodeService) ListPolicies(ctx context.Context, tenantID string)
 }
 
 func (s *PolicyAsCodeService) ListActivePolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.list_active", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.list_active", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
 		if tenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
@@ -182,7 +193,7 @@ func (s *PolicyAsCodeService) TransitionPolicyLifecycle(
 	event machines.PolicyLifecycleEvent,
 	activeViolations int,
 ) (*contracts.PolicyRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.transition_lifecycle", func(ctx context.Context) (*contracts.PolicyRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.transition_lifecycle", func(ctx context.Context) (*contracts.PolicyRecord, error) {
 		return s.executeLifecycleTransition(ctx, tenantID, policyID, event, activeViolations)
 	}, attribute.String("tenant.id", tenantID), attribute.String("policy.id", policyID), attribute.String("event", string(event)))
 }
@@ -198,12 +209,12 @@ func (s *PolicyAsCodeService) executeLifecycleTransition(
 	if err != nil {
 		return nil, err
 	}
-	if event == machines.EventPromoteToDeny && s.repo != nil {
-		if runningViolations, vErr := s.repo.CountActiveViolationsByPolicy(ctx, tenantID, policyID); vErr == nil && runningViolations > 0 {
-			activeViolations = runningViolations
+	if event == machines.EventPromoteToDeny {
+		if activeViolations, err = s.promotionViolations(ctx, tenantID, policyID, activeViolations); err != nil {
+			return nil, err
 		}
 	}
-	nextState, err := machines.TransitionPolicyLifecycle(current.LifecycleState, event, activeViolations)
+	nextState, err := transitionState(ctx, *current, event, activeViolations)
 	if err != nil {
 		return nil, err
 	}
@@ -216,8 +227,44 @@ func (s *PolicyAsCodeService) executeLifecycleTransition(
 	return current, nil
 }
 
+func (s *PolicyAsCodeService) promotionViolations(ctx context.Context, tenantID, policyID string, reported int) (int, error) {
+	running, err := s.repo.CountActiveViolationsByPolicy(ctx, tenantID, policyID)
+	if err != nil || running == 0 {
+		return reported, err
+	}
+	return running, nil
+}
+
+func transitionState(ctx context.Context, current contracts.PolicyRecord, event machines.PolicyLifecycleEvent, activeViolations int) (contracts.PolicyLifecycleState, error) {
+	return instrument.SpanResultWithDepth(ctx, contracts.SpanMachineTransition, instrument.D2, func(ctx context.Context) (contracts.PolicyLifecycleState, error) {
+		next, err := machines.TransitionPolicyLifecycle(current.LifecycleState, event, activeViolations)
+		instrument.AddEvent(ctx, contracts.EventStateTransition,
+			attribute.String("from", string(current.LifecycleState)), attribute.String("to", string(next)),
+			attribute.String("event", string(event)), attribute.Bool("guard.passed", err == nil),
+			attribute.Int("version.before", int(current.Version)))
+		return next, err
+	}, attribute.String("state.from", string(current.LifecycleState)), attribute.String("event", string(event)))
+}
+
+func decisionAttrs(table string, err error) []attribute.KeyValue {
+	decision := "allow"
+	if err != nil {
+		decision = "deny"
+	}
+	return []attribute.KeyValue{attribute.String("rule.table", table), attribute.String("decision", decision)}
+}
+
+func recovered(ctx context.Context, kind string, err error) {
+	attrs := []attribute.KeyValue{attribute.String("recovery.kind", kind)}
+	var origin interface{ OriginSpanID() string }
+	if stdErrors.As(err, &origin) {
+		attrs = append(attrs, attribute.String("app.error.origin_span_id", origin.OriginSpanID()))
+	}
+	instrument.AddEvent(ctx, contracts.EventErrorRecovered, attrs...)
+}
+
 func (s *PolicyAsCodeService) RequestException(ctx context.Context, exc contracts.PolicyExceptionRecord) (*contracts.PolicyExceptionRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.request_exception", func(ctx context.Context) (*contracts.PolicyExceptionRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.request_exception", func(ctx context.Context) (*contracts.PolicyExceptionRecord, error) {
 		return s.executeExceptionRequest(ctx, exc)
 	}, attribute.String("tenant.id", exc.TenantID), attribute.String("policy.id", exc.PolicyID), attribute.String("workload.id", exc.WorkloadID))
 }
@@ -228,7 +275,11 @@ func (s *PolicyAsCodeService) executeExceptionRequest(ctx context.Context, exc c
 		return nil, err
 	}
 	now := s.clock.Now().UTC()
-	if err := rules.ValidateExceptionEligibility(*policy, exc, now); err != nil {
+	if err := instrument.SpanWithDepth(ctx, contracts.SpanRulesExceptionEligibility, instrument.D2, func(ctx context.Context) error {
+		err := rules.ValidateExceptionEligibility(*policy, exc, now)
+		instrument.AddEvent(ctx, contracts.EventRuleDecision, decisionAttrs("exception_eligibility", err)...)
+		return err
+	}); err != nil {
 		return nil, err
 	}
 	prepared := prepareNewException(exc, now)
@@ -261,35 +312,55 @@ func prepareNewException(exc contracts.PolicyExceptionRecord, now contracts.Inst
 }
 
 func (s *PolicyAsCodeService) EvaluateAdmission(ctx context.Context, input workflows.AdmissionEvaluationInput) (workflows.AdmissionVerdict, error) {
-	return observability.RunTraced(ctx, "policy.service.evaluate_admission", func(ctx context.Context) (workflows.AdmissionVerdict, error) {
+	return instrument.SpanResult(ctx, "policy.service.evaluate_admission", func(ctx context.Context) (workflows.AdmissionVerdict, error) {
 		if input.TenantID == "" {
 			return workflows.AdmissionVerdict{}, errors.NewValidationError("tenantId is required")
 		}
-		enriched := s.populateAdmissionContext(ctx, input)
-		verdict := workflows.ExecuteAdmissionEvaluation(enriched)
+		enriched, err := s.populateAdmissionContext(ctx, input)
+		if err != nil {
+			return workflows.AdmissionVerdict{}, err
+		}
+		verdict, err := instrument.SpanResultWithDepth(ctx, contracts.SpanWorkflowAdmission, instrument.D2, func(ctx context.Context) (workflows.AdmissionVerdict, error) {
+			out := workflows.ExecuteAdmissionEvaluation(enriched)
+			instrument.AddEvent(ctx, contracts.EventWorkflowStep, attribute.String("step.id", "admission_evaluation"), attribute.Bool("outcome.allowed", out.Allowed))
+			return out, nil
+		})
+		if err != nil {
+			return workflows.AdmissionVerdict{}, err
+		}
 		s.persistAdmissionViolations(ctx, enriched, verdict)
 		return verdict, nil
 	}, attribute.String("tenant.id", input.TenantID), attribute.String("workload.id", input.WorkloadID), attribute.String("namespace", input.Namespace))
 }
 
-func (s *PolicyAsCodeService) populateAdmissionContext(ctx context.Context, input workflows.AdmissionEvaluationInput) workflows.AdmissionEvaluationInput {
+func (s *PolicyAsCodeService) populateAdmissionContext(ctx context.Context, input workflows.AdmissionEvaluationInput) (workflows.AdmissionEvaluationInput, error) {
 	if s.repo != nil {
-		_, _ = s.repo.ReconcileExpiredExceptions(ctx, input.TenantID, s.clock.Now().UTC())
+		s.reconcileBeforeEvaluation(ctx, input.TenantID)
 		if len(input.Policies) == 0 {
-			if policies, err := s.repo.ListActiveCELPolicies(ctx, input.TenantID); err == nil {
-				input.Policies = policies
+			policies, err := s.repo.ListActiveCELPolicies(ctx, input.TenantID)
+			if err != nil {
+				return input, err
 			}
+			input.Policies = policies
 		}
 		if len(input.Exceptions) == 0 && input.WorkloadID != "" {
-			if exceptions, err := s.repo.GetActiveExceptionsForWorkload(ctx, input.TenantID, input.Namespace, input.WorkloadID); err == nil {
-				input.Exceptions = exceptions
+			exceptions, err := s.repo.GetActiveExceptionsForWorkload(ctx, input.TenantID, input.Namespace, input.WorkloadID)
+			if err != nil {
+				recovered(ctx, "evaluate_without_exceptions", err)
 			}
+			input.Exceptions = exceptions
 		}
 	}
 	if input.Timestamp.IsZero() {
 		input.Timestamp = s.clock.Now().UTC()
 	}
-	return input
+	return input, nil
+}
+
+func (s *PolicyAsCodeService) reconcileBeforeEvaluation(ctx context.Context, tenantID string) {
+	if _, err := s.repo.ReconcileExpiredExceptions(ctx, tenantID, s.clock.Now().UTC()); err != nil {
+		recovered(ctx, "skip_exception_reconcile", err)
+	}
 }
 
 func (s *PolicyAsCodeService) persistAdmissionViolations(ctx context.Context, input workflows.AdmissionEvaluationInput, verdict workflows.AdmissionVerdict) {
@@ -307,7 +378,7 @@ func (s *PolicyAsCodeService) persistAdmissionViolations(ctx context.Context, in
 }
 
 func (s *PolicyAsCodeService) ListActiveViolations(ctx context.Context, tenantID, policyID string) ([]contracts.PolicyViolationRecord, error) {
-	return observability.RunTraced(ctx, "policy.service.list_active_violations", func(ctx context.Context) ([]contracts.PolicyViolationRecord, error) {
+	return instrument.SpanResult(ctx, "policy.service.list_active_violations", func(ctx context.Context) ([]contracts.PolicyViolationRecord, error) {
 		if tenantID == "" || policyID == "" {
 			return nil, errors.NewValidationError("tenantId and policyId are required")
 		}
@@ -316,7 +387,7 @@ func (s *PolicyAsCodeService) ListActiveViolations(ctx context.Context, tenantID
 }
 
 func (s *PolicyAsCodeService) CountActiveViolations(ctx context.Context, tenantID, policyID string) (int, error) {
-	return observability.RunTraced(ctx, "policy.service.count_active_violations", func(ctx context.Context) (int, error) {
+	return instrument.SpanResult(ctx, "policy.service.count_active_violations", func(ctx context.Context) (int, error) {
 		if tenantID == "" || policyID == "" {
 			return 0, errors.NewValidationError("tenantId and policyId are required")
 		}
@@ -325,7 +396,7 @@ func (s *PolicyAsCodeService) CountActiveViolations(ctx context.Context, tenantI
 }
 
 func (s *PolicyAsCodeService) ResolveViolation(ctx context.Context, tenantID, violationID string, version int64) error {
-	_, err := observability.RunTraced(ctx, "policy.service.resolve_violation", func(ctx context.Context) (struct{}, error) {
+	_, err := instrument.SpanResult(ctx, "policy.service.resolve_violation", func(ctx context.Context) (struct{}, error) {
 		if tenantID == "" || violationID == "" {
 			return struct{}{}, errors.NewValidationError("tenantId and violationId are required")
 		}
@@ -335,26 +406,38 @@ func (s *PolicyAsCodeService) ResolveViolation(ctx context.Context, tenantID, vi
 }
 
 func (s *PolicyAsCodeService) ExecuteAuditScan(ctx context.Context, input workflows.AuditScanInput) (*workflows.AuditScanReport, error) {
-	return observability.RunTraced(ctx, "policy.service.execute_audit_scan", func(ctx context.Context) (*workflows.AuditScanReport, error) {
+	return instrument.SpanResult(ctx, "policy.service.execute_audit_scan", func(ctx context.Context) (*workflows.AuditScanReport, error) {
 		if input.TenantID == "" {
 			return nil, errors.NewValidationError("tenantId is required")
 		}
 		start := s.clock.Now()
-		enriched := s.populateAuditScanContext(ctx, input)
-		report := workflows.ExecuteAuditScan(enriched)
+		enriched, err := s.populateAuditScanContext(ctx, input)
+		if err != nil {
+			return nil, err
+		}
+		report, err := instrument.SpanResultWithDepth(ctx, contracts.SpanWorkflowAuditScan, instrument.D2, func(ctx context.Context) (workflows.AuditScanReport, error) {
+			out := workflows.ExecuteAuditScan(enriched)
+			instrument.AddEvent(ctx, contracts.EventWorkflowStep, attribute.String("step.id", "audit_scan"), attribute.Int("outcome.findings", len(out.Findings)))
+			return out, nil
+		})
+		if err != nil {
+			return nil, err
+		}
 		report.DurationMs = s.clock.Now().Sub(start).Milliseconds()
 		s.persistAuditFindings(ctx, enriched, report)
 		return &report, nil
 	}, attribute.String("tenant.id", input.TenantID), attribute.Int("workloads.count", len(input.Workloads)))
 }
 
-func (s *PolicyAsCodeService) populateAuditScanContext(ctx context.Context, input workflows.AuditScanInput) workflows.AuditScanInput {
+func (s *PolicyAsCodeService) populateAuditScanContext(ctx context.Context, input workflows.AuditScanInput) (workflows.AuditScanInput, error) {
 	if s.repo != nil {
-		_, _ = s.repo.ReconcileExpiredExceptions(ctx, input.TenantID, s.clock.Now().UTC())
+		s.reconcileBeforeEvaluation(ctx, input.TenantID)
 		if len(input.Policies) == 0 {
-			if policies, err := s.repo.ListActiveCELPolicies(ctx, input.TenantID); err == nil {
-				input.Policies = policies
+			policies, err := s.repo.ListActiveCELPolicies(ctx, input.TenantID)
+			if err != nil {
+				return input, err
 			}
+			input.Policies = policies
 		}
 		if len(input.Exceptions) == 0 {
 			input.Exceptions = s.loadWorkloadExceptions(ctx, input.TenantID, input.Workloads)
@@ -363,7 +446,7 @@ func (s *PolicyAsCodeService) populateAuditScanContext(ctx context.Context, inpu
 	if input.Timestamp.IsZero() {
 		input.Timestamp = s.clock.Now().UTC()
 	}
-	return input
+	return input, nil
 }
 
 func (s *PolicyAsCodeService) loadWorkloadExceptions(ctx context.Context, tenantID string, workloads []workflows.WorkloadManifest) []contracts.PolicyExceptionRecord {
@@ -372,9 +455,12 @@ func (s *PolicyAsCodeService) loadWorkloadExceptions(ctx context.Context, tenant
 		if w.WorkloadID == "" {
 			continue
 		}
-		if excs, err := s.repo.GetActiveExceptionsForWorkload(ctx, tenantID, w.Namespace, w.WorkloadID); err == nil {
-			all = append(all, excs...)
+		excs, err := s.repo.GetActiveExceptionsForWorkload(ctx, tenantID, w.Namespace, w.WorkloadID)
+		if err != nil {
+			recovered(ctx, "scan_without_exceptions", err)
+			continue
 		}
+		all = append(all, excs...)
 	}
 	return all
 }
@@ -412,11 +498,15 @@ func (s *PolicyAsCodeService) persistViolationIfRegistered(ctx context.Context, 
 		return
 	}
 	existingPol, err := s.repo.GetPolicyByID(ctx, spec.tenantID, spec.policyID)
-	if err != nil || existingPol == nil {
+	if err != nil {
+		recovered(ctx, "skip_violation_unresolved_policy", err)
+		return
+	}
+	if existingPol == nil {
 		return
 	}
 	if err := s.repo.SaveViolation(ctx, buildViolationRecord(spec)); err != nil {
-		observability.RecordError(observability.CurrentSpan(ctx), err)
+		recovered(ctx, "skip_violation_persist", err)
 	}
 }
 
@@ -443,7 +533,7 @@ func buildViolationRecord(spec violationSpec) contracts.PolicyViolationRecord {
 }
 
 func (s *PolicyAsCodeService) ReconcileExpiredExceptions(ctx context.Context, tenantID string) (int, error) {
-	return observability.RunTraced(ctx, "policy.service.reconcile_expired_exceptions", func(ctx context.Context) (int, error) {
+	return instrument.SpanResult(ctx, "policy.service.reconcile_expired_exceptions", func(ctx context.Context) (int, error) {
 		if tenantID == "" {
 			return 0, errors.NewValidationError("tenantId is required")
 		}

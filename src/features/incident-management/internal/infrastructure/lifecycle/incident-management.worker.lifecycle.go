@@ -57,6 +57,7 @@ func (l *WorkerLifecycle) Stop(ctx context.Context) error {
 	select {
 	case <-l.done:
 	case <-ctx.Done():
+		return instrument.FromExternal(ctx.Err())
 	}
 	return nil
 }
@@ -77,10 +78,11 @@ func (l *WorkerLifecycle) run(ctx context.Context) {
 }
 
 func (l *WorkerLifecycle) tick(ctx context.Context) {
-	err := instrument.LinkedRootSpan(ctx, contracts.SpanWorkerRun, nil, func(ctx context.Context) error {
-		return errors.Join(l.worker.ProcessInbox(ctx), l.worker.Escalate(ctx))
+	_ = instrument.LinkedRootSpan(ctx, contracts.SpanWorkerRun, nil, func(ctx context.Context) error {
+		err := errors.Join(l.worker.ProcessInbox(ctx), l.worker.Escalate(ctx))
+		if err != nil {
+			instrument.Log(ctx, observability.LogLevelError, "incident worker tick failed", observability.String("error", err.Error()))
+		}
+		return err
 	})
-	if err != nil {
-		instrument.Log(ctx, observability.LogLevelError, "incident worker tick failed", observability.String("error", err.Error()))
-	}
 }

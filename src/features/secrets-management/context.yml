@@ -95,7 +95,7 @@ persistence:
 
 ports:
   - name: repository
-    adapters: [postgres, memory]
+    adapters: [postgres]
   - name: keywrap
     adapters: [kms]
   - name: database-provisioner

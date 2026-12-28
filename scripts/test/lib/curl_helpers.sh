@@ -44,7 +44,7 @@ probe_traced_route() {
   fi
   local resp
   resp="$(command curl "${hdrs[@]}" || true)"
-  if echo "${resp}" | grep -qE "HTTP/[0-9.]+ (${expected_regex})" && echo "${resp}" | grep -qi "X-Trace-Id: ${trace_id}"; then
+  if grep -qE "HTTP/[0-9.]+ (${expected_regex})" <<<"${resp}" && grep -qi "X-Trace-Id: ${trace_id}" <<<"${resp}"; then
     echo -e "\033[1;32m[PASS]\033[0m ${method} ${path} matched (${expected_regex}) + X-Trace-Id=${trace_id}"
   else
     echo "${resp}"
@@ -61,7 +61,7 @@ probe_sse_stream_route() {
     -H "Authorization: Bearer ${token}" \
     -H "X-Tenant-Id: ${tenant}" \
     -H "Traceparent: 00-${trace_id}-0011223344556677-01" || true)"
-  if echo "${resp}" | grep -qE "HTTP/[0-9.]+ (${expected_regex})" && echo "${resp}" | grep -qi "X-Trace-Id: ${trace_id}"; then
+  if grep -qE "HTTP/[0-9.]+ (${expected_regex})" <<<"${resp}" && grep -qi "X-Trace-Id: ${trace_id}" <<<"${resp}"; then
     echo -e "\033[1;32m[PASS]\033[0m SSE GET ${path} matched (${expected_regex}) + X-Trace-Id=${trace_id}"
   else
     echo "${resp}"

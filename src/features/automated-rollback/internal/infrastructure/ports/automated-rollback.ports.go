@@ -78,6 +78,7 @@ type RepositoryPort interface {
 	SaveRollbackAndFreeze(ctx context.Context, event contracts.RollbackEvent, freeze contracts.ServiceFreeze, eventType string) error
 	GetRollbackByPublicID(ctx context.Context, tenantID, publicID string) (*contracts.RollbackEvent, error)
 	ListRollbacks(ctx context.Context, tenantID string) ([]contracts.RollbackEvent, error)
+	PageRollbacks(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.RollbackEvent, error)
 	UpdateRollbackStatus(ctx context.Context, event contracts.RollbackEvent, eventType string) error
 	ResetServiceBreaker(ctx context.Context, freeze contracts.ServiceFreeze, eventType string) error
 }

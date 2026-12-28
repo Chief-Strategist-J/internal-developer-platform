@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const BASE = "/api/v1/identity";
 
@@ -267,7 +268,7 @@ export class IdentityIntegrationHttpAdapter {
     try {
       const tenantId = decodeTenantFromJwt(token);
       const isMutation = method !== "GET";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
@@ -278,7 +279,7 @@ export class IdentityIntegrationHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload) return ok(payload);
       const fieldText = payload?.errors?.map((item) => item.detail ?? item.pointer ?? "").filter(Boolean).join("; ");
       const baseMsg = fieldText || payload?.detail || `Request failed: HTTP ${response.status}`;

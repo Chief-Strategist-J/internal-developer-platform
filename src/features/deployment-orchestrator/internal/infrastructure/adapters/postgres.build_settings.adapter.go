@@ -16,27 +16,38 @@ import (
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 func (r *PostgresOrchestratorRepository) GetBuildSettings(ctx context.Context, tenantID string) (contracts.TenantBuildSettings, bool, error) {
 	out := contracts.TenantBuildSettings{TenantID: tenantID}
 	found := false
-	err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-		scanErr := tx.QueryRowContext(ctx, queries.GetBuildSettings, tenantID).Scan(&out.ImageRepositoryPrefix, &out.Version)
-		if errors.Is(scanErr, sql.ErrNoRows) {
-			return nil
-		}
-		found = scanErr == nil
-		return scanErr
+	err := instrument.ClientSpan(ctx, "db.select build_settings", func(ctx context.Context) error {
+		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.build_settings", tenantID)
+		return mapOrchestratorDBError(r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			scanErr := tx.QueryRowContext(ctx, queries.GetBuildSettings, tenantID).Scan(&out.ImageRepositoryPrefix, &out.Version)
+			if errors.Is(scanErr, sql.ErrNoRows) {
+				return nil
+			}
+			found = scanErr == nil
+			return scanErr
+		}))
 	})
 	if err != nil {
-		return contracts.TenantBuildSettings{TenantID: tenantID}, false, mapOrchestratorDBError(err)
+		return contracts.TenantBuildSettings{TenantID: tenantID}, false, err
 	}
 	return out, found, nil
 }
 
 func (r *PostgresOrchestratorRepository) SaveBuildSettings(ctx context.Context, s contracts.TenantBuildSettings) error {
+	return instrument.ClientSpan(ctx, "db.upsert build_settings", func(ctx context.Context) error {
+		setOrchestratorDBAttrs(ctx, "UPSERT", "deployment_orchestrator.build_settings", s.TenantID)
+		return r.saveBuildSettings(ctx, s)
+	})
+}
+
+func (r *PostgresOrchestratorRepository) saveBuildSettings(ctx context.Context, s contracts.TenantBuildSettings) error {
 	return r.withTenantTx(ctx, s.TenantID, func(tx *sql.Tx) error {
 		var res sql.Result
 		var err error

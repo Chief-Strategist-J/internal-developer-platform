@@ -20,4 +20,8 @@ const (
 	AttrRelayRelayed       = "outbox.relayed"
 	OutboxEnvelopeTraceKey = "traceparent"
 	OutboxEnvelopeStateKey = "tracestate"
+	EventErrorRecovered    = "error.recovered"
+	EventEnvelopeUnread    = "outbox.envelope.unreadable"
+	AttrOriginSpanID       = "app.error.origin_span_id"
+	AttrRecoveryKind       = "recovery.kind"
 )

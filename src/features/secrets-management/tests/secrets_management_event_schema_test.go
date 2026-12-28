@@ -27,7 +27,7 @@ func TestEveryEventHasASchemaMatchingThePayload(t *testing.T) {
 		t.Fatal("no events found")
 	}
 	for _, name := range names {
-		raw, err := os.ReadFile("../../../../contracts/asyncapi/secrets-management/v1/" + name + ".json")
+		raw, err := os.ReadFile("../../../../src/api/contracts/asyncapi/secrets-management/v1/" + name + ".json")
 		if err != nil {
 			t.Errorf("%s: %v", name, err)
 			continue

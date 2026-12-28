@@ -1,0 +1,13 @@
+groups:
+  - name: infrastructure-as-code-connectors.rules
+    rules:
+      - alert: CloudConnectorUnavailable
+        expr: sum by (provider) (increase(idp_iac_connector_calls_total{outcome="unavailable"}[1h])) > 0
+        for: 5m
+        labels:
+          severity: ticket
+          team: platform
+        annotations:
+          summary: "A connector provider could not be reached"
+          description: "Connection tests for this provider are failing; check the provider status and egress."
+          runbook_url: "docs/features/infrastructure-as-code/adr.md"

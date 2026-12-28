@@ -1,0 +1,26 @@
+feature: infrastructure-as-code
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/iac/modules
+  - /api/v1/iac/requests
+  - /api/v1/iac/runs
+  - /api/v1/iac/resources
+  - /api/v1/iac/cost
+  - /api/v1/iac/savings
+  - /api/v1/iac/drift
+  - /api/v1/iac/settings
+  - /api/v1/cloud-connections
+  - /api/v1/cloud-connections/trust-setup
+  - /api/v1/cloud-connections/{connectionId}
+  - /api/v1/cloud-connections/{connectionId}/validate
+  - /api/v1/secrets
+tiers: []
+deviations:
+  - rule: UI-01
+    reason: "the earlier console view still holds its own React state; only the connectors screen uses controller and state"
+waivers: []

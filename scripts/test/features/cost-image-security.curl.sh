@@ -37,7 +37,7 @@ CA_CREATE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
     \"platformCostCenter\": \"cc-platform\"
   }")
 echo "${CA_CREATE_RESP}"
-if echo "${CA_CREATE_RESP}" | grep -q "201 Created" && echo "${CA_CREATE_RESP}" | grep -q "\"state\":\"RECONCILED\""; then
+if grep -q "201 Created" <<<"${CA_CREATE_RESP}" && grep -q "\"state\":\"RECONCILED\"" <<<"${CA_CREATE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/cost-allocation/runs returned 201 Created with RECONCILED state"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created and RECONCILED state"
@@ -52,7 +52,7 @@ CA_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
 echo "${CA_GET_RESP}"
-if echo "${CA_GET_RESP}" | grep -q "200 OK" && echo "${CA_GET_RESP}" | grep -q "${CA_RUN_ID}"; then
+if grep -q "200 OK" <<<"${CA_GET_RESP}" && grep -q "${CA_RUN_ID}" <<<"${CA_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/cost-allocation/runs/${CA_RUN_ID} returned 200 OK"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GET /api/v1/cost-allocation/runs/${CA_RUN_ID}"
@@ -67,7 +67,7 @@ CA_REPLAY_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
 echo "${CA_REPLAY_RESP}"
-if echo "${CA_REPLAY_RESP}" | grep -q "200 OK" && echo "${CA_REPLAY_RESP}" | grep -q "\"reproduced\":true"; then
+if grep -q "200 OK" <<<"${CA_REPLAY_RESP}" && grep -q "\"reproduced\":true" <<<"${CA_REPLAY_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/cost-allocation/runs/${CA_RUN_ID}:replay confirmed reproduced=true"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and reproduced=true"
@@ -82,7 +82,7 @@ CA_PUBLISH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
 echo "${CA_PUBLISH_RESP}"
-if echo "${CA_PUBLISH_RESP}" | grep -q "200 OK" && echo "${CA_PUBLISH_RESP}" | grep -q "\"state\":\"PUBLISHED\""; then
+if grep -q "200 OK" <<<"${CA_PUBLISH_RESP}" && grep -q "\"state\":\"PUBLISHED\"" <<<"${CA_PUBLISH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/cost-allocation/runs/${CA_RUN_ID}:publish returned PUBLISHED"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and PUBLISHED state"
@@ -97,7 +97,7 @@ CA_REPUBLISH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
   -H "Authorization: Bearer ${ADMIN_TOKEN}" \
   -H "X-Tenant-Id: system-admin")
 echo "${CA_REPUBLISH_RESP}"
-if echo "${CA_REPUBLISH_RESP}" | grep -q "409 Conflict"; then
+if grep -q "409 Conflict" <<<"${CA_REPUBLISH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Second publish returned 409 Conflict as expected"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 409 Conflict on duplicate publish"
@@ -114,7 +114,7 @@ CA_BAD_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -H "X-Tenant-Id: system-admin" \
   -d '{"runId":"bad-run","unexpected":true}')
 echo "${CA_BAD_RESP}"
-if echo "${CA_BAD_RESP}" | grep -q "400 Bad Request"; then
+if grep -q "400 Bad Request" <<<"${CA_BAD_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Unknown JSON field rejected with 400 Bad Request"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 400 Bad Request for unknown field"
@@ -144,7 +144,7 @@ IMG_WAIVER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
     }
   }")
 echo "${IMG_WAIVER_RESP}"
-if echo "${IMG_WAIVER_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${IMG_WAIVER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/waivers returned 201 Created"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for /api/v1/image-security/waivers"
@@ -168,7 +168,7 @@ IMG_INV_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
     \"imageDigest\": \"${IMG_DIGEST}\"
   }")
 echo "${IMG_INV_POST_RESP}"
-if echo "${IMG_INV_POST_RESP}" | grep -q "201 Created"; then
+if grep -q "201 Created" <<<"${IMG_INV_POST_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/inventory returned 201 Created"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created for /api/v1/image-security/inventory"
@@ -183,7 +183,7 @@ IMG_INV_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
 echo "${IMG_INV_GET_RESP}"
-if echo "${IMG_INV_GET_RESP}" | grep -q "200 OK" && echo "${IMG_INV_GET_RESP}" | grep -q "checkout-api"; then
+if grep -q "200 OK" <<<"${IMG_INV_GET_RESP}" && grep -q "checkout-api" <<<"${IMG_INV_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory returned 200 OK with checkout-api"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and checkout-api"
@@ -198,7 +198,7 @@ IMG_BY_DIGEST_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_POR
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
 echo "${IMG_BY_DIGEST_RESP}"
-if echo "${IMG_BY_DIGEST_RESP}" | grep -q "200 OK" && echo "${IMG_BY_DIGEST_RESP}" | grep -q "checkout-api"; then
+if grep -q "200 OK" <<<"${IMG_BY_DIGEST_RESP}" && grep -q "checkout-api" <<<"${IMG_BY_DIGEST_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory:by-digest returned 200 OK with checkout-api"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and checkout-api from inventory:by-digest"
@@ -221,7 +221,7 @@ IMG_ASSESS_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
     \"vulnerabilities\": []
   }")
 echo "${IMG_ASSESS_RESP}"
-if echo "${IMG_ASSESS_RESP}" | grep -qE "200 OK|422 Unprocessable Entity" && echo "${IMG_ASSESS_RESP}" | grep -qi "X-Trace-Id:"; then
+if grep -qE "200 OK|422 Unprocessable Entity" <<<"${IMG_ASSESS_RESP}" && grep -qi "X-Trace-Id:" <<<"${IMG_ASSESS_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:assess returned valid verdict + X-Trace-Id"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK or 422 with X-Trace-Id for /api/v1/image-security/scans:assess"
@@ -248,7 +248,7 @@ IMG_WAIVER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
     }
   }")
 echo "${IMG_WAIVER_RESP}"
-if echo "${IMG_WAIVER_RESP}" | grep -q "201 Created" && echo "${IMG_WAIVER_RESP}" | grep -qi "X-Trace-Id:"; then
+if grep -q "201 Created" <<<"${IMG_WAIVER_RESP}" && grep -qi "X-Trace-Id:" <<<"${IMG_WAIVER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/waivers returned 201 Created + X-Trace-Id"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with X-Trace-Id for /api/v1/image-security/waivers"
@@ -272,7 +272,7 @@ IMG_INV_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
     \"imageDigest\": \"${IMG_DIGEST}\"
   }")
 echo "${IMG_INV_POST_RESP}"
-if echo "${IMG_INV_POST_RESP}" | grep -q "201 Created" && echo "${IMG_INV_POST_RESP}" | grep -qi "X-Trace-Id:"; then
+if grep -q "201 Created" <<<"${IMG_INV_POST_RESP}" && grep -qi "X-Trace-Id:" <<<"${IMG_INV_POST_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/inventory returned 201 Created + X-Trace-Id"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 201 Created with X-Trace-Id for /api/v1/image-security/inventory"
@@ -287,7 +287,7 @@ IMG_INV_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
 echo "${IMG_INV_GET_RESP}"
-if echo "${IMG_INV_GET_RESP}" | grep -q "200 OK" && echo "${IMG_INV_GET_RESP}" | grep -qi "X-Trace-Id:"; then
+if grep -q "200 OK" <<<"${IMG_INV_GET_RESP}" && grep -qi "X-Trace-Id:" <<<"${IMG_INV_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory returned 200 OK + X-Trace-Id"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with X-Trace-Id for GET /api/v1/image-security/inventory"
@@ -298,7 +298,7 @@ IMG_DIGEST_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PO
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
 echo "${IMG_DIGEST_GET_RESP}"
-if echo "${IMG_DIGEST_GET_RESP}" | grep -q "200 OK" && echo "${IMG_DIGEST_GET_RESP}" | grep -qi "X-Trace-Id:"; then
+if grep -q "200 OK" <<<"${IMG_DIGEST_GET_RESP}" && grep -qi "X-Trace-Id:" <<<"${IMG_DIGEST_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/inventory:by-digest returned 200 OK + X-Trace-Id"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with X-Trace-Id for GET /api/v1/image-security/inventory:by-digest"
@@ -312,7 +312,7 @@ echo "--------------------------------------------------------------------------
 IMG_BACKENDS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/backends" \
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
-if echo "${IMG_BACKENDS_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${IMG_BACKENDS_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/backends returned 200 OK"
 else
     echo "${IMG_BACKENDS_RESP}"
@@ -330,7 +330,7 @@ IMG_VEX_POST_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-vex-$(date +%s%N)" \
   -d "{\"tenantId\":\"${IMG_TENANT}\",\"vex\":{\"cveId\":\"CVE-2026-0001\",\"targetDigest\":\"${IMG_DIGEST}\",\"approvedBy\":\"sec-lead\",\"status\":\"not_affected\",\"justification\":\"vulnerable_code_not_in_execute_path\"}}")
-if echo "${IMG_VEX_POST_RESP}" | grep -qE "200 OK|201 Created"; then
+if grep -qE "200 OK|201 Created" <<<"${IMG_VEX_POST_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/vex succeeded"
 else
     echo "${IMG_VEX_POST_RESP}"
@@ -341,7 +341,7 @@ fi
 IMG_VEX_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/api/v1/image-security/vex?tenantId=${IMG_TENANT}&digest=${IMG_DIGEST}" \
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: ${IMG_TENANT}")
-if echo "${IMG_VEX_GET_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${IMG_VEX_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/image-security/vex returned 200 OK"
 else
     echo "${IMG_VEX_GET_RESP}"
@@ -359,7 +359,7 @@ IMG_QUARANTINE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_P
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-quar-$(date +%s%N)" \
   -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageDigest\":\"${IMG_DIGEST}\",\"reason\":\"critical cve\",\"revokedBy\":\"sec-lead\"}")
-if echo "${IMG_QUARANTINE_RESP}" | grep -qE "200 OK|201 Created"; then
+if grep -qE "200 OK|201 Created" <<<"${IMG_QUARANTINE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/quarantine succeeded"
 else
     echo "${IMG_QUARANTINE_RESP}"
@@ -377,7 +377,7 @@ IMG_RESCAN_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-rescan-$(date +%s%N)" \
   -d "{\"tenantId\":\"${IMG_TENANT}\",\"imageDigest\":\"${IMG_DIGEST}\"}")
-if echo "${IMG_RESCAN_RESP}" | grep -qE "200 OK|202 Accepted"; then
+if grep -qE "200 OK|202 Accepted" <<<"${IMG_RESCAN_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/rescans:trigger succeeded"
 else
     echo "${IMG_RESCAN_RESP}"
@@ -395,7 +395,7 @@ IMG_SH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/api
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-sh-$(date +%s%N)" \
   -d "{\"tenantId\":\"${IMG_TENANT}\",\"namespace\":\"payments\",\"imageRepository\":\"ghcr.io/idp/checkout:1.0.0\",\"imageDigest\":\"${IMG_DIGEST}\"}")
-if echo "${IMG_SH_RESP}" | grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable"; then
+if grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable" <<<"${IMG_SH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:self-hosted returned valid response"
 else
     echo "${IMG_SH_RESP}"
@@ -413,7 +413,7 @@ IMG_GCP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
   -H "X-Tenant-Id: ${IMG_TENANT}" \
   -H "Idempotency-Key: idem-gcp-$(date +%s%N)" \
   -d "{\"tenantId\":\"${IMG_TENANT}\",\"namespace\":\"payments\",\"imageRepository\":\"us-central1-docker.pkg.dev/idp/repo/checkout:1.0.0\",\"imageDigest\":\"${IMG_DIGEST}\"}")
-if echo "${IMG_GCP_RESP}" | grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable"; then
+if grep -qE "200 OK|422 Unprocessable Entity|503 Service Unavailable" <<<"${IMG_GCP_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/image-security/scans:cloud-gcp returned valid response"
 else
     echo "${IMG_GCP_RESP}"

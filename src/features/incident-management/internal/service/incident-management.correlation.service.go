@@ -17,6 +17,7 @@ import (
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (s *IncidentService) ProcessInbox(ctx context.Context) error {
@@ -31,9 +32,18 @@ func (s *IncidentService) ProcessInbox(ctx context.Context) error {
 		}
 		var failed []error
 		for _, d := range pending {
-			failed = append(failed, s.processOne(ctx, d))
+			failed = append(failed, itemSpan(ctx, contracts.SpanDeliveryItem, func(ctx context.Context) error {
+				return s.processOne(ctx, d)
+			}))
 		}
 		return stderrors.Join(failed...)
+	})
+}
+
+func itemSpan(ctx context.Context, name string, fn func(context.Context) error) error {
+	return instrument.Span(ctx, name, func(ctx context.Context) error {
+		err := fn(ctx)
+		return instrument.Originate(contracts.ErrorType(err), err)
 	})
 }
 
@@ -46,14 +56,12 @@ func (s *IncidentService) processOne(ctx context.Context, ref contracts.Delivery
 		if err != nil {
 			return err
 		}
-		hook, err := contracts.DecodeWebhook(d.Body, s.cfg)
+		hook, err := s.decodeWebhook(ctx, d.Body)
 		if err != nil {
 			return err
 		}
-		for _, group := range rules.GroupAlerts(hook.Alerts, s.cfg.Severities) {
-			if err := s.correlate(ctx, d.TenantID, group); err != nil {
-				return err
-			}
+		if err := s.correlateAll(ctx, d.TenantID, hook.Alerts); err != nil {
+			return err
 		}
 		return s.repo.MarkProcessed(ctx, d.TenantID, d.ID, s.rt.Clock.Now())
 	})
@@ -63,6 +71,27 @@ func (s *IncidentService) processOne(ctx context.Context, ref contracts.Delivery
 	return stderrors.Join(err, s.repo.RunTenant(ctx, ref.TenantID, func(ctx context.Context) error {
 		return s.repo.MarkFailed(ctx, ref.TenantID, ref.ID)
 	}))
+}
+
+func (s *IncidentService) correlateAll(ctx context.Context, tenantID string, alerts []contracts.Alert) error {
+	groups, err := s.groupAlerts(ctx, alerts)
+	if err != nil {
+		return err
+	}
+	for _, group := range groups {
+		if err := s.correlate(ctx, tenantID, group); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *IncidentService) groupAlerts(ctx context.Context, alerts []contracts.Alert) (groups []*rules.Group, err error) {
+	err = instrument.WrapRole(ctx, role("rules", "group_alerts"), func(context.Context) error {
+		groups = rules.GroupAlerts(alerts, s.cfg.Severities)
+		return nil
+	})
+	return groups, err
 }
 
 func (s *IncidentService) correlate(ctx context.Context, tenantID string, g *rules.Group) error {
@@ -93,7 +122,7 @@ func (s *IncidentService) correlate(ctx context.Context, tenantID string, g *rul
 func (s *IncidentService) open(ctx context.Context, tenantID string, g *rules.Group) (contracts.Incident, error) {
 	id, err := s.rt.IDs.NewID()
 	if err != nil {
-		return contracts.Incident{}, err
+		return contracts.Incident{}, instrument.FromExternal(err)
 	}
 	now := s.rt.Clock.Now()
 	inc := contracts.Incident{

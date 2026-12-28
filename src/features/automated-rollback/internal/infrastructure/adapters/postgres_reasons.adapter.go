@@ -8,9 +8,11 @@ package adapters
 
 import (
 	"context"
+	"internal-developer-platform/src/infra/effect"
 
 	"internal-developer-platform/src/features/automated-rollback/internal/contracts"
 	"internal-developer-platform/src/features/automated-rollback/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
 func (a *PostgresRepositoryAdapter) ListReasons(ctx context.Context, tenantID string) ([]contracts.RollbackReason, error) {
@@ -21,22 +23,24 @@ func (a *PostgresRepositoryAdapter) ListReasons(ctx context.Context, tenantID st
 			return txErr
 		}
 		defer func() { _ = tx.Rollback() }()
-		rows, qErr := tx.QueryContext(ctx, queries.QueryListRollbackReasons, tenantID)
-		if qErr != nil {
-			return mapPGError(qErr)
-		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var r contracts.RollbackReason
-			if sErr := rows.Scan(&r.Code, &r.Label, &r.Category); sErr != nil {
-				return mapPGError(sErr)
+		return instrument.ClientSpan(ctx, "db.select automated_rollback.rollback_reasons", func(dctx context.Context) error {
+			rows, qErr := tx.QueryContext(dctx, queries.QueryListRollbackReasons, tenantID)
+			if qErr != nil {
+				return mapPGError(qErr)
 			}
-			out = append(out, r)
-		}
-		if rErr := rows.Err(); rErr != nil {
-			return mapPGError(rErr)
-		}
-		return tx.Commit()
+			defer func() { _ = rows.Close() }()
+			for rows.Next() {
+				var r contracts.RollbackReason
+				if sErr := rows.Scan(&r.Code, &r.Label, &r.Category); sErr != nil {
+					return mapPGError(sErr)
+				}
+				out = append(out, r)
+			}
+			if rErr := rows.Err(); rErr != nil {
+				return mapPGError(rErr)
+			}
+			return mapPGError(effect.Commit(dctx, tx))
+		}, dbAttrs("SELECT", queries.QueryListRollbackReasons)...)
 	})
 	return out, err
 }
@@ -49,16 +53,21 @@ func (a *PostgresRepositoryAdapter) CreateReason(ctx context.Context, tenantID, 
 			return txErr
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, uErr := tx.ExecContext(ctx, queries.QueryUpsertTenantRef, tenantID); uErr != nil {
-			return mapPGError(uErr)
+		if uErr := upsertTenantRef(ctx, tx, tenantID); uErr != nil {
+			return uErr
 		}
-		res, eErr := tx.ExecContext(ctx, queries.QueryInsertTenantReason, tenantID, reason.Code, reason.Label, reason.Category, actorID)
-		if eErr != nil {
-			return mapPGError(eErr)
-		}
-		n, _ := res.RowsAffected()
-		inserted = n > 0
-		return tx.Commit()
+		return instrument.ClientSpan(ctx, "db.insert automated_rollback.rollback_tenant_reasons", func(dctx context.Context) error {
+			res, eErr := tx.ExecContext(dctx, queries.QueryInsertTenantReason, tenantID, reason.Code, reason.Label, reason.Category, actorID)
+			if eErr != nil {
+				return mapPGError(eErr)
+			}
+			n, nErr := affectedRows(res)
+			if nErr != nil {
+				return nErr
+			}
+			inserted = n > 0
+			return mapPGError(effect.Commit(dctx, tx))
+		}, dbAttrs("INSERT", queries.QueryInsertTenantReason)...)
 	})
 	return inserted, err
 }

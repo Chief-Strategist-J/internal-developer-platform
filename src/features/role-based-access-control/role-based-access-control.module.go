@@ -39,6 +39,14 @@ type rbacBridgeAdapter struct {
 	svc *service.RBACService
 }
 
+func (a *rbacBridgeAdapter) IssueSessionToken(ctx context.Context, tenantID, subjectID, sessionID string, roles []string, ttlSeconds int) (string, error) {
+	names := make([]rbacContracts.RoleName, len(roles))
+	for i, role := range roles {
+		names[i] = rbacContracts.RoleName(role)
+	}
+	return a.svc.IssueApprovedToken(ctx, rbacContracts.Subject{ID: subjectID, TenantID: tenantID, Roles: names, JTI: sessionID, ExpiresAt: time.Now().Add(time.Duration(ttlSeconds) * time.Second)})
+}
+
 func (a *rbacBridgeAdapter) EvaluateTaskLease(ctx context.Context, req TaskLeaseEvalRequest) (TaskLeaseEvalResult, error) {
 	res, err := a.svc.EvaluateTaskLease(ctx, rbacContracts.TaskExecutionLeaseRequest{
 		TokenExpired:          req.TokenExpired,
@@ -67,6 +75,10 @@ func (a *rbacBridgeAdapter) EvaluateAsyncJobDrift(ctx context.Context, subjectID
 
 func (a *rbacBridgeAdapter) ForceRevokeIdentitySession(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
 	return a.svc.ForceRevokeIdentitySession(ctx, tenantID, subjectID, sessionID, reason)
+}
+
+func (a *rbacBridgeAdapter) RevokeSignedOutSessions(ctx context.Context, tenantID, subjectID string, sessionIDs []string, reason string) error {
+	return a.svc.RevokeSignedOutSessions(ctx, tenantID, subjectID, sessionIDs, reason)
 }
 
 type RBACModule struct {
@@ -190,6 +202,10 @@ func (m *RBACModule) Provides() []string { return []string{"authz"} }
 func (m *RBACModule) Authorizer() authz.Authorizer { return m.authorizer }
 
 func (m *RBACModule) BridgeProvider() RBACBridgeProvider { return m.bridge }
+
+func (m *RBACModule) SessionTokenProvider() RBACSessionTokenProvider {
+	return &rbacBridgeAdapter{svc: m.svc}
+}
 
 func (m *RBACModule) RevocationProvider() RBACRevocationProvider {
 	return &rbacBridgeAdapter{svc: m.svc}

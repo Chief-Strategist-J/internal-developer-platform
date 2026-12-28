@@ -144,6 +144,7 @@ func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec
 	if exitCode != ExitSuccess {
 		return nil, exitCode
 	}
+	instrument.SetSnapshotHMACKey(cfg.Observability.SnapshotHMACKey)
 	deps := Dependencies{Config: cfg, DB: dbConn, Logger: logger, Tracer: observability.GetTracer()}
 	services, buildErr := spec.BuildServices(deps)
 	if buildErr != nil {
@@ -213,11 +214,12 @@ func wireCommand[S any](app *composedApp[S], cfg *config.AppConfig, spec Service
 	if spec.RegisterApiRoutes != nil {
 		spec.RegisterApiRoutes(publicMux, app.services)
 	}
-	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, observability.Routed(publicMux))))
+	wrapped := middleware.Recover(observability.IngressTelemetryMiddleware(middleware.ContractChain(cfg.API, middleware.ProblemUnmatched(publicMux, observability.Routed(publicMux)))))
 	adminWrapped := middleware.Recover(observability.IngressTelemetryMiddleware(adminMux))
 	ht := time.Duration(cfg.Server.HeaderTimeoutSeconds) * time.Second
 	it := time.Duration(cfg.Server.IdleTimeoutSeconds) * time.Second
-	return &http.Server{Addr: cfg.PublicBindAddress(), Handler: wrapped, ReadTimeout: ht, WriteTimeout: ht, IdleTimeout: it},
+	wt := ht + time.Duration(max(cfg.API.Deadlines.DefaultSeconds, cfg.API.Deadlines.ReadSeconds, cfg.API.Deadlines.WriteSeconds, cfg.API.Deadlines.WebhookSeconds))*time.Second
+	return &http.Server{Addr: cfg.PublicBindAddress(), Handler: wrapped, ReadTimeout: ht, WriteTimeout: wt, IdleTimeout: it},
 		&http.Server{Addr: cfg.AdminBindAddress(), Handler: adminWrapped, ReadTimeout: ht, WriteTimeout: ht},
 		&http.Server{Addr: cfg.MetricsBindAddress(), Handler: metricsMux, ReadTimeout: ht, WriteTimeout: ht}
 }

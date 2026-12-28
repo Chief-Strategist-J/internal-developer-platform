@@ -19,6 +19,7 @@ import (
 	"internal-developer-platform/src/features/platform-regime/internal/contracts"
 	"internal-developer-platform/src/features/platform-regime/internal/service"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	appErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/utils"
@@ -36,9 +37,8 @@ func (h *PlatformRegimeHandler) RegisterRegimePolicy(w http.ResponseWriter, r *h
 	_ = instrument.Span(r.Context(), "platform_regime.handler.register_policy", func(ctx context.Context) error {
 		w.Header().Set("X-Span-Id", instrument.SpanID(ctx))
 		meta := middleware.ExtractIngressMetadata(r)
-		cmd, status, code, err := decodeRegimePayload(r, meta)
+		cmd, err := parseRegimePayload(ctx, w, r, meta)
 		if err != nil {
-			writeRegimeDecodeError(w, r.WithContext(ctx), status, code, err)
 			return err
 		}
 		instrument.SetAttrs(ctx, attribute.String("tenant.id", cmd.TenantID))
@@ -59,7 +59,7 @@ func (h *PlatformRegimeHandler) GetActiveRegimePolicy(w http.ResponseWriter, r *
 		tenantID, err := resolveActiveTenantID(r, meta)
 		if err != nil {
 			middleware.WriteDomainError(w, r.WithContext(ctx), err, http.StatusBadRequest)
-			return err
+			return instrument.Originate(observability.ErrorKind(err), err)
 		}
 		instrument.SetAttrs(ctx, attribute.String("tenant.id", tenantID))
 		record, err := h.service.GetActiveRegimePolicy(ctx, tenantID)
@@ -70,6 +70,19 @@ func (h *PlatformRegimeHandler) GetActiveRegimePolicy(w http.ResponseWriter, r *
 		middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, record)
 		return nil
 	})
+}
+
+func parseRegimePayload(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata) (cmd contracts.CreateRegimePolicyCommand, err error) {
+	err = instrument.SpanWithDepth(ctx, "platform_regime.schema.from_api", instrument.D2, func(ctx context.Context) error {
+		decoded, status, code, decodeErr := decodeRegimePayload(r.WithContext(ctx), meta)
+		cmd = decoded
+		instrument.AddEvent(ctx, "validation.result", attribute.Bool("valid", decodeErr == nil))
+		if decodeErr != nil {
+			writeRegimeDecodeError(w, r.WithContext(ctx), status, code, decodeErr)
+		}
+		return instrument.Originate(observability.ErrorKind(decodeErr), decodeErr)
+	})
+	return cmd, err
 }
 
 func writeRegimeDecodeError(w http.ResponseWriter, r *http.Request, status int, code string, err error) {

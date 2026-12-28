@@ -47,6 +47,7 @@ type IdentityBridgeProvider interface {
 
 type DownstreamRevocationGuard interface {
 	RevokeSessionAndPAMGrants(ctx context.Context, tenantID, subjectID, sessionID, reason string) error
+	RevokeSignedOutSessions(ctx context.Context, tenantID, subjectID string, sessionIDs []string, reason string) error
 }
 
 func NewModule(deps ModuleDeps) *IdentityModule {

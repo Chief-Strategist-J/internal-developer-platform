@@ -91,7 +91,7 @@ func mapGitError(err error, secrets ...string) error {
 	if errors.Is(err, git.ErrNonFastForwardUpdate) {
 		return ErrConflict
 	}
-	if errors.Is(err, ErrPathUnsafe) || errors.Is(err, ErrHostBlocked) || errors.Is(err, ErrProtectedBranch) || errors.Is(err, ErrQuotaExceeded) {
+	if errors.Is(err, ErrPathUnsafe) || errors.Is(err, ErrHostBlocked) || errors.Is(err, ErrProtectedBranch) || errors.Is(err, ErrQuotaExceeded) || errors.Is(err, git.ErrEmptyCommit) {
 		return err
 	}
 	return fmt.Errorf("git operation failed: %s", RedactSecrets(err.Error(), secrets...))

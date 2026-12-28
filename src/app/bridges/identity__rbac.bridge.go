@@ -42,6 +42,18 @@ func (b *IdentityRBACRevocationBridge) SetDisabled(disabled bool) {
 }
 
 func (b *IdentityRBACRevocationBridge) RevokeSessionAndPAMGrants(ctx context.Context, tenantID, subjectID, sessionID, reason string) error {
+	return b.call(ctx, tenantID, subjectID, func(callCtx context.Context) error {
+		return b.provider.ForceRevokeIdentitySession(callCtx, tenantID, subjectID, sessionID, reason)
+	})
+}
+
+func (b *IdentityRBACRevocationBridge) RevokeSignedOutSessions(ctx context.Context, tenantID, subjectID string, sessionIDs []string, reason string) error {
+	return b.call(ctx, tenantID, subjectID, func(callCtx context.Context) error {
+		return b.provider.RevokeSignedOutSessions(callCtx, tenantID, subjectID, sessionIDs, reason)
+	})
+}
+
+func (b *IdentityRBACRevocationBridge) call(ctx context.Context, tenantID, subjectID string, revoke func(context.Context) error) error {
 	spec := bridgeCallSpec{
 		spanName: "bridge.identity_rbac.revoke", integrationID: identityRBACIntegrationID,
 		operation: "revoke_session_and_pam", hopTimeout: b.hopTimeout, disabled: &b.disabled,
@@ -49,7 +61,7 @@ func (b *IdentityRBACRevocationBridge) RevokeSessionAndPAMGrants(ctx context.Con
 		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID), attribute.String("subject.id", subjectID)},
 	}
 	_, err := runBridgeCall(ctx, spec, struct{}{}, func(callCtx context.Context) (struct{}, error) {
-		return struct{}{}, b.provider.ForceRevokeIdentitySession(callCtx, tenantID, subjectID, sessionID, reason)
+		return struct{}{}, revoke(callCtx)
 	})
 	return err
 }

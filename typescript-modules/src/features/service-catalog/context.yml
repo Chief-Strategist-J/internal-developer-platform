@@ -7,6 +7,9 @@ exposes: []
 asks: []
 contracts:
   - /api/v1/services
+  - /api/v1/domains
+  - /api/v1/cloud-connections
+  - /api/v1/dns-settings
 tiers: []
 deviations: []
 waivers: []

@@ -23,6 +23,7 @@ type DeploymentStrategiesRouter struct {
 	handler     *DeploymentStrategiesHandler
 	rbacMiddle  *middleware.RBACMiddleware
 	idempMiddle *middleware.IdempotencyMiddleware
+	apps        *AppRolloutHandler
 }
 
 func NewDeploymentStrategiesRouter(
@@ -38,6 +39,7 @@ func NewDeploymentStrategiesRouter(
 }
 
 func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
+	r.registerAppRollouts(mux)
 	plansHandler := r.plansHTTPHandler()
 	rolloutsHandler := r.rolloutsHTTPHandler()
 	if r.idempMiddle != nil {
@@ -56,7 +58,14 @@ func (r *DeploymentStrategiesRouter) RegisterRoutes(mux *http.ServeMux) {
 			}
 			start(w, req)
 		})
-		mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, rolloutsHandler))
+		read := r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionRead, rolloutsHandler)
+		mux.HandleFunc(constants.EndpointDeploymentStrategiesPrefix, func(w http.ResponseWriter, req *http.Request) {
+			if req.Method == http.MethodGet {
+				read(w, req)
+				return
+			}
+			start(w, req)
+		})
 		return
 	}
 	mux.HandleFunc(constants.EndpointDeploymentStrategiesCatalog, r.handler.HandleListCatalog)
@@ -104,12 +113,12 @@ func (r *DeploymentStrategiesRouter) rolloutsHTTPHandler() http.HandlerFunc {
 }
 
 func (r *DeploymentStrategiesRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
+	return append(r.appRolloutRoutes(), []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleCreatePlan)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleListPlans)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesCatalog, Handler: http.HandlerFunc(r.handler.HandleListCatalog)},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleStartRollout)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleListRollouts)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollout, Handler: http.HandlerFunc(r.handler.HandleGetRollout)},
-	}
+	}...)
 }

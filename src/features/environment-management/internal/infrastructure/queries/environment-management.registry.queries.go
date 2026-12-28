@@ -40,7 +40,17 @@ const (
 			approver_roles, freeze_calendar_ref, freeze_windows, ttl_max_seconds, data_policy,
 			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
 			version, effective_from, created_at, updated_at
-		FROM environment_management.env_classes ORDER BY name ASC`
+		FROM environment_management.env_classes ORDER BY name ASC, id`
+
+	QueryPageEnvClasses = `
+		SELECT id, name, folder_id, allowed_regions, perimeter_id, shared_vpc_host_by_region,
+			approver_roles, freeze_calendar_ref, freeze_windows, ttl_max_seconds, data_policy,
+			guardrail_bundle_version, max_quota_per_tenant, tf_state_bucket, tf_state_kms_key_by_region,
+			version, effective_from, created_at, updated_at
+		FROM environment_management.env_classes
+		WHERE ($1 = '' OR (name, id) > (SELECT name, id FROM environment_management.env_classes WHERE id::text = $1))
+		ORDER BY name ASC, id ASC
+		LIMIT $2;`
 
 	QueryUpsertEnvType = `
 		INSERT INTO environment_management.env_types (
@@ -57,7 +67,14 @@ const (
 
 	QueryListEnvTypes = `
 		SELECT id, name, class_ref, promotion_from, gates, required_apis, allow_emergency, version, effective_from, created_at, updated_at
-		FROM environment_management.env_types ORDER BY name ASC`
+		FROM environment_management.env_types ORDER BY name ASC, id`
+
+	QueryPageEnvTypes = `
+		SELECT id, name, class_ref, promotion_from, gates, required_apis, allow_emergency, version, effective_from, created_at, updated_at
+		FROM environment_management.env_types
+		WHERE ($1 = '' OR (name, id) > (SELECT name, id FROM environment_management.env_types WHERE id::text = $1))
+		ORDER BY name ASC, id ASC
+		LIMIT $2;`
 
 	QuerySaveEnvironment = `
 		INSERT INTO environment_management.environments (
@@ -97,14 +114,34 @@ const (
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		FROM environment_management.environments WHERE tenant_ref = $1 ORDER BY created_at DESC`
+		FROM environment_management.environments WHERE tenant_ref = $1 ORDER BY created_at DESC, env_uid`
+
+	QueryPageEnvironments = `
+		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
+			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
+			version, created_at, updated_at
+		FROM environment_management.environments WHERE tenant_ref = $1
+		AND ($2 = '' OR (created_at, env_uid) < (SELECT created_at, env_uid FROM environment_management.environments WHERE env_uid::text = $2))
+		ORDER BY created_at DESC, env_uid DESC
+		LIMIT $3;`
 
 	QueryListAllEnvironments = `
 		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
 			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
 			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
 			version, created_at, updated_at
-		FROM environment_management.environments ORDER BY created_at DESC`
+		FROM environment_management.environments ORDER BY created_at DESC, env_uid`
+
+	QueryPageAllEnvironments = `
+		SELECT env_uid, tenant_ref, app_ref, type_ref, class_ref, mode, regions,
+			project_ids, project_numbers, subnet_cidrs, kms_keys, identities, data_classes, billing_account, state,
+			posture_status, retention_decision, terraform_stack, reap_at, audit_findings,
+			version, created_at, updated_at
+		FROM environment_management.environments
+		WHERE ($1 = '' OR (created_at, env_uid) < (SELECT created_at, env_uid FROM environment_management.environments WHERE env_uid::text = $1))
+		ORDER BY created_at DESC, env_uid DESC
+		LIMIT $2;`
 
 	QueryCountActiveEnvsByTenantClass = `
 		SELECT COUNT(*) FROM environment_management.environments
@@ -158,7 +195,15 @@ const (
 	QueryListFlowsByEnv = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
 			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
-		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
+		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC, id`
+
+	QueryPageFlowsByEnv = `
+		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
+			state, rendered_controls, approver, approved_at, dry_run_started_at, soak_until, expires_at, created_at, updated_at
+		FROM environment_management.cross_env_flows WHERE (source_env = $1 OR target_env = $1) AND ($4 = '' OR tenant_ref = $4)
+		AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM environment_management.cross_env_flows WHERE id::text = $2))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $3;`
 
 	QueryListExpiringFlows = `
 		SELECT id, tenant_ref, source_env, target_env, kind, services, methods, identities, direction,
@@ -215,7 +260,14 @@ const (
 
 	QueryListAccessRequestsByEnv = `
 		SELECT id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
-		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC`
+		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2) ORDER BY created_at DESC, id`
+
+	QueryPageAccessRequestsByEnv = `
+		SELECT id, env_uid, tenant_ref, requester, approver, approved_at, role, justification, ticket_ref, duration_seconds, state, expires_at, created_at, updated_at
+		FROM environment_management.access_requests WHERE env_uid = $1 AND ($2 = '' OR tenant_ref = $2)
+		AND ($3 = '' OR (created_at, id) < (SELECT created_at, id FROM environment_management.access_requests WHERE id::text = $3))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $4;`
 
 	QuerySaveOperation = `
 		INSERT INTO environment_management.operation_ledger (
@@ -238,12 +290,9 @@ const (
 		SELECT id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at, published_at
 		FROM environment_management.outbox ORDER BY occurred_at DESC LIMIT 100`
 
-	QueryListPendingOutbox = `
+	QueryGetOutbox = `
 		SELECT id, aggregate_type, aggregate_id, aggregate_version, event_type, schema_version, payload, headers, occurred_at, published_at
-		FROM environment_management.outbox WHERE published_at IS NULL ORDER BY occurred_at ASC LIMIT $1`
-
-	QueryMarkOutboxPublished = `
-		UPDATE environment_management.outbox SET published_at = $2 WHERE id = $1`
+		FROM environment_management.outbox WHERE id = $1 AND tenant_ref = $2`
 
 	QuerySetCurrentTenant = `SELECT set_config('app.current_tenant', $1, true)`
 
@@ -271,17 +320,27 @@ const (
 	QueryListTenantProjects = `
 		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
 		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
-		FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC`
+		FROM environment_management.tenant_projects WHERE tenant_id = $1 ORDER BY updated_at DESC, id`
+
+	QueryPageTenantProjects = `
+		SELECT id, public_id, tenant_id, gcp_project_id, parent_resource, billing_account_id,
+		       onboarding_mode, status, enabled_apis, error_message, created_at, updated_at
+		FROM environment_management.tenant_projects WHERE tenant_id = $1
+		AND ($2 = '' OR (updated_at, id) < (SELECT updated_at, id FROM environment_management.tenant_projects WHERE id::text = $2))
+		ORDER BY updated_at DESC, id DESC
+		LIMIT $3;`
 )
 
 const (
 	RelayReadScope  = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
-	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at
+	RelaySelect     = `SELECT id::text, tenant_ref, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM environment_management.outbox
-	WHERE published_at IS NULL ORDER BY occurred_at, id LIMIT $1`
-	RelayTenantScope = `SET LOCAL ROLE svc_environment_management; SELECT set_config('app.current_tenant_id', $1, true)`
+	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayTenantScope = `SELECT set_config('role', 'svc_environment_management', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE environment_management.outbox SET published_at = now() WHERE tenant_ref = $1 AND id::text = $2`
+
+	RelayFail = `UPDATE environment_management.outbox SET attempts = attempts + 1 WHERE tenant_ref = $1 AND id::text = $2`
 )
 
 const (

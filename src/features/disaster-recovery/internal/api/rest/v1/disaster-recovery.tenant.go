@@ -3,23 +3,14 @@ package restv1
 import (
 	"net/http"
 
-	"github.com/google/uuid"
-
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/utils"
 )
 
-// The disaster recovery tables key tenants by UUID while sign-in issues text IDs, so a text ID maps to one stable UUID.
-func dbTenant(tenantID string) string {
-	if _, err := uuid.Parse(tenantID); err == nil || tenantID == "" {
-		return tenantID
-	}
-	return uuid.NewSHA1(uuid.NameSpaceOID, []byte("idp:tenant:"+tenantID)).String()
-}
-
+// The disaster recovery tables key tenants by UUID while sign-in issues text IDs.
 func ingress(r *http.Request) utils.IngressMetadata {
 	meta := middleware.ExtractIngressMetadata(r)
-	meta.TenantID = dbTenant(meta.TenantID)
+	meta.TenantID = utils.TenantUUID(meta.TenantID)
 	return meta
 }
 
@@ -32,6 +23,6 @@ func claimTenant(r *http.Request, claimed *string) error {
 	if err := middleware.VerifyPrincipalMatch(r, raw); err != nil {
 		return err
 	}
-	*claimed = dbTenant(raw)
+	*claimed = utils.TenantUUID(raw)
 	return nil
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import { useState } from "react";
 import {
   Alert, Badge, Code, Drawer, Grid, Group, Modal, Paper, ScrollArea, Skeleton,
   Stack, Table, Text

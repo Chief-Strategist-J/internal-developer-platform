@@ -237,7 +237,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
 
   const handleSaveGcpConnection = async (input: GCPConnectionRequest): Promise<boolean> => {
     setBusy(true);
-    const res = await api.putGcpConnection(token, input);
+    const res = await api.putGcpConnection(token, input, gcpConnection?.version);
     setBusy(false);
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });

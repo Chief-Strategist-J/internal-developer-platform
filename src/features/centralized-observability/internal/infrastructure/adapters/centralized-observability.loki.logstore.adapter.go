@@ -24,6 +24,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -137,34 +139,41 @@ func (a *LokiAdapter) SearchLogs(ctx context.Context, q contracts.LogQuery) ([]c
 		return nil, portError(kernel.PortErrorInvalid, "log search without a tenant", nil)
 	}
 	var body lokiResponse
-	err := instrument.ClientSpan(ctx, contracts.FeatureName+".adapter.loki.query_range", func(ctx context.Context) error {
-		raw, err := a.vendor.get(ctx, a.baseURL+"/loki/api/v1/query_range?"+a.params(q).Encode())
+	err := instrument.Span(ctx, contracts.FeatureName+".adapter.loki.query_range", func(ctx context.Context) error {
+		raw, err := a.vendor.get(ctx, "query_range", a.baseURL+"/loki/api/v1/query_range?"+a.params(q).Encode())
 		if err != nil {
 			return err
 		}
-		if json.Unmarshal(raw, &body) != nil {
-			return portError(kernel.PortErrorUnknown, "loki response is not readable", nil)
+		if err := json.Unmarshal(raw, &body); err != nil {
+			return portError(kernel.PortErrorUnknown, "loki response is not readable", err)
 		}
 		return lokiFailure(body)
 	})
 	if err != nil {
 		return nil, err
 	}
-	return selectRows(body.Data.Result, q), nil
+	return selectRows(ctx, body.Data.Result, q), nil
 }
 
-func selectRows(streams []lokiStream, q contracts.LogQuery) []contracts.LogRecord {
+func selectRows(ctx context.Context, streams []lokiStream, q contracts.LogQuery) []contracts.LogRecord {
 	var out []contracts.LogRecord
+	unreadable := 0
 	for _, s := range streams {
 		if s.Stream["tenant_id"] != q.TenantID {
 			continue
 		}
 		for _, value := range s.Values {
 			r, ok := record(s.Stream, value)
+			if !ok {
+				unreadable++
+			}
 			if ok && r.UnixNanos >= q.From.UnixNano() && r.UnixNanos < q.To.UnixNano() && (q.After == nil || q.After.Before(r.UnixNanos, r.Key)) {
 				out = append(out, r)
 			}
 		}
+	}
+	if unreadable > 0 {
+		instrument.AddEvent(ctx, "error.recovered", attribute.String("recovery.kind", "row_skipped"), attribute.Int("row.count", unreadable))
 	}
 	slices.SortStableFunc(out, func(a, b contracts.LogRecord) int {
 		return cmp.Or(cmp.Compare(b.UnixNanos, a.UnixNanos), cmp.Compare(b.Key, a.Key))

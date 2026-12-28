@@ -22,6 +22,7 @@ import { ActionLifecycle, AppButton } from "./action-button";
 import { AppAutocomplete, AppCheckbox, AppJsonInput, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "./inputs";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { ProblemAlert } from "./problem-alert";
+import { fetchAllPages } from "../utils.pages";
 
 const PLAIN = TITLES as unknown as Record<string, [string, string]>;
 const ACTIONS: Record<string, Action> = Object.fromEntries(
@@ -184,8 +185,8 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
     if (!shown || !token || !action) return;
     let alive = true;
     for (const list of listPaths(path, action.fields)) {
-      void fetch(readUrl(list, authHeaders(token)), { headers: authHeaders(token) })
-        .then(async (r) => (r.ok ? rowsOf((await r.json() as { data?: unknown }).data) : []))
+      void fetchAllPages(readUrl(list, authHeaders(token)), { headers: authHeaders(token) })
+        .then(({ response, body }) => (response.ok ? rowsOf(body?.data) : []))
         .then((rows) => { if (alive) setLists((all) => ({ ...all, [list]: rows })); })
         .catch(() => undefined);
     }

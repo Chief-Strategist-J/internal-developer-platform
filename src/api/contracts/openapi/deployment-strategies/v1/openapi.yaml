@@ -178,6 +178,1783 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts:
+    post:
+      operationId: createAppRollout
+      summary: Create app rollout
+      description: Create app rollout. Requires write on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - planId
+              - environment
+              - clusterId
+              - namespace
+              properties:
+                planId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                environment:
+                  type: string
+                  pattern: ^[a-z][a-z0-9-]{1,30}$
+                clusterId:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                namespace:
+                  type: string
+                  pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                workloadId:
+                  type: string
+                  maxLength: 128
+                  description: Required without deployRunId
+                targetImage:
+                  type: string
+                  maxLength: 255
+                  description: Required without deployRunId
+                deployRunId:
+                  type: string
+                  pattern: ^drun_[0-9a-f]{26}$
+                migrationMetadata:
+                  type: string
+                  maxLength: 4096
+            example:
+              planId: dplan_0123456789abcdef0123456789
+              environment: staging
+              clusterId: cluster-id
+              namespace: shop
+              workloadId: shop-api
+              targetImage: registry.example.com/shop:2
+      responses:
+        '202':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required:
+                    - id
+                    - kind
+                    - status
+                    - resource
+                    - statusUrl
+                    - createdAt
+                    properties:
+                      id:
+                        type: string
+                      kind:
+                        type: string
+                      status:
+                        type: string
+                      resource:
+                        type: object
+                      statusUrl:
+                        type: string
+                      createdAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            Location:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    get:
+      operationId: listAppRollouts
+      summary: List app rollouts
+      description: List app rollouts. Requires read on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - id
+                      - appId
+                      - planId
+                      - environment
+                      - clusterId
+                      - namespace
+                      - workloadId
+                      - targetImage
+                      - status
+                      - currentStepIndex
+                      - currentWeightPct
+                      - version
+                      - createdAt
+                      - updatedAt
+                      properties:
+                        id:
+                          type: string
+                        appId:
+                          type: string
+                          pattern: ^app_[0-9a-f]{26}$
+                        planId:
+                          type: string
+                        environment:
+                          type: string
+                        clusterId:
+                          type: string
+                        namespace:
+                          type: string
+                        workloadId:
+                          type: string
+                        targetImage:
+                          type: string
+                        status:
+                          type: string
+                        currentStepIndex:
+                          type: integer
+                        currentWeightPct:
+                          type: integer
+                        errorMessage:
+                          type: string
+                        version:
+                          type: integer
+                          format: int64
+                        createdAt:
+                          type: string
+                          format: date-time
+                        updatedAt:
+                          type: string
+                          format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}:
+    get:
+      operationId: getAppRollout
+      summary: Get app rollout
+      description: Get app rollout. Requires read on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - appId
+                    - planId
+                    - environment
+                    - clusterId
+                    - namespace
+                    - workloadId
+                    - targetImage
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      planId:
+                        type: string
+                      environment:
+                        type: string
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      workloadId:
+                        type: string
+                      targetImage:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      errorMessage:
+                        type: string
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+          headers:
+            ETag:
+              schema:
+                type: string
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/status:
+    get:
+      operationId: getAppRolloutStatus
+      summary: Get app rollout status
+      description: Get app rollout status. Requires read on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    properties:
+                      id:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      destinations:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - subset
+                          - weight
+                          properties:
+                            subset:
+                              type: string
+                              pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                            weight:
+                              type: integer
+                              minimum: 0
+                              maximum: 100
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/metrics:
+    get:
+      operationId: listAppRolloutMetrics
+      summary: List app rollout metrics
+      description: List app rollout metrics. Requires read on infrastructure; the tenant comes from the
+        token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - metricName
+                      - measuredValue
+                      - thresholdValue
+                      - verdict
+                      - createdAt
+                      properties:
+                        metricName:
+                          type: string
+                        measuredValue:
+                          type: number
+                        thresholdValue:
+                          type: number
+                        verdict:
+                          type: string
+                          enum:
+                          - PASS
+                          - FAIL
+                          - INCONCLUSIVE
+                        createdAt:
+                          type: string
+                          format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/events:
+    get:
+      operationId: listAppRolloutEvents
+      summary: List app rollout events
+      description: List app rollout events. Requires read on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope; paging is in meta.page
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - id
+                      - type
+                      - toStatus
+                      - weightPct
+                      - actorId
+                      - occurredAt
+                      properties:
+                        id:
+                          type: string
+                          pattern: ^revt_[0-9a-f]{26}$
+                        type:
+                          type: string
+                        fromStatus:
+                          type: string
+                        toStatus:
+                          type: string
+                        weightPct:
+                          type: integer
+                        detail:
+                          type: string
+                        actorId:
+                          type: string
+                        occurredAt:
+                          type: string
+                          format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/traffic:
+    put:
+      operationId: setAppRolloutTraffic
+      summary: Set app rollout traffic
+      description: Set app rollout traffic. Requires write on infrastructure; the tenant comes from the
+        token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - destinations
+              properties:
+                destinations:
+                  type: array
+                  items:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - subset
+                    - weight
+                    properties:
+                      subset:
+                        type: string
+                        pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                      weight:
+                        type: integer
+                        minimum: 0
+                        maximum: 100
+                  minItems: 1
+                  description: Weights sum to 100
+            example:
+              destinations:
+              - subset: stable
+                weight: 90
+              - subset: canary
+                weight: 10
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    properties:
+                      id:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      destinations:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - subset
+                          - weight
+                          properties:
+                            subset:
+                              type: string
+                              pattern: ^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$
+                            weight:
+                              type: integer
+                              minimum: 0
+                              maximum: 100
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Version mismatch
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/pause:
+    post:
+      operationId: pauseAppRollout
+      summary: Pause app rollout
+      description: Pause app rollout. Requires execute on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - appId
+                    - planId
+                    - environment
+                    - clusterId
+                    - namespace
+                    - workloadId
+                    - targetImage
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      planId:
+                        type: string
+                      environment:
+                        type: string
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      workloadId:
+                        type: string
+                      targetImage:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      errorMessage:
+                        type: string
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/resume:
+    post:
+      operationId: resumeAppRollout
+      summary: Resume app rollout
+      description: Resume app rollout. Requires execute on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - appId
+                    - planId
+                    - environment
+                    - clusterId
+                    - namespace
+                    - workloadId
+                    - targetImage
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      planId:
+                        type: string
+                      environment:
+                        type: string
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      workloadId:
+                        type: string
+                      targetImage:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      errorMessage:
+                        type: string
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/promote:
+    post:
+      operationId: promoteAppRollout
+      summary: Promote app rollout
+      description: Promote app rollout. Requires execute on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - appId
+                    - planId
+                    - environment
+                    - clusterId
+                    - namespace
+                    - workloadId
+                    - targetImage
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      planId:
+                        type: string
+                      environment:
+                        type: string
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      workloadId:
+                        type: string
+                      targetImage:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      errorMessage:
+                        type: string
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/abort:
+    post:
+      operationId: abortAppRollout
+      summary: Abort app rollout
+      description: Abort app rollout. Requires execute on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+            example:
+              reason: error rate rising
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - appId
+                    - planId
+                    - environment
+                    - clusterId
+                    - namespace
+                    - workloadId
+                    - targetImage
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      planId:
+                        type: string
+                      environment:
+                        type: string
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      workloadId:
+                        type: string
+                      targetImage:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      errorMessage:
+                        type: string
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/apps/{appId}/rollouts/{id}/rollback:
+    post:
+      operationId: rollbackAppRollout
+      summary: Rollback app rollout
+      description: Rollback app rollout. Requires execute on infrastructure; the tenant comes from the token.
+      tags:
+      - deployment-strategies
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: appId
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 128
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          minLength: 8
+          maxLength: 255
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 1
+                  maxLength: 512
+            example:
+              reason: error rate rising
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - id
+                    - appId
+                    - planId
+                    - environment
+                    - clusterId
+                    - namespace
+                    - workloadId
+                    - targetImage
+                    - status
+                    - currentStepIndex
+                    - currentWeightPct
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      id:
+                        type: string
+                      appId:
+                        type: string
+                        pattern: ^app_[0-9a-f]{26}$
+                      planId:
+                        type: string
+                      environment:
+                        type: string
+                      clusterId:
+                        type: string
+                      namespace:
+                        type: string
+                      workloadId:
+                        type: string
+                      targetImage:
+                        type: string
+                      status:
+                        type: string
+                      currentStepIndex:
+                        type: integer
+                      currentWeightPct:
+                        type: integer
+                      errorMessage:
+                        type: string
+                      version:
+                        type: integer
+                        format: int64
+                      createdAt:
+                        type: string
+                        format: date-time
+                      updatedAt:
+                        type: string
+                        format: date-time
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Invalid input
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Not allowed
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: State conflict
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     BearerAuth:

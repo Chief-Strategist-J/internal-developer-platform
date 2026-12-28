@@ -30,6 +30,8 @@ import (
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -88,15 +90,30 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	settings := buildSettings(deps.Config)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
+	wireRegistryBridges(deps, regSvc)
+	configureAppEnvService(deps, regSvc, regRepo)
+	regSvc.SetEdgeSettingsStore(edgeStore)
+	sink := adapters.OutboxSink{Rows: regRepo}
+	if hasAlertDestination(deps) {
+		sink.Alerts = cp
+	}
+	if deps.Broker != nil {
+		sink.Broker = deps.Broker
+	}
+	return assembleEnvironmentModule(deps, svc, regSvc, settings, sink), nil
+}
+
+func wireRegistryBridges(deps ModuleDeps, regSvc *service.EnvironmentRegistryService) {
 	if deps.BillingBridge != nil {
 		regSvc.SetBillingPort(deps.BillingBridge)
 	}
 	if deps.AttestationBridge != nil {
 		regSvc.SetAttestationPort(deps.AttestationBridge)
 	}
-	configureAppEnvService(deps, regSvc, regRepo)
-	regSvc.SetEdgeSettingsStore(edgeStore)
-	return assembleEnvironmentModule(deps, svc, regSvc, settings), nil
+}
+
+func hasAlertDestination(deps ModuleDeps) bool {
+	return deps.ControlPlane != nil || (deps.Config != nil && !hasEmptyString(deps.Config.EnvironmentManagement.CIRunnerBaseURL))
 }
 
 func configureAppEnvService(deps ModuleDeps, regSvc *service.EnvironmentRegistryService, regRepo ports.EnvironmentRegistryRepositoryPort) {
@@ -119,7 +136,7 @@ func (m *EnvironmentManagementModule) SetEnvAppLookupBridge(b EnvAppLookupBridge
 	m.regSvc.SetEnvAppLookup(b)
 }
 
-func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManagementService, regSvc *service.EnvironmentRegistryService, settings contracts.RegistrySettings) *EnvironmentManagementModule {
+func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManagementService, regSvc *service.EnvironmentRegistryService, settings contracts.RegistrySettings, sink adapters.OutboxSink) *EnvironmentManagementModule {
 	router := restv1.NewEnvironmentManagementRouter(restv1.NewEnvironmentManagementHandler(svc), restv1.NewEnvironmentRegistryHandler(regSvc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	if deps.Config != nil {
 		router.SetRoutePaths(deps.Config.Endpoints.RoutePaths["environment_management"])
@@ -130,7 +147,7 @@ func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManageme
 	lc.SetInfraClients(k8s, argo)
 	lc.SetExclusive(db.NewExclusive(deps.DB, lc.Name()))
 	return &EnvironmentManagementModule{
-		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc),
+		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, sink), lc),
 	}
 }
 
@@ -258,6 +275,8 @@ func resolveInfraClients(deps ModuleDeps) (*kubernetes.KubernetesClient, *argocd
 	if k8s == nil && deps.Config != nil && (deps.Config.Kubernetes.KubeconfigPath != "" || deps.Config.Kubernetes.Endpoint != "") {
 		if realK8s, err := kubernetes.NewKubernetesClientFromConfig(deps.Config.Kubernetes.KubeconfigPath, deps.Config.Kubernetes.Endpoint, resilience.DefaultResilienceConfig()); err == nil {
 			k8s = realK8s
+		} else {
+			instrument.Log(context.Background(), observability.LogLevelWarn, "environment-management kubernetes client unavailable", observability.String("error", err.Error()))
 		}
 	}
 	argo := deps.ArgoClient
@@ -360,12 +379,12 @@ func (p *environmentBridgeProvider) CountTenantProjects(ctx context.Context, ten
 	return len(projects), err
 }
 
-func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
-	if pool == nil || broker == nil {
+func relayLifecycles(pool *sql.DB, sink adapters.OutboxSink) []kernel.Lifecycle {
+	if pool == nil || (sink.Broker == nil && sink.Alerts == nil) {
 		return nil
 	}
-	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, broker, messaging.Outbox{
+	return []kernel.Lifecycle{messaging.NewOutboxRelay(pool, sink, messaging.Outbox{
 		Source: "environment-management", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
-		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark,
+		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }

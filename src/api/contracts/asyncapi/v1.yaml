@@ -494,6 +494,27 @@ channels:
         contentType: application/json
         payload:
           $ref: './deployment-orchestrator/v1/app-deployment.cancelled.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.approval_requested.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.approval_requested.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.approval_requested.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.approved.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.approved.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.approved.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.rejected.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.rejected.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.rejected.json'
   internal-developer-platform.events.deployment-orchestrator.app-deployment.rolled_back.v1:
     subscribe:
       message:
@@ -578,6 +599,153 @@ channels:
         contentType: application/json
         payload:
           $ref: './environment-management/v1/config.secret_rotated.json'
+  internal-developer-platform.events.service-catalog.certificate.issuance_started.v1:
+    subscribe:
+      message:
+        name: service-catalog.certificate.issuance_started.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.issuance_started.json'
+  internal-developer-platform.events.service-catalog.certificate.renewal_started.v1:
+    subscribe:
+      message:
+        name: service-catalog.certificate.renewal_started.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.renewal_started.json'
+  internal-developer-platform.events.routing.network-change.state-changed.v1:
+    subscribe:
+      message:
+        name: routing.network-change.state-changed.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/network-change.state-changed.json'
+  internal-developer-platform.events.routing.platform-settings.updated.v1:
+    subscribe:
+      message:
+        name: routing.platform-settings.updated.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/platform-settings.updated.json'
+  internal-developer-platform.events.routing.gitops-host.added.v1:
+    subscribe:
+      message:
+        name: routing.gitops-host.added.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/gitops-host.added.json'
+  internal-developer-platform.events.routing.gitops-host.removed.v1:
+    subscribe:
+      message:
+        name: routing.gitops-host.removed.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/gitops-host.removed.json'
+  internal-developer-platform.events.service-catalog.domain.created.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.created.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.created.json'
+  internal-developer-platform.events.service-catalog.domain.updated.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.updated.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.updated.json'
+  internal-developer-platform.events.service-catalog.domain.deleted.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.deleted.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.deleted.json'
+  internal-developer-platform.events.service-catalog.domain.gateway_attached.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.gateway_attached.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.gateway_attached.json'
+  internal-developer-platform.events.service-catalog.domain.gateway_detached.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.gateway_detached.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/domain.gateway_detached.json'
+  internal-developer-platform.events.service-catalog.dns_record.created.v1:
+    subscribe:
+      message:
+        name: service-catalog.dns_record.created.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/dns_record.created.json'
+  internal-developer-platform.events.service-catalog.dns_record.updated.v1:
+    subscribe:
+      message:
+        name: service-catalog.dns_record.updated.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/dns_record.updated.json'
+  internal-developer-platform.events.service-catalog.dns_record.deleted.v1:
+    subscribe:
+      message:
+        name: service-catalog.dns_record.deleted.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/dns_record.deleted.json'
+  internal-developer-platform.events.iac.cloud_connection.created:
+    subscribe:
+      message:
+        name: iac.cloud_connection.created
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.created.json'
+  internal-developer-platform.events.iac.cloud_connection.updated:
+    subscribe:
+      message:
+        name: iac.cloud_connection.updated
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.updated.json'
+  internal-developer-platform.events.iac.cloud_connection.disconnected:
+    subscribe:
+      message:
+        name: iac.cloud_connection.disconnected
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.disconnected.json'
+  internal-developer-platform.events.iac.cloud_connection.approved:
+    subscribe:
+      message:
+        name: iac.cloud_connection.approved
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.approved.json'
+  internal-developer-platform.events.iac.cloud_connection.validated:
+    subscribe:
+      message:
+        name: iac.cloud_connection.validated
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.cloud_connection.validated.json'
+  internal-developer-platform.events.iac.connector_host.allowed:
+    subscribe:
+      message:
+        name: iac.connector_host.allowed
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.connector_host.allowed.json'
+  internal-developer-platform.events.iac.connector_host.removed:
+    subscribe:
+      message:
+        name: iac.connector_host.removed
+        contentType: application/json
+        payload:
+          $ref: './infrastructure-as-code/v1/iac.connector_host.removed.json'
   internal-developer-platform.events.service-catalog.domain.verified.v1:
     subscribe:
       message:

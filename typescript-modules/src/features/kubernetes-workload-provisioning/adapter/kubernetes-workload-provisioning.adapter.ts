@@ -1,5 +1,6 @@
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const WORKLOADS_PATH = "/api/v1/workloads";
 const TIMELINE_PATH = "/api/v1/workloads/timeline";
@@ -165,7 +166,7 @@ export class KubernetesWorkloadProvisioningHttpAdapter {
   ): Promise<Result<T, Error>> {
     try {
       const isMutation = method === "POST";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: page } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -174,7 +175,7 @@ export class KubernetesWorkloadProvisioningHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = page as Envelope<T> | null;
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }

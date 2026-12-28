@@ -20,6 +20,7 @@ import (
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
 	"internal-developer-platform/src/features/environment-management/internal/domain/rules"
 	"internal-developer-platform/src/features/environment-management/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -43,11 +44,13 @@ func (s *EnvironmentRegistryService) ensureAppEnvValid(ctx context.Context, tena
 	if s.appEnvRepo == nil {
 		return sharedErrors.NewInternalError("app environment repository is not configured")
 	}
-	if err := rules.ValidateAppAndEnvPath(appID, envName); err != nil {
+	if err := traceRule(ctx, contracts.SpanRulesPrefix+"validate_app_and_env_path", func() error { return rules.ValidateAppAndEnvPath(appID, envName) }); err != nil {
 		return err
 	}
 	if s.envAppLookup != nil {
-		ok, err := s.envAppLookup.ApplicationExists(ctx, tenantID, appID)
+		ok, err := instrument.SpanResult(ctx, contracts.SpanPortPrefix+"app_lookup", func(ctx context.Context) (bool, error) {
+			return s.envAppLookup.ApplicationExists(ctx, tenantID, appID)
+		})
 		if err != nil {
 			return err
 		}
@@ -59,6 +62,12 @@ func (s *EnvironmentRegistryService) ensureAppEnvValid(ctx context.Context, tena
 }
 
 func (s *EnvironmentRegistryService) ListEnvVariables(ctx context.Context, tenantID, appID, envName string) (contracts.EnvVariableList, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_env_variables", func(ctx context.Context) (contracts.EnvVariableList, error) {
+		return s.listEnvVariables(ctx, tenantID, appID, envName)
+	})
+}
+
+func (s *EnvironmentRegistryService) listEnvVariables(ctx context.Context, tenantID, appID, envName string) (contracts.EnvVariableList, error) {
 	if err := s.ensureAppEnvValid(ctx, tenantID, appID, envName); err != nil {
 		return contracts.EnvVariableList{}, err
 	}
@@ -66,6 +75,12 @@ func (s *EnvironmentRegistryService) ListEnvVariables(ctx context.Context, tenan
 }
 
 func (s *EnvironmentRegistryService) PutEnvVariables(ctx context.Context, who contracts.EnvActorRef, appID, envName string, req contracts.PutEnvVariablesRequest) (contracts.EnvVariableList, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"put_env_variables", func(ctx context.Context) (contracts.EnvVariableList, error) {
+		return s.putEnvVariables(ctx, who, appID, envName, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) putEnvVariables(ctx context.Context, who contracts.EnvActorRef, appID, envName string, req contracts.PutEnvVariablesRequest) (contracts.EnvVariableList, error) {
 	tenantID := who.ID
 	if t, ok := ctx.Value(tenantScopeCtxKey{}).(string); ok && t != "" {
 		tenantID = t
@@ -76,10 +91,16 @@ func (s *EnvironmentRegistryService) PutEnvVariables(ctx context.Context, who co
 type tenantScopeCtxKey struct{}
 
 func (s *EnvironmentRegistryService) PutEnvVariablesForTenant(ctx context.Context, tgt contracts.AppEnvTarget, req contracts.PutEnvVariablesRequest) (contracts.EnvVariableList, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"put_env_variables_for_tenant", func(ctx context.Context) (contracts.EnvVariableList, error) {
+		return s.putEnvVariablesForTenant(ctx, tgt, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) putEnvVariablesForTenant(ctx context.Context, tgt contracts.AppEnvTarget, req contracts.PutEnvVariablesRequest) (contracts.EnvVariableList, error) {
 	if err := s.ensureAppEnvValid(ctx, tgt.TenantID, tgt.AppID, tgt.Environment); err != nil {
 		return contracts.EnvVariableList{}, err
 	}
-	if err := rules.ValidatePutVariables(req, s.appEnvParams); err != nil {
+	if err := traceRule(ctx, contracts.SpanRulesPrefix+"validate_put_variables", func() error { return rules.ValidatePutVariables(req, s.appEnvParams) }); err != nil {
 		return contracts.EnvVariableList{}, err
 	}
 	cur, err := s.appEnvRepo.GetEnvVariables(ctx, tgt.TenantID, tgt.AppID, tgt.Environment)
@@ -95,10 +116,16 @@ func (s *EnvironmentRegistryService) PutEnvVariablesForTenant(ctx context.Contex
 }
 
 func (s *EnvironmentRegistryService) PutVariablesChecked(ctx context.Context, tgt contracts.AppEnvTarget, cur contracts.EnvVariableList, ifMatch string, req contracts.PutEnvVariablesRequest) (contracts.EnvVariableList, error) {
-	if err := rules.ValidatePutVariables(req, s.appEnvParams); err != nil {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"put_variables_checked", func(ctx context.Context) (contracts.EnvVariableList, error) {
+		return s.putVariablesChecked(ctx, tgt, cur, ifMatch, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) putVariablesChecked(ctx context.Context, tgt contracts.AppEnvTarget, cur contracts.EnvVariableList, ifMatch string, req contracts.PutEnvVariablesRequest) (contracts.EnvVariableList, error) {
+	if err := traceRule(ctx, contracts.SpanRulesPrefix+"validate_put_variables", func() error { return rules.ValidatePutVariables(req, s.appEnvParams) }); err != nil {
 		return contracts.EnvVariableList{}, err
 	}
-	want, err := rules.ParseEnvIfMatch(ifMatch)
+	want, err := traceDecision(ctx, "parse_env_if_match", func() (int64, error) { return rules.ParseEnvIfMatch(ifMatch) })
 	if err != nil {
 		return contracts.EnvVariableList{}, err
 	}
@@ -154,7 +181,9 @@ func (s *EnvironmentRegistryService) resolveSecretVariable(ctx context.Context, 
 	if s.appEnvSecrets == nil {
 		return v, sharedErrors.NewDownstreamUnavailableError("secrets-management bridge is unavailable")
 	}
-	ref, err := s.appEnvSecrets.StoreSecretVar(ctx, cur.TenantID, cur.Environment+"."+in.Key, in.Value)
+	ref, err := instrument.SpanResult(ctx, contracts.SpanPortPrefix+"secrets_store", func(ctx context.Context) (string, error) {
+		return s.appEnvSecrets.StoreSecretVar(ctx, cur.TenantID, cur.Environment+"."+in.Key, in.Value)
+	})
 	v.SecretRef = ref
 	return v, err
 }
@@ -168,10 +197,16 @@ func mapEnvVars(in []contracts.EnvVariable) map[string]contracts.EnvVariable {
 }
 
 func (s *EnvironmentRegistryService) DeleteEnvVariable(ctx context.Context, cmd contracts.DeleteEnvVarCmd) (contracts.EnvVariableList, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"delete_env_variable", func(ctx context.Context) (contracts.EnvVariableList, error) {
+		return s.deleteEnvVariable(ctx, cmd)
+	})
+}
+
+func (s *EnvironmentRegistryService) deleteEnvVariable(ctx context.Context, cmd contracts.DeleteEnvVarCmd) (contracts.EnvVariableList, error) {
 	if err := s.ensureAppEnvValid(ctx, cmd.Target.TenantID, cmd.Target.AppID, cmd.Target.Environment); err != nil {
 		return contracts.EnvVariableList{}, err
 	}
-	want, err := rules.ParseEnvIfMatch(cmd.IfMatch)
+	want, err := traceDecision(ctx, "parse_env_if_match", func() (int64, error) { return rules.ParseEnvIfMatch(cmd.IfMatch) })
 	if err != nil {
 		return contracts.EnvVariableList{}, err
 	}
@@ -180,6 +215,12 @@ func (s *EnvironmentRegistryService) DeleteEnvVariable(ctx context.Context, cmd 
 }
 
 func (s *EnvironmentRegistryService) RotateEnvSecrets(ctx context.Context, tenantID, appID, envName string, req contracts.RotateSecretsRequest) (contracts.AppEnvAsyncOperation, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"rotate_env_secrets", func(ctx context.Context) (contracts.AppEnvAsyncOperation, error) {
+		return s.rotateEnvSecrets(ctx, tenantID, appID, envName, req)
+	})
+}
+
+func (s *EnvironmentRegistryService) rotateEnvSecrets(ctx context.Context, tenantID, appID, envName string, req contracts.RotateSecretsRequest) (contracts.AppEnvAsyncOperation, error) {
 	if err := s.ensureAppEnvValid(ctx, tenantID, appID, envName); err != nil {
 		return contracts.AppEnvAsyncOperation{}, err
 	}
@@ -220,7 +261,9 @@ func (s *EnvironmentRegistryService) executeSecretRotations(ctx context.Context,
 		if s.appEnvSecrets == nil {
 			return sharedErrors.NewDownstreamUnavailableError("secrets-management bridge is unavailable")
 		}
-		if _, err := s.appEnvSecrets.RotateSecretVar(ctx, tenantID, v.SecretRef, generateRotatedSecret(req.Generate, s.appEnvParams)); err != nil {
+		if _, err := instrument.SpanResult(ctx, contracts.SpanPortPrefix+"secrets_rotate", func(ctx context.Context) (string, error) {
+			return s.appEnvSecrets.RotateSecretVar(ctx, tenantID, v.SecretRef, generateRotatedSecret(req.Generate, s.appEnvParams))
+		}); err != nil {
 			return err
 		}
 	}
@@ -262,6 +305,12 @@ func generateRotatedSecret(spec *contracts.SecretGenSpec, params contracts.AppEn
 }
 
 func (s *EnvironmentRegistryService) GetAppEnvConfig(ctx context.Context, tenantID, appID, envName string) (contracts.EnvironmentConfig, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"get_app_env_config", func(ctx context.Context) (contracts.EnvironmentConfig, error) {
+		return s.getAppEnvConfig(ctx, tenantID, appID, envName)
+	})
+}
+
+func (s *EnvironmentRegistryService) getAppEnvConfig(ctx context.Context, tenantID, appID, envName string) (contracts.EnvironmentConfig, error) {
 	if err := s.ensureAppEnvValid(ctx, tenantID, appID, envName); err != nil {
 		return contracts.EnvironmentConfig{}, err
 	}
@@ -269,10 +318,16 @@ func (s *EnvironmentRegistryService) GetAppEnvConfig(ctx context.Context, tenant
 }
 
 func (s *EnvironmentRegistryService) PatchAppEnvConfigIfMatch(ctx context.Context, tenantID, actorID, appID string, patchCfg AppEnvConfigPatchInput) (contracts.EnvironmentConfig, error) {
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"patch_app_env_config_if_match", func(ctx context.Context) (contracts.EnvironmentConfig, error) {
+		return s.patchAppEnvConfigIfMatch(ctx, tenantID, actorID, appID, patchCfg)
+	})
+}
+
+func (s *EnvironmentRegistryService) patchAppEnvConfigIfMatch(ctx context.Context, tenantID, actorID, appID string, patchCfg AppEnvConfigPatchInput) (contracts.EnvironmentConfig, error) {
 	if err := s.ensureAppEnvValid(ctx, tenantID, appID, patchCfg.Environment); err != nil {
 		return contracts.EnvironmentConfig{}, err
 	}
-	want, err := rules.ParseEnvIfMatch(patchCfg.IfMatch)
+	want, err := traceDecision(ctx, "parse_env_if_match", func() (int64, error) { return rules.ParseEnvIfMatch(patchCfg.IfMatch) })
 	if err != nil {
 		return contracts.EnvironmentConfig{}, err
 	}
@@ -280,7 +335,9 @@ func (s *EnvironmentRegistryService) PatchAppEnvConfigIfMatch(ctx context.Contex
 	if err != nil {
 		return contracts.EnvironmentConfig{}, err
 	}
-	next, err := rules.ApplyEnvConfigPatch(cur, patchCfg.Request, s.appEnvParams)
+	next, err := traceDecision(ctx, "apply_env_config_patch", func() (contracts.EnvironmentConfig, error) {
+		return rules.ApplyEnvConfigPatch(cur, patchCfg.Request, s.appEnvParams)
+	})
 	if err != nil {
 		return contracts.EnvironmentConfig{}, err
 	}

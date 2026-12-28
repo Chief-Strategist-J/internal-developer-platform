@@ -28,6 +28,7 @@ type DRFailoverWorkflow struct {
 	clusterPort ports.ClusterFailoverPort
 	trafficPort ports.TrafficRoutingPort
 	nowFunc     func() time.Time
+	Step        func(context.Context, string, func(context.Context) error) error
 }
 
 func NewDRFailoverWorkflow(
@@ -53,6 +54,13 @@ func (w *DRFailoverWorkflow) now() time.Time {
 	return w.nowFunc()
 }
 
+func (w *DRFailoverWorkflow) step(ctx context.Context, name string, fn func(context.Context) error) error {
+	if w.Step == nil {
+		return fn(ctx)
+	}
+	return w.Step(ctx, name, fn)
+}
+
 func (w *DRFailoverWorkflow) ExecuteFailover(
 	ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord,
 ) (*contracts.DRFailoverOperationRecord, error) {
@@ -76,13 +84,15 @@ func (w *DRFailoverWorkflow) ExecuteFailover(
 }
 
 func (w *DRFailoverWorkflow) fenceAndPromote(ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord, undos *[]func(context.Context) error) error {
-	if err := w.dbPort.FenceOldPrimary(ctx, plan.DataStoreType, plan.PrimaryRegion, plan.PlanName); err != nil {
+	if err := w.step(ctx, "fence_primary", func(c context.Context) error {
+		return w.dbPort.FenceOldPrimary(c, plan.DataStoreType, plan.PrimaryRegion, plan.PlanName)
+	}); err != nil {
 		return w.recordFailoverStepErr(ctx, op, "fencing", "fencing failed", err)
 	}
 	if err := w.advanceOpState(ctx, op, "fencing", contracts.StatusPromoting); err != nil {
 		return err
 	}
-	if err := w.promoteDatabase(ctx, plan, op); err != nil {
+	if err := w.step(ctx, "promote_database", func(c context.Context) error { return w.promoteDatabase(c, plan, op) }); err != nil {
 		return w.recordFailoverStepErr(ctx, op, "promotion", "database promotion failed", err)
 	}
 	*undos = append(*undos, func(uCtx context.Context) error {
@@ -99,13 +109,17 @@ func (w *DRFailoverWorkflow) promoteDatabase(ctx context.Context, plan *contract
 }
 
 func (w *DRFailoverWorkflow) scaleValidateAndRoute(ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord, undos *[]func(context.Context) error) error {
-	if err := w.clusterPort.ScaleWorkloads(ctx, plan.DRClusterID, plan.Topology); err != nil {
+	if err := w.step(ctx, "scale_workloads", func(c context.Context) error { return w.clusterPort.ScaleWorkloads(c, plan.DRClusterID, plan.Topology) }); err != nil {
 		return w.recordFailoverStepErr(ctx, op, "scaling", "workload scaling failed", err)
 	}
 	if err := w.advanceOpState(ctx, op, "scaling", contracts.StatusValidating); err != nil {
 		return err
 	}
-	if ready, err := w.clusterPort.VerifyClusterReadiness(ctx, plan.DRClusterID); err != nil || !ready {
+	var ready bool
+	if err := w.step(ctx, "verify_cluster", func(c context.Context) (err error) {
+		ready, err = w.clusterPort.VerifyClusterReadiness(c, plan.DRClusterID)
+		return err
+	}); err != nil || !ready {
 		return w.recordFailoverStepErr(ctx, op, "validating", "dr cluster validation failed", err)
 	}
 	if err := w.advanceOpState(ctx, op, "validating", contracts.StatusRouting); err != nil {
@@ -115,13 +129,13 @@ func (w *DRFailoverWorkflow) scaleValidateAndRoute(ctx context.Context, plan *co
 }
 
 func (w *DRFailoverWorkflow) routeAndLockTraffic(ctx context.Context, plan *contracts.DRPlanRecord, op *contracts.DRFailoverOperationRecord, undos *[]func(context.Context) error) error {
-	if err := w.trafficPort.SwitchTrafficToDR(ctx, plan.PlanName, plan.DRRegion); err != nil {
+	if err := w.step(ctx, "switch_traffic", func(c context.Context) error { return w.trafficPort.SwitchTrafficToDR(c, plan.PlanName, plan.DRRegion) }); err != nil {
 		return w.recordFailoverStepErr(ctx, op, "routing", "traffic routing failed", err)
 	}
 	*undos = append(*undos, func(uCtx context.Context) error {
 		return w.trafficPort.FailbackTrafficToPrimary(uCtx, plan.PlanName, plan.PrimaryRegion)
 	})
-	if err := w.trafficPort.LockRoutingPolicy(ctx, plan.PlanName); err != nil {
+	if err := w.step(ctx, "lock_routing", func(c context.Context) error { return w.trafficPort.LockRoutingPolicy(c, plan.PlanName) }); err != nil {
 		return w.recordFailoverStepErr(ctx, op, "routing", "routing policy lock failed", err)
 	}
 	op.StepResults["routing"] = "SUCCESS"
@@ -135,13 +149,13 @@ func (w *DRFailoverWorkflow) advanceOpState(ctx context.Context, op *contracts.D
 
 func (w *DRFailoverWorkflow) rollbackFailover(ctx context.Context, op *contracts.DRFailoverOperationRecord, undos []func(context.Context) error, cause error) error {
 	for i := len(undos) - 1; i >= 0; i-- {
-		if undoErr := undos[i](ctx); undoErr != nil {
+		if undoErr := w.step(ctx, fmt.Sprintf("undo_%d", i), undos[i]); undoErr != nil {
 			op.StepResults[fmt.Sprintf("undo_%d", i)] = fmt.Sprintf("FAILED: %v", undoErr)
 		}
 	}
 	op.State = contracts.StatusAborted
 	if saveErr := w.storePort.UpdateFailoverOp(ctx, *op); saveErr != nil {
-		return fmt.Errorf("%w; failed to persist aborted state: %v", cause, saveErr)
+		return fmt.Errorf("%w; failed to persist aborted state: %w", cause, saveErr)
 	}
 	return cause
 }
@@ -149,10 +163,13 @@ func (w *DRFailoverWorkflow) rollbackFailover(ctx context.Context, op *contracts
 func (w *DRFailoverWorkflow) recordFailoverStepErr(ctx context.Context, op *contracts.DRFailoverOperationRecord, step, msg string, err error) error {
 	op.StepResults[step] = fmt.Sprintf("FAILED: %v", err)
 	if saveErr := w.storePort.UpdateFailoverOp(ctx, *op); saveErr != nil {
+		if err != nil {
+			return fmt.Errorf("%w; step also failed: %w", saveErr, err)
+		}
 		return saveErr
 	}
 	if err == nil {
 		return errors.NewInternalError(msg)
 	}
-	return errors.NewInternalError(fmt.Sprintf("%s: %v", msg, err))
+	return fmt.Errorf("%w: %w", errors.NewInternalError(msg), err)
 }

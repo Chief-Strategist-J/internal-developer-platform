@@ -14,6 +14,8 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"net/http"
 	"strconv"
 	"strings"
@@ -86,6 +88,10 @@ func mapGitHubError(err error) error {
 	if err == nil {
 		return nil
 	}
+	var origin *instrument.OriginError
+	if errors.As(err, &origin) {
+		return err
+	}
 	var apiErr *github.APIError
 	if !errors.As(err, &apiErr) {
 		return contracts.ErrProviderUnavailable
@@ -100,6 +106,17 @@ func mapGitHubError(err error) error {
 		return mapped
 	}
 	return contracts.ErrProviderUnavailable
+}
+
+func ghSpan(ctx context.Context, op string, call func(context.Context) error) error {
+	return instrument.HelperSpan(ctx, contracts.SpanAdapterPrefix+op, func(ctx context.Context) error {
+		err := call(ctx)
+		if err == nil {
+			return nil
+		}
+		mapped := mapGitHubError(err)
+		return instrument.Originate(contracts.ErrorType(mapped), fmt.Errorf("%w: %w", mapped, err))
+	})
 }
 
 func (g *GitHubAdapter) opts(ctx context.Context, t contracts.ProviderTarget) (github.RequestOptions, error) {
@@ -125,7 +142,11 @@ func (g *GitHubAdapter) resolveToken(ctx context.Context, t contracts.ProviderTa
 	if err != nil {
 		return "", mapGitHubError(err)
 	}
-	res, err := g.gh.ExchangeInstallationToken(ctx, github.RequestOptions{TenantID: t.TenantID, BaseURL: t.BaseURL, AllowedHosts: t.Hosts, CAPEM: t.CAPEM.Reveal()}, installID, appJWT)
+	var res github.InstallationTokenResponse
+	err = ghSpan(ctx, "exchange_installation_token", func(ctx context.Context) (e error) {
+		res, e = g.gh.ExchangeInstallationToken(ctx, github.RequestOptions{TenantID: t.TenantID, BaseURL: t.BaseURL, AllowedHosts: t.Hosts, CAPEM: t.CAPEM.Reveal()}, installID, appJWT)
+		return e
+	})
 	if err != nil {
 		return "", mapGitHubError(err)
 	}
@@ -169,7 +190,11 @@ func (g *GitHubAdapter) Verify(ctx context.Context, t contracts.ProviderTarget) 
 	if err != nil {
 		return contracts.Identity{}, err
 	}
-	id, err := g.gh.VerifyIdentity(ctx, opts)
+	var id github.IdentityResult
+	err = ghSpan(ctx, "verify_identity", func(ctx context.Context) (e error) {
+		id, e = g.gh.VerifyIdentity(ctx, opts)
+		return e
+	})
 	if err != nil {
 		return contracts.Identity{}, mapGitHubError(err)
 	}
@@ -191,7 +216,11 @@ func (g *GitHubAdapter) RepositoryAccess(ctx context.Context, t contracts.Provid
 	if err != nil {
 		return contracts.RepoInfo{}, err
 	}
-	repo, err := g.gh.GetRepository(ctx, opts, owner, name)
+	var repo github.Repository
+	err = ghSpan(ctx, "get_repository", func(ctx context.Context) (e error) {
+		repo, e = g.gh.GetRepository(ctx, opts, owner, name)
+		return e
+	})
 	if err != nil {
 		mapped := mapGitHubError(err)
 		if errors.Is(mapped, contracts.ErrNotFound) {
@@ -211,7 +240,11 @@ func (g *GitHubAdapter) LookupChange(ctx context.Context, t contracts.ProviderTa
 	if err != nil {
 		return contracts.ChangeResult{}, false, err
 	}
-	prs, err := g.gh.ListPullRequests(ctx, opts, req.Owner, req.Repo, req.Owner+":"+req.Branch)
+	var prs []github.PullRequestResponse
+	err = ghSpan(ctx, "list_pull_requests", func(ctx context.Context) (e error) {
+		prs, e = g.gh.ListPullRequests(ctx, opts, req.Owner, req.Repo, req.Owner+":"+req.Branch)
+		return e
+	})
 	if err != nil {
 		return contracts.ChangeResult{}, false, mapGitHubError(err)
 	}
@@ -231,8 +264,12 @@ func (g *GitHubAdapter) CommitChange(ctx context.Context, t contracts.ProviderTa
 			return contracts.ChangeResult{}, err
 		}
 	}
-	put, err := g.gh.PutContent(ctx, opts, github.RepoRef{Owner: req.Owner, Name: req.Repo}, req.Path, github.PutContentRequest{
-		Message: req.Message, Content: base64.StdEncoding.EncodeToString([]byte(req.Content)), Branch: req.Branch,
+	var put github.PutContentResponse
+	err = ghSpan(ctx, "put_content", func(ctx context.Context) (e error) {
+		put, e = g.gh.PutContent(ctx, opts, github.RepoRef{Owner: req.Owner, Name: req.Repo}, req.Path, github.PutContentRequest{
+			Message: req.Message, Content: base64.StdEncoding.EncodeToString([]byte(req.Content)), Branch: req.Branch,
+		})
+		return e
 	})
 	if err != nil {
 		return contracts.ChangeResult{}, mapGitHubError(err)
@@ -241,11 +278,18 @@ func (g *GitHubAdapter) CommitChange(ctx context.Context, t contracts.ProviderTa
 }
 
 func (g *GitHubAdapter) createBranch(ctx context.Context, opts github.RequestOptions, req contracts.ChangeRequest) error {
-	ref, err := g.gh.GetRef(ctx, opts, req.Owner, req.Repo, req.BaseBranch)
+	var ref github.RefResponse
+	var err error
+	err = ghSpan(ctx, "get_ref", func(ctx context.Context) (e error) {
+		ref, e = g.gh.GetRef(ctx, opts, req.Owner, req.Repo, req.BaseBranch)
+		return e
+	})
 	if err != nil {
 		return mapGitHubError(err)
 	}
-	err = g.gh.CreateRef(ctx, opts, req.Owner, req.Repo, github.CreateRefRequest{Ref: "refs/heads/" + req.Branch, SHA: ref.Object.SHA})
+	err = ghSpan(ctx, "create_ref", func(ctx context.Context) error {
+		return g.gh.CreateRef(ctx, opts, req.Owner, req.Repo, github.CreateRefRequest{Ref: "refs/heads/" + req.Branch, SHA: ref.Object.SHA})
+	})
 	if mapped := mapGitHubError(err); mapped != nil && !errors.Is(mapped, contracts.ErrStaleBase) {
 		return mapped
 	}
@@ -256,7 +300,12 @@ func (g *GitHubAdapter) finishChange(ctx context.Context, opts github.RequestOpt
 	if req.Direct {
 		return contracts.ChangeResult{Branch: req.Branch, CommitSHA: put.Commit.SHA, URL: put.Commit.HTMLURL, Direct: true}, nil
 	}
-	pr, err := g.gh.CreatePullRequest(ctx, opts, req.Owner, req.Repo, github.CreatePRRequest{Title: req.Title, Head: req.Branch, Base: req.BaseBranch})
+	var pr github.PullRequestResponse
+	var err error
+	err = ghSpan(ctx, "create_pull_request", func(ctx context.Context) (e error) {
+		pr, e = g.gh.CreatePullRequest(ctx, opts, req.Owner, req.Repo, github.CreatePRRequest{Title: req.Title, Head: req.Branch, Base: req.BaseBranch})
+		return e
+	})
 	if err != nil {
 		return contracts.ChangeResult{}, mapGitHubError(err)
 	}
@@ -272,9 +321,13 @@ func (g *GitHubAdapter) CreateWebhook(ctx context.Context, t contracts.ProviderT
 	if len(events) == 0 {
 		events = []string{"push", "pull_request", "workflow_run"}
 	}
-	res, err := g.gh.CreateWebhook(ctx, opts, hook.Owner, hook.Repo, github.WebhookRequest{
-		Name: "web", Active: true, Events: events,
-		Config: github.WebhookConfig{URL: hook.URL, ContentType: "json", Secret: hook.Secret.Reveal()},
+	var res github.WebhookResponse
+	err = ghSpan(ctx, "create_webhook", func(ctx context.Context) (e error) {
+		res, e = g.gh.CreateWebhook(ctx, opts, hook.Owner, hook.Repo, github.WebhookRequest{
+			Name: "web", Active: true, Events: events,
+			Config: github.WebhookConfig{URL: hook.URL, ContentType: "json", Secret: hook.Secret.Reveal()},
+		})
+		return e
 	})
 	if err != nil {
 		return "", mapGitHubError(err)
@@ -287,8 +340,10 @@ func (g *GitHubAdapter) UpdateWebhook(ctx context.Context, t contracts.ProviderT
 	if err != nil {
 		return err
 	}
-	return mapGitHubError(g.gh.UpdateWebhook(ctx, opts, github.RepoRef{Owner: hook.Owner, Name: hook.Repo}, hook.HookID, github.WebhookRequest{
-		Active: true, Config: github.WebhookConfig{URL: hook.URL, ContentType: "json", Secret: hook.Secret.Reveal()},
+	return mapGitHubError(ghSpan(ctx, "update_webhook", func(ctx context.Context) error {
+		return g.gh.UpdateWebhook(ctx, opts, github.RepoRef{Owner: hook.Owner, Name: hook.Repo}, hook.HookID, github.WebhookRequest{
+			Active: true, Config: github.WebhookConfig{URL: hook.URL, ContentType: "json", Secret: hook.Secret.Reveal()},
+		})
 	}))
 }
 
@@ -297,7 +352,9 @@ func (g *GitHubAdapter) DeleteWebhook(ctx context.Context, t contracts.ProviderT
 	if err != nil {
 		return err
 	}
-	err = mapGitHubError(g.gh.DeleteWebhook(ctx, opts, hook.Owner, hook.Repo, hook.HookID))
+	err = mapGitHubError(ghSpan(ctx, "delete_webhook", func(ctx context.Context) error {
+		return g.gh.DeleteWebhook(ctx, opts, hook.Owner, hook.Repo, hook.HookID)
+	}))
 	if errors.Is(err, contracts.ErrNotFound) {
 		return nil
 	}
@@ -309,7 +366,10 @@ func (g *GitHubAdapter) PipelineExists(ctx context.Context, t contracts.Provider
 	if err != nil {
 		return false, err
 	}
-	_, err = g.gh.GetWorkflow(ctx, opts, req.Owner, req.Repo, req.Pipeline)
+	err = ghSpan(ctx, "get_workflow", func(ctx context.Context) (e error) {
+		_, e = g.gh.GetWorkflow(ctx, opts, req.Owner, req.Repo, req.Pipeline)
+		return e
+	})
 	if mapped := mapGitHubError(err); mapped != nil {
 		if errors.Is(mapped, contracts.ErrNotFound) {
 			return false, nil
@@ -324,7 +384,9 @@ func (g *GitHubAdapter) TriggerPipeline(ctx context.Context, t contracts.Provide
 	if err != nil {
 		return contracts.RunResult{}, err
 	}
-	err = g.gh.DispatchWorkflow(ctx, opts, github.RepoRef{Owner: req.Owner, Name: req.Repo}, req.Pipeline, github.WorkflowDispatchRequest{Ref: req.Ref})
+	err = ghSpan(ctx, "dispatch_workflow", func(ctx context.Context) error {
+		return g.gh.DispatchWorkflow(ctx, opts, github.RepoRef{Owner: req.Owner, Name: req.Repo}, req.Pipeline, github.WorkflowDispatchRequest{Ref: req.Ref})
+	})
 	if err != nil {
 		return contracts.RunResult{}, mapGitHubError(err)
 	}
@@ -336,7 +398,11 @@ func (g *GitHubAdapter) LookupRun(ctx context.Context, t contracts.ProviderTarge
 	if err != nil {
 		return contracts.RunResult{}, false, err
 	}
-	runs, err := g.gh.ListWorkflowRuns(ctx, opts, req.Owner, req.Repo, req.Ref)
+	var runs github.WorkflowRunsResponse
+	err = ghSpan(ctx, "list_workflow_runs", func(ctx context.Context) (e error) {
+		runs, e = g.gh.ListWorkflowRuns(ctx, opts, req.Owner, req.Repo, req.Ref)
+		return e
+	})
 	if err != nil {
 		return contracts.RunResult{}, false, mapGitHubError(err)
 	}
@@ -360,7 +426,11 @@ func (g *GitHubAdapter) PipelineStatus(ctx context.Context, t contracts.Provider
 		}
 		return res, nil
 	}
-	run, err := g.gh.GetWorkflowRun(ctx, opts, req.Owner, req.Repo, runID)
+	var run github.WorkflowRun
+	err = ghSpan(ctx, "get_workflow_run", func(ctx context.Context) (e error) {
+		run, e = g.gh.GetWorkflowRun(ctx, opts, req.Owner, req.Repo, runID)
+		return e
+	})
 	if err != nil {
 		return contracts.RunResult{}, mapGitHubError(err)
 	}
@@ -380,7 +450,11 @@ func (g *GitHubAdapter) ListOrganizations(ctx context.Context, t contracts.Provi
 	if err != nil {
 		return nil, err
 	}
-	orgs, err := g.gh.ListOrganizations(ctx, opts)
+	var orgs []github.Organization
+	err = ghSpan(ctx, "list_organizations", func(ctx context.Context) (e error) {
+		orgs, e = g.gh.ListOrganizations(ctx, opts)
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -398,9 +472,15 @@ func (g *GitHubAdapter) ListRemoteRepositories(ctx context.Context, t contracts.
 	}
 	var repos []github.Repository
 	if t.AuthScheme == contracts.AuthApp && org == "" {
-		repos, err = g.gh.ListInstallationRepositories(ctx, opts, page.Page, page.PerPage)
+		err = ghSpan(ctx, "list_installation_repositories", func(ctx context.Context) (e error) {
+			repos, e = g.gh.ListInstallationRepositories(ctx, opts, page.Page, page.PerPage)
+			return e
+		})
 	} else {
-		repos, err = g.gh.ListOrgRepositories(ctx, opts, org, page.Page, page.PerPage)
+		err = ghSpan(ctx, "list_org_repositories", func(ctx context.Context) (e error) {
+			repos, e = g.gh.ListOrgRepositories(ctx, opts, org, page.Page, page.PerPage)
+			return e
+		})
 	}
 	if err != nil {
 		return nil, mapGitHubError(err)
@@ -411,7 +491,7 @@ func (g *GitHubAdapter) ListRemoteRepositories(ctx context.Context, t contracts.
 func mapRemoteRepos(repos []github.Repository) []contracts.RemoteRepository {
 	out := make([]contracts.RemoteRepository, 0, len(repos))
 	for _, r := range repos {
-		out = append(out, contracts.RemoteRepository{Owner: r.Owner.Login, Name: r.Name, FullName: r.FullName, DefaultBranch: r.DefaultBranch, Private: r.Private, HTMLURL: r.HTMLURL})
+		out = append(out, contracts.RemoteRepository{Owner: r.Owner.Login, Name: r.Name, FullName: r.FullName, DefaultBranch: r.DefaultBranch, Private: r.Private, HTMLURL: r.HTMLURL, Capabilities: permissionCaps(r.Permissions.Pull, r.Permissions.Push, r.Permissions.Admin)})
 	}
 	return out
 }
@@ -421,7 +501,11 @@ func (g *GitHubAdapter) ListBranches(ctx context.Context, t contracts.ProviderTa
 	if err != nil {
 		return nil, err
 	}
-	branches, err := g.gh.ListBranches(ctx, opts, github.RepoRef{Owner: owner, Name: name}, github.PageOptions{Page: page.Page, PerPage: page.PerPage})
+	var branches []github.Branch
+	err = ghSpan(ctx, "list_branches", func(ctx context.Context) (e error) {
+		branches, e = g.gh.ListBranches(ctx, opts, github.RepoRef{Owner: owner, Name: name}, github.PageOptions{Page: page.Page, PerPage: page.PerPage})
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -437,7 +521,11 @@ func (g *GitHubAdapter) GetBranch(ctx context.Context, t contracts.ProviderTarge
 	if err != nil {
 		return contracts.BranchDetail{}, err
 	}
-	b, err := g.gh.GetBranch(ctx, opts, owner, name, branch)
+	var b github.Branch
+	err = ghSpan(ctx, "get_branch", func(ctx context.Context) (e error) {
+		b, e = g.gh.GetBranch(ctx, opts, owner, name, branch)
+		return e
+	})
 	if err != nil {
 		return contracts.BranchDetail{}, mapGitHubError(err)
 	}
@@ -449,7 +537,11 @@ func (g *GitHubAdapter) ListCommits(ctx context.Context, t contracts.ProviderTar
 	if err != nil {
 		return nil, err
 	}
-	items, err := g.gh.ListCommits(ctx, opts, owner, name, branch)
+	var items []github.CommitItem
+	err = ghSpan(ctx, "list_commits", func(ctx context.Context) (e error) {
+		items, e = g.gh.ListCommits(ctx, opts, owner, name, branch)
+		return e
+	})
 	if err != nil {
 		return nil, mapGitHubError(err)
 	}
@@ -470,7 +562,11 @@ func (g *GitHubAdapter) CompareRefs(ctx context.Context, t contracts.ProviderTar
 		return contracts.CompareResult{}, err
 	}
 	basehead := q.Base + "..." + q.Head
-	cmp, err := g.gh.CompareRefs(ctx, opts, owner, name, basehead)
+	var cmp github.CompareResponse
+	err = ghSpan(ctx, "compare_refs", func(ctx context.Context) (e error) {
+		cmp, e = g.gh.CompareRefs(ctx, opts, owner, name, basehead)
+		return e
+	})
 	if err != nil {
 		return contracts.CompareResult{}, mapGitHubError(err)
 	}
@@ -485,7 +581,11 @@ func (g *GitHubAdapter) GetBranchProtection(ctx context.Context, t contracts.Pro
 	if err != nil {
 		return contracts.BranchProtection{}, err
 	}
-	bp, err := g.gh.GetBranchProtection(ctx, opts, owner, name, branch)
+	var bp github.BranchProtectionResponse
+	err = ghSpan(ctx, "get_branch_protection", func(ctx context.Context) (e error) {
+		bp, e = g.gh.GetBranchProtection(ctx, opts, owner, name, branch)
+		return e
+	})
 	if err != nil {
 		mapped := mapGitHubError(err)
 		if errors.Is(mapped, contracts.ErrNotFound) {
@@ -511,13 +611,22 @@ func (g *GitHubAdapter) ExchangeOAuth(ctx context.Context, cmd contracts.Exchang
 		base = "https://github.com"
 	}
 	hosts := rules.AllowedHostsFor(contracts.ProviderSpec{CloudHosts: []string{"github.com", "api.github.com"}}, g.cfg.HostsFor(cmd.TenantID))
-	res, err := g.gh.ExchangeOAuthCode(ctx, github.RequestOptions{TenantID: cmd.TenantID, BaseURL: base, AllowedHosts: hosts}, github.OAuthTokenRequest{
-		ClientID: g.cfg.OAuthClientID, ClientSecret: g.cfg.OAuthClientSecret, Code: cmd.Code, RedirectURI: cmd.RedirectURI,
+	var res github.OAuthTokenResponse
+	var err error
+	err = ghSpan(ctx, "exchange_oauth_code", func(ctx context.Context) (e error) {
+		res, e = g.gh.ExchangeOAuthCode(ctx, github.RequestOptions{TenantID: cmd.TenantID, BaseURL: base, AllowedHosts: hosts}, github.OAuthTokenRequest{
+			ClientID: g.cfg.OAuthClientID, ClientSecret: g.cfg.OAuthClientSecret, Code: cmd.Code, RedirectURI: cmd.RedirectURI,
+		})
+		return e
 	})
 	if err != nil {
 		return "", contracts.Identity{}, mapGitHubError(err)
 	}
-	id, err := g.gh.VerifyIdentity(ctx, github.RequestOptions{TenantID: cmd.TenantID, BaseURL: cmd.BaseURL, AllowedHosts: hosts, Token: res.AccessToken})
+	var id github.IdentityResult
+	err = ghSpan(ctx, "verify_identity", func(ctx context.Context) (e error) {
+		id, e = g.gh.VerifyIdentity(ctx, github.RequestOptions{TenantID: cmd.TenantID, BaseURL: cmd.BaseURL, AllowedHosts: hosts, Token: res.AccessToken})
+		return e
+	})
 	if err != nil {
 		return "", contracts.Identity{}, mapGitHubError(err)
 	}

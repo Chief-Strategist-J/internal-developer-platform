@@ -90,6 +90,9 @@ func (r *PostgresOrchestratorRepository) SaveBuildResult(ctx context.Context, ru
 			_, outboxErr := tx.ExecContext(ctx, queries.InsertOutboxEventOnce,
 				event.ID, event.TenantID, event.AggregateID, event.EventType,
 				event.SchemaVersion, event.Visibility, string(event.PayloadJSON), event.OccurredAt.UTC())
+			if outboxErr == nil {
+				outboxAppended(ctx, event)
+			}
 			return mapOrchestratorDBError(outboxErr)
 		})
 	})

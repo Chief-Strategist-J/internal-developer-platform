@@ -29,6 +29,7 @@ import (
 	"internal-developer-platform/src/features/cost-allocation/internal/domain/rules"
 	"internal-developer-platform/src/features/cost-allocation/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 
@@ -81,6 +82,45 @@ func annotateAllocation(ctx context.Context, allocation contracts.Allocation) {
 	}
 }
 
+func domainSpan(ctx context.Context, name string, fn func() error) (err error) {
+	_ = instrument.SpanWithDepth(ctx, contracts.SpanDomainPrefix+name, instrument.D2, func(context.Context) error {
+		err = fn()
+		return err
+	})
+	return err
+}
+
+func evaluateAllocation(ctx context.Context, input contracts.AllocationInput) (allocation contracts.Allocation) {
+	instrument.Step(ctx, contracts.SpanDomainPrefix+"evaluate_allocation", func(context.Context) string {
+		allocation = rules.EvaluateAllocation(input)
+		allocation.ResultHash = rules.EvaluateResultHash(allocation)
+		return ""
+	})
+	return allocation
+}
+
+func validateInput(ctx context.Context, input contracts.AllocationInput) error {
+	return domainSpan(ctx, "evaluate_input_schema", func() error {
+		if err := contracts.EvaluateInputSchema(input); err != nil {
+			observability.AnnotateSpan(ctx, attribute.Bool("cost.validation.rejected", true), attribute.String("cost.validation.reason", err.Error()))
+			return errors.NewValidationError(err.Error())
+		}
+		return nil
+	})
+}
+
+func checkPublishable(ctx context.Context, result contracts.Allocation) error {
+	return domainSpan(ctx, "check_publishable", func() error {
+		if !machines.CanPublish(result.State, result.Violations) {
+			return errors.NewConflictError("statement is not publishable in state " + string(result.State))
+		}
+		if err := machines.EvaluateTransition(result.State, contracts.StatementStatePublished); err != nil {
+			return errors.NewConflictError(err.Error())
+		}
+		return nil
+	})
+}
+
 func (s *CostAllocationService) saveOrReturnExisting(ctx context.Context, run contracts.Run) (contracts.Allocation, error) {
 	err := s.repo.SaveRun(ctx, run)
 	if err == nil {
@@ -99,12 +139,10 @@ func (s *CostAllocationService) saveOrReturnExisting(ctx context.Context, run co
 func (s *CostAllocationService) RunAllocation(ctx context.Context, input contracts.AllocationInput) (contracts.Allocation, error) {
 	return observability.RunTraced(ctx, "cost_allocation.service.run_allocation",
 		func(ctx context.Context) (contracts.Allocation, error) {
-			if err := contracts.EvaluateInputSchema(input); err != nil {
-				observability.AnnotateSpan(ctx, attribute.Bool("cost.validation.rejected", true), attribute.String("cost.validation.reason", err.Error()))
-				return contracts.Allocation{}, errors.NewValidationError(err.Error())
+			if err := validateInput(ctx, input); err != nil {
+				return contracts.Allocation{}, err
 			}
-			allocation := rules.EvaluateAllocation(input)
-			allocation.ResultHash = rules.EvaluateResultHash(allocation)
+			allocation := evaluateAllocation(ctx, input)
 			annotateAllocation(ctx, allocation)
 			return s.saveOrReturnExisting(ctx, contracts.Run{Input: input, Result: allocation})
 		})
@@ -117,8 +155,7 @@ func (s *CostAllocationService) ReplayRun(ctx context.Context, runID string) (co
 			if err != nil {
 				return contracts.ReplayReport{}, mapPortErrorToApplicationError(err)
 			}
-			replayed := rules.EvaluateAllocation(run.Input)
-			replayHash := rules.EvaluateResultHash(replayed)
+			replayHash := evaluateAllocation(ctx, run.Input).ResultHash
 			observability.AnnotateSpan(ctx, attribute.Bool("cost.replay.reproduced", replayHash == run.Result.ResultHash))
 			return contracts.ReplayReport{RunID: runID, Reproduced: replayHash == run.Result.ResultHash,
 				StoredHash: run.Result.ResultHash, ReplayHash: replayHash}, nil
@@ -133,11 +170,8 @@ func (s *CostAllocationService) PublishStatement(ctx context.Context, runID stri
 				return contracts.Allocation{}, mapPortErrorToApplicationError(err)
 			}
 			annotateAllocation(ctx, run.Result)
-			if !machines.CanPublish(run.Result.State, run.Result.Violations) {
-				return contracts.Allocation{}, errors.NewConflictError("statement is not publishable in state " + string(run.Result.State))
-			}
-			if err := machines.EvaluateTransition(run.Result.State, contracts.StatementStatePublished); err != nil {
-				return contracts.Allocation{}, errors.NewConflictError(err.Error())
+			if err := checkPublishable(ctx, run.Result); err != nil {
+				return contracts.Allocation{}, err
 			}
 			updated, err := s.repo.UpdateState(ctx, runID, run.Result.State, contracts.StatementStatePublished)
 			if err != nil {
@@ -152,14 +186,18 @@ type pagedCostRepo interface {
 }
 
 func (s *CostAllocationService) ListPublishedLines(ctx context.Context, tenantID string) ([]contracts.StatementLine, error) {
-	return s.repo.ListPublishedLines(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_published_lines", func(ctx context.Context) ([]contracts.StatementLine, error) {
+		return s.repo.ListPublishedLines(ctx, tenantID)
+	})
 }
 
 func (s *CostAllocationService) ListPublishedLinesPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.StatementLine, error) {
-	if p, ok := s.repo.(pagedCostRepo); ok {
-		return p.ListPublishedLinesPage(ctx, tenantID, cursor, limit)
-	}
-	return s.repo.ListPublishedLines(ctx, tenantID)
+	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"list_published_lines_page", func(ctx context.Context) ([]contracts.StatementLine, error) {
+		if p, ok := s.repo.(pagedCostRepo); ok {
+			return p.ListPublishedLinesPage(ctx, tenantID, cursor, limit)
+		}
+		return s.repo.ListPublishedLines(ctx, tenantID)
+	})
 }
 
 func (s *CostAllocationService) GetRun(ctx context.Context, runID string) (contracts.Run, error) {

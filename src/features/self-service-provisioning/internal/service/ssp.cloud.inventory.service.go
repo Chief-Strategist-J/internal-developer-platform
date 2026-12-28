@@ -17,7 +17,32 @@ import (
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/domain/rules"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharederrors "internal-developer-platform/src/shared/errors"
+)
+
+const (
+	spanSvcListAwsAccounts      = "self_service.service.list_aws_accounts"
+	spanSvcListAwsEc2           = "self_service.service.list_aws_ec2"
+	spanSvcGetAwsEc2            = "self_service.service.get_aws_ec2"
+	spanSvcListAwsEcsClusters   = "self_service.service.list_aws_ecs_clusters"
+	spanSvcListAwsEcsServices   = "self_service.service.list_aws_ecs_services"
+	spanSvcListAwsEksClusters   = "self_service.service.list_aws_eks_clusters"
+	spanSvcListAwsRds           = "self_service.service.list_aws_rds"
+	spanSvcListAwsS3            = "self_service.service.list_aws_s3"
+	spanSvcListAwsEcr           = "self_service.service.list_aws_ecr"
+	spanSvcListAwsVpcs          = "self_service.service.list_aws_vpcs"
+	spanSvcListAwsLoadBalancers = "self_service.service.list_aws_load_balancers"
+	spanSvcListGcpProjects      = "self_service.service.list_gcp_projects"
+	spanSvcListGcpCompute       = "self_service.service.list_gcp_compute"
+	spanSvcGetGcpCompute        = "self_service.service.get_gcp_compute"
+	spanSvcListGcpGke           = "self_service.service.list_gcp_gke"
+	spanSvcListGcpCloudRun      = "self_service.service.list_gcp_cloud_run"
+	spanSvcListGcpCloudSql      = "self_service.service.list_gcp_cloud_sql"
+	spanSvcListGcpStorage       = "self_service.service.list_gcp_storage"
+	spanSvcListGcpArtifactRepos = "self_service.service.list_gcp_artifact_repos"
+	spanSvcListGcpNetworks      = "self_service.service.list_gcp_networks"
+	spanSvcListGcpLoadBalancers = "self_service.service.list_gcp_load_balancers"
 )
 
 func (s *CloudDiscoveryService) ListRegions(provider string) []contracts.CloudRegion {
@@ -40,7 +65,10 @@ func (s *CloudDiscoveryService) listByProviderType(ctx context.Context, tenantID
 	if s.provider == nil {
 		return items, nil
 	}
-	live, _ := s.provider.FetchProviderInventory(ctx, provider, resType, "", region)
+	live, liveErr := s.provider.FetchProviderInventory(ctx, provider, resType, "", region)
+	if liveErr != nil {
+		recordRecovered(ctx, "persisted_inventory", liveErr)
+	}
 	return mergeCloudResources(live, items), nil
 }
 
@@ -83,6 +111,12 @@ func metaInt(r contracts.CloudResource, key string) int {
 }
 
 func (s *CloudDiscoveryService) ListAwsAccounts(ctx context.Context, tenantID, connID string) ([]contracts.AwsAccount, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsAccounts, func(ctx context.Context) ([]contracts.AwsAccount, error) {
+		return s.listAwsAccounts(ctx, tenantID, connID)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsAccounts(ctx context.Context, tenantID, connID string) ([]contracts.AwsAccount, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "", "")
 	if err != nil {
 		return nil, err
@@ -99,6 +133,12 @@ func (s *CloudDiscoveryService) ListAwsAccounts(ctx context.Context, tenantID, c
 }
 
 func (s *CloudDiscoveryService) ListAwsEc2(ctx context.Context, tenantID, connID, region, status string) ([]contracts.AwsEc2Instance, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsEc2, func(ctx context.Context) ([]contracts.AwsEc2Instance, error) {
+		return s.listAwsEc2(ctx, tenantID, connID, region, status)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsEc2(ctx context.Context, tenantID, connID, region, status string) ([]contracts.AwsEc2Instance, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "EC2_INSTANCE", region)
 	if err != nil {
 		return nil, err
@@ -114,7 +154,13 @@ func (s *CloudDiscoveryService) ListAwsEc2(ctx context.Context, tenantID, connID
 }
 
 func (s *CloudDiscoveryService) GetAwsEc2(ctx context.Context, tenantID, instanceID string) (contracts.AwsEc2Instance, error) {
-	if err := rules.ValidateCloudID(instanceID, "instanceId"); err != nil {
+	return instrument.SpanResult(ctx, spanSvcGetAwsEc2, func(ctx context.Context) (contracts.AwsEc2Instance, error) {
+		return s.getAwsEc2(ctx, tenantID, instanceID)
+	})
+}
+
+func (s *CloudDiscoveryService) getAwsEc2(ctx context.Context, tenantID, instanceID string) (contracts.AwsEc2Instance, error) {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(instanceID, "instanceId") }); err != nil {
 		return contracts.AwsEc2Instance{}, err
 	}
 	items, err := s.ListAwsEc2(ctx, tenantID, "", "", "")
@@ -139,6 +185,12 @@ func mapAwsEc2(tenantID string, r contracts.CloudResource) contracts.AwsEc2Insta
 }
 
 func (s *CloudDiscoveryService) ListAwsEcsClusters(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsEcsCluster, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsEcsClusters, func(ctx context.Context) ([]contracts.AwsEcsCluster, error) {
+		return s.listAwsEcsClusters(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsEcsClusters(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsEcsCluster, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "ECS_CLUSTER", region)
 	if err != nil {
 		return nil, err
@@ -153,6 +205,12 @@ func (s *CloudDiscoveryService) ListAwsEcsClusters(ctx context.Context, tenantID
 }
 
 func (s *CloudDiscoveryService) ListAwsEcsServices(ctx context.Context, tenantID, connID, clusterID, region string) ([]contracts.AwsEcsService, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsEcsServices, func(ctx context.Context) ([]contracts.AwsEcsService, error) {
+		return s.listAwsEcsServices(ctx, tenantID, connID, clusterID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsEcsServices(ctx context.Context, tenantID, connID, clusterID, region string) ([]contracts.AwsEcsService, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "ECS_SERVICE", region)
 	if err != nil {
 		return nil, err
@@ -176,6 +234,12 @@ func mapAwsEcsService(tenantID string, r contracts.CloudResource) contracts.AwsE
 }
 
 func (s *CloudDiscoveryService) ListAwsEksClusters(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsEksCluster, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsEksClusters, func(ctx context.Context) ([]contracts.AwsEksCluster, error) {
+		return s.listAwsEksClusters(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsEksClusters(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsEksCluster, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "EKS_CLUSTER", region)
 	if err != nil {
 		return nil, err
@@ -190,6 +254,12 @@ func (s *CloudDiscoveryService) ListAwsEksClusters(ctx context.Context, tenantID
 }
 
 func (s *CloudDiscoveryService) ListAwsRds(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsRdsInstance, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsRds, func(ctx context.Context) ([]contracts.AwsRdsInstance, error) {
+		return s.listAwsRds(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsRds(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsRdsInstance, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "RDS_INSTANCE", region)
 	if err != nil {
 		return nil, err
@@ -215,6 +285,12 @@ func mapAwsRds(tenantID string, r contracts.CloudResource) contracts.AwsRdsInsta
 }
 
 func (s *CloudDiscoveryService) ListAwsS3(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsS3Bucket, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsS3, func(ctx context.Context) ([]contracts.AwsS3Bucket, error) {
+		return s.listAwsS3(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsS3(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsS3Bucket, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "S3_BUCKET", region)
 	if err != nil {
 		return nil, err
@@ -229,6 +305,12 @@ func (s *CloudDiscoveryService) ListAwsS3(ctx context.Context, tenantID, connID,
 }
 
 func (s *CloudDiscoveryService) ListAwsEcr(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsEcrRepository, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsEcr, func(ctx context.Context) ([]contracts.AwsEcrRepository, error) {
+		return s.listAwsEcr(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsEcr(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsEcrRepository, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "ECR_REPOSITORY", region)
 	if err != nil {
 		return nil, err
@@ -243,6 +325,12 @@ func (s *CloudDiscoveryService) ListAwsEcr(ctx context.Context, tenantID, connID
 }
 
 func (s *CloudDiscoveryService) ListAwsVpcs(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsVpc, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsVpcs, func(ctx context.Context) ([]contracts.AwsVpc, error) {
+		return s.listAwsVpcs(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsVpcs(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsVpc, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "VPC", region)
 	if err != nil {
 		return nil, err
@@ -257,6 +345,12 @@ func (s *CloudDiscoveryService) ListAwsVpcs(ctx context.Context, tenantID, connI
 }
 
 func (s *CloudDiscoveryService) ListAwsLoadBalancers(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsLoadBalancer, error) {
+	return instrument.SpanResult(ctx, spanSvcListAwsLoadBalancers, func(ctx context.Context) ([]contracts.AwsLoadBalancer, error) {
+		return s.listAwsLoadBalancers(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listAwsLoadBalancers(ctx context.Context, tenantID, connID, region string) ([]contracts.AwsLoadBalancer, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "AWS", "LOAD_BALANCER", region)
 	if err != nil {
 		return nil, err
@@ -271,6 +365,12 @@ func (s *CloudDiscoveryService) ListAwsLoadBalancers(ctx context.Context, tenant
 }
 
 func (s *CloudDiscoveryService) ListGcpProjects(ctx context.Context, tenantID, connID string) ([]contracts.GcpProject, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpProjects, func(ctx context.Context) ([]contracts.GcpProject, error) {
+		return s.listGcpProjects(ctx, tenantID, connID)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpProjects(ctx context.Context, tenantID, connID string) ([]contracts.GcpProject, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "", "")
 	if err != nil {
 		return nil, err
@@ -291,6 +391,12 @@ func (s *CloudDiscoveryService) ListGcpProjects(ctx context.Context, tenantID, c
 }
 
 func (s *CloudDiscoveryService) ListGcpCompute(ctx context.Context, tenantID, connID, region, status string) ([]contracts.GcpComputeInstance, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpCompute, func(ctx context.Context) ([]contracts.GcpComputeInstance, error) {
+		return s.listGcpCompute(ctx, tenantID, connID, region, status)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpCompute(ctx context.Context, tenantID, connID, region, status string) ([]contracts.GcpComputeInstance, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "COMPUTE_INSTANCE", region)
 	if err != nil {
 		return nil, err
@@ -306,7 +412,13 @@ func (s *CloudDiscoveryService) ListGcpCompute(ctx context.Context, tenantID, co
 }
 
 func (s *CloudDiscoveryService) GetGcpCompute(ctx context.Context, tenantID, instanceID string) (contracts.GcpComputeInstance, error) {
-	if err := rules.ValidateCloudID(instanceID, "instanceId"); err != nil {
+	return instrument.SpanResult(ctx, spanSvcGetGcpCompute, func(ctx context.Context) (contracts.GcpComputeInstance, error) {
+		return s.getGcpCompute(ctx, tenantID, instanceID)
+	})
+}
+
+func (s *CloudDiscoveryService) getGcpCompute(ctx context.Context, tenantID, instanceID string) (contracts.GcpComputeInstance, error) {
+	if err := ruleSpan(ctx, "self_service.rules.cloud_i_d", func() error { return rules.ValidateCloudID(instanceID, "instanceId") }); err != nil {
 		return contracts.GcpComputeInstance{}, err
 	}
 	items, err := s.ListGcpCompute(ctx, tenantID, "", "", "")
@@ -322,6 +434,12 @@ func (s *CloudDiscoveryService) GetGcpCompute(ctx context.Context, tenantID, ins
 }
 
 func (s *CloudDiscoveryService) ListGcpGke(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpGkeCluster, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpGke, func(ctx context.Context) ([]contracts.GcpGkeCluster, error) {
+		return s.listGcpGke(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpGke(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpGkeCluster, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "GKE_CLUSTER", region)
 	if err != nil {
 		return nil, err
@@ -336,6 +454,12 @@ func (s *CloudDiscoveryService) ListGcpGke(ctx context.Context, tenantID, connID
 }
 
 func (s *CloudDiscoveryService) ListGcpCloudRun(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpCloudRunService, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpCloudRun, func(ctx context.Context) ([]contracts.GcpCloudRunService, error) {
+		return s.listGcpCloudRun(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpCloudRun(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpCloudRunService, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "CLOUD_RUN_SERVICE", region)
 	if err != nil {
 		return nil, err
@@ -350,6 +474,12 @@ func (s *CloudDiscoveryService) ListGcpCloudRun(ctx context.Context, tenantID, c
 }
 
 func (s *CloudDiscoveryService) ListGcpCloudSql(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpCloudSqlInstance, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpCloudSql, func(ctx context.Context) ([]contracts.GcpCloudSqlInstance, error) {
+		return s.listGcpCloudSql(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpCloudSql(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpCloudSqlInstance, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "CLOUD_SQL_INSTANCE", region)
 	if err != nil {
 		return nil, err
@@ -374,6 +504,12 @@ func mapGcpCloudSql(tenantID string, r contracts.CloudResource) contracts.GcpClo
 }
 
 func (s *CloudDiscoveryService) ListGcpStorage(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpStorageBucket, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpStorage, func(ctx context.Context) ([]contracts.GcpStorageBucket, error) {
+		return s.listGcpStorage(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpStorage(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpStorageBucket, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "STORAGE_BUCKET", region)
 	if err != nil {
 		return nil, err
@@ -388,6 +524,12 @@ func (s *CloudDiscoveryService) ListGcpStorage(ctx context.Context, tenantID, co
 }
 
 func (s *CloudDiscoveryService) ListGcpArtifactRepos(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpArtifactRegistryRepository, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpArtifactRepos, func(ctx context.Context) ([]contracts.GcpArtifactRegistryRepository, error) {
+		return s.listGcpArtifactRepos(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpArtifactRepos(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpArtifactRegistryRepository, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "ARTIFACT_REGISTRY_REPOSITORY", region)
 	if err != nil {
 		return nil, err
@@ -402,6 +544,12 @@ func (s *CloudDiscoveryService) ListGcpArtifactRepos(ctx context.Context, tenant
 }
 
 func (s *CloudDiscoveryService) ListGcpNetworks(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpNetwork, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpNetworks, func(ctx context.Context) ([]contracts.GcpNetwork, error) {
+		return s.listGcpNetworks(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpNetworks(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpNetwork, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "NETWORK", region)
 	if err != nil {
 		return nil, err
@@ -416,6 +564,12 @@ func (s *CloudDiscoveryService) ListGcpNetworks(ctx context.Context, tenantID, c
 }
 
 func (s *CloudDiscoveryService) ListGcpLoadBalancers(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpLoadBalancer, error) {
+	return instrument.SpanResult(ctx, spanSvcListGcpLoadBalancers, func(ctx context.Context) ([]contracts.GcpLoadBalancer, error) {
+		return s.listGcpLoadBalancers(ctx, tenantID, connID, region)
+	})
+}
+
+func (s *CloudDiscoveryService) listGcpLoadBalancers(ctx context.Context, tenantID, connID, region string) ([]contracts.GcpLoadBalancer, error) {
 	items, err := s.listByProviderType(ctx, tenantID, "GCP", "LOAD_BALANCER", region)
 	if err != nil {
 		return nil, err

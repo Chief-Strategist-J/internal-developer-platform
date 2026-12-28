@@ -16,6 +16,8 @@ import (
 	"regexp"
 	"strings"
 
+	"go.opentelemetry.io/otel/attribute"
+
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/machines"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
@@ -61,6 +63,45 @@ func (s *IncidentService) observe(ctx context.Context, op string, fn func(contex
 	}))
 }
 
+func role(name, op string) instrument.RoleSpanSpec {
+	return instrument.RoleSpanSpec{Feature: contracts.FeatureName, Role: name, Op: op, MinDepth: instrument.D2}
+}
+
+func typed(err error) error { return instrument.Originate(contracts.ErrorType(err), err) }
+
+func (s *IncidentService) decodeWebhook(ctx context.Context, body []byte) (hook contracts.Webhook, err error) {
+	err = instrument.WrapRole(ctx, role("schema", "decode_webhook"), func(context.Context) error {
+		hook, err = contracts.DecodeWebhook(body, s.cfg)
+		return typed(err)
+	})
+	return hook, err
+}
+
+func (s *IncidentService) normalizeCommand(ctx context.Context, cmd contracts.Command) (out contracts.Command, err error) {
+	err = instrument.WrapRole(ctx, role("schema", "normalize_command"), func(context.Context) error {
+		out, err = contracts.NormalizeCommand(cmd)
+		return typed(err)
+	})
+	return out, err
+}
+
+func (s *IncidentService) normalizeList(ctx context.Context, q contracts.ListQuery) (out contracts.ListQuery, err error) {
+	err = instrument.WrapRole(ctx, role("schema", "normalize_list"), func(context.Context) error {
+		out, err = contracts.NormalizeList(q, s.cfg)
+		return typed(err)
+	})
+	return out, err
+}
+
+func (s *IncidentService) nextState(ctx context.Context, from, command string) (to string, err error) {
+	err = instrument.WrapRole(ctx, role("machine", "transition"), func(ctx context.Context) error {
+		to, err = machines.Transition(from, command)
+		instrument.AddEvent(ctx, "machine.transition", attribute.String("from", from), attribute.String("to", to))
+		return typed(err)
+	})
+	return to, err
+}
+
 func (s *IncidentService) Authenticate(credential string) (string, error) {
 	digest := sha256.Sum256([]byte(credential))
 	tenant := ""
@@ -75,10 +116,20 @@ func (s *IncidentService) Authenticate(credential string) (string, error) {
 	return tenant, nil
 }
 
-func (s *IncidentService) AuthenticateWebhook(in contracts.WebhookAuthInput) (string, error) {
-	if !contracts.VerifyWebhookTimestamp(in.Timestamp, s.rt.Clock.Now(), s.cfg.WebhookReplayWindow) {
-		return "", contracts.ErrUnauthenticated
-	}
+func (s *IncidentService) AuthenticateWebhook(ctx context.Context, in contracts.WebhookAuthInput) (tenant string, err error) {
+	err = s.observe(ctx, "authenticate_webhook", func(ctx context.Context) error {
+		if !contracts.VerifyWebhookTimestamp(in.Timestamp, s.rt.Clock.Now(), s.cfg.WebhookReplayWindow) {
+			return contracts.ErrUnauthenticated
+		}
+		return instrument.WrapRole(ctx, role("rules", "verify_webhook_hmac"), func(context.Context) error {
+			tenant, err = s.matchWebhookTenant(in)
+			return typed(err)
+		})
+	})
+	return tenant, err
+}
+
+func (s *IncidentService) matchWebhookTenant(in contracts.WebhookAuthInput) (string, error) {
 	digest := sha256.Sum256([]byte(in.Credential))
 	matched := ""
 	for _, token := range s.tokens {
@@ -97,7 +148,7 @@ func (s *IncidentService) AuthenticateWebhook(in contracts.WebhookAuthInput) (st
 func (s *IncidentService) emitOutbox(ctx context.Context, tenantID, aggType, aggID, eventType string) error {
 	id, err := s.rt.IDs.NewID()
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	return s.repo.AppendOutbox(ctx, contracts.OutboxEvent{
 		ID: id, TenantID: tenantID, AggregateType: aggType, AggregateID: aggID,
@@ -107,7 +158,7 @@ func (s *IncidentService) emitOutbox(ctx context.Context, tenantID, aggType, agg
 
 func (s *IncidentService) Receive(ctx context.Context, tenantID string, body []byte) error {
 	return s.observe(ctx, "receive", func(ctx context.Context) error {
-		if _, err := contracts.DecodeWebhook(body, s.cfg); err != nil {
+		if _, err := s.decodeWebhook(ctx, body); err != nil {
 			return err
 		}
 		now := s.rt.Clock.Now()
@@ -124,7 +175,7 @@ func (s *IncidentService) Receive(ctx context.Context, tenantID string, body []b
 func (s *IncidentService) record(ctx context.Context, inc contracts.Incident, kind string, detail map[string]string) error {
 	id, err := s.rt.IDs.NewID()
 	if err != nil {
-		return err
+		return instrument.FromExternal(err)
 	}
 	return s.repo.AppendTimeline(ctx, contracts.TimelineEntry{
 		ID: id, TenantID: inc.TenantID, IncidentID: inc.ID, Kind: kind, Detail: detail, OccurredAt: s.rt.Clock.Now(),
@@ -134,7 +185,7 @@ func (s *IncidentService) record(ctx context.Context, inc contracts.Incident, ki
 func (s *IncidentService) command(ctx context.Context, cmd contracts.Command, name string, apply func(*contracts.Incident)) (contracts.Incident, error) {
 	var out contracts.Incident
 	err := s.observe(ctx, name, func(ctx context.Context) error {
-		cmd, err := contracts.NormalizeCommand(cmd)
+		cmd, err := s.normalizeCommand(ctx, cmd)
 		if err != nil {
 			return err
 		}
@@ -154,7 +205,7 @@ func (s *IncidentService) transition(ctx context.Context, cmd contracts.Command,
 	if inc.Version != cmd.ExpectedVersion {
 		return inc, contracts.ErrVersionConflict
 	}
-	if inc.State, err = machines.Transition(inc.State, name); err != nil {
+	if inc.State, err = s.nextState(ctx, inc.State, name); err != nil {
 		return inc, err
 	}
 	inc.Version++
@@ -191,7 +242,7 @@ func (s *IncidentService) Resolve(ctx context.Context, cmd contracts.Command) (c
 func (s *IncidentService) List(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error) {
 	var out []contracts.Incident
 	err := s.observe(ctx, "list", func(ctx context.Context) error {
-		q, err := contracts.NormalizeList(q, s.cfg)
+		q, err := s.normalizeList(ctx, q)
 		if err != nil {
 			return err
 		}
@@ -211,19 +262,29 @@ func (s *IncidentService) ListByApp(ctx context.Context, q contracts.AppIncident
 		if err := validateAppIncQuery(&q); err != nil {
 			return err
 		}
-		if s.appLookup != nil {
-			name, ok, err := s.appLookup.GetAppName(ctx, q.TenantID, q.AppID)
-			if err != nil {
-				return err
-			}
-			if !ok {
-				return sharedErrors.NewNotFoundError("application not found")
-			}
-			q.AppName = name
+		if err := s.resolveAppName(ctx, &q); err != nil {
+			return err
 		}
 		return s.runListByAppTx(ctx, q, &out)
 	})
 	return out, err
+}
+
+func (s *IncidentService) resolveAppName(ctx context.Context, q *contracts.AppIncidentQuery) error {
+	if s.appLookup == nil {
+		return nil
+	}
+	return instrument.WrapRole(ctx, role("port", "get_app_name"), func(ctx context.Context) error {
+		name, ok, err := s.appLookup.GetAppName(ctx, q.TenantID, q.AppID)
+		if err != nil {
+			return instrument.FromExternal(err)
+		}
+		if !ok {
+			return typed(sharedErrors.NewNotFoundError("application not found"))
+		}
+		q.AppName = name
+		return nil
+	})
 }
 
 func validateAppIncQuery(q *contracts.AppIncidentQuery) error {
@@ -240,7 +301,7 @@ func validateAppIncQuery(q *contracts.AppIncidentQuery) error {
 func (s *IncidentService) runListByAppTx(ctx context.Context, q contracts.AppIncidentQuery, out *[]contracts.Incident) error {
 	store, ok := s.repo.(ports.AppIncidentStore)
 	if !ok {
-		return nil
+		return instrument.NewError("internal", "incident store cannot list by application")
 	}
 	return s.repo.RunTenant(ctx, q.TenantID, func(ctx context.Context) error {
 		found, err := store.ListIncidentsByService(ctx, q)

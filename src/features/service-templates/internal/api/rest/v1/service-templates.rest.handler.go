@@ -38,11 +38,12 @@ func NewServiceTemplatesHandler(svc *service.ServiceTemplatesService) *ServiceTe
 }
 
 func (h *ServiceTemplatesHandler) PublishTemplate(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.publish_template", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.publish_template", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		var dto contracts.PublishTemplateRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		tenantID, err := resolveTenant(r, dto.TenantID)
 		if err != nil {
@@ -64,7 +65,8 @@ func (h *ServiceTemplatesHandler) PublishTemplate(w http.ResponseWriter, r *http
 }
 
 func (h *ServiceTemplatesHandler) GetTemplate(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.get_template", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.get_template", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
@@ -80,28 +82,31 @@ func (h *ServiceTemplatesHandler) GetTemplate(w http.ResponseWriter, r *http.Req
 }
 
 func (h *ServiceTemplatesHandler) ListTemplates(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.list_templates", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.list_templates", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
 		statusFilter := contracts.TemplateVersionStatus(strings.ToUpper(strings.TrimSpace(r.URL.Query().Get("status"))))
-		items, err := h.svc.ListTemplateVersions(ctx, contracts.TemplateFilter{TenantID: tenantID, Status: statusFilter, Limit: 200})
+		page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID, "status="+string(statusFilter)))
+		if err != nil {
+			return writeMappedErr(w, r, err)
+		}
+		items, err := h.svc.ListTemplateVersions(ctx, contracts.TemplateFilter{TenantID: tenantID, Status: statusFilter, Cursor: page.LastID, Limit: page.Limit + 1})
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
 		dtos := mapTemplatesToDTO(items)
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), dtos, func(d contracts.TemplateVersionResponseDTO) string { return d.ID }, middleware.BuildFilterHash("tenantId="+tenantID, "status="+string(statusFilter)))
-		if pErr != nil {
-			return writeMappedErr(w, r, pErr)
-		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, dtos, func(d contracts.TemplateVersionResponseDTO) string { return d.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
 }
 
 func (h *ServiceTemplatesHandler) TransitionLifecycle(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.transition_lifecycle", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.transition_lifecycle", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
@@ -110,7 +115,7 @@ func (h *ServiceTemplatesHandler) TransitionLifecycle(w http.ResponseWriter, r *
 		var dto contracts.LifecycleTransitionRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		expectedVer, err := resolveExpectedVersion(r, dto.Version)
 		if err != nil {
@@ -128,12 +133,13 @@ func (h *ServiceTemplatesHandler) TransitionLifecycle(w http.ResponseWriter, r *
 }
 
 func (h *ServiceTemplatesHandler) InstantiateTemplate(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.instantiate", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.instantiate", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		id := extractActionTargetID(r.URL.Path, contracts.RouteServiceTemplatesPrefix, ":instantiate")
 		var dto contracts.InstantiateTemplateRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		cmd, err := h.buildInstantiateCmd(ctx, r, id, dto)
 		if err != nil {
@@ -167,7 +173,8 @@ func (h *ServiceTemplatesHandler) buildInstantiateCmd(ctx context.Context, r *ht
 }
 
 func (h *ServiceTemplatesHandler) GetScaffoldRequest(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.get_scaffold", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.get_scaffold", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
@@ -183,7 +190,8 @@ func (h *ServiceTemplatesHandler) GetScaffoldRequest(w http.ResponseWriter, r *h
 }
 
 func (h *ServiceTemplatesHandler) ObserveWorkloadStatus(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.observe_workload", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.observe_workload", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
@@ -192,7 +200,7 @@ func (h *ServiceTemplatesHandler) ObserveWorkloadStatus(w http.ResponseWriter, r
 		var dto contracts.WorkloadStatusUpdateRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		expectedVer, err := resolveExpectedVersion(r, dto.Version)
 		if err != nil {
@@ -210,33 +218,36 @@ func (h *ServiceTemplatesHandler) ObserveWorkloadStatus(w http.ResponseWriter, r
 }
 
 func (h *ServiceTemplatesHandler) ListLineage(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.list_lineage", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.list_lineage", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
 		templateID := strings.TrimSpace(r.URL.Query().Get("templateId"))
-		items, err := h.svc.ListLineage(ctx, contracts.LineageFilter{TenantID: tenantID, TemplateID: templateID, Limit: 200})
+		page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash("tenantId="+tenantID, "templateId="+templateID))
+		if err != nil {
+			return writeMappedErr(w, r, err)
+		}
+		items, err := h.svc.ListLineage(ctx, contracts.LineageFilter{TenantID: tenantID, TemplateID: templateID, Cursor: page.LastID, Limit: page.Limit + 1})
 		if err != nil {
 			return writeMappedErr(w, r, err)
 		}
 		dtos := mapLineageToDTO(items)
-		paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), dtos, func(d contracts.ServiceLineageResponseDTO) string { return d.ID }, middleware.BuildFilterHash("tenantId="+tenantID, "templateId="+templateID))
-		if pErr != nil {
-			return writeMappedErr(w, r, pErr)
-		}
+		paged, pageReq := middleware.FinalizeCursorPage(r.WithContext(ctx), page, dtos, func(d contracts.ServiceLineageResponseDTO) string { return d.ID })
 		middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 		return nil
 	})
 }
 
 func (h *ServiceTemplatesHandler) TriggerFleetUpgrade(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.trigger_upgrade", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.trigger_upgrade", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		id := extractActionTargetID(r.URL.Path, contracts.RouteServiceTemplatesPrefix, ":upgrade-fleet")
 		var dto contracts.UpgradeFleetRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		tenantID, err := resolveTenant(r, dto.TenantID)
 		if err != nil {
@@ -256,7 +267,8 @@ func (h *ServiceTemplatesHandler) TriggerFleetUpgrade(w http.ResponseWriter, r *
 }
 
 func (h *ServiceTemplatesHandler) GetUpgradePR(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.get_upgrade", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.get_upgrade", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
@@ -272,7 +284,8 @@ func (h *ServiceTemplatesHandler) GetUpgradePR(w http.ResponseWriter, r *http.Re
 }
 
 func (h *ServiceTemplatesHandler) ResolveUpgradePR(w http.ResponseWriter, r *http.Request) {
-	_ = instrument.ServerSpan(r.Context(), "service_templates.api.resolve_upgrade", func(ctx context.Context) error {
+	_ = instrument.Span(r.Context(), "service_templates.api.resolve_upgrade", func(ctx context.Context) error {
+		r := r.WithContext(ctx)
 		tenantID, err := resolveTenant(r, r.URL.Query().Get("tenantId"))
 		if err != nil {
 			return writeMappedErr(w, r, err)
@@ -281,7 +294,7 @@ func (h *ServiceTemplatesHandler) ResolveUpgradePR(w http.ResponseWriter, r *htt
 		var dto contracts.ResolveUpgradeRequestDTO
 		if status, code, err := middleware.DecodeStrictJSON(r, &dto); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
-			return err
+			return instrument.FromExternal(err)
 		}
 		expectedVer, err := resolveExpectedVersion(r, dto.Version)
 		if err != nil {
@@ -301,14 +314,14 @@ func (h *ServiceTemplatesHandler) ResolveUpgradePR(w http.ResponseWriter, r *htt
 func resolveExpectedVersion(r *http.Request, bodyVersion int64) (int64, error) {
 	ifMatch := strings.TrimSpace(r.Header.Get(constants.HeaderIfMatch))
 	if ifMatch == "" {
-		return 0, sharedErrors.NewPreconditionRequiredError("If-Match header is required")
+		return 0, instrument.FromExternal(sharedErrors.NewPreconditionRequiredError("If-Match header is required"))
 	}
 	parsed, err := strconv.ParseInt(strings.Trim(ifMatch, `"`), 10, 64)
 	if err != nil || parsed <= 0 {
-		return 0, sharedErrors.NewPreconditionFailedError("If-Match header must be a positive quoted integer version")
+		return 0, instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match header must be a positive quoted integer version"))
 	}
 	if bodyVersion > 0 && bodyVersion != parsed {
-		return 0, sharedErrors.NewPreconditionFailedError("If-Match header conflicts with body version")
+		return 0, instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match header conflicts with body version"))
 	}
 	return parsed, nil
 }
@@ -320,10 +333,10 @@ func resolveTenant(r *http.Request, bodyTenant string) (string, error) {
 		tenantID = meta.TenantID
 	}
 	if tenantID == "" {
-		return "", sharedErrors.NewValidationError("tenantId is required")
+		return "", instrument.FromExternal(sharedErrors.NewValidationError("tenantId is required"))
 	}
 	if err := middleware.VerifyPrincipalMatch(r, tenantID); err != nil {
-		return "", err
+		return "", instrument.FromExternal(err)
 	}
 	return tenantID, nil
 }
@@ -331,7 +344,7 @@ func resolveTenant(r *http.Request, bodyTenant string) (string, error) {
 func attachVerifiedCallerIdentity(r *http.Request, cmd *contracts.InstantiateCommand) error {
 	sub := middleware.GetSubjectFromContext(r.Context())
 	if sub == nil || strings.TrimSpace(sub.ID) == "" {
-		return contracts.NewDomainError(contracts.DomainErrForbidden, "ST-AUTH-SUB", "verified subject context is required")
+		return instrument.FromExternal(contracts.NewDomainError(contracts.DomainErrForbidden, "ST-AUTH-SUB", "verified subject context is required"))
 	}
 	cmd.RequestedBy = sub.ID
 	cmd.CallerGroups = sub.GroupMemberships

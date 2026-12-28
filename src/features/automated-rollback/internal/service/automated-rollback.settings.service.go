@@ -15,6 +15,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -56,7 +57,7 @@ func (s *AutomatedRollbackService) GetEffectiveSettings(ctx context.Context, ten
 	var out contracts.EffectiveSettings
 	err := wrapService(ctx, "get_settings", func(ctx context.Context) error {
 		if s.deps.Settings == nil {
-			return sharederrors.NewDownstreamUnavailableError("automated-rollback settings store is not wired")
+			return instrument.Originate("unavailable", sharederrors.NewDownstreamUnavailableError("automated-rollback settings store is not wired"))
 		}
 		ts, err := s.deps.Settings.GetSettings(ctx, tenantID)
 		out = contracts.DescribeEffective(s.deps.Policy, ts)
@@ -86,13 +87,15 @@ func (s *AutomatedRollbackService) UpdateSettings(ctx context.Context, in contra
 func (s *AutomatedRollbackService) prepareSettingsUpdate(ctx context.Context, in contracts.UpdateSettingsInput) (int64, contracts.TenantSettings, error) {
 	var zero contracts.TenantSettings
 	if s.deps.Settings == nil {
-		return 0, zero, sharederrors.NewDownstreamUnavailableError("automated-rollback settings store is not wired")
+		return 0, zero, instrument.Originate("unavailable", sharederrors.NewDownstreamUnavailableError("automated-rollback settings store is not wired"))
 	}
 	if err := s.deps.SettingsBounds.Configured(); err != nil {
-		return 0, zero, err
+		return 0, zero, instrument.Originate("unavailable", err)
 	}
 	set, drop := splitNulls(in.Settings)
-	if err := contracts.ValidateSettingKeys(set); err != nil {
+	if err := wrapRoleStep(ctx, "schema", "setting_keys", func(context.Context) error {
+		return instrument.Originate("validation", contracts.ValidateSettingKeys(set))
+	}); err != nil {
 		return 0, zero, err
 	}
 	cur, err := s.deps.Settings.GetSettings(ctx, in.TenantID)
@@ -104,10 +107,12 @@ func (s *AutomatedRollbackService) prepareSettingsUpdate(ctx context.Context, in
 		version = cur.Version
 	}
 	if in.IfVersion != version {
-		return 0, zero, sharederrors.NewPreconditionFailedError("If-Match does not match the current settings version")
+		return 0, zero, instrument.Originate("conflict", sharederrors.NewPreconditionFailedError("If-Match does not match the current settings version"))
 	}
 	merged := mergeOverrides(cur, set, drop, in.Replace)
-	if vErr := s.validateMerged(merged); vErr != nil {
+	if vErr := wrapRoleStep(ctx, "rules", "validate_merged_settings", func(context.Context) error {
+		return instrument.Originate("validation", s.validateMerged(merged))
+	}); vErr != nil {
 		return 0, zero, vErr
 	}
 	return version, contracts.TenantSettings{TenantID: in.TenantID, Overrides: merged, UpdatedBy: in.ActorID, UpdatedAt: s.deps.NowFunc()}, nil
@@ -155,13 +160,15 @@ func (s *AutomatedRollbackService) MarkFalsePositive(ctx context.Context, in con
 	err := wrapService(ctx, "mark_false_positive", func(ctx context.Context) error {
 		window := s.deps.FalsePositiveWindow
 		if window <= 0 {
-			return sharederrors.NewDownstreamUnavailableError("automated-rollback policy not configured: false_positive_window_seconds")
+			return instrument.Originate("unavailable", sharederrors.NewDownstreamUnavailableError("automated-rollback policy not configured: false_positive_window_seconds"))
 		}
 		ev, err := s.GetRollback(ctx, in.TenantID, in.PublicID)
 		if err != nil {
 			return err
 		}
-		if vErr := s.checkFalsePositive(ev, in, window); vErr != nil {
+		if vErr := wrapRoleStep(ctx, "rules", "check_false_positive", func(context.Context) error {
+			return instrument.Originate("rejected", s.checkFalsePositive(ev, in, window))
+		}); vErr != nil {
 			return vErr
 		}
 		return s.commitFalsePositive(ctx, ev, &out)
@@ -198,6 +205,16 @@ func (s *AutomatedRollbackService) RelayOutbox(ctx context.Context, batch int) (
 	if s.deps.Publisher == nil || s.deps.Outbox == nil {
 		return 0, nil
 	}
+	var relayed int
+	err := wrapService(ctx, "relay_outbox", func(ctx context.Context) error {
+		var rErr error
+		relayed, rErr = s.relayBatch(ctx, batch)
+		return rErr
+	})
+	return relayed, err
+}
+
+func (s *AutomatedRollbackService) relayBatch(ctx context.Context, batch int) (int, error) {
 	recs, err := s.deps.Outbox.FetchUnpublishedOutbox(ctx, batch)
 	if err != nil {
 		return 0, err
@@ -214,12 +231,34 @@ func (s *AutomatedRollbackService) RelayOutbox(ctx context.Context, batch int) (
 }
 
 func (s *AutomatedRollbackService) relayOne(ctx context.Context, rec contracts.OutboxRecord) (bool, error) {
-	if pErr := s.deps.Publisher.Publish(ctx, rec); pErr != nil {
+	if pErr := s.publishTraced(ctx, rec); pErr != nil {
 		parked, fErr := s.deps.Outbox.RecordOutboxFailure(ctx, rec, s.deps.OutboxMaxAttempts, "publish_failed")
-		instrument.Log(ctx, observability.LogLevelWarn, "outbox publish failed", observability.String("event_id", rec.ID), observability.String("event_type", rec.EventType))
+		recovered(ctx, pErr, "outbox_retry_or_park")
+		instrument.Log(ctx, observability.LogLevelWarn, "outbox publish failed", observability.String("event_id", rec.ID), observability.String("event_type", rec.EventType), observability.String("error", pErr.Error()))
 		return parked, fErr
 	}
 	return true, s.deps.Outbox.MarkOutboxPublished(ctx, rec)
+}
+
+func (s *AutomatedRollbackService) publishTraced(ctx context.Context, rec contracts.OutboxRecord) error {
+	origin := envelopeCarrier(rec.Payload)
+	if origin == nil {
+		instrument.AddEvent(ctx, contracts.EventEnvelopeUnread, attribute.String(contracts.AttrEventID, rec.ID))
+	}
+	instrument.AddLink(ctx, origin)
+	return instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanOutboxPublish, func(pctx context.Context) error {
+		return instrument.FromExternal(s.deps.Publisher.Publish(pctx, rec))
+	}, attribute.String(contracts.AttrEventType, rec.EventType), attribute.String(contracts.AttrEventID, rec.ID))
+}
+
+func envelopeCarrier(payload []byte) map[string]string {
+	var envelope map[string]any
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		return nil
+	}
+	parent, _ := envelope[contracts.OutboxEnvelopeTraceKey].(string)
+	state, _ := envelope[contracts.OutboxEnvelopeStateKey].(string)
+	return map[string]string{contracts.OutboxEnvelopeTraceKey: parent, contracts.OutboxEnvelopeStateKey: state}
 }
 
 func (s *AutomatedRollbackService) waitScaleDownDelay(ctx context.Context) error {

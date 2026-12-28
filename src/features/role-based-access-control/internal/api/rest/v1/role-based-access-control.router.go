@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
@@ -99,10 +100,10 @@ func (r *RBACRouter) bindingDispatch() http.HandlerFunc {
 func (r *RBACRouter) registerPolicyGovernanceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointRBACAuthorize, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.Authorize)))
 	mux.HandleFunc(constants.EndpointRBACValidateHierarchy, r.guard(authz.ResourceAuth, authz.ActionWrite, allowMethod(http.MethodPost, r.handler.ValidateRoleHierarchy)))
-	mux.HandleFunc(constants.EndpointRBACSidecarEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateSidecarPDP)))
-	mux.HandleFunc(constants.EndpointRBACLeastPrivilege, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.AnalyzeLeastPrivilege)))
-	mux.HandleFunc(constants.EndpointRBACLeastPrivPrune, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointRBACLeastPrivPrune, allowMethod(http.MethodPost, r.handler.PruneLeastPrivilege))))
-	mux.HandleFunc(constants.EndpointRBACEBPFEnforce, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointRBACEBPFEnforce, allowMethod(http.MethodPost, r.handler.EnforceEBPFHook))))
+	mux.HandleFunc(constants.EndpointRBACSidecarEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, instrument.TracedHandler(rbacHandlerSpanPrefix+".evaluate_sidecar_pdp", r.handler.EvaluateSidecarPDP))))
+	mux.HandleFunc(constants.EndpointRBACLeastPrivilege, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, instrument.TracedHandler(rbacHandlerSpanPrefix+".analyze_least_privilege", r.handler.AnalyzeLeastPrivilege))))
+	mux.HandleFunc(constants.EndpointRBACLeastPrivPrune, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointRBACLeastPrivPrune, allowMethod(http.MethodPost, instrument.TracedHandler(rbacHandlerSpanPrefix+".prune_least_privilege", r.handler.PruneLeastPrivilege)))))
+	mux.HandleFunc(constants.EndpointRBACEBPFEnforce, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointRBACEBPFEnforce, allowMethod(http.MethodPost, instrument.TracedHandler(rbacHandlerSpanPrefix+".enforce_ebpf_hook", r.handler.EnforceEBPFHook)))))
 	mux.HandleFunc(constants.EndpointRBACLeasesEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateTaskLease)))
 	mux.HandleFunc(constants.EndpointRBACJobsEvaluateDrift, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateAsyncJobDrift)))
 	mux.HandleFunc(constants.EndpointRBACSessionsStream, r.guard(authz.ResourceInfrastructure, authz.ActionExecute, allowMethod(http.MethodGet, r.handler.StreamTerminalSession)))

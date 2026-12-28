@@ -1647,23 +1647,8 @@ paths:
       - $ref: '#/components/parameters/XApiVersion'
       - $ref: '#/components/parameters/IfMatchRequired'
       responses:
-        '200':
+        '204':
           description: Cloud resource deleted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/GenericEnvelope'
-          headers:
-            X-Trace-Id:
-              $ref: '#/components/headers/XTraceId'
-            X-Request-Id:
-              $ref: '#/components/headers/XRequestId'
-            X-Correlation-Id:
-              $ref: '#/components/headers/XCorrelationId'
-            Cache-Control:
-              $ref: '#/components/headers/CacheControl'
-            traceparent:
-              $ref: '#/components/headers/Traceparent'
         '404':
           description: Not found
           content:
@@ -4447,7 +4432,12 @@ components:
       - operationTimeoutSeconds
       - createdAt
       - updatedAt
+      - version
       properties:
+        version:
+          type: integer
+          format: int64
+          description: Send back in If-Match to update the connection.
         tenantId:
           type: string
           readOnly: true

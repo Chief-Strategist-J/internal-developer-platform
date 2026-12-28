@@ -48,7 +48,7 @@ GITOPS_SYNC_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   }")
 
 echo "${GITOPS_SYNC_RESP}"
-if echo "${GITOPS_SYNC_RESP}" | grep -q "202 Accepted" && echo "${GITOPS_SYNC_RESP}" | grep -qi "X-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736"; then
+if grep -q "202 Accepted" <<<"${GITOPS_SYNC_RESP}" && grep -qi "X-Trace-Id: 4bf92f3577b34da6a3ce929d0e0e4736" <<<"${GITOPS_SYNC_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully triggered GitOps reconciliation with W3C trace propagation"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 202 Accepted and X-Trace-Id propagation for GitOps sync"
@@ -64,7 +64,7 @@ GITOPS_GET_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/
   -H "X-Tenant-Id: ${GITOPS_TENANT_ID}")
 
 echo "${GITOPS_GET_RESP}"
-if echo "${GITOPS_GET_RESP}" | grep -q "200 OK" && echo "${GITOPS_GET_RESP}" | grep -q "${GITOPS_REC_ID}"; then
+if grep -q "200 OK" <<<"${GITOPS_GET_RESP}" && grep -q "${GITOPS_REC_ID}" <<<"${GITOPS_GET_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully retrieved GitOps reconciliation record"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GitOps reconciliation lookup"
@@ -80,7 +80,7 @@ GITOPS_DIFF_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}
   -H "X-Tenant-Id: ${GITOPS_TENANT_ID}")
 
 echo "${GITOPS_DIFF_RESP}"
-if echo "${GITOPS_DIFF_RESP}" | grep -q "200 OK" && echo "${GITOPS_DIFF_RESP}" | grep -q "orders-dev"; then
+if grep -q "200 OK" <<<"${GITOPS_DIFF_RESP}" && grep -q "orders-dev" <<<"${GITOPS_DIFF_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Successfully inspected GitOps drift diff"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GitOps drift diff"
@@ -99,7 +99,7 @@ GITOPS_ERR_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   -d "{\"appName\":\"\"}")
 
 echo "${GITOPS_ERR_RESP}"
-if echo "${GITOPS_ERR_RESP}" | grep -q "400 Bad Request" && echo "${GITOPS_ERR_RESP}" | grep -qi "X-Trace-Id:"; then
+if grep -q "400 Bad Request" <<<"${GITOPS_ERR_RESP}" && grep -qi "X-Trace-Id:" <<<"${GITOPS_ERR_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Rejected invalid GitOps sync payload with 400 and X-Trace-Id"
     GITOPS_ERR_TRACE=$(echo "${GITOPS_ERR_RESP}" | grep -i '^x-trace-id:' | awk '{print $2}' | tr -d '\r')
     expect_error_span "${GITOPS_ERR_TRACE}" "gitops.reconciliation.trigger" "must match alphanumeric identifier format"
@@ -128,7 +128,7 @@ GITOPS_SEC_PUT=$(curl --noproxy "*" -s -i -X PUT "http://127.0.0.1:${CLI_PORT}/a
   }")
 
 echo "${GITOPS_SEC_PUT}"
-if echo "${GITOPS_SEC_PUT}" | grep -q "200 OK" && echo "${GITOPS_SEC_PUT}" | grep -q "SEALED_SECRETS"; then
+if grep -q "200 OK" <<<"${GITOPS_SEC_PUT}" && grep -q "SEALED_SECRETS" <<<"${GITOPS_SEC_PUT}"; then
     echo -e "\033[1;32m[PASS]\033[0m Configured GitOps secret mechanism"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GitOps secret mechanism configuration"
@@ -144,7 +144,7 @@ GITOPS_SEC_GET=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}/a
   -H "X-Tenant-Id: ${GITOPS_TENANT_ID}")
 
 echo "${GITOPS_SEC_GET}"
-if echo "${GITOPS_SEC_GET}" | grep -q "200 OK" && echo "${GITOPS_SEC_GET}" | grep -q "SEALED_SECRETS"; then
+if grep -q "200 OK" <<<"${GITOPS_SEC_GET}" && grep -q "SEALED_SECRETS" <<<"${GITOPS_SEC_GET}"; then
     echo -e "\033[1;32m[PASS]\033[0m Retrieved GitOps secret mechanism config"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GitOps secret mechanism retrieval"
@@ -165,7 +165,7 @@ GITOPS_WH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   -d "${GITOPS_WH_BODY}")
 
 echo "${GITOPS_WH_RESP}"
-if echo "${GITOPS_WH_RESP}" | grep -q "200 OK" && echo "${GITOPS_WH_RESP}" | grep -q "\"accepted\":true"; then
+if grep -q "200 OK" <<<"${GITOPS_WH_RESP}" && grep -q "\"accepted\":true" <<<"${GITOPS_WH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Accepted GitOps webhook ingress"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GitOps webhook ingress"
@@ -188,7 +188,7 @@ RBAC_AUTH_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   }")
 
 echo "${RBAC_AUTH_RESP}"
-if echo "${RBAC_AUTH_RESP}" | grep -q "200 OK" && echo "${RBAC_AUTH_RESP}" | grep -q "\"granted\":true"; then
+if grep -q "200 OK" <<<"${RBAC_AUTH_RESP}" && grep -q "\"granted\":true" <<<"${RBAC_AUTH_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Contextual RBAC authorization granted"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and granted=true for /api/v1/rbac/authorize"
@@ -207,7 +207,7 @@ RBAC_DAG_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/a
   -d "{\"edges\":{\"PlatformAdmin\":[\"Developer\"],\"Developer\":[\"Viewer\"]}}")
 
 echo "${RBAC_DAG_RESP}"
-if echo "${RBAC_DAG_RESP}" | grep -q "200 OK" && echo "${RBAC_DAG_RESP}" | grep -q "\"valid\":true"; then
+if grep -q "200 OK" <<<"${RBAC_DAG_RESP}" && grep -q "\"valid\":true" <<<"${RBAC_DAG_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Validated acyclic RBAC role hierarchy DAG"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and valid=true for /api/v1/rbac/roles/validate-hierarchy"
@@ -225,7 +225,7 @@ RBAC_SIDECAR_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_POR
   -H "X-Tenant-Id: fintech-team" \
   -d "{\"subject\":{\"id\":\"usr_admin\",\"tenantId\":\"fintech-team\",\"roles\":[\"PlatformAdmin\"]},\"targetTenantId\":\"fintech-team\",\"resource\":\"auth\",\"action\":\"read\",\"targetEnvironment\":\"development\"}")
 echo "${RBAC_SIDECAR_RESP}"
-if echo "${RBAC_SIDECAR_RESP}" | grep -q "200 OK" && echo "${RBAC_SIDECAR_RESP}" | grep -q "\"granted\":true"; then
+if grep -q "200 OK" <<<"${RBAC_SIDECAR_RESP}" && grep -q "\"granted\":true" <<<"${RBAC_SIDECAR_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Sidecar PDP evaluate returned granted=true"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and granted=true for /api/v1/rbac/sidecar/evaluate"
@@ -243,7 +243,7 @@ RBAC_LP_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/ap
   -H "X-Tenant-Id: fintech-team" \
   -d "{\"roles\":{\"Developer\":[{\"resource\":\"deployments\",\"action\":\"read\"},{\"resource\":\"secrets\",\"action\":\"delete\"}]},\"usage\":[{\"role\":\"Developer\",\"resource\":\"deployments\",\"action\":\"read\",\"lastUsedAt\":\"2026-11-26T00:00:00Z\",\"hitCount\":5}],\"staleHours\":24}")
 echo "${RBAC_LP_RESP}"
-if echo "${RBAC_LP_RESP}" | grep -q "200 OK" && echo "${RBAC_LP_RESP}" | grep -q "\"findings\""; then
+if grep -q "200 OK" <<<"${RBAC_LP_RESP}" && grep -q "\"findings\"" <<<"${RBAC_LP_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Least-privilege analyze returned findings"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and findings for /api/v1/rbac/least-privilege/analyze"
@@ -261,7 +261,7 @@ RBAC_PRUNE_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}
   -H "X-Tenant-Id: fintech-team" \
   -d "{\"roles\":{\"Developer\":[{\"resource\":\"deployments\",\"action\":\"read\"},{\"resource\":\"secrets\",\"action\":\"delete\"}]},\"usage\":[{\"role\":\"Developer\",\"resource\":\"deployments\",\"action\":\"read\",\"lastUsedAt\":\"2026-11-26T00:00:00Z\",\"hitCount\":5}],\"staleHours\":24}")
 echo "${RBAC_PRUNE_RESP}"
-if echo "${RBAC_PRUNE_RESP}" | grep -q "200 OK" && echo "${RBAC_PRUNE_RESP}" | grep -q "\"prunedRoles\""; then
+if grep -q "200 OK" <<<"${RBAC_PRUNE_RESP}" && grep -q "\"prunedRoles\"" <<<"${RBAC_PRUNE_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m Least-privilege prune returned prunedRoles"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and prunedRoles for /api/v1/rbac/least-privilege/prune"
@@ -279,7 +279,7 @@ RBAC_EBPF_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT}/
   -H "X-Tenant-Id: fintech-team" \
   -d "{\"event\":{\"workloadId\":\"wk-1\",\"namespace\":\"fintech-team\",\"syscall\":\"read\",\"targetPath\":\"/app/config.yaml\",\"uid\":1000},\"policy\":{\"allowedSyscalls\":[\"read\"],\"deniedPaths\":[\"/etc/shadow\"],\"enforce\":true}}")
 echo "${RBAC_EBPF_RESP}"
-if echo "${RBAC_EBPF_RESP}" | grep -q "200 OK" && echo "${RBAC_EBPF_RESP}" | grep -q "\"allowed\":true"; then
+if grep -q "200 OK" <<<"${RBAC_EBPF_RESP}" && grep -q "\"allowed\":true" <<<"${RBAC_EBPF_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m eBPF hook enforcement permitted allowed syscall"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK and allowed=true for /api/v1/rbac/ebpf/enforce"
@@ -294,7 +294,7 @@ GET_CLUSTER_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT}
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: fintech-team")
 echo "${GET_CLUSTER_RESP}"
-if echo "${GET_CLUSTER_RESP}" | grep -q "200 OK" && echo "${GET_CLUSTER_RESP}" | grep -q "gke-fedramp-prod-01"; then
+if grep -q "200 OK" <<<"${GET_CLUSTER_RESP}" && grep -q "gke-fedramp-prod-01" <<<"${GET_CLUSTER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/clusters returned provisioned cluster"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK with gke-fedramp-prod-01"
@@ -309,7 +309,7 @@ LIST_CLUSTERS_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_POR
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: fintech-team")
 echo "${LIST_CLUSTERS_RESP}"
-if echo "${LIST_CLUSTERS_RESP}" | grep -q "200 OK"; then
+if grep -q "200 OK" <<<"${LIST_CLUSTERS_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/clusters without clusterId returned 200 OK"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 200 OK for GET /api/v1/clusters"
@@ -324,7 +324,7 @@ MISS_CLUSTER_RESP=$(curl --noproxy "*" -s -i -X GET "http://127.0.0.1:${CLI_PORT
   -H "Authorization: Bearer ${FINTECH_ADMIN_TOKEN}" \
   -H "X-Tenant-Id: fintech-team")
 echo "${MISS_CLUSTER_RESP}"
-if echo "${MISS_CLUSTER_RESP}" | grep -q "404 Not Found"; then
+if grep -q "404 Not Found" <<<"${MISS_CLUSTER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m GET /api/v1/clusters returned 404 Not Found for missing cluster"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 404 Not Found for missing cluster"
@@ -341,7 +341,7 @@ BAD_CLUSTER_RESP=$(curl --noproxy "*" -s -i -X POST "http://127.0.0.1:${CLI_PORT
   -H "X-Tenant-Id: fintech-team" \
   -d '{"clusterId":""}')
 echo "${BAD_CLUSTER_RESP}"
-if echo "${BAD_CLUSTER_RESP}" | grep -q "400 Bad Request"; then
+if grep -q "400 Bad Request" <<<"${BAD_CLUSTER_RESP}"; then
     echo -e "\033[1;32m[PASS]\033[0m POST /api/v1/clusters rejected invalid payload with 400 Bad Request"
 else
     echo -e "\033[1;31m[FAIL]\033[0m Expected 400 Bad Request for invalid cluster payload"

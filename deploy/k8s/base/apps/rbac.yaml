@@ -36,6 +36,46 @@ subjects:
     namespace: idp
 ---
 apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: platform-api-mesh
+rules:
+  - apiGroups: ["networking.istio.io"]
+    resources: ["gateways", "virtualservices", "destinationrules", "serviceentries"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["networking.istio.io"]
+    resources: ["virtualservices"]
+    verbs: ["create", "update", "patch"]
+  - apiGroups: ["discovery.k8s.io"]
+    resources: ["endpointslices"]
+    verbs: ["get", "list"]
+  - apiGroups: ["argoproj.io"]
+    resources: ["rollouts"]
+    verbs: ["get", "list", "update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: platform-api-mesh-binding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: platform-api-mesh
+subjects:
+  - kind: ServiceAccount
+    name: default
+    namespace: dev
+  - kind: ServiceAccount
+    name: default
+    namespace: staging
+  - kind: ServiceAccount
+    name: default
+    namespace: prod
+  - kind: ServiceAccount
+    name: default
+    namespace: idp
+---
+apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: idp-automated-rollback

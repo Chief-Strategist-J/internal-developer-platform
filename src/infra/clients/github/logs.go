@@ -19,9 +19,14 @@ import (
 	"net/url"
 	"path/filepath"
 	"strings"
+
+	"internal-developer-platform/src/infra/observability/instrument"
 )
 
-const maxZipCompressionRatio = 100
+const (
+	maxZipCompressionRatio = 100
+	spanLogDownload        = "github.logs.download"
+)
 
 func (c *Client) GetWorkflowRunLogs(ctx context.Context, opts RequestOptions, repo RepoRef, runID string) (LogArchiveResult, error) {
 	path := "/repos/" + url.PathEscape(repo.Owner) + "/" + url.PathEscape(repo.Name) + "/actions/runs/" + url.PathEscape(runID) + "/logs"
@@ -42,6 +47,12 @@ func (c *Client) GetWorkflowJobLogs(ctx context.Context, opts RequestOptions, re
 }
 
 func (c *Client) downloadWithSafeRedirect(ctx context.Context, opts RequestOptions, path string, maxBytes int) ([]byte, error) {
+	return instrument.SpanResult(ctx, spanLogDownload, func(ctx context.Context) ([]byte, error) {
+		return c.followLogRedirect(ctx, opts, path, maxBytes)
+	})
+}
+
+func (c *Client) followLogRedirect(ctx context.Context, opts RequestOptions, path string, maxBytes int) ([]byte, error) {
 	rep, err := c.doProbeRaw(ctx, rawCall{opts: opts, method: http.MethodGet, path: path, maxBytes: maxBytes})
 	if err != nil {
 		return nil, err

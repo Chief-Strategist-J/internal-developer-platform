@@ -28,3 +28,11 @@ type RegisterServiceInput struct {
 	Owner     string `json:"owner"`
 	Lifecycle string `json:"lifecycle"`
 }
+
+const (
+	SpanHandlerPrefix = "service_catalog.handler."
+	SpanServicePrefix = "service_catalog.service."
+	SpanSchemaPrefix  = "service_catalog.schema."
+	SpanRulesPrefix   = "service_catalog.rules."
+	SpanPortPrefix    = "service_catalog.port."
+)

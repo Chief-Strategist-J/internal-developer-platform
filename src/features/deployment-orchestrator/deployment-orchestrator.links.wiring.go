@@ -12,6 +12,7 @@ package deploymentorchestrator
 
 import (
 	"context"
+	"internal-developer-platform/src/infra/observability/instrument"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/service"
@@ -22,7 +23,12 @@ type strategyPlanPort struct {
 }
 
 func (p *strategyPlanPort) GetPlan(ctx context.Context, tenantID, planID string) (contracts.StrategyPlanRef, bool, error) {
-	plan, found, err := p.bridge.GetPlan(ctx, tenantID, planID)
+	var plan StrategyPlan
+	var found bool
+	err := instrument.Span(ctx, "deployment-orchestrator.adapter.get_strategy_plan", func(ctx context.Context) (callErr error) {
+		plan, found, callErr = p.bridge.GetPlan(ctx, tenantID, planID)
+		return callErr
+	})
 	return contracts.StrategyPlanRef{ID: plan.ID, Name: plan.Name, StrategyType: plan.StrategyType, Strategy: plan.Strategy, Replicas: plan.Replicas}, found, err
 }
 

@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL RELAY, CATALOGUE AND LEGACY I
  1. Role:
     - Outbox relay to the audit trail, provider catalogue and repository URL detection, one-time import of the legacy static git settings.
  2. Invariants:
-    - Relay delivery is at-least-once; a publish failure leaves the batch unpublished.
+    - Relay delivery is at-least-once; a publish failure leaves that aggregate unpublished and the rest of the batch proceeds (I-153).
     - The legacy import runs only when no connection exists for the tenant; afterwards the registry is the source of truth.
     - Zero inline comments below this header.
 */
@@ -12,48 +12,76 @@ package service
 
 import (
 	"context"
+	"errors"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/rules"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
 
-func (s *SourceControlService) relayOne(ctx context.Context, ev contracts.OutboxEvent) error {
+func (s *SourceControlService) relayOne(ctx context.Context, ev contracts.OutboxEvent) (published bool, err error) {
 	origin := map[string]string{contracts.TraceparentHeader: ev.Headers.Traceparent}
-	return instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
-		if err := s.publisher.Publish(ctx, ev); err != nil {
+	err = instrument.LinkedRootSpan(ctx, contracts.SpanRelayEvent, origin, func(ctx context.Context) error {
+		if err := instrument.ProducerSpan(instrument.ExtractMap(ctx, origin), contracts.SpanPublishPrefix+ev.Type, func(ctx context.Context) error {
+			instrument.InjectMap(ctx, origin)
+			ev.Headers.Traceparent = origin[contracts.TraceparentHeader]
+			err := s.publisher.Publish(ctx, ev)
+			return instrument.Originate(contracts.ErrorType(err), err)
+		}); err != nil {
 			return err
 		}
+		published = true
 		return s.repo.MarkPublished(ctx, ev.TenantID, ev.ID)
 	})
+	return published, err
+}
+
+func (s *SourceControlService) relayClaimed(ctx context.Context, pending []contracts.OutboxEvent) (relayed int, failed []error, err error) {
+	blocked := map[[3]string]bool{}
+	for _, ev := range pending {
+		aggregate := [3]string{ev.TenantID, ev.AggregateType, ev.AggregateID}
+		if blocked[aggregate] {
+			continue
+		}
+		published, err := s.relayOne(ctx, ev)
+		if err == nil {
+			relayed++
+			continue
+		}
+		if published {
+			return relayed, failed, err
+		}
+		blocked[aggregate] = true
+		failed = append(failed, err)
+	}
+	return relayed, failed, nil
 }
 
 func (s *SourceControlService) RelayPending(ctx context.Context, limit int) (int, error) {
 	relayed := 0
+	var failed []error
 	err := s.observe(ctx, contracts.OpRelayPending, func(ctx context.Context) error {
 		if s.publisher == nil {
 			return nil
 		}
-		return s.repo.RunRelay(ctx, func(ctx context.Context) error {
+		if err := s.repo.RunRelay(ctx, func(ctx context.Context) error {
 			pending, err := s.repo.ClaimPending(ctx, limit)
 			if err != nil {
 				return err
 			}
-			for _, ev := range pending {
-				if err = s.relayOne(ctx, ev); err != nil {
-					return err
-				}
-				relayed++
+			if relayed, failed, err = s.relayClaimed(ctx, pending); err != nil {
+				return err
 			}
 			if err = s.repo.PruneInbox(ctx, s.rt.Clock.Now().Add(-contracts.Days(s.cfg.InboxRetentionDays))); err != nil {
 				return err
 			}
 			return s.repo.PrunePublished(ctx, contracts.Days(s.cfg.OutboxRetentionDays))
-		})
+		}); err != nil {
+			relayed = 0
+			return err
+		}
+		return errors.Join(failed...)
 	})
-	if err != nil {
-		relayed = 0
-	}
 	return relayed, err
 }
 

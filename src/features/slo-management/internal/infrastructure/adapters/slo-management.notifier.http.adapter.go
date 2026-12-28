@@ -136,7 +136,9 @@ func (a *HTTPIncidentNotifierAdapter) dispatchPagerDuty(ctx context.Context, in 
 	if err != nil {
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusFailedTerminal, ErrorDetail: err.Error()}, instrument.FromExternal(err)
 	}
-	return a.sendJSONPost(ctx, strings.TrimRight(a.cfg.PagerDutyEndpoint, "/"), "", raw, in.IdempotencyKey)
+	return instrument.ClientSpanResult(ctx, "POST pagerduty enqueue", func(c context.Context) (ports.DispatchAlertResult, error) {
+		return a.sendJSONPost(c, strings.TrimRight(a.cfg.PagerDutyEndpoint, "/"), "", raw, in.IdempotencyKey)
+	})
 }
 
 type jiraSearchResp struct {
@@ -166,7 +168,13 @@ type jiraNameRef struct {
 }
 
 func (a *HTTPIncidentNotifierAdapter) dispatchJira(ctx context.Context, in ports.DispatchAlertInput) (ports.DispatchAlertResult, error) {
-	existingKey, res, err := a.findExistingJiraIssue(ctx, in.IdempotencyKey)
+	var existingKey string
+	var res ports.DispatchAlertResult
+	err := instrument.ClientSpan(ctx, "GET jira search_issue", func(c context.Context) error {
+		var sErr error
+		existingKey, res, sErr = a.findExistingJiraIssue(c, in.IdempotencyKey)
+		return sErr
+	})
 	if err != nil {
 		return res, err
 	}
@@ -183,7 +191,9 @@ func (a *HTTPIncidentNotifierAdapter) dispatchJira(ctx context.Context, in ports
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusFailedTerminal, ErrorDetail: mErr.Error()}, instrument.FromExternal(mErr)
 	}
 	u := strings.TrimRight(a.cfg.JiraEndpoint, "/") + "/rest/api/3/issue"
-	return a.sendJSONPost(ctx, u, "Bearer "+a.cfg.JiraAPIToken, raw, "")
+	return instrument.ClientSpanResult(ctx, "POST jira create_issue", func(c context.Context) (ports.DispatchAlertResult, error) {
+		return a.sendJSONPost(c, u, "Bearer "+a.cfg.JiraAPIToken, raw, "")
+	})
 }
 
 func (a *HTTPIncidentNotifierAdapter) findExistingJiraIssue(ctx context.Context, idempKey string) (string, ports.DispatchAlertResult, error) {
@@ -254,9 +264,10 @@ func (a *HTTPIncidentNotifierAdapter) handlePostResponse(resp *http.Response, fa
 	}
 	raw, rErr := io.ReadAll(io.LimitReader(resp.Body, maxNotifierRespBytes))
 	if rErr != nil {
+		recordRefFallback(resp.Request.Context(), instrument.FromExternal(rErr))
 		return ports.DispatchAlertResult{Status: contracts.DispatchStatusDispatched, ExternalRef: fallbackRef}, nil
 	}
-	extRef := extractExternalRef(raw, fallbackRef)
+	extRef := extractExternalRef(resp.Request.Context(), raw, fallbackRef)
 	return ports.DispatchAlertResult{Status: contracts.DispatchStatusDispatched, ExternalRef: extRef}, nil
 }
 
@@ -298,9 +309,15 @@ type genericNotifierResp struct {
 	ID       string `json:"id"`
 }
 
-func extractExternalRef(raw []byte, fallback string) string {
+func recordRefFallback(ctx context.Context, err error) {
+	instrument.AddEvent(ctx, "error.recovered",
+		attribute.String("recovery.kind", "fallback_external_ref"), attribute.String("exception.message", err.Error()))
+}
+
+func extractExternalRef(ctx context.Context, raw []byte, fallback string) string {
 	var parsed genericNotifierResp
 	if err := json.Unmarshal(raw, &parsed); err != nil {
+		recordRefFallback(ctx, instrument.FromExternal(err))
 		return fallback
 	}
 	if parsed.Key != "" {

@@ -38,6 +38,7 @@ type RuntimeInventoryRepositoryPort interface {
 	UpsertRuntimeInventory(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error
 	ListAllRuntimeInventory(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error)
 	ListRuntimeInventory(ctx context.Context, tenantID string) ([]contracts.RuntimeDigestInventoryEntry, error)
+	PageRuntimeInventory(ctx context.Context, tenantID string, lastID string, limit int) ([]contracts.RuntimeDigestInventoryEntry, error)
 	FindWorkloadsByDigest(ctx context.Context, tenantID string, digest string) ([]contracts.RuntimeDigestInventoryEntry, error)
 }
 

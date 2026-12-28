@@ -13,6 +13,7 @@ package restv1
 import (
 	"net/http"
 
+	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
@@ -27,6 +28,11 @@ func (r *InfrastructureAsCodeRouter) registerProgramRoutes(mux *http.ServeMux) {
 func (r *InfrastructureAsCodeRouter) registerConnectionAndCatalogRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointIaCRegions, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.ListIacRegions())}.serve)
 	mux.HandleFunc(constants.EndpointCloudConnections, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.ListCloudConnections()), http.MethodPost: r.mutate(constants.EndpointCloudConnections, authz.ActionWrite, r.h.CreateCloudConnection())}.serve)
+	mux.HandleFunc(contracts.PathCloudConnectionTrustSetup, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.CloudConnectionTrustSetup())}.serve)
+	mux.HandleFunc(contracts.PathConnectionApprovals, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.ListConnectionApprovals())}.serve)
+	mux.HandleFunc(contracts.PathCloudConnectionApprove, verbs{http.MethodPost: r.mutate(contracts.PathCloudConnectionApprove, authz.ActionWrite, r.h.ApproveCloudConnection())}.serve)
+	mux.HandleFunc(contracts.PathCloudConnectorHosts, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.ListConnectorHosts()), http.MethodPost: r.mutate(contracts.PathCloudConnectorHosts, authz.ActionWrite, r.h.AddConnectorHost())}.serve)
+	mux.HandleFunc(contracts.PathCloudConnectorHostByName, verbs{http.MethodDelete: r.mutate(contracts.PathCloudConnectorHostByName, authz.ActionDelete, r.h.DeleteConnectorHost())}.serve)
 	mux.HandleFunc(constants.EndpointCloudConnectionByID, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.GetCloudConnection()), http.MethodPatch: r.mutate(constants.EndpointCloudConnectionByID, authz.ActionWrite, r.h.UpdateCloudConnection()), http.MethodDelete: r.mutate(constants.EndpointCloudConnectionByID, authz.ActionDelete, r.h.DisconnectCloudConnection())}.serve)
 	mux.HandleFunc(constants.EndpointCloudConnectionValidate, verbs{http.MethodPost: r.mutate(constants.EndpointCloudConnectionValidate, authz.ActionWrite, r.h.ValidateCloudConnection())}.serve)
 	mux.HandleFunc(constants.EndpointCloudConnectionIdentity, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.GetCloudConnectionIdentity())}.serve)
@@ -93,6 +99,12 @@ func (r *InfrastructureAsCodeRouter) programCatalogKernelRoutes() []kernel.Route
 		{Method: http.MethodGet, Pattern: constants.EndpointIaCRegions, Handler: r.h.ListIacRegions()},
 		{Method: http.MethodPost, Pattern: constants.EndpointCloudConnections, Handler: r.h.CreateCloudConnection()},
 		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnections, Handler: r.h.ListCloudConnections()},
+		{Method: http.MethodGet, Pattern: contracts.PathCloudConnectionTrustSetup, Handler: r.h.CloudConnectionTrustSetup()},
+		{Method: http.MethodGet, Pattern: contracts.PathConnectionApprovals, Handler: r.h.ListConnectionApprovals()},
+		{Method: http.MethodPost, Pattern: contracts.PathCloudConnectionApprove, Handler: r.h.ApproveCloudConnection()},
+		{Method: http.MethodGet, Pattern: contracts.PathCloudConnectorHosts, Handler: r.h.ListConnectorHosts()},
+		{Method: http.MethodPost, Pattern: contracts.PathCloudConnectorHosts, Handler: r.h.AddConnectorHost()},
+		{Method: http.MethodDelete, Pattern: contracts.PathCloudConnectorHostByName, Handler: r.h.DeleteConnectorHost()},
 		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnectionByID, Handler: r.h.GetCloudConnection()},
 		{Method: http.MethodPatch, Pattern: constants.EndpointCloudConnectionByID, Handler: r.h.UpdateCloudConnection()},
 		{Method: http.MethodDelete, Pattern: constants.EndpointCloudConnectionByID, Handler: r.h.DisconnectCloudConnection()},

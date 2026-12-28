@@ -16,7 +16,9 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
 
@@ -77,8 +79,15 @@ func (l *ReadinessProberLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			_ = instrument.Span(ctx, "disaster-recovery.lifecycle.readiness_prober.tick", l.svc.ProbeAllPlansOnce,
-				attribute.String("app.feature", "disaster-recovery"), attribute.String("app.role", "lifecycle"))
+			l.probeOnce(ctx)
 		}
+	}
+}
+
+func (l *ReadinessProberLifecycle) probeOnce(ctx context.Context) {
+	err := instrument.LinkedRootSpan(ctx, contracts.SpanLifecycleProber, nil, l.svc.ProbeAllPlansOnce,
+		attribute.String("app.feature", "disaster-recovery"), attribute.String("app.role", "lifecycle"))
+	if err != nil {
+		instrument.Log(ctx, observability.LogLevelError, "disaster recovery readiness prober run failed", observability.String("error", err.Error()))
 	}
 }

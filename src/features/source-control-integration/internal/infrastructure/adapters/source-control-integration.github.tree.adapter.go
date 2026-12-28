@@ -40,7 +40,11 @@ func (g *GitHubAdapter) ListTreePaths(ctx context.Context, t contracts.ProviderT
 	}
 	wctx, cancel := context.WithTimeout(ctx, contracts.Seconds(contracts.TreeWalkTimeoutSeconds))
 	defer cancel()
-	tree, err := g.gh.ListTree(wctx, opts, ghRepoRef(repo), ref)
+	var tree github.TreeResponse
+	err = ghSpan(wctx, "list_tree", func(ctx context.Context) (e error) {
+		tree, e = g.gh.ListTree(ctx, opts, ghRepoRef(repo), ref)
+		return e
+	})
 	if err != nil {
 		return contracts.TreeListing{}, mapGitHubError(err)
 	}
@@ -94,7 +98,12 @@ func (w *treeWalk) limitReached(ctx context.Context) string {
 
 func (w *treeWalk) visit(ctx context.Context, node treeNode) ([]treeNode, error) {
 	w.requests++
-	level, err := w.gh.ListTreeShallow(ctx, w.opts, w.repo, node.sha)
+	var level github.TreeResponse
+	var err error
+	err = ghSpan(ctx, "list_tree_shallow", func(ctx context.Context) (e error) {
+		level, e = w.gh.ListTreeShallow(ctx, w.opts, w.repo, node.sha)
+		return e
+	})
 	if err != nil {
 		return nil, err
 	}

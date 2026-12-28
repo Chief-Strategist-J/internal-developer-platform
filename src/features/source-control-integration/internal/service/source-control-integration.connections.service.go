@@ -14,6 +14,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"internal-developer-platform/src/infra/observability/instrument"
 
 	"internal-developer-platform/src/features/source-control-integration/internal/contracts"
 	"internal-developer-platform/src/features/source-control-integration/internal/domain/machines"
@@ -25,7 +26,7 @@ func (s *SourceControlService) policy(spec contracts.ProviderSpec, tenantID stri
 }
 
 func (s *SourceControlService) prepare(ctx context.Context, cmd *contracts.RegisterConnection) (contracts.ProviderSpec, error) {
-	if err := cmd.Normalize(s.cfg); err != nil {
+	if err := s.decide(ctx, contracts.SpanSchema, func() error { return cmd.Normalize(s.cfg) }); err != nil {
 		return contracts.ProviderSpec{}, err
 	}
 	spec, err := s.spec(cmd.Provider)
@@ -39,12 +40,18 @@ func (s *SourceControlService) prepare(ctx context.Context, cmd *contracts.Regis
 		cmd.BaseURL = spec.DefaultBaseURL
 	}
 	if !rules.CredentialRefsComplete(spec, cmd.AuthScheme, cmd.CredentialRefs) {
-		return spec, fmt.Errorf("%w: credentialRefs must contain exactly %v", contracts.ErrInvalid, rules.RequiredCredentialKeys(spec, cmd.AuthScheme))
+		return spec, instrument.Originate(contracts.ErrorType(contracts.ErrInvalid), fmt.Errorf("%w: credentialRefs must contain exactly %v", contracts.ErrInvalid, rules.RequiredCredentialKeys(spec, cmd.AuthScheme)))
 	}
-	if _, err = rules.ValidateBaseURL(cmd.BaseURL, s.policy(spec, cmd.TenantID)); err != nil {
+	if err = s.decide(ctx, contracts.SpanRulesPrefix+"base_url", func() error {
+		_, err := rules.ValidateBaseURL(cmd.BaseURL, s.policy(spec, cmd.TenantID))
+		return err
+	}); err != nil {
 		return spec, err
 	}
-	return spec, s.guard.Check(ctx, cmd.BaseURL, rules.AllowedHostsFor(spec, s.cfg.HostsFor(cmd.TenantID)))
+	return spec, instrument.Span(ctx, contracts.SpanPortPrefix+"network_guard.check", func(ctx context.Context) error {
+		err := s.guard.Check(ctx, cmd.BaseURL, rules.AllowedHostsFor(spec, s.cfg.HostsFor(cmd.TenantID)))
+		return instrument.Originate(contracts.ErrorType(err), err)
+	})
 }
 
 func (s *SourceControlService) verifyProvider(ctx context.Context, conn contracts.Connection) (contracts.Identity, error) {
@@ -158,7 +165,7 @@ func (s *SourceControlService) transition(ctx context.Context, ref contracts.Ref
 			return err
 		}
 		from := conn.State
-		if conn.State, err = machines.TransitionConnection(from, to); err != nil {
+		if conn.State, err = s.machineStep(ctx, contracts.SpanMachinePrefix+"connection", from, to, machines.TransitionConnection); err != nil {
 			return err
 		}
 		conn.StateReason, conn.Version, conn.UpdatedAt = reason, conn.Version+1, s.rt.Clock.Now()
@@ -239,7 +246,7 @@ func (s *SourceControlService) recordVerified(ctx context.Context, ref contracts
 		}
 		from, now := conn.State, s.rt.Clock.Now()
 		if conn.State == contracts.ConnectionDegraded {
-			next, tErr := machines.TransitionConnection(from, contracts.ConnectionActive)
+			next, tErr := s.machineStep(ctx, contracts.SpanMachinePrefix+"connection", from, contracts.ConnectionActive, machines.TransitionConnection)
 			if tErr != nil {
 				return tErr
 			}
@@ -301,7 +308,7 @@ func (s *SourceControlService) applyUpdate(ctx context.Context, conn contracts.C
 		return conn, contracts.ErrUnsupportedProvider
 	}
 	if err != nil || !rules.CredentialRefsComplete(spec, conn.AuthScheme, refs) {
-		return conn, fmt.Errorf("%w: credentialRefs must contain exactly %v", contracts.ErrInvalid, rules.RequiredCredentialKeys(spec, conn.AuthScheme))
+		return conn, instrument.Originate(contracts.ErrorType(contracts.ErrInvalid), fmt.Errorf("%w: credentialRefs must contain exactly %v", contracts.ErrInvalid, rules.RequiredCredentialKeys(spec, conn.AuthScheme)))
 	}
 	conn.CredentialRefs = refs
 	_, err = s.credentials(ctx, conn)

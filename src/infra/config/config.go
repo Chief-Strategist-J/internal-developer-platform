@@ -281,6 +281,8 @@ type GCPConfig struct {
 type ObservabilityConfig struct {
 	OTLPEndpoint  string `yaml:"otlp_endpoint"`
 	PrometheusURL string `yaml:"prometheus_url"`
+	// SnapshotHMACKey hashes personal values in span snapshots.
+	SnapshotHMACKey string `yaml:"snapshot_hmac_key"`
 }
 
 type DRCLIConfig struct {
@@ -827,8 +829,10 @@ type AppConfig struct {
 	Build                    BuildConfig                    `yaml:"build"`
 	DeploymentOrchestrator   DeploymentOrchestratorConfig   `yaml:"deployment_orchestrator"`
 	ServiceCatalog           ServiceCatalogConfig           `yaml:"service_catalog"`
+	Routing                  RoutingConfig                  `yaml:"routing"`
 	SelfService              SelfServiceConfig              `yaml:"self_service"`
 	AWS                      AWSConfig                      `yaml:"aws"`
+	Mesh                     MeshConfig                     `yaml:"mesh"`
 }
 
 type BuildConfig struct {
@@ -1007,6 +1011,7 @@ func applySecurityEnvOverrides(cfg *AppConfig) {
 		{"LOKI_URL", &cfg.CentralizedObservability.LokiURL},
 		{"SERVICE_TEMPLATES_SCM_URL", &cfg.ServiceTemplates.SCMURL},
 		{"SERVICE_TEMPLATES_SCM_TOKEN", &cfg.ServiceTemplates.SCMToken},
+		{"ROUTING_GITOPS_TOKEN", &cfg.Routing.GitOpsToken},
 		{"SERVICE_TEMPLATES_SCM_SIGNING_SECRET", &cfg.ServiceTemplates.SCMSigningSecret},
 		{"SERVICE_TEMPLATES_CI_URL", &cfg.ServiceTemplates.CIURL},
 		{"SERVICE_TEMPLATES_CI_TOKEN", &cfg.ServiceTemplates.CIToken},
@@ -1037,6 +1042,7 @@ func applyCoreStringEnvOverrides(cfg *AppConfig) {
 		{"GITOPS_WEBHOOK_SECRET", &cfg.ArgoCD.WebhookSecret},
 		{"OTEL_EXPORTER_OTLP_ENDPOINT", &cfg.Observability.OTLPEndpoint},
 		{"PROMETHEUS_URL", &cfg.Observability.PrometheusURL},
+		{"OBSERVABILITY_SNAPSHOT_HMAC_KEY", &cfg.Observability.SnapshotHMACKey},
 		{"GOOGLE_CLOUD_PROJECT", &cfg.GCP.ProjectID},
 		{"CLOUD_SQL_ADMIN_BASE_URL", &cfg.GCP.CloudSQLAdminURL},
 		{"CLOUD_DNS_BASE_URL", &cfg.GCP.CloudDNSURL},
@@ -1289,24 +1295,41 @@ func applyAPIDeadlineDefaults(cfg *AppConfig, d APIConfig) {
 func applyEnvMgmtOverrides(cfg *AppConfig) {
 	em := &cfg.EnvironmentManagement
 	applyEnvBindings([]strEnvBinding{
-		{"ENV_MGMT_RM_BASE_URL", &em.ResourceManagerBaseURL}, {"ENV_MGMT_SU_BASE_URL", &em.ServiceUsageBaseURL},
-		{"ENV_MGMT_CB_BASE_URL", &em.CloudBillingBaseURL}, {"ENV_MGMT_GIT_BASE_URL", &em.GitHostBaseURL},
-		{"ENV_MGMT_CI_BASE_URL", &em.CIRunnerBaseURL}, {"ENV_MGMT_ASSET_INVENTORY_BASE_URL", &em.AssetInventoryBaseURL},
-		{"ENV_MGMT_IAM_DENY_BASE_URL", &em.IAMDenyBaseURL}, {"ENV_MGMT_COMPUTE_BASE_URL", &em.ComputeBaseURL},
-		{"ENV_MGMT_LOGGING_BASE_URL", &em.LoggingBaseURL}, {"ENV_MGMT_IAM_BASE_URL", &em.IAMBaseURL},
-		{"ENV_MGMT_METADATA_BASE_URL", &em.MetadataServerBaseURL}, {"ENV_MGMT_GCS_BASE_URL", &em.GCSBaseURL},
-		{"ENV_MGMT_KMS_BASE_URL", &em.KMSBaseURL}, {"ENV_MGMT_GKE_BASE_URL", &em.GKEBaseURL},
-		{"ENV_MGMT_CLOUD_DNS_BASE_URL", &em.CloudDNSBaseURL}, {"ENV_MGMT_IAP_BASE_URL", &em.IAPBaseURL},
-		{"ENV_MGMT_CONTROL_PLANE_FAIL_MODE", &em.ControlPlaneFailMode}, {"ENV_MGMT_GIT_PROVIDER", &em.GitProvider},
-		{"ENV_MGMT_GITHUB_OWNER", &em.GitHubOwner}, {"ENV_MGMT_GITHUB_REPO", &em.GitHubRepo},
-		{"ENV_MGMT_GITHUB_BASE_BRANCH", &em.GitHubBaseBranch}, {"ENV_MGMT_GITLAB_PROJECT_ID", &em.GitLabProjectID},
-		{"ENV_MGMT_GITHUB_APP_ID", &em.GitHubAppID}, {"ENV_MGMT_GITHUB_APP_INSTALLATION_ID", &em.GitHubAppInstallationID},
+		{"ENV_MGMT_RM_BASE_URL", &em.ResourceManagerBaseURL},
+		{"ENV_MGMT_SU_BASE_URL", &em.ServiceUsageBaseURL},
+		{"ENV_MGMT_CB_BASE_URL", &em.CloudBillingBaseURL},
+		{"ENV_MGMT_GIT_BASE_URL", &em.GitHostBaseURL},
+		{"ENV_MGMT_CI_BASE_URL", &em.CIRunnerBaseURL},
+		{"ENV_MGMT_ASSET_INVENTORY_BASE_URL", &em.AssetInventoryBaseURL},
+		{"ENV_MGMT_IAM_DENY_BASE_URL", &em.IAMDenyBaseURL},
+		{"ENV_MGMT_COMPUTE_BASE_URL", &em.ComputeBaseURL},
+		{"ENV_MGMT_LOGGING_BASE_URL", &em.LoggingBaseURL},
+		{"ENV_MGMT_IAM_BASE_URL", &em.IAMBaseURL},
+		{"ENV_MGMT_METADATA_BASE_URL", &em.MetadataServerBaseURL},
+		{"ENV_MGMT_GCS_BASE_URL", &em.GCSBaseURL},
+		{"ENV_MGMT_KMS_BASE_URL", &em.KMSBaseURL},
+		{"ENV_MGMT_GKE_BASE_URL", &em.GKEBaseURL},
+		{"ENV_MGMT_CLOUD_DNS_BASE_URL", &em.CloudDNSBaseURL},
+		{"ENV_MGMT_IAP_BASE_URL", &em.IAPBaseURL},
+		{"ENV_MGMT_CONTROL_PLANE_FAIL_MODE", &em.ControlPlaneFailMode},
+		{"ENV_MGMT_GIT_PROVIDER", &em.GitProvider},
+		{"ENV_MGMT_GITHUB_OWNER", &em.GitHubOwner},
+		{"ENV_MGMT_GITHUB_REPO", &em.GitHubRepo},
+		{"ENV_MGMT_GITHUB_BASE_BRANCH", &em.GitHubBaseBranch},
+		{"ENV_MGMT_GITLAB_PROJECT_ID", &em.GitLabProjectID},
+		{"ENV_MGMT_GITHUB_APP_ID", &em.GitHubAppID},
+		{"ENV_MGMT_GITHUB_APP_INSTALLATION_ID", &em.GitHubAppInstallationID},
 		{"ENV_MGMT_GITHUB_APP_PRIVATE_KEY_PEM", &em.GitHubAppPrivateKeyPEM},
-		{"ENV_MGMT_CLOUD_BUILD_PROJECT_ID", &em.CloudBuildProjectID}, {"ENV_MGMT_WIF_AUDIENCE", &em.WIFAudience},
-		{"ENV_MGMT_RUNTIME_OIDC_TOKEN", &em.RuntimeOIDCToken}, {"ENV_MGMT_GIT_HOST_TOKEN", &em.GitHostToken},
-		{"ENV_MGMT_TF_STATE_BUCKET", &em.TFStateBucket}, {"ENV_MGMT_TF_STATE_KMS_KEY", &em.TFStateKMSKey},
-		{"ENV_MGMT_CLOUD_DNS_ZONE", &em.CloudDNSZone}, {"ENV_MGMT_CLOUD_DNS_PROJECT_ID", &em.CloudDNSProjectID},
-		{"ENV_MGMT_IAP_BACKEND_SERVICE", &em.IAPBackendService}, {"ENV_MGMT_BEARER_TOKEN", &em.BearerToken},
+		{"ENV_MGMT_CLOUD_BUILD_PROJECT_ID", &em.CloudBuildProjectID},
+		{"ENV_MGMT_WIF_AUDIENCE", &em.WIFAudience},
+		{"ENV_MGMT_RUNTIME_OIDC_TOKEN", &em.RuntimeOIDCToken},
+		{"ENV_MGMT_GIT_HOST_TOKEN", &em.GitHostToken},
+		{"ENV_MGMT_TF_STATE_BUCKET", &em.TFStateBucket},
+		{"ENV_MGMT_TF_STATE_KMS_KEY", &em.TFStateKMSKey},
+		{"ENV_MGMT_CLOUD_DNS_ZONE", &em.CloudDNSZone},
+		{"ENV_MGMT_CLOUD_DNS_PROJECT_ID", &em.CloudDNSProjectID},
+		{"ENV_MGMT_IAP_BACKEND_SERVICE", &em.IAPBackendService},
+		{"ENV_MGMT_BEARER_TOKEN", &em.BearerToken},
 	})
 	if em.BearerToken == "" && cfg.GCP.OAuthAccessToken != "" {
 		em.BearerToken = cfg.GCP.OAuthAccessToken
@@ -1391,6 +1414,9 @@ func validateConfig(cfg *AppConfig) error {
 		return err
 	}
 	if err := cfg.Kubernetes.Docker.Validate(); err != nil {
+		return err
+	}
+	if err := cfg.IaC.Connectors.Validate(); err != nil {
 		return err
 	}
 	if cfg.Auth.MaxTokenTTLSeconds <= 0 {

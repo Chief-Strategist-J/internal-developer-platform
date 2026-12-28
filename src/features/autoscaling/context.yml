@@ -22,7 +22,7 @@ ports: []
 lifecycles: []
 
 ingress:
-  rest: contracts/openapi/v1.yaml
+  rest: src/api/contracts/openapi/v1.yaml
 
 tiers: [rules]
 
@@ -36,8 +36,8 @@ inheritance_chain:
 deviations:
   - rule: F-05 / Appendix A (Go file naming <feature>_{role}.go)
     reason: "Repository-wide convention uses dotted <feature>.<role>.go names across all active Go features"
-  - rule: XI.1 ingress path contracts/openapi/<feature>/v1/openapi.yaml
-    reason: "API rule Guardrail 10 mandates the single package contract contracts/openapi/v1.yaml"
+  - rule: XI.1 ingress path src/api/contracts/openapi/<feature>/v1/openapi.yaml
+    reason: "API rule Guardrail 10 mandates the single package contract src/api/contracts/openapi/v1.yaml"
 waivers: []
 
 entities:

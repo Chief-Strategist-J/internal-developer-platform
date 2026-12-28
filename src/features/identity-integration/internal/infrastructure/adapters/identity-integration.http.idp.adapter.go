@@ -17,6 +17,7 @@ import (
 	"crypto/rsa"
 	"encoding/base64"
 	"encoding/json"
+	stderrors "errors"
 	"fmt"
 	"io"
 	"math/big"
@@ -33,6 +34,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
 )
 
@@ -130,29 +132,48 @@ func buildAdapterHTTPRequest(ctx context.Context, a *HTTPIdentityClientsAdapter,
 	}
 	httpReq, err := http.NewRequestWithContext(ctx, req.method, req.targetURL, bodyReader)
 	if err != nil {
-		return nil, errors.NewInternalError(err.Error())
+		return nil, stderrors.Join(errors.NewInternalError(err.Error()), instrument.FromExternal(err))
 	}
 	if req.form != nil {
 		httpReq.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	}
-	if a.bearerToken != "" {
+	if a.bearerToken != "" && req.integrationID != oidcIntegrationID {
 		httpReq.Header.Set("Authorization", "Bearer "+a.bearerToken)
 	}
+	instrument.InjectHTTPHeaders(ctx, httpReq.Header)
 	return httpReq, nil
+}
+
+const oauthInvalidGrant = "invalid_grant"
+
+// adapterStatusError follows the HAR-002 table: a refused client code is 422, our own bad request is internal.
+func adapterStatusError(resp *http.Response) error {
+	var body struct {
+		Error string `json:"error"`
+	}
+	decodeErr := json.NewDecoder(io.LimitReader(resp.Body, maxIDPBodyBytes)).Decode(&body)
+	switch {
+	case resp.StatusCode == http.StatusBadRequest && decodeErr == nil && body.Error == oauthInvalidGrant:
+		return errors.NewRuleViolationError("ID-05", "the identity provider rejected the authorization code; sign in again")
+	case resp.StatusCode >= http.StatusInternalServerError, resp.StatusCode == http.StatusUnauthorized,
+		resp.StatusCode == http.StatusForbidden, resp.StatusCode == http.StatusTooManyRequests:
+		return errors.NewDownstreamUnavailableError("identity HTTP error: " + resp.Status)
+	}
+	return errors.NewInternalError("identity HTTP error: " + resp.Status)
 }
 
 func readAndDecodeAdapterJSON[T any](resp *http.Response) (T, error) {
 	var out T
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode >= 400 {
-		return out, errors.NewDownstreamUnavailableError("identity HTTP error: " + resp.Status)
+		return out, adapterStatusError(resp)
 	}
 	raw, readErr := io.ReadAll(io.LimitReader(resp.Body, maxIDPBodyBytes+1))
 	if readErr != nil || len(raw) > maxIDPBodyBytes {
-		return out, errors.NewDownstreamUnavailableError("identity response invalid or exceeded 4 MiB")
+		return out, stderrors.Join(errors.NewDownstreamUnavailableError("identity response invalid or exceeded 4 MiB"), instrument.FromExternal(readErr))
 	}
 	if err := json.Unmarshal(raw, &out); err != nil {
-		return out, err
+		return out, instrument.FromExternal(err)
 	}
 	return out, nil
 }
@@ -160,14 +181,14 @@ func readAndDecodeAdapterJSON[T any](resp *http.Response) (T, error) {
 func executeAdapterAttempt[T any](ctx context.Context, a *HTTPIdentityClientsAdapter, req httpAdapterRequest) (T, error) {
 	return instrument.ClientSpanResult(ctx, "attempt 1", func(attemptCtx context.Context) (T, error) {
 		var zero T
-		instrument.SetAttrs(attemptCtx, attribute.String("integration.id", req.integrationID))
+		instrument.SetAttrs(attemptCtx, attribute.String("integration.id", req.integrationID), attribute.Int("attempt.number", 1))
 		httpReq, err := buildAdapterHTTPRequest(attemptCtx, a, req)
 		if err != nil {
 			return zero, err
 		}
 		resp, dErr := a.client.Do(httpReq)
 		if dErr != nil {
-			return zero, errors.NewDownstreamUnavailableError(dErr.Error())
+			return zero, stderrors.Join(errors.NewDownstreamUnavailableError(dErr.Error()), instrument.FromExternal(dErr))
 		}
 		return readAndDecodeAdapterJSON[T](resp)
 	})
@@ -190,21 +211,48 @@ func doAdapterRequest[T any](ctx context.Context, a *HTTPIdentityClientsAdapter,
 	return out, nil
 }
 
-func (a *HTTPIdentityClientsAdapter) ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (contracts.OIDCTokenClaims, error) {
-	form := url.Values{
-		"grant_type":    {"authorization_code"},
-		"client_id":     {req.ClientID},
-		"code":          {req.Code},
-		"redirect_uri":  {req.RedirectURI},
-		"code_verifier": {req.PKCEVerifier},
+type oidcDiscoveryDocument struct {
+	Issuer        string `json:"issuer"`
+	TokenEndpoint string `json:"token_endpoint"`
+}
+
+type oidcTokenResponse struct {
+	IDToken string `json:"id_token"`
+}
+
+func sameOrigin(left, right string) bool {
+	a, errA := url.Parse(left)
+	b, errB := url.Parse(right)
+	return errA == nil && errB == nil && a.Scheme == b.Scheme && a.Host != "" && strings.EqualFold(a.Host, b.Host)
+}
+
+func (a *HTTPIdentityClientsAdapter) ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (string, error) {
+	discovery, err := doAdapterRequest[oidcDiscoveryDocument](ctx, a, httpAdapterRequest{
+		integrationID: oidcIntegrationID,
+		op:            "discover",
+		method:        http.MethodGet,
+		targetURL:     strings.TrimRight(req.IssuerURL, "/") + constants.OIDCDiscoveryPath,
+	})
+	if err != nil {
+		return "", err
 	}
-	return doAdapterRequest[contracts.OIDCTokenClaims](ctx, a, httpAdapterRequest{
+	if discovery.Issuer != req.IssuerURL || !sameOrigin(req.IssuerURL, discovery.TokenEndpoint) {
+		return "", errors.NewDownstreamUnavailableError("OIDC discovery names another issuer or token host")
+	}
+	out, err := doAdapterRequest[oidcTokenResponse](ctx, a, httpAdapterRequest{
 		integrationID: oidcIntegrationID,
 		op:            "exchange_code",
 		method:        http.MethodPost,
-		targetURL:     strings.TrimRight(req.IssuerURL, "/") + "/oauth2/v1/token",
-		form:          form,
+		targetURL:     discovery.TokenEndpoint,
+		form: url.Values{
+			"grant_type":    {"authorization_code"},
+			"client_id":     {req.ClientID},
+			"code":          {req.Code},
+			"redirect_uri":  {req.RedirectURI},
+			"code_verifier": {req.PKCEVerifier},
+		},
 	})
+	return out.IDToken, err
 }
 
 func (a *HTTPIdentityClientsAdapter) FetchActiveRoster(ctx context.Context, tenantID string) (contracts.ReconciliationRoster, error) {
@@ -311,9 +359,13 @@ func (a *HTTPIdentityClientsAdapter) FetchJWKS(ctx context.Context, jwksURL stri
 		if k.Kid == "" {
 			continue
 		}
-		if pub, decErr := decodeJWKPublicKey(k); decErr == nil {
-			keys[k.Kid] = pub
+		pub, decErr := decodeJWKPublicKey(k)
+		if decErr != nil {
+			instrument.AddEvent(ctx, contracts.EventErrorRecovered,
+				attribute.String("recovery.kind", "skip_jwk"), attribute.String("error.message", decErr.Error()))
+			continue
 		}
+		keys[k.Kid] = pub
 	}
 	return keys, nil
 }
