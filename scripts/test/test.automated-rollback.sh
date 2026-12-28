@@ -20,6 +20,8 @@ export API_PAGE_CURSOR_SECRET="${API_PAGE_CURSOR_SECRET:-real-curl-cursor-hmac-s
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
 export DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable}"
 export OTEL_EXPORTER_OTLP_ENDPOINT="${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
+# This suite has no control plane: rollback must take its disabled, fail-closed path.
+export ENABLE_CANARY_ROLLOUTS=false
 
 export RB_SERVER_LOG="${RB_SERVER_LOG:-/tmp/platform-rb-server.log}"
 go build -o /tmp/platform-rb-api ./src/main.go
