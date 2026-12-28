@@ -25,6 +25,8 @@ export interface AppDeploymentApiPort {
   listApplications(token: string): Promise<Result<AppSummary[], Error>>;
   listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>>;
   createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>>;
+  listApprovals(token: string): Promise<Result<AppDeploymentWire[], Error>>;
+  decideApproval(dep: AppDeploymentWire, reason: string | null, token: string): Promise<Result<true, Error>>;
 }
 
 export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort, AppDeploymentApiPort {
@@ -150,12 +152,22 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     return this.listResult<AppEnvironmentRow>(`/api/v1/apps/${encodeURIComponent(appId)}/environments`, token);
   }
 
-  public async createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>> {
+  public async listApprovals(token: string): Promise<Result<AppDeploymentWire[], Error>> {
+    return this.listResult<AppDeploymentWire>("/api/v1/deployment-approvals", token);
+  }
+
+  /** A null reason approves; a reason rejects. If-Match carries the version the approver saw. */
+  public async decideApproval(dep: AppDeploymentWire, reason: string | null, token: string): Promise<Result<true, Error>> {
+    const action = reason === null ? "approve" : "reject";
+    return this.createAppResource(`/api/v1/deployments/${encodeURIComponent(dep.id)}/${action}`, reason === null ? undefined : { reason }, token, { "If-Match": `"${dep.version}"` });
+  }
+
+  public async createAppResource(path: string, body: Record<string, unknown> | undefined, token: string, headers: Record<string, string> = {}): Promise<Result<true, Error>> {
     try {
       const response = await fetch(`${this.baseUrl}${path}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}`, "Idempotency-Key": newIdempotencyKey() },
-        body: JSON.stringify(body)
+        headers: { "Content-Type": "application/json", "Authorization": `Bearer ${token}`, "Idempotency-Key": newIdempotencyKey(), ...headers },
+        body: body === undefined ? undefined : JSON.stringify(body)
       });
       if (response.ok) return ok(true as const);
       const problem = await response.json().catch(() => ({})) as { detail?: string; title?: string };

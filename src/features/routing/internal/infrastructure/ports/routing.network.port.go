@@ -107,6 +107,10 @@ type RolloutHostGuardPort interface {
 	HostOwnedByRollout(ctx context.Context, service ServiceRef) (bool, error)
 }
 
+type AppDirectoryPort interface {
+	AppExists(ctx context.Context, tenantID, appID string) (bool, error)
+}
+
 type HealthSample struct {
 	ErrorRatio   float64
 	P99LatencyMs float64

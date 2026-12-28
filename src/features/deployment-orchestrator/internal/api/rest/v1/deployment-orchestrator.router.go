@@ -129,6 +129,13 @@ func (r *DeploymentOrchestratorRouter) registerAppsAndDeployRoutes(mux *http.Ser
 	mux.HandleFunc(constants.EndpointDeploymentEvents, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_deployment_events.handler", r.handler.HandleListDeploymentEvents))))
 	mux.HandleFunc(constants.EndpointDeploymentDiff, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_diff.handler", r.handler.HandleGetDeploymentDiff))))
 	mux.HandleFunc(constants.EndpointDeploymentCancel, allowMethod(http.MethodPost, r.guard(authz.ActionWrite, r.wrapRoute(constants.EndpointDeploymentCancel, instrument.TracedHandler(contracts.SpanHandlerPrefix+"cancel_app_deployment.handler", r.handler.HandleCancelAppDeployment)))))
+	r.registerApprovalRoutes(mux)
+}
+
+func (r *DeploymentOrchestratorRouter) registerApprovalRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointDeploymentApprovals, onlyGet(r.guard(authz.ActionRead, instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_deployment_approvals.handler", r.handler.HandleListDeploymentApprovals))))
+	mux.HandleFunc(constants.EndpointDeploymentApprove, allowMethod(http.MethodPost, r.guard(authz.ActionExecute, r.wrapRoute(constants.EndpointDeploymentApprove, instrument.TracedHandler(contracts.SpanHandlerPrefix+"approve_app_deployment.handler", r.handler.HandleApproveAppDeployment)))))
+	mux.HandleFunc(constants.EndpointDeploymentReject, allowMethod(http.MethodPost, r.guard(authz.ActionExecute, r.wrapRoute(constants.EndpointDeploymentReject, instrument.TracedHandler(contracts.SpanHandlerPrefix+"reject_app_deployment.handler", r.handler.HandleRejectAppDeployment)))))
 }
 
 func (r *DeploymentOrchestratorRouter) registerBuildsAndComposeRoutes(mux *http.ServeMux) {
@@ -207,7 +214,8 @@ func (r *DeploymentOrchestratorRouter) KernelRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentsPrefix + "{id}" + constants.EndpointDeploymentRollbackSuffix, Handler: http.HandlerFunc(r.handler.HandleRollbackDeployment)},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleGetDeploymentByID)},
 	}
-	return append(append(out, r.appKernelRoutes()...), r.composeKernelRoutes()...)
+	out = append(append(out, r.appKernelRoutes()...), r.approvalKernelRoutes()...)
+	return append(out, r.composeKernelRoutes()...)
 }
 
 func (r *DeploymentOrchestratorRouter) appKernelRoutes() []kernel.Route {
@@ -237,6 +245,14 @@ func (r *DeploymentOrchestratorRouter) appKernelRoutes() []kernel.Route {
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentEvents, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_deployment_events.handler", r.handler.HandleListDeploymentEvents))},
 		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentDiff, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"get_deployment_diff.handler", r.handler.HandleGetDeploymentDiff))},
 		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentCancel, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"cancel_app_deployment.handler", r.handler.HandleCancelAppDeployment))},
+	}
+}
+
+func (r *DeploymentOrchestratorRouter) approvalKernelRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentApprovals, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"list_deployment_approvals.handler", r.handler.HandleListDeploymentApprovals))},
+		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentApprove, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"approve_app_deployment.handler", r.handler.HandleApproveAppDeployment))},
+		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentReject, Handler: http.HandlerFunc(instrument.TracedHandler(contracts.SpanHandlerPrefix+"reject_app_deployment.handler", r.handler.HandleRejectAppDeployment))},
 	}
 }
 

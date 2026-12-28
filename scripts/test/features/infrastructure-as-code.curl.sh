@@ -99,17 +99,20 @@ expect_envelope
 
 CC=/api/v1/cloud-connections
 unauth GET "${CC}"
-call 403 POST "${CC}" "{\"name\":\"aws-${RUN}\",\"provider\":\"AWS\",\"authType\":\"ASSUME_ROLE\",\"accountId\":\"123456789012\",\"roleArn\":\"arn:aws:iam::123456789012:role/tf-exec\",\"externalIdReference\":\"vault://iac/aws/ext\",\"defaultRegion\":\"us-east-1\",\"allowedRegions\":[\"us-east-1\"]}" "" developer
+call 403 POST "${CC}" "{\"name\":\"aws-${RUN}\",\"provider\":\"AWS\",\"authType\":\"WEB_IDENTITY_FEDERATION\",\"accountId\":\"123456789012\",\"roleArn\":\"arn:aws:iam::123456789012:role/tf-exec\",\"defaultRegion\":\"us-east-1\",\"allowedRegions\":[\"us-east-1\"]}" "" developer
 call 400 POST "${CC}" '{"provider":"AWS"}'
 expect_problem
 
-AWS_CONN_BODY="{\"name\":\"aws-conn-${RUN}\",\"provider\":\"AWS\",\"authType\":\"ASSUME_ROLE\",\"accountId\":\"123456789012\",\"roleArn\":\"arn:aws:iam::123456789012:role/tf-exec\",\"externalIdReference\":\"vault://iac/aws/ext\",\"defaultRegion\":\"us-east-1\",\"allowedRegions\":[\"us-east-1\",\"us-west-2\"]}"
+AWS_CONN_BODY="{\"name\":\"aws-conn-${RUN}\",\"provider\":\"AWS\",\"authType\":\"WEB_IDENTITY_FEDERATION\",\"accountId\":\"123456789012\",\"roleArn\":\"arn:aws:iam::123456789012:role/tf-exec\",\"defaultRegion\":\"us-east-1\",\"allowedRegions\":[\"us-east-1\",\"us-west-2\"]}"
 replay 201 POST "${CC}" "${AWS_CONN_BODY}"
 expect_envelope
 CONN_ID="$(field '.data.connectionId')"
 CONN_ETAG="$(hdr ETag)"
+mint conn_approver "conn-approver-${FEATURE}" '"PlatformAdmin","Admin"'
+call 200 POST "${CC}/${CONN_ID}/approve" "{\"tenantId\":\"${TENANT_ID}\"}" "${CONN_ETAG}" conn_approver
+CONN_ETAG="$(hdr ETag)"
 
-GCP_CONN_BODY="{\"name\":\"gcp-conn-${RUN}\",\"provider\":\"GCP\",\"authType\":\"WORKLOAD_IDENTITY_FEDERATION\",\"projectId\":\"acme-prod-12345\",\"serviceAccount\":\"tf@acme-prod-12345.iam.gserviceaccount.com\",\"credentialReference\":\"vault://iac/gcp/wif\",\"defaultRegion\":\"us-central1\",\"allowedRegions\":[\"us-central1\"]}"
+GCP_CONN_BODY="{\"name\":\"gcp-conn-${RUN}\",\"provider\":\"GCP\",\"authType\":\"WORKLOAD_IDENTITY_FEDERATION\",\"projectId\":\"acme-prod-12345\",\"serviceAccount\":\"terraform@acme-prod-12345.iam.gserviceaccount.com\",\"credentialReference\":\"projects/123456789012/locations/global/workloadIdentityPools/curl-pool/providers/curl-provider\",\"defaultRegion\":\"us-central1\",\"allowedRegions\":[\"us-central1\"]}"
 call 201 POST "${CC}" "${GCP_CONN_BODY}"
 GCP_CONN_ID="$(field '.data.connectionId')"
 GCP_ETAG="$(hdr ETag)"

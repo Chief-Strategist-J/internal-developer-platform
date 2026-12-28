@@ -378,13 +378,17 @@ func (s *DeploymentOrchestratorService) CreateAppDeployment(ctx context.Context,
 		if prev, ok, _ := s.appRepo.GetLatestReadyAppDeployment(ctx, tenantID, appID, req.Environment); ok {
 			dep.PreviousDeploymentID = prev.ID
 		}
-		if dep.Target.Type == "DOCKER" && s.dockerRuntime != nil {
+		eventType := contracts.EventAppDeploymentRequested
+		if env.RequiresApproval {
+			dep.Status, eventType = contracts.DeploymentAwaitingApproval, contracts.EventAppDeploymentApprovalRequested
+		}
+		if dep.Status == contracts.DeploymentPending && dep.Target.Type == "DOCKER" && s.dockerRuntime != nil {
 			if dErr := s.dockerRuntime.DeployAppToDocker(ctx, tenantID, dep); dErr != nil {
 				return contracts.AsyncOperation{}, dErr
 			}
 		}
 		op := s.newAsyncOperation("DEPLOYMENT_CREATE", "DEPLOYMENT", dep.ID, "/api/v1/deployments/"+dep.ID)
-		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: dep.ID, EventType: contracts.EventAppDeploymentRequested, Payload: map[string]any{"deploymentId": dep.ID, "appId": appID}}
+		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: dep.ID, EventType: eventType, Payload: map[string]any{"deploymentId": dep.ID, "appId": appID, "actorId": actorID}}
 		return s.appRepo.CreateAppDeployment(ctx, dep, op, evt)
 	})
 }

@@ -171,7 +171,7 @@ const (
 		       status, phases_json, failure_json, rollback_json, COALESCE(build_id,''),
 		       COALESCE(previous_deployment_id,''), reason, requested_by_json, version, created_at, updated_at, completed_at
 		FROM deployment_orchestrator.application_deployments
-		WHERE tenant_id = $1 AND app_id = $2 AND environment = $3
+		WHERE tenant_id = $1 AND app_id = $2 AND environment = $3 AND status NOT IN ('AWAITING_APPROVAL', 'REJECTED')
 		ORDER BY created_at DESC
 		LIMIT 1`
 

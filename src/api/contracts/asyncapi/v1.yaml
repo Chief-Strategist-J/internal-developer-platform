@@ -494,6 +494,27 @@ channels:
         contentType: application/json
         payload:
           $ref: './deployment-orchestrator/v1/app-deployment.cancelled.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.approval_requested.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.approval_requested.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.approval_requested.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.approved.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.approved.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.approved.json'
+  internal-developer-platform.events.deployment-orchestrator.app-deployment.rejected.v1:
+    subscribe:
+      message:
+        name: deployment-orchestrator.app-deployment.rejected.v1
+        contentType: application/json
+        payload:
+          $ref: './deployment-orchestrator/v1/app-deployment.rejected.json'
   internal-developer-platform.events.deployment-orchestrator.app-deployment.rolled_back.v1:
     subscribe:
       message:

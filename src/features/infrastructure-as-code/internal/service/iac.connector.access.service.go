@@ -57,6 +57,9 @@ func (s *InfrastructureAsCodeService) approveConnection(ctx context.Context, who
 	if err != nil {
 		return contracts.CloudConnection{}, err
 	}
+	if tenantID == "" {
+		return contracts.CloudConnection{}, sharederrors.NewValidationError("tenantId is required")
+	}
 	repo, err := s.progRepo()
 	if err != nil {
 		return contracts.CloudConnection{}, err

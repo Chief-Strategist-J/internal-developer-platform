@@ -13,4 +13,5 @@ type (
 	MeshServices  = ports.MeshServicePort
 	RolloutHosts  = ports.RolloutHostGuardPort
 	TrafficHealth = ports.TrafficHealthPort
+	AppDirectory  = ports.AppDirectoryPort
 )

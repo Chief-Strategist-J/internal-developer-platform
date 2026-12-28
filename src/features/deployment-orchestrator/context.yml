@@ -79,6 +79,18 @@ events:
       visibility: internal
       schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/deploy-workload.cancelled.json
       retention: 30d
+    - type: deployment-orchestrator.app-deployment.approval_requested.v1
+      visibility: internal
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/app-deployment.approval_requested.json
+      retention: 400d
+    - type: deployment-orchestrator.app-deployment.approved.v1
+      visibility: internal
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/app-deployment.approved.json
+      retention: 400d
+    - type: deployment-orchestrator.app-deployment.rejected.v1
+      visibility: internal
+      schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/app-deployment.rejected.json
+      retention: 400d
     - type: deployment.build.completed
       visibility: internal
       schema: src/api/contracts/asyncapi/deployment-orchestrator/v1/build.completed.json
@@ -1157,6 +1169,22 @@ entities:
         normalize: none
         constraints: [do_app_deployments_pk, do_app_deployments_id_fmt_ck]
         mutability: immutable
+        data_class: internal
+      - name: approval_decided_by
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_app_deployments_pk]
+        mutability: mutable
+        data_class: internal
+      - name: approval_decided_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_app_deployments_pk]
+        mutability: mutable
         data_class: internal
       - name: executor_lease_until
         type: timestamptz

@@ -8,6 +8,7 @@ import { DeploymentOrchestratorController } from "../controller/deployment-orche
 import { AppDeploymentRow } from "../models/deployment-orchestrator.app-deployment.model";
 import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
 import { AppDeploymentForms } from "./app-deployment-forms";
+import { AppDeploymentApprovals } from "./app-deployment-approvals";
 
 const COLUMNS = ["Application", "Environment", "Target", "Image", "Status", "Failure reason"];
 
@@ -24,6 +25,8 @@ export function AppDeploymentsPanel({ controller, token }: Readonly<{ controller
     void reload();
   }, [reload]);
   return (
+    <>
+    <AppDeploymentApprovals controller={controller} token={token} rows={rows} onDecided={() => void reload()} />
     <OrchestratorSectionCard title="Application deployments" count={rows.length} actions={<AppButton intent="secondary" onClick={() => void reload()}>Refresh</AppButton>}>
       {error && <Alert role="alert">{error}</Alert>}
       <AppDeploymentForms controller={controller} token={token} onCreated={() => void reload()} />
@@ -51,5 +54,6 @@ export function AppDeploymentsPanel({ controller, token }: Readonly<{ controller
         </Table.ScrollContainer>
       )}
     </OrchestratorSectionCard>
+    </>
   );
 }

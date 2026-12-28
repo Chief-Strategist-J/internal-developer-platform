@@ -39,10 +39,31 @@ const (
 	EventAppDeploymentSucceeded = "deployment-orchestrator.app-deployment.succeeded.v1"
 	EventAppDeploymentFailed    = "deployment-orchestrator.app-deployment.failed.v1"
 	EventAppDeploymentCancelled = "deployment-orchestrator.app-deployment.cancelled.v1"
+
+	EventAppDeploymentApprovalRequested = "deployment-orchestrator.app-deployment.approval_requested.v1"
+	EventAppDeploymentApproved          = "deployment-orchestrator.app-deployment.approved.v1"
+	EventAppDeploymentRejected          = "deployment-orchestrator.app-deployment.rejected.v1"
+
+	DeploymentAwaitingApproval = "AWAITING_APPROVAL"
+	DeploymentRejected         = "REJECTED"
+	FailureApprovalRejected    = "APPROVAL_REJECTED"
+	RuleSelfApproval           = "deployment-orchestrator.approver-differs-from-requester"
+	MaxApprovalReasonLen       = 2000
 )
 
 type AppExecutionLimits struct {
 	DeadlineSeconds int
 	LeaseSeconds    int
 	BatchSize       int
+}
+
+type ApprovalDecision struct {
+	ActorID       string
+	PlatformAdmin bool
+	Approve       bool
+	Reason        string
+}
+
+type RejectDeploymentRequest struct {
+	Reason string `json:"reason"`
 }

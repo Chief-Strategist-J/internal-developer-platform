@@ -72,10 +72,10 @@ export function MeshViewComponent({ state, controller, token, only }: Props) {
         <Alert my="sm">Mesh settings are not saved yet. A PlatformAdmin saves them on the Settings tab; reads fail until then.</Alert>
       )}
       {tab === "Settings" && <MeshSettingsForm key={settings?.version ?? -1} settings={settings} controller={controller} token={token} onSaved={reload} />}
-      {tab === "Cluster" && <PanelGroup panels={CLUSTER_PANELS} {...body} />}
+      {result && tab === "Cluster" && <PanelGroup panels={CLUSTER_PANELS} {...body} />}
       {tab === "Namespaces" && <MeshNamespaces {...body} />}
-      {tab === "Services" && <MeshServices {...body} />}
-      {tab === "Observability" && <><PanelGroup panels={OBSERVABILITY_PANELS} {...body} /><TraceLookup {...body} /></>}
+      {result && tab === "Services" && <MeshServices {...body} />}
+      {result && tab === "Observability" && <><PanelGroup panels={OBSERVABILITY_PANELS} {...body} /><TraceLookup {...body} /></>}
     </>
   );
 }

@@ -44,6 +44,8 @@ type AppCatalogRepositoryPort interface {
 	GetAppDeploymentByID(ctx context.Context, tenantID, depID string) (contracts.ApplicationDeployment, error)
 	GetLatestReadyAppDeployment(ctx context.Context, tenantID, appID, envName string) (contracts.ApplicationDeployment, bool, error)
 	ListAppDeployments(ctx context.Context, filter contracts.AppDeployFilter) ([]contracts.ApplicationDeployment, error)
+	ListAwaitingApproval(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.ApplicationDeployment, error)
+	DecideAppDeployment(ctx context.Context, dep contracts.ApplicationDeployment, actorID string, evt OutboxEvent) error
 	CancelAppDeployment(ctx context.Context, tenantID, depID string, op contracts.AsyncOperation, evt OutboxEvent) (contracts.AsyncOperation, error)
 	ListDeploymentLogs(ctx context.Context, tenantID, depID string, afterSeq int64, limit int) ([]contracts.LogLine, error)
 	ListDeploymentEvents(ctx context.Context, tenantID, depID string, lastSeq int64, limit int) ([]contracts.DeploymentEvent, error)

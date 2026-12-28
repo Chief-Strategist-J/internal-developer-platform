@@ -68,8 +68,8 @@ export function meshUrl(path: string, target: MeshTarget, time?: MeshPanel["time
     .replace("{namespace}", encodeURIComponent(target.namespace ?? ""));
   const seconds = Number(target.minutes) * SECONDS_PER_MINUTE;
   const params = new URLSearchParams();
-  if (time === "window") params.set("window", String(seconds));
-  if (time === "range") {
+  if (time === "window" && seconds > 0) params.set("window", String(seconds));
+  if (time === "range" && seconds > 0) {
     params.set("from", new Date(now.getTime() - seconds * 1000).toISOString());
     params.set("to", now.toISOString());
   }

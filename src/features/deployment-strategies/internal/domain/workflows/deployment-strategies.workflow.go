@@ -25,9 +25,17 @@ import (
 )
 
 const (
-	canaryDrainRPSFormat = `sum(rate(istio_requests_total{destination_workload_namespace=%[1]q,destination_workload=%[2]q,destination_workload_suffix="canary"}[1m]))`
-	errorRateFormat      = `sum(rate(http_requests_total{namespace=%[1]q,service=%[2]q,status=~"5.."}[1m])) / sum(rate(http_requests_total{namespace=%[1]q,service=%[2]q}[1m])) * 100`
+	canaryDrainRPSFormat = `sum(irate(istio_requests_total{destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q,destination_version="canary"}[1m]))`
+	errorRateFormat      = `(sum(rate(istio_requests_total{reporter="destination",destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q,response_code=~"5.."}[1m])) or vector(0)) / (sum(rate(istio_requests_total{reporter="destination",destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q}[1m])) > 0) * 100`
 )
+
+func CanaryDrainQuery(exec *contracts.RolloutExecution) (string, error) {
+	return scopedQuery(canaryDrainRPSFormat, exec)
+}
+
+func ErrorRateQuery(exec *contracts.RolloutExecution) (string, error) {
+	return scopedQuery(errorRateFormat, exec)
+}
 
 func scopedQuery(format string, exec *contracts.RolloutExecution) (string, error) {
 	if exec.Scope() == "" || exec.WorkloadID == "" {
@@ -173,7 +181,7 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 	exec.CurrentWeightPct = weightPct
 	exec.Version++
 
-	metricQuery, err := scopedQuery(errorRateFormat, exec)
+	metricQuery, err := ErrorRateQuery(exec)
 	if err != nil {
 		return w.abortRollout(ctx, tenantID, exec, err.Error(), err)
 	}
@@ -283,7 +291,7 @@ func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID s
 		w.observer.Recovered(ctx, "zero_traffic", err)
 	}
 	if err := waitWithContext(ctx, w.policy.AbortDrain); err != nil {
-		if err := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+		if err := w.repo.UpdateExecutionStatus(context.WithoutCancel(ctx), contracts.ExecutionStatusUpdate{
 			TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborting,
 			StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: reason + " (drain interrupted)", ExpectedVersion: exec.Version,
 		}); err != nil {
@@ -293,26 +301,26 @@ func (w *CanaryRolloutWorkflow) awaitCanaryDrain(ctx context.Context, tenantID s
 	}
 	if !w.waitForZeroCanaryRPS(ctx, tenantID, exec) {
 		drainMsg := fmt.Sprintf("%s (P0-03 drain timeout: active canary RPS > 0)", reason)
-		if err := w.repo.UpdateExecutionStatus(ctx, contracts.ExecutionStatusUpdate{
+		if err := w.repo.UpdateExecutionStatus(context.WithoutCancel(ctx), contracts.ExecutionStatusUpdate{
 			TenantID: tenantID, ExecutionID: exec.ID, Status: contracts.RolloutStatusAborting,
 			StepIndex: exec.CurrentStepIndex, WeightPct: 0, ErrorMsg: drainMsg, ExpectedVersion: exec.Version,
 		}); err != nil {
 			w.observer.Recovered(ctx, "persist_aborting", err)
 		}
-		return errors.NewInternalError(fmt.Sprintf("rollout abort held before pod teardown: %s", drainMsg))
+		return errors.NewConflictError(fmt.Sprintf("rollout abort held before pod teardown: %s", drainMsg))
 	}
 	return nil
 }
 
 func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenantID string, exec *contracts.RolloutExecution) bool {
-	drainQuery, err := scopedQuery(canaryDrainRPSFormat, exec)
+	drainQuery, err := CanaryDrainQuery(exec)
 	if err != nil {
 		w.observer.Recovered(ctx, "drain_scope", err)
 		return false
 	}
 	if w.policy.AbortMax <= 0 {
 		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, drainQuery, 1*time.Minute)
-		return err == nil && isZeroRPS(samples)
+		return err == nil && IsZeroRPS(samples)
 	}
 	pollInterval := 25 * time.Millisecond
 	if w.policy.AbortMax > 2*time.Second {
@@ -322,7 +330,7 @@ func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenant
 	defer cancel()
 	for {
 		samples, err := w.analysis.QueryMetricSamples(deadlineCtx, tenantID, exec.WorkloadID, drainQuery, 1*time.Minute)
-		if err == nil && isZeroRPS(samples) {
+		if err == nil && IsZeroRPS(samples) {
 			return true
 		}
 		if waitErr := waitWithContext(deadlineCtx, pollInterval); waitErr != nil {
@@ -331,13 +339,9 @@ func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenant
 	}
 }
 
-func isZeroRPS(samples []float64) bool {
-	for _, s := range samples {
-		if s > 0 {
-			return false
-		}
-	}
-	return true
+// IsZeroRPS judges the newest sample; missing or non-numeric data never allows a teardown.
+func IsZeroRPS(samples []float64) bool {
+	return len(samples) > 0 && samples[len(samples)-1] == 0
 }
 
 func waitWithContext(ctx context.Context, d time.Duration) error {

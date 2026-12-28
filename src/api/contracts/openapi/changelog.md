@@ -6,6 +6,7 @@
 ### Changed
 - identity-integration (breaking): `POST /api/v1/identity/oidc/callback` no longer accepts `expectedNonce` or `rawIdToken`; the response adds `idToken` and the operation adds 422.
 ### Added
+- deployment-orchestrator: `GET /api/v1/deployment-approvals`, `POST /api/v1/deployments/{id}/approve` and `/reject`; application deployment status adds `AWAITING_APPROVAL` and `REJECTED`. Environments with `requiresApproval` now accept a deploy (202) instead of refusing it with `APPROVAL_UNAVAILABLE`.
 - mesh: `/clusters/{clusterId}/mesh` overview, status, version, capabilities, control plane, namespaces, workloads, services, topology, namespace validate/enroll/unenroll and per-service reads (20 operations).
 - routing: gateways, virtual services, destination rules, service entries, egress gateways, app traffic policy, per-cluster `delivery-settings` and `/network-changes` (59 operations), plus PlatformAdmin `/routing/platform-settings` and `/routing/git-hosts` (5 operations).
 - service-catalog: `/domains` with verify, DNS records, gateway attachment and certificate status (13 operations).

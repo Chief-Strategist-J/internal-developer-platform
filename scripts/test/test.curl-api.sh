@@ -132,7 +132,8 @@ run_sourced() {
 }
 
 for suite in auth-catalog-workloads health-and-tracing regime-rbac-ssp-policy disaster-recovery \
-  gitops-rbac-clusters cost-image-security identity-integration deployment-orchestrator; do
+  gitops-rbac-clusters cost-image-security identity-integration deployment-orchestrator \
+  autoscaling-deployment-strategies; do
   run_sourced "${suite}"
 done
 

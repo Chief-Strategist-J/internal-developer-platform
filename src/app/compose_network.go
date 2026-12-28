@@ -33,6 +33,7 @@ func buildNetworkModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware,
 		Mesh:     bridges.NewRoutingMeshServices(out.MeshModule),
 		Rollouts: bridges.NewRoutingRolloutHosts(out.DeploymentStrategiesModule.RolloutHosts()),
 		Health:   bridges.NewRoutingTrafficHealth(out.ObservabilityModule),
+		Apps:     bridges.NewRoutingAppDirectory(out.OrchestratorModule.AppCatalogProvider()),
 	})
 	out.CatalogModule.SetNetworkBridges(
 		bridges.NewCatalogCloudCredentialBridge(out.InfrastructureAsCodeModule),

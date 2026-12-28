@@ -140,7 +140,11 @@ func TestAppExecutionRejectionsAreFinal(t *testing.T) {
 	e := newAppExecEnv(t)
 	e.environment(t, "reserved", "istio-system", false)
 	e.environment(t, "gated", e.ns, true)
-	e.deploy(t, "gated", e.image, http.StatusUnprocessableEntity)
+	e.deploy(t, "gated", e.image, http.StatusAccepted)
+	gated := sendAppsReq(t, e.mux, appsReqSpec{tenant: e.tenant, method: http.MethodGet, path: "/api/v1/apps/" + e.appID + "/deployments?environment=gated"})
+	if !strings.Contains(gated.Body.String(), contracts.DeploymentAwaitingApproval) {
+		t.Fatalf("want %s, got %s", contracts.DeploymentAwaitingApproval, gated.Body.String())
+	}
 	e.deploy(t, "reserved", e.image, http.StatusAccepted)
 	d := e.await(t, "reserved", 1)[0]
 	if d.Failure == nil || d.Failure.Category != contracts.FailurePolicyRejected {

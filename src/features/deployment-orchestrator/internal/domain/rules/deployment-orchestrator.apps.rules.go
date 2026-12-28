@@ -149,9 +149,6 @@ func ValidateCreateAppDeployment(req contracts.CreateDeploymentRequest, env cont
 	if req.Runtime.Replicas < 0 {
 		return sharedErrors.NewValidationError("runtime.replicas must be non-negative")
 	}
-	if env.RequiresApproval {
-		return sharedErrors.NewRuleViolationError("APPROVAL_UNAVAILABLE", "this environment requires approval and the platform cannot verify deployment approvals yet")
-	}
 	if err := ValidateAppRuntime(req.Runtime); err != nil {
 		return err
 	}
@@ -180,7 +177,7 @@ func CanCancelBuild(status string) bool {
 }
 
 func CanCancelDeployment(status string) bool {
-	return status == "PENDING" || status == "VALIDATING" || status == "PULLING_IMAGE" || status == "STARTING" || status == "HEALTH_CHECKING"
+	return status == contracts.DeploymentAwaitingApproval || status == "PENDING" || status == "VALIDATING" || status == "PULLING_IMAGE" || status == "STARTING" || status == "HEALTH_CHECKING"
 }
 
 func ValidateCreateComposeProject(req contracts.CreateComposeProjectRequest, maxBytes int) ([]contracts.ComposeService, error) {

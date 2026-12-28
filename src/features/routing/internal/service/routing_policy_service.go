@@ -28,7 +28,24 @@ func (s *RoutingService) NewPolicy(scope contracts.Scope, appID, environment str
 	}
 }
 
+func (s *RoutingService) ownApp(ctx context.Context, tenantID, appID string) error {
+	if s.ports.Apps == nil {
+		return sharedErrors.NewDownstreamUnavailableError("application ownership cannot be checked")
+	}
+	found, err := s.ports.Apps.AppExists(ctx, tenantID, appID)
+	if err != nil {
+		return err
+	}
+	if !found {
+		return sharedErrors.NewNotFoundError("application not found")
+	}
+	return nil
+}
+
 func (s *RoutingService) PutPolicy(ctx context.Context, scope contracts.Scope, policy *contracts.AppTrafficPolicy) (contracts.Accepted, error) {
+	if err := s.ownApp(ctx, scope.TenantID, policy.AppID); err != nil {
+		return contracts.Accepted{}, err
+	}
 	if policy.Version == 0 {
 		policy.Version = 1
 		return s.write(ctx, scope, plan{operation: contracts.OperationCreate, after: policy})

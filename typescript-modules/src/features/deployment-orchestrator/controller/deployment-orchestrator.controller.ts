@@ -2,7 +2,7 @@ import { err, type Result } from "../../../shared/client-kernel/index";
 import { AppDeploymentApiPort, DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
-import { AppDeploymentRow, AppEnvironmentRow, AppSummary } from "../models/deployment-orchestrator.app-deployment.model";
+import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppSummary } from "../models/deployment-orchestrator.app-deployment.model";
 
 export class DeploymentOrchestratorController {
   constructor(
@@ -50,6 +50,14 @@ export class DeploymentOrchestratorController {
 
   public createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>> {
     return this.api.createAppResource?.(path, body, token) ?? this.unavailable();
+  }
+
+  public listApprovals(token: string): Promise<Result<AppDeploymentWire[], Error>> {
+    return this.api.listApprovals?.(token) ?? this.unavailable();
+  }
+
+  public decideApproval(dep: AppDeploymentWire, reason: string | null, token: string): Promise<Result<true, Error>> {
+    return this.api.decideApproval?.(dep, reason, token) ?? this.unavailable();
   }
 
   private unavailable(): Promise<Result<never, Error>> {

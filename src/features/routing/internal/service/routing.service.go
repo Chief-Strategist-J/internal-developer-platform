@@ -44,6 +44,7 @@ type Ports struct {
 	Mesh       ports.MeshServicePort
 	Rollouts   ports.RolloutHostGuardPort
 	Health     ports.TrafficHealthPort
+	Apps       ports.AppDirectoryPort
 }
 
 type RoutingService struct {

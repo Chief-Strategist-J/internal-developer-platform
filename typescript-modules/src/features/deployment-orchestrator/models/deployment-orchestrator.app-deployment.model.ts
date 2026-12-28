@@ -7,6 +7,8 @@ export interface AppDeploymentWire {
   readonly target: { readonly type: string };
   readonly failure?: { readonly phase: string; readonly message: string };
   readonly createdAt: string;
+  readonly version?: number;
+  readonly requestedBy?: { readonly id: string };
 }
 
 export interface AppDeploymentRow extends AppDeploymentWire {

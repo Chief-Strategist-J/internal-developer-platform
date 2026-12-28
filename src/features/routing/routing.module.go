@@ -41,6 +41,7 @@ type ModuleDeps struct {
 	Mesh                  MeshServices
 	Rollouts              RolloutHosts
 	Health                TrafficHealth
+	Apps                  AppDirectory
 }
 
 type RoutingModule struct {
@@ -72,7 +73,7 @@ func buildPorts(deps ModuleDeps) service.Ports {
 		Sync:       adapters.NewArgoCDSyncAdapter(argo),
 		Runtime:    gatewayRuntime(deps),
 		Clock:      clock,
-		Mesh:       deps.Mesh, Rollouts: deps.Rollouts, Health: deps.Health,
+		Mesh:       deps.Mesh, Rollouts: deps.Rollouts, Health: deps.Health, Apps: deps.Apps,
 	}
 }
 

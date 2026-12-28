@@ -130,6 +130,19 @@ mesh_istioctl() {
   rm -rf "${work}"
 }
 
+# The release manifest binds its ClusterRole to the argo-rollouts namespace.
+argo_rollouts_install() (
+  work="$(mktemp -d)"
+  trap 'rm -rf "${work}"' EXIT
+  curl -fsSL -o "${work}/install.yaml" "${ARGO_ROLLOUTS_RELEASE_BASE_URL}/${ARGO_ROLLOUTS_VERSION}/install.yaml"
+  echo "${ARGO_ROLLOUTS_MANIFEST_SHA256}  ${work}/install.yaml" | sha256sum -c --quiet - || die "checksum mismatch for Argo Rollouts ${ARGO_ROLLOUTS_VERSION}"
+  sed -i "s|image: ${ARGO_ROLLOUTS_IMAGE}:${ARGO_ROLLOUTS_VERSION}\$|image: ${ARGO_ROLLOUTS_IMAGE}@${ARGO_ROLLOUTS_IMAGE_DIGEST}|" "${work}/install.yaml"
+  grep -q "@${ARGO_ROLLOUTS_IMAGE_DIGEST}" "${work}/install.yaml" || die "the Argo Rollouts image was not pinned to its digest"
+  kubectl create namespace "${ARGO_ROLLOUTS_NAMESPACE}" --dry-run=client -o yaml | kubectl apply -f -
+  kubectl apply --server-side -n "${ARGO_ROLLOUTS_NAMESPACE}" -f "${work}/install.yaml"
+  kubectl -n "${ARGO_ROLLOUTS_NAMESPACE}" wait --for=condition=Available deployment --all --timeout="${ISTIO_READY_TIMEOUT}"
+)
+
 mesh_install() (
   local operator="${REPO_ROOT}/deploy/mesh/istio-operator.yaml"
   load_tool_defaults mesh
@@ -139,6 +152,7 @@ mesh_install() (
   "${ISTIOCTL}" install -f "${operator}" --readiness-timeout "${ISTIO_READY_TIMEOUT}" -y
   kubectl -n "${ISTIO_NAMESPACE}" wait --for=condition=Available deployment --all --timeout="${ISTIO_READY_TIMEOUT}"
   kubectl -n "${ISTIO_CNI_NAMESPACE}" rollout status daemonset/istio-cni-node --timeout="${ISTIO_READY_TIMEOUT}"
+  argo_rollouts_install
 )
 
 mesh_status() (
@@ -146,6 +160,7 @@ mesh_status() (
   kubectl -n "${ISTIO_NAMESPACE}" get deployments,pods,services
   kubectl -n "${ISTIO_CNI_NAMESPACE}" get daemonset/istio-cni-node
   kubectl get namespaces -l istio-injection=enabled
+  kubectl -n "${ARGO_ROLLOUTS_NAMESPACE}" get deployments,pods
   kubectl -n "${ISTIO_NAMESPACE}" top pods 2>/dev/null || true
 )
 
