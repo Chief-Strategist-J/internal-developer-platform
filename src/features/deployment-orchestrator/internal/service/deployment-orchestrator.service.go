@@ -57,6 +57,7 @@ type DeploymentOrchestratorService struct {
 	appCfg          config.DeploymentOrchestratorConfig
 	allowImageTags  bool
 	execRepo        ports.AppExecutionRepositoryPort
+	network         ports.AppNetworkPort
 	workloads       ports.AppWorkloadPort
 	execLimits      contracts.AppExecutionLimits
 }

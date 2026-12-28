@@ -1,5 +1,5 @@
 import { BaseState } from "../../../shared/client-kernel/index";
-import { type AllowedHostModel, type CloudConnectionModel, type ConnectionDraft, emptyDraft, type TrustSetupModel } from "../models/infrastructure-as-code.model";
+import { type AllowedHostModel, type CloudConnectionModel, type ConnectionDetailsModel, type ConnectionDraft, emptyDraft, type TrustSetupModel } from "../models/infrastructure-as-code.model";
 
 export class CloudConnectionsState extends BaseState {
   public connections: readonly CloudConnectionModel[] = [];
@@ -12,6 +12,7 @@ export class CloudConnectionsState extends BaseState {
   public hostDraft = "";
   public draft: ConnectionDraft = emptyDraft("AWS");
   public editing: CloudConnectionModel | null = null;
+  public details: ConnectionDetailsModel | null = null;
 
   public reset(): void {
     this.isLoading = false;

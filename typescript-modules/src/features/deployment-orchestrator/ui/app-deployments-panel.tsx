@@ -5,7 +5,7 @@ import { Alert, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { word } from "../../../shared/utils.plain";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
-import { AppDeploymentRow } from "../models/deployment-orchestrator.app-deployment.model";
+import { AppDeploymentRow, deploymentNote } from "../models/deployment-orchestrator.app-deployment.model";
 import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
 import { AppDeploymentForms } from "./app-deployment-forms";
 import { AppDeploymentApprovals } from "./app-deployment-approvals";
@@ -46,7 +46,7 @@ export function AppDeploymentsPanel({ controller, token }: Readonly<{ controller
                   <Table.Td>{word(row.target.type)}</Table.Td>
                   <Table.Td>{row.image.repository}</Table.Td>
                   <Table.Td>{word(row.status)}</Table.Td>
-                  <Table.Td>{row.failure?.message ?? ""}</Table.Td>
+                  <Table.Td>{deploymentNote(row)}</Table.Td>
                 </Table.Tr>
               ))}
             </Table.Tbody>

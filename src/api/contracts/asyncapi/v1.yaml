@@ -599,59 +599,101 @@ channels:
         contentType: application/json
         payload:
           $ref: './environment-management/v1/config.secret_rotated.json'
-  internal-developer-platform.events.service_catalog.domain.created:
+  internal-developer-platform.events.service-catalog.certificate.issuance_started.v1:
     subscribe:
       message:
-        name: service_catalog.domain.created
+        name: service-catalog.certificate.issuance_started.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.issuance_started.json'
+  internal-developer-platform.events.service-catalog.certificate.renewal_started.v1:
+    subscribe:
+      message:
+        name: service-catalog.certificate.renewal_started.v1
+        contentType: application/json
+        payload:
+          $ref: './service-catalog/v1/certificate.renewal_started.json'
+  internal-developer-platform.events.routing.network-change.state-changed.v1:
+    subscribe:
+      message:
+        name: routing.network-change.state-changed.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/network-change.state-changed.json'
+  internal-developer-platform.events.routing.platform-settings.updated.v1:
+    subscribe:
+      message:
+        name: routing.platform-settings.updated.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/platform-settings.updated.json'
+  internal-developer-platform.events.routing.gitops-host.added.v1:
+    subscribe:
+      message:
+        name: routing.gitops-host.added.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/gitops-host.added.json'
+  internal-developer-platform.events.routing.gitops-host.removed.v1:
+    subscribe:
+      message:
+        name: routing.gitops-host.removed.v1
+        contentType: application/json
+        payload:
+          $ref: './routing/v1/gitops-host.removed.json'
+  internal-developer-platform.events.service-catalog.domain.created.v1:
+    subscribe:
+      message:
+        name: service-catalog.domain.created.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/domain.created.json'
-  internal-developer-platform.events.service_catalog.domain.updated:
+  internal-developer-platform.events.service-catalog.domain.updated.v1:
     subscribe:
       message:
-        name: service_catalog.domain.updated
+        name: service-catalog.domain.updated.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/domain.updated.json'
-  internal-developer-platform.events.service_catalog.domain.deleted:
+  internal-developer-platform.events.service-catalog.domain.deleted.v1:
     subscribe:
       message:
-        name: service_catalog.domain.deleted
+        name: service-catalog.domain.deleted.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/domain.deleted.json'
-  internal-developer-platform.events.service_catalog.domain.gateway_attached:
+  internal-developer-platform.events.service-catalog.domain.gateway_attached.v1:
     subscribe:
       message:
-        name: service_catalog.domain.gateway_attached
+        name: service-catalog.domain.gateway_attached.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/domain.gateway_attached.json'
-  internal-developer-platform.events.service_catalog.domain.gateway_detached:
+  internal-developer-platform.events.service-catalog.domain.gateway_detached.v1:
     subscribe:
       message:
-        name: service_catalog.domain.gateway_detached
+        name: service-catalog.domain.gateway_detached.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/domain.gateway_detached.json'
-  internal-developer-platform.events.service_catalog.dns_record.created:
+  internal-developer-platform.events.service-catalog.dns_record.created.v1:
     subscribe:
       message:
-        name: service_catalog.dns_record.created
+        name: service-catalog.dns_record.created.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/dns_record.created.json'
-  internal-developer-platform.events.service_catalog.dns_record.updated:
+  internal-developer-platform.events.service-catalog.dns_record.updated.v1:
     subscribe:
       message:
-        name: service_catalog.dns_record.updated
+        name: service-catalog.dns_record.updated.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/dns_record.updated.json'
-  internal-developer-platform.events.service_catalog.dns_record.deleted:
+  internal-developer-platform.events.service-catalog.dns_record.deleted.v1:
     subscribe:
       message:
-        name: service_catalog.dns_record.deleted
+        name: service-catalog.dns_record.deleted.v1
         contentType: application/json
         payload:
           $ref: './service-catalog/v1/dns_record.deleted.json'

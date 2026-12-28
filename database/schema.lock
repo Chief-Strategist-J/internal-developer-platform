@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261228130200",
+    "last_migration": "20261228140000",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -747,6 +747,10 @@
         "routing/20261226150300_create_gitops_allowed_hosts.down.sql": "4c6910a8a1864752c9a64c8e08e37869219a589d8f8d95da66ede99c4c8a5f04",
         "routing/20261226150300_create_gitops_allowed_hosts.meta.yaml": "37582858dd44bb33b56aa2dd2d15a19e01a7f10c2f1efe0b5acd88649f8761e4",
         "routing/20261226150300_create_gitops_allowed_hosts.up.sql": "2b38be1040adc2e79ae7d8d7aa761cf4c4c425f8ea44174b2098feb291a54038",
+        "routing/20261228140000_add_network_change_confirmation_exit.check.sql": "3d77e95c4a605c1be62b2ea4687249c2e908869eb4030dcfa9b34d6222096931",
+        "routing/20261228140000_add_network_change_confirmation_exit.down.sql": "23bdd41e6b7514e3627cc8ab80a095e77719980031ad83cdfaa073e687e6fd0c",
+        "routing/20261228140000_add_network_change_confirmation_exit.meta.yaml": "6be6f8e85b001715306aed19733b953bd8abc67e89902074464aa13a9eb3e6c8",
+        "routing/20261228140000_add_network_change_confirmation_exit.up.sql": "c121b222a1a5b09136efd5a55826f2fdb9b7fd3e0d1b54839800b4cf5a7c6bc1",
         "secrets-management/20261212110000_create_secrets_management_schema.down.sql": "961353d5ae143b53b9f0fcf18cda057fa3cde71e1b48e3335fbabe4f781cde71",
         "secrets-management/20261212110000_create_secrets_management_schema.up.sql": "ca80ee5a37251b1a2f46da80f81736aa7000f61c1fb820810b0db020ba14a228",
         "secrets-management/20261212110100_create_tenant_keys.down.sql": "99556bec1ac0bf11e179e33a90c1f263fee3289606abe4fc3c03f5b2ede0143b",

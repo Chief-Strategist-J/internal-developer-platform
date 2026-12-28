@@ -29,8 +29,9 @@ var transitions = map[string][]string{
 		contracts.ChangeStateSucceeded, contracts.ChangeStateFailed,
 		contracts.ChangeStatePendingConfirmation,
 	},
-	contracts.ChangeStateSucceeded: {contracts.ChangeStateRolledBack},
-	contracts.ChangeStateFailed:    {contracts.ChangeStateRolledBack},
+	contracts.ChangeStatePendingConfirmation: {contracts.ChangeStateAwaitingSync},
+	contracts.ChangeStateSucceeded:           {contracts.ChangeStateRolledBack},
+	contracts.ChangeStateFailed:              {contracts.ChangeStateRolledBack},
 }
 
 func Transition(change *contracts.NetworkChange, to string) error {

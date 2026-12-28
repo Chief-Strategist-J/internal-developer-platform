@@ -27,29 +27,35 @@ asks:
 
 events:
   produces:
-    - type: service_catalog.domain.created
+    - type: service-catalog.domain.created.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/domain.created.json
       retention: 7d
-    - type: service_catalog.domain.updated
+    - type: service-catalog.domain.updated.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/domain.updated.json
       retention: 7d
-    - type: service_catalog.domain.deleted
+    - type: service-catalog.domain.deleted.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/domain.deleted.json
       retention: 7d
-    - type: service_catalog.domain.gateway_attached
+    - type: service-catalog.domain.gateway_attached.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/domain.gateway_attached.json
       retention: 7d
-    - type: service_catalog.domain.gateway_detached
+    - type: service-catalog.domain.gateway_detached.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/domain.gateway_detached.json
       retention: 7d
-    - type: service_catalog.dns_record.created
+    - type: service-catalog.dns_record.created.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/dns_record.created.json
       retention: 7d
-    - type: service_catalog.dns_record.updated
+    - type: service-catalog.dns_record.updated.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/dns_record.updated.json
       retention: 7d
-    - type: service_catalog.dns_record.deleted
+    - type: service-catalog.dns_record.deleted.v1
       schema: src/api/contracts/asyncapi/service-catalog/v1/dns_record.deleted.json
+      retention: 7d
+    - type: service-catalog.certificate.issuance_started.v1
+      schema: src/api/contracts/asyncapi/service-catalog/v1/certificate.issuance_started.json
+      retention: 7d
+    - type: service-catalog.certificate.renewal_started.v1
+      schema: src/api/contracts/asyncapi/service-catalog/v1/certificate.renewal_started.json
       retention: 7d
   consumes: []
 

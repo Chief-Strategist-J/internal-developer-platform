@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "service-catalog.certificate.issuance_started.v1",
+  "description": "Certificate issuance started. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "eventId",
+    "occurredAt",
+    "tenantId",
+    "traceId",
+    "certificateId",
+    "domainId"
+  ],
+  "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "traceId": {
+      "type": "string"
+    },
+    "certificateId": {
+      "type": "string"
+    },
+    "domainId": {
+      "type": "string"
+    }
+  }
+}

@@ -202,6 +202,8 @@ type RolloutStrategySpec struct {
 type CanaryStrategySpec struct {
 	StableService  string              `yaml:"stableService"`
 	CanaryService  string              `yaml:"canaryService"`
+	StableMetadata PodTemplateMeta     `yaml:"stableMetadata"`
+	CanaryMetadata PodTemplateMeta     `yaml:"canaryMetadata"`
 	TrafficRouting TrafficRoutingSpec  `yaml:"trafficRouting"`
 	Analysis       CanaryAnalysisSpec  `yaml:"analysis"`
 	Steps          []RolloutCanaryStep `yaml:"steps"`

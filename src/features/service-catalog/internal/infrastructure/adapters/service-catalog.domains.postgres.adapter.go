@@ -14,6 +14,8 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"maps"
+	"time"
 
 	"internal-developer-platform/src/infra/effect"
 
@@ -73,13 +75,20 @@ func insertDomainOutboxInTx(ctx context.Context, tx *sql.Tx, tenantID string, ev
 		return nil
 	}
 	return instrument.ClientSpan(ctx, "db.insert outbox", func(ctx context.Context) error {
-		b, _ := json.Marshal(evt.Payload)
+		eventID := uuid.NewString()
+		b, _ := json.Marshal(eventData(ctx, eventID, tenantID, evt.Payload))
 		carrier := map[string]string{}
 		instrument.InjectMap(ctx, carrier)
 		headers, _ := json.Marshal(carrier)
-		_, err := tx.ExecContext(ctx, catalogQueries.InsertDomainOutbox, uuid.NewString(), tenantID, evt.AggregateType, evt.AggregateID, evt.EventType, string(b), string(headers))
+		_, err := tx.ExecContext(ctx, catalogQueries.InsertDomainOutbox, eventID, tenantID, evt.AggregateType, evt.AggregateID, evt.EventType, string(b), string(headers))
 		return mapDomainSQLError(err)
 	})
+}
+
+func eventData(ctx context.Context, eventID, tenantID string, payload map[string]any) map[string]any {
+	data := map[string]any{"eventId": eventID, "occurredAt": time.Now().UTC().Format(time.RFC3339Nano), "tenantId": tenantID, "traceId": instrument.TraceID(ctx)}
+	maps.Copy(data, payload)
+	return data
 }
 
 func jsonStringOrNull(v any, fallback string) string {

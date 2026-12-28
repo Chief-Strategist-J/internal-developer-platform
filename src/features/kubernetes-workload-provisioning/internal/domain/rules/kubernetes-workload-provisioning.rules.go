@@ -486,13 +486,20 @@ func EvaluateDefaultRolloutConfig(cmd contracts.WorkloadProvisionCommand) contra
 			{SetWeight: 50, PauseDurationSeconds: 180},
 			{SetWeight: 100, PauseDurationSeconds: 0},
 		},
-		AnalysisMetrics: buildDefaultAnalysisMetrics(cmd.WorkloadName),
+		AnalysisMetrics: buildDefaultAnalysisMetrics(cmd.Namespace, cmd.WorkloadName),
 	}
 }
 
-func buildDefaultAnalysisMetrics(workloadName string) []contracts.AnalysisMetric {
-	errQuery := fmt.Sprintf(`(sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-canary",response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-canary"}[1m]))) - (sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-stable",response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{reporter="destination",destination_workload="%s-stable"}[1m])))`, workloadName, workloadName, workloadName, workloadName)
-	latQuery := fmt.Sprintf(`histogram_quantile(0.99, sum(rate(istio_request_duration_milliseconds_bucket{reporter="destination",destination_workload="%s-canary"}[1m])) by (le))`, workloadName)
+const canarySeriesSelector = `reporter="destination",destination_workload_namespace=%q,destination_canonical_service=%q,destination_version=%q`
+
+func subsetErrorRatio(namespace, workloadName, subset string) string {
+	selector := fmt.Sprintf(canarySeriesSelector, namespace, workloadName, subset)
+	return fmt.Sprintf(`(sum(rate(istio_requests_total{%s,response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{%s}[1m])))`, selector, selector)
+}
+
+func buildDefaultAnalysisMetrics(namespace, workloadName string) []contracts.AnalysisMetric {
+	errQuery := subsetErrorRatio(namespace, workloadName, "canary") + " - " + subsetErrorRatio(namespace, workloadName, "stable")
+	latQuery := fmt.Sprintf(`histogram_quantile(0.99, sum(rate(istio_request_duration_milliseconds_bucket{%s}[1m])) by (le))`, fmt.Sprintf(canarySeriesSelector, namespace, workloadName, "canary"))
 	return []contracts.AnalysisMetric{
 		{Name: "success-rate", Interval: "30s", Count: 5, SuccessCondition: "result[0] <= 0.001", FailureLimit: 1, ConsecutiveErrorLimit: 1, Query: errQuery},
 		{Name: "latency-p99", Interval: "30s", Count: 5, SuccessCondition: "result[0] <= 500", FailureLimit: 1, ConsecutiveErrorLimit: 1, Query: latQuery},
@@ -557,6 +564,14 @@ spec:
       app.kubernetes.io/name: %s
   strategy:
     canary:
+      canaryMetadata:
+        labels:
+          role: canary
+          version: canary
+      stableMetadata:
+        labels:
+          role: stable
+          version: stable
       analysis:
         templates:
           - templateName: %s-canary-analysis

@@ -30,7 +30,19 @@ asks:
     fallback: fail-closed
 
 events:
-  produces: []
+  produces:
+    - type: routing.network-change.state-changed.v1
+      schema: src/api/contracts/asyncapi/routing/v1/network-change.state-changed.json
+      retention: 7d
+    - type: routing.platform-settings.updated.v1
+      schema: src/api/contracts/asyncapi/routing/v1/platform-settings.updated.json
+      retention: 7d
+    - type: routing.gitops-host.added.v1
+      schema: src/api/contracts/asyncapi/routing/v1/gitops-host.added.json
+      retention: 7d
+    - type: routing.gitops-host.removed.v1
+      schema: src/api/contracts/asyncapi/routing/v1/gitops-host.removed.json
+      retention: 7d
   consumes: []
 
 projections: []

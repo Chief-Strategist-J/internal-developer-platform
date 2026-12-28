@@ -11,7 +11,7 @@ probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fint
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/deployment-strategies/rollouts" "200"
 
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" POST "/api/v1/apps/app_00000000000000000000000000/rollouts" "400|404|422" '{}'
-probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts" "200"
+probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts" "404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe" "404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/status" "404"
 probe_traced_route "http://127.0.0.1:${CLI_PORT}" "${FINTECH_ADMIN_TOKEN}" "fintech-team" GET "/api/v1/apps/app_00000000000000000000000000/rollouts/exec-curl-probe/metrics" "404"

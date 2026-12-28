@@ -84,6 +84,14 @@ export class CloudConnectionsController extends BaseController<CloudConnectionsS
     await this.thenReload(token, () => this.api.disconnect(token, c));
   }
 
+  public async showDetails(token: string, c: CloudConnectionModel): Promise<void> {
+    await this.run(async () => {
+      const res = await this.api.details(token, c.connectionId, c.defaultRegion);
+      this.state.details = res.success ? res.data : null;
+      return res;
+    });
+  }
+
   public async approve(token: string, c: CloudConnectionModel): Promise<void> {
     await this.thenReload(token, () => this.api.approve(token, c));
   }

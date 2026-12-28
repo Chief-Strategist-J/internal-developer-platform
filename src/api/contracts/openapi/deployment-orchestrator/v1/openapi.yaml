@@ -10966,6 +10966,7 @@ components:
           - HEALTH_CHECK
           - PROMOTE
           - ROLLBACK
+          - NETWORK
         severity:
           type: string
           enum:
@@ -11019,6 +11020,7 @@ components:
           - HEALTH_CHECK
           - PROMOTE
           - ROLLBACK
+          - NETWORK
         message:
           type: string
           maxLength: 2000
@@ -11085,6 +11087,7 @@ components:
           - HEALTH_CHECK
           - PROMOTE
           - ROLLBACK
+          - NETWORK
         status:
           type: string
           enum:

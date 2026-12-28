@@ -12,6 +12,8 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/go-git/go-git/v5"
+
 	"internal-developer-platform/src/features/routing/internal/contracts"
 	"internal-developer-platform/src/features/routing/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/clients/gitexec"
@@ -60,10 +62,14 @@ func (a *GitOpsManifestAdapter) CommitManifest(ctx context.Context, settings con
 	defer func() { _ = os.RemoveAll(root) }()
 	timeout := a.clock.After(a.options.Timeout).Sub(a.clock.Now())
 	client := gitexec.NewClient(gitexec.Config{WorkspaceRoot: root, Timeout: timeout})
-	if _, err := client.Clone(ctx, a.request(settings, manifest)); err != nil {
+	cloned, err := client.Clone(ctx, a.request(settings, manifest))
+	if err != nil {
 		return "", fmt.Errorf("clone gitops repository: %w", err)
 	}
 	committed, err := client.Commit(ctx, a.request(settings, manifest))
+	if errors.Is(err, git.ErrEmptyCommit) {
+		return cloned.CommitSHA, nil
+	}
 	if err != nil {
 		return "", fmt.Errorf("commit manifest: %w", err)
 	}

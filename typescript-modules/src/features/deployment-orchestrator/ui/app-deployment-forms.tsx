@@ -13,7 +13,7 @@ type Field = readonly [key: string, label: string, kind?: Kind, required?: boole
 const APP_FIELDS: Field[] = [["name", "Application name", "text", true], ["displayName", "Display name"], ["description", "Description"], ["ownerTeam", "Owner team"], ["repositoryId", "Repository ID"], ["branch", "Branch"], ["dockerfilePath", "Dockerfile path"], ["contextDir", "Build context folder"], ["imageRepository", "Image repository"], ["registryId", "Registry ID"]];
 const ENV_FIELDS: Field[] = [["name", "Environment name", "text", true], ["targetType", "Runs on", ["KUBERNETES", "DOCKER"], true]];
 const TARGET_FIELDS: Record<string, Field[]> = { KUBERNETES: [["clusterId", "Cluster ID", "text", true], ["namespace", "Namespace", "text", true]], DOCKER: [["hostId", "Docker host ID", "text", true]] };
-const NETWORK_FIELDS: Field[] = [["domainId", "Domain ID (dom_...)"], ["path", "URL path (starts with /)"], ["gatewayId", "Gateway ID (mgw_...)"]];
+const NETWORK_FIELDS: Field[] = [["domainId", "Domain ID (dom_..., verified)"], ["path", "URL path (starts with /, needs a domain)"], ["gatewayId", "Gateway ID (mgw_..., needs a domain)"]];
 const DEPLOY_FIELDS: Field[] = [
   ["repository", "Image repository", "text", true], ["digest", "Image digest (sha256:...)"], ["tag", "Image tag"], ["replicas", "Replicas", "text", true],
   ["strategy", "Strategy", ["ROLLING", "RECREATE"], true], ["ports", "Ports, one per line (web:8080/TCP)", "lines"], ["cpu", "CPU (500m or 2)"], ["memory", "Memory (512Mi)"],
@@ -103,7 +103,7 @@ export function AppDeploymentForms({ controller, token, onCreated }: Readonly<{ 
             <Inputs fields={DEPLOY_FIELDS} form={dep} set={setDep} />
             {onKubernetes && (
               <Fieldset legend="Network" mt="sm">
-                <AppCheckbox mb="sm" label="Join the service mesh" checked={dep.meshEnabled === "true"} onChange={(e) => setDep("meshEnabled", String(e.currentTarget.checked))} />
+                <AppCheckbox mb="sm" label="Join the service mesh" description="A platform admin turns on sidecar injection per namespace in the mesh page" checked={dep.meshEnabled === "true"} onChange={(e) => setDep("meshEnabled", String(e.currentTarget.checked))} />
                 <Inputs fields={NETWORK_FIELDS} form={dep} set={setDep} />
               </Fieldset>
             )}

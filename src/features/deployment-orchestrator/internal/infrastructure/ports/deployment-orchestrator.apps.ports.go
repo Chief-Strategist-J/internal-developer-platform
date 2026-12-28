@@ -68,6 +68,11 @@ type AppExecutionRepositoryPort interface {
 	ListExecutableAppDeployments(ctx context.Context, deadlineSeconds, limit int) ([]ExecutableDeployment, error)
 	ClaimAppDeployment(ctx context.Context, tenantID, depID string, leaseSeconds int) (bool, error)
 	SaveAppDeploymentProgress(ctx context.Context, dep contracts.ApplicationDeployment, evt OutboxEvent) error
+	GetAppDeploymentNetwork(ctx context.Context, tenantID, depID string) (*contracts.DeploymentNetwork, error)
+}
+
+type AppNetworkPort interface {
+	PublishAppNetwork(ctx context.Context, publication contracts.AppNetworkPublication) (string, error)
 }
 
 type AppWorkloadPort interface {

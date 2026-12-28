@@ -22,6 +22,25 @@ type AppRolloutService struct {
 	repo     ports.AppRolloutRepositoryPort
 	subsets  ports.SubsetTrafficPort
 	clusters []string
+	apps     ports.AppDirectoryPort
+}
+
+func (s *AppRolloutService) SetAppDirectory(apps ports.AppDirectoryPort) {
+	s.apps = apps
+}
+
+func (s *AppRolloutService) requireApp(ctx context.Context, tenantID, appID string) error {
+	if s.apps == nil {
+		return instrument.FromExternal(errors.NewDownstreamUnavailableError("application directory unavailable: fail-closed"))
+	}
+	found, err := s.apps.AppExists(ctx, tenantID, appID)
+	if err != nil {
+		return instrument.FromExternal(err)
+	}
+	if !found {
+		return instrument.FromExternal(errors.NewNotFoundError("app not found"))
+	}
+	return nil
 }
 
 func NewAppRolloutService(core *DeploymentStrategiesService, repo ports.AppRolloutRepositoryPort, subsets ports.SubsetTrafficPort, clusters []string) *AppRolloutService {
@@ -85,6 +104,9 @@ func (s *AppRolloutService) startInput(ctx context.Context, cmd CreateCommand) (
 	if !rules.ValidAppID(cmd.AppID) {
 		return contracts.StartRolloutInput{}, instrument.FromExternal(errors.NewNotFoundError("app not found"))
 	}
+	if err := s.requireApp(ctx, cmd.TenantID, cmd.AppID); err != nil {
+		return contracts.StartRolloutInput{}, err
+	}
 	if err := rules.ValidateAppRollout(req); err != nil {
 		return contracts.StartRolloutInput{}, instrument.FromExternal(errors.NewValidationError(err.Error()))
 	}
@@ -103,6 +125,9 @@ func (s *AppRolloutService) Get(ctx context.Context, key ports.RolloutKey) (cont
 }
 
 func (s *AppRolloutService) List(ctx context.Context, key ports.RolloutKey, page ports.RolloutPage) ([]contracts.RolloutView, error) {
+	if err := s.requireApp(ctx, key.TenantID, key.AppID); err != nil {
+		return nil, err
+	}
 	return s.repo.ListAppRollouts(ctx, key, page)
 }
 

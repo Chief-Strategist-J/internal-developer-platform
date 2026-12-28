@@ -100,6 +100,7 @@ function ConnectionList({ state, controller, token }: PartProps) {
                 <Group gap={8} wrap="nowrap">
                   <AppButton intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.validate(token, c)}>Test connection</AppButton>
                   <AppButton intent="secondary" disabled={state.isLoading} onClick={() => controller.edit(c)}>Edit</AppButton>
+                  <AppButton intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.showDetails(token, c)}>Details</AppButton>
                   <AppButton intent="secondary" disabled={state.isLoading || c.status === "DISCONNECTED"} onClick={() => void controller.disconnect(token, c)}>Disconnect</AppButton>
                 </Group>
               </Table.Td>
@@ -108,6 +109,31 @@ function ConnectionList({ state, controller, token }: PartProps) {
         </Table.Tbody>
       </Table>
     </Table.ScrollContainer>
+  );
+}
+
+function ConnectionDetails({ state }: Pick<PartProps, "state">) {
+  const details = state.details;
+  if (!details) return null;
+  const rows: readonly [string, string][] = [
+    ["Identity", details.identity?.principal ?? "not verified"],
+    ["Regions", details.regions.map((r) => r.region).join(", ")],
+    ["Quotas", details.quotas.map((q) => `${q.service} ${q.metric}: ${q.used} of ${q.limit} (${q.region})`).join("; ")],
+    ["Services", details.services.map((s) => `${s.name}${s.enabled ? "" : " (disabled)"}`).join(", ")]
+  ];
+  return (
+    <Paper withBorder p={16}>
+      <Stack gap={8}>
+        <SectionHeader title="Connection details" subtitle={state.connections.find((c) => c.connectionId === details.connectionId)?.name ?? details.connectionId} />
+        {details.errors.map((message) => <Alert key={message} color="yellow">{message}</Alert>)}
+        {rows.map(([label, value]) => (
+          <Group key={label} gap={8} wrap="nowrap" align="start">
+            <Text size="sm" fw={600} w={96}>{label}</Text>
+            <Text size="sm">{value || "none reported"}</Text>
+          </Group>
+        ))}
+      </Stack>
+    </Paper>
   );
 }
 
@@ -161,6 +187,7 @@ export function ConnectorsViewComponent({ token, baseUrl, onSignIn }: { token: s
       <SectionHeader title="Connectors" subtitle="Connect AWS, Google Cloud, Azure or any HTTP service." />
       {state.errorMessage && <Alert color="red">{state.errorMessage}</Alert>}
       <ConnectionList state={state} controller={controller} token={token} />
+      <ConnectionDetails state={state} />
       <ConnectionForm state={state} controller={controller} token={token} />
       <AdminPanel state={state} controller={controller} token={token} />
     </Stack>

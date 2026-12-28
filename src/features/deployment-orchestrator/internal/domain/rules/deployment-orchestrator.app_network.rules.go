@@ -40,5 +40,8 @@ func ValidateDeploymentNetwork(n *contracts.DeploymentNetwork, targetType string
 	if n.Path != "" && (len(n.Path) > maxNetworkPathLen || !networkPathPattern.MatchString(n.Path)) {
 		return sharedErrors.NewValidationError("network.path must start with / and use URL path characters")
 	}
+	if (n.GatewayID != "" || n.Path != "") && n.DomainID == "" {
+		return sharedErrors.NewValidationError("network.gatewayId and network.path need network.domainId")
+	}
 	return nil
 }

@@ -35,6 +35,8 @@ func buildNetworkModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware,
 		Health:   bridges.NewRoutingTrafficHealth(out.ObservabilityModule),
 		Apps:     bridges.NewRoutingAppDirectory(out.OrchestratorModule.AppCatalogProvider()),
 	})
+	out.DeploymentStrategiesModule.SetAppDirectory(bridges.NewStrategiesAppDirectory(out.OrchestratorModule.AppCatalogProvider()))
+	out.OrchestratorModule.SetAppNetworkBridge(bridges.NewOrchestratorNetworkBridge(out.CatalogModule, out.RoutingModule))
 	out.CatalogModule.SetNetworkBridges(
 		bridges.NewCatalogCloudCredentialBridge(out.InfrastructureAsCodeModule),
 		bridges.NewCatalogGatewayBridge(out.RoutingModule))

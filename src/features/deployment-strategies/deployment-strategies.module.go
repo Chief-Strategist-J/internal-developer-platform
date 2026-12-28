@@ -120,7 +120,7 @@ func resolveRepository(deps ModuleDeps) ports.RepositoryPort {
 }
 
 func resolveCanaryPolicy(cfg *config.AppConfig) contracts.CanaryPolicyConfig {
-	policy := contracts.CanaryPolicyConfig{MinSamples: 1}
+	policy := contracts.CanaryPolicyConfig{}
 	if cfg == nil {
 		return policy
 	}
@@ -264,6 +264,10 @@ type rolloutHostProvider struct {
 
 func (p *rolloutHostProvider) HostOwnedByRollout(ctx context.Context, tenantID, namespace, host string) (bool, error) {
 	return p.svc.HostOwned(ctx, ports.RolloutTarget{TenantID: tenantID, Namespace: namespace, WorkloadID: host})
+}
+
+func (m *DeploymentStrategiesModule) SetAppDirectory(apps AppDirectory) {
+	m.rollouts.SetAppDirectory(apps)
 }
 
 func (m *DeploymentStrategiesModule) RolloutHosts() RolloutHostProvider {

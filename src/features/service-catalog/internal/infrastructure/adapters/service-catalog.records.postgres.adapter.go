@@ -17,7 +17,7 @@ import (
 
 func recordEvent(rec contracts.DNSRecord, change string) ports.DomainOutboxEvent {
 	return ports.DomainOutboxEvent{
-		AggregateType: "dns_record", AggregateID: rec.ID, EventType: "service_catalog.dns_record." + change,
+		AggregateType: "dns_record", AggregateID: rec.ID, EventType: "service-catalog.dns_record." + change + ".v1",
 		Payload: map[string]any{"recordId": rec.ID, "domainId": rec.DomainID, "state": rec.State},
 	}
 }

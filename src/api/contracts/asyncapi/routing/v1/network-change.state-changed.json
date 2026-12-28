@@ -1,0 +1,23 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "routing.network-change.state-changed.v1",
+  "description": "A network change moved to a new state. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "changeId",
+    "state",
+    "resourceId"
+  ],
+  "properties": {
+    "changeId": {
+      "type": "string"
+    },
+    "state": {
+      "type": "string"
+    },
+    "resourceId": {
+      "type": "string"
+    }
+  }
+}

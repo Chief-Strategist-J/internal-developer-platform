@@ -43,6 +43,10 @@ type PlanLookupProvider interface {
 	GetPlanSummary(ctx context.Context, tenantID, planID string) (PlanSummary, bool, error)
 }
 
+type AppDirectory interface {
+	AppExists(ctx context.Context, tenantID, appID string) (bool, error)
+}
+
 type RolloutHostProvider interface {
 	HostOwnedByRollout(ctx context.Context, tenantID, namespace, host string) (bool, error)
 }

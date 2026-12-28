@@ -9,7 +9,7 @@ const LIVE: readonly RolloutStatus[] = ["ROUTING_STEP", "ANALYZING", "PAUSED"];
 // Mirrors the server state table; the server still decides.
 export const ACTION_STATES: Record<RolloutAction, readonly RolloutStatus[]> = {
   pause: ["ROUTING_STEP", "ANALYZING"],
-  resume: ["ROUTING_STEP", "PAUSED"],
+  resume: ["ROUTING_STEP", "ANALYZING", "PAUSED"],
   promote: LIVE,
   abort: ["INITIALIZING", ...LIVE, "PROMOTING"],
   rollback: ["INITIALIZING", ...LIVE, "PROMOTING", "ABORTING"]

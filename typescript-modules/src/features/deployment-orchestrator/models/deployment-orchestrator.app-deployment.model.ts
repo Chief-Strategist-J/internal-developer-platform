@@ -7,6 +7,7 @@ export interface AppDeploymentWire {
   readonly target: { readonly type: string };
   readonly failure?: { readonly phase: string; readonly message: string };
   readonly createdAt: string;
+  readonly phases?: readonly { readonly name: string; readonly message?: string }[];
   readonly version?: number;
   readonly requestedBy?: { readonly id: string };
 }
@@ -25,6 +26,9 @@ export interface AppEnvironmentRow {
   readonly target: { readonly type: string };
   readonly requiresApproval?: boolean;
 }
+
+export const deploymentNote = (row: AppDeploymentWire): string =>
+  row.failure?.message ?? row.phases?.find((p) => p.name === "NETWORK")?.message ?? "";
 
 export type FormValues = Readonly<Record<string, string>>;
 

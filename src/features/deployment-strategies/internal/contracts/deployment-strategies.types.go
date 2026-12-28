@@ -131,7 +131,6 @@ type DeployRunSummary struct {
 type CanaryPolicyConfig struct {
 	AbortDrain time.Duration
 	AbortMax   time.Duration
-	MinSamples int
 }
 
 type AbortRolloutInput struct {

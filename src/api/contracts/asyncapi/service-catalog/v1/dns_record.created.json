@@ -1,15 +1,33 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "service_catalog.dns_record.created",
+  "title": "service-catalog.dns_record.created.v1",
   "description": "A DNS record was added. CloudEvent data.",
   "type": "object",
   "additionalProperties": false,
   "required": [
+    "eventId",
+    "occurredAt",
+    "tenantId",
+    "traceId",
     "recordId",
     "domainId",
     "state"
   ],
   "properties": {
+    "eventId": {
+      "type": "string",
+      "format": "uuid"
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "tenantId": {
+      "type": "string"
+    },
+    "traceId": {
+      "type": "string"
+    },
     "recordId": {
       "type": "string"
     },

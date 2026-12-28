@@ -60,7 +60,7 @@ func (s *RoutingService) advance(ctx context.Context, claim ports.ClaimedChange)
 		return err
 	}
 	switch change.State {
-	case contracts.ChangeStateCommitting:
+	case contracts.ChangeStateCommitting, contracts.ChangeStatePendingConfirmation:
 		return s.commit(ctx, &j)
 	case contracts.ChangeStateAwaitingSync:
 		return s.sync(ctx, &j)
@@ -105,6 +105,9 @@ func (s *RoutingService) commit(ctx context.Context, j *job) error {
 		return err
 	}
 	j.change.GitCommit, err = s.publish(ctx, j, diff)
+	if err != nil && j.change.State == contracts.ChangeStatePendingConfirmation {
+		return err
+	}
 	var app *sharedErrors.ApplicationError
 	if errors.As(err, &app) {
 		return errors.Join(err, s.move(ctx, j, contracts.ChangeStatePendingConfirmation, failCommit))

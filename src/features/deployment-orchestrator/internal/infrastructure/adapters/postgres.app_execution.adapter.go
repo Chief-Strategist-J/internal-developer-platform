@@ -86,6 +86,22 @@ func (r *PostgresOrchestratorRepository) ClaimAppDeployment(ctx context.Context,
 	})
 }
 
+func (r *PostgresOrchestratorRepository) GetAppDeploymentNetwork(ctx context.Context, tenantID, depID string) (*contracts.DeploymentNetwork, error) {
+	return instrument.ClientSpanResult(ctx, "db.select application_deployment_network", func(ctx context.Context) (*contracts.DeploymentNetwork, error) {
+		var network *contracts.DeploymentNetwork
+		err := r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			var n contracts.DeploymentNetwork
+			err := tx.QueryRowContext(ctx, queries.SelectAppDeploymentNetwork, tenantID, depID).Scan(&n.MeshEnabled, &n.DomainID, &n.Path, &n.GatewayID)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			network = &n
+			return mapAppsDBError(err)
+		})
+		return network, err
+	})
+}
+
 func finishAppDeployment(ctx context.Context, tx *sql.Tx, dep contracts.ApplicationDeployment, evt ports.OutboxEvent) error {
 	if _, err := tx.ExecContext(ctx, queries.UpdateDeploymentOperation, dep.TenantID, dep.ID, dep.Status); err != nil {
 		return mapAppsDBError(err)

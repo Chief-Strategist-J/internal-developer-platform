@@ -6,6 +6,15 @@ export interface CloudIdentityModel {
   readonly verifiedAt: string;
 }
 
+export interface ConnectionDetailsModel {
+  readonly connectionId: string;
+  readonly identity?: CloudIdentityModel;
+  readonly regions: readonly { readonly region: string; readonly status: string }[];
+  readonly quotas: readonly { readonly service: string; readonly metric: string; readonly used: number; readonly limit: number; readonly region: string }[];
+  readonly services: readonly { readonly name: string; readonly enabled: boolean }[];
+  readonly errors: readonly string[];
+}
+
 export interface CloudConnectionModel {
   readonly connectionId: string;
   readonly name: string;

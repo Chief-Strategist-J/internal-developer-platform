@@ -377,6 +377,10 @@ func (m *DeploymentOrchestratorModule) RegistryUsageProvider() RegistryUsageProv
 	return &registryUsageBridge{svc: m.svc}
 }
 
+func (m *DeploymentOrchestratorModule) SetAppNetworkBridge(b AppNetworkBridge) {
+	m.svc.WithAppNetwork(b)
+}
+
 func (m *DeploymentOrchestratorModule) SetDockerRuntimeBridge(b DockerRuntimeBridge) {
 	if b == nil {
 		return

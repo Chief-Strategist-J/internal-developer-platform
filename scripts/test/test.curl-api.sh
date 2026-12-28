@@ -148,7 +148,7 @@ for suite in cluster-management cost-allocation infrastructure-as-code incident-
   image-security-registries service-catalog-domains policy-as-code-tfp self-service-cloud docker-hosts \
   infrastructure-as-code-program self-service-provisioning-all deployment-orchestrator-apps \
   kubernetes-workload-provisioning-docker environment-management-new image-security-new service-catalog-new \
-  centralized-observability-new incident-management-new policy-as-code-new; do
+  centralized-observability-new incident-management-new policy-as-code-new mesh routing; do
   API_BASE="http://127.0.0.1:${CLI_PORT}" RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET}" \
     bash "${SCRIPT_DIR}/features/${suite}.curl.sh" || FAILED_SUITES+=("${suite}")
 done

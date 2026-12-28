@@ -83,7 +83,7 @@ func (s *NetworkService) newNetworkDomain(req contracts.CreateNetworkDomainReque
 
 func domainEvent(id, change string) ports.DomainOutboxEvent {
 	return ports.DomainOutboxEvent{
-		AggregateType: "app_domain", AggregateID: id, EventType: "service_catalog.domain." + change,
+		AggregateType: "app_domain", AggregateID: id, EventType: "service-catalog.domain." + change + ".v1",
 		Payload: map[string]any{"domainId": id},
 	}
 }

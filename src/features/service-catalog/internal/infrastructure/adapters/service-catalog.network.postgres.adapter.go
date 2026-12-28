@@ -64,7 +64,7 @@ func (a *PostgresServiceCatalogAdapter) CreateNetworkDomain(ctx context.Context,
 				return err
 			}
 			return insertDomainOutboxInTx(ctx, tx, tenantID, ports.DomainOutboxEvent{
-				AggregateType: "app_domain", AggregateID: d.ID, EventType: "service_catalog.domain.created",
+				AggregateType: "app_domain", AggregateID: d.ID, EventType: "service-catalog.domain.created.v1",
 				Payload: map[string]any{"domainId": d.ID},
 			})
 		})

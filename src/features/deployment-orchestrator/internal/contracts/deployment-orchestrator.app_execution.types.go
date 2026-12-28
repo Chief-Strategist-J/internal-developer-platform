@@ -19,6 +19,8 @@ const (
 	PhasePullImage   = "PULL_IMAGE"
 	PhaseStart       = "START"
 	PhaseHealthCheck = "HEALTH_CHECK"
+	PhaseNetwork     = "NETWORK"
+	PhaseSkipped     = "SKIPPED"
 
 	PhaseRunning   = "RUNNING"
 	PhaseSucceeded = "SUCCEEDED"
@@ -66,4 +68,14 @@ type ApprovalDecision struct {
 
 type RejectDeploymentRequest struct {
 	Reason string `json:"reason"`
+}
+
+type AppNetworkPublication struct {
+	TenantID    string
+	ActorID     string
+	Environment string
+	Namespace   string
+	Service     string
+	Port        int
+	Network     DeploymentNetwork
 }

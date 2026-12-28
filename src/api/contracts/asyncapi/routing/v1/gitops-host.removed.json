@@ -1,0 +1,17 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "routing.gitops-host.removed.v1",
+  "description": "A GitOps host was removed. CloudEvent data.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "actor",
+    "change"
+  ],
+  "properties": {
+    "actor": {
+      "type": "string"
+    },
+    "change": {}
+  }
+}

@@ -77,7 +77,7 @@ const (
 
 var actionStates = map[RolloutAction][]contracts.RolloutStatus{
 	ActionPause:   {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAnalyzing},
-	ActionResume:  {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusPaused},
+	ActionResume:  {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAnalyzing, contracts.RolloutStatusPaused},
 	ActionPromote: {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAnalyzing, contracts.RolloutStatusPaused},
 	ActionTraffic: {contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAnalyzing, contracts.RolloutStatusPaused},
 	ActionAbort:   {contracts.RolloutStatusInitializing, contracts.RolloutStatusRoutingStep, contracts.RolloutStatusAnalyzing, contracts.RolloutStatusPaused, contracts.RolloutStatusPromoting},

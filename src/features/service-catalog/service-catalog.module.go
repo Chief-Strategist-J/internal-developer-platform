@@ -12,6 +12,7 @@ package servicecatalog
 import (
 	"context"
 	"database/sql"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"net/http"
 	"time"
 
@@ -178,4 +179,22 @@ func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecyc
 		Source: "service-catalog", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
+}
+
+func (m *ServiceCatalogModule) EnsureDomainGateway(ctx context.Context, tenantID, domainID, gatewayID string) (string, string, error) {
+	key := ports.DomainKey{TenantID: tenantID, DomainID: domainID}
+	domain, err := m.domains.Get(ctx, key)
+	if err != nil {
+		return "", "", err
+	}
+	if gatewayID == "" {
+		gatewayID = domain.GatewayID
+	}
+	if gatewayID == "" {
+		return "", "", sharedErrors.NewConflictError("the domain is not attached to a gateway and no gateway was given")
+	}
+	if domain.GatewayID != gatewayID {
+		_, err = m.domains.AttachGateway(ctx, key, gatewayID)
+	}
+	return domain.Hostname, gatewayID, err
 }

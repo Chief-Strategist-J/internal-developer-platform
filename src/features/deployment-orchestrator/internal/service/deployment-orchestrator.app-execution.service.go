@@ -129,6 +129,9 @@ func (s *DeploymentOrchestratorService) observeAppDeployment(ctx context.Context
 		return s.settle(ctx, dep, rules.ClassifyRolloutFailure(failure))
 	}
 	dep.Status = contracts.DeploymentSucceeded
+	if err := s.publishNetwork(ctx, dep, req); err != nil {
+		return err
+	}
 	return s.finishDeployment(ctx, *dep, contracts.DeploymentSucceeded, contracts.DeploymentFailure{Phase: contracts.PhaseHealthCheck})
 }
 
@@ -169,7 +172,7 @@ func (s *DeploymentOrchestratorService) finishDeployment(ctx context.Context, de
 func finishedPhases(phases []contracts.DeploymentPhase, current string) []contracts.DeploymentPhase {
 	out := make([]contracts.DeploymentPhase, 0, len(phases)+1)
 	for _, p := range phases {
-		if p.Name != current && p.Status == contracts.PhaseSucceeded {
+		if p.Name == contracts.PhaseNetwork || (p.Name != current && p.Status == contracts.PhaseSucceeded) {
 			out = append(out, p)
 		}
 	}

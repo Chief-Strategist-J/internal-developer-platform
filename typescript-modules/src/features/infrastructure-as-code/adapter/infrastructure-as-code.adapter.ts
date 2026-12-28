@@ -1,4 +1,4 @@
-import type { AllowedHostModel, CloudConnectionModel, StoredTokenModel, TrustSetupModel } from "../models/infrastructure-as-code.model";
+import type { AllowedHostModel, CloudConnectionModel, CloudIdentityModel, ConnectionDetailsModel, StoredTokenModel, TrustSetupModel } from "../models/infrastructure-as-code.model";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { fetchAllPages } from "../../../shared/utils.pages";
@@ -320,6 +320,25 @@ export class CloudConnectionHttpAdapter {
 
   public revokeToken(token: string, publicId: string): Promise<Result<unknown, Error>> {
     return this.call(token, "POST", `${SECRETS}:revoke`, { publicId }, 1);
+  }
+
+  public async details(token: string, connectionId: string, region: string): Promise<Result<ConnectionDetailsModel, Error>> {
+    const base = `${CONNECTIONS}/${encodeURIComponent(connectionId)}`;
+    const [identity, regions, quotas, services] = await Promise.all([
+      this.call<CloudIdentityModel & { readonly verified: boolean }>(token, "GET", `${base}/identity`),
+      this.call<{ items: ConnectionDetailsModel["regions"] }>(token, "GET", `${base}/regions`),
+      this.call<{ items: ConnectionDetailsModel["quotas"] }>(token, "GET", `${base}/quotas?region=${encodeURIComponent(region)}`),
+      this.call<{ items: ConnectionDetailsModel["services"] }>(token, "GET", `${base}/services`)
+    ]);
+    const errors = [identity, regions, quotas, services].flatMap((r) => (r.success ? [] : [r.error.message]));
+    return ok({
+      connectionId,
+      identity: identity.success && identity.data.verified ? identity.data : undefined,
+      regions: regions.success ? regions.data.items : [],
+      quotas: quotas.success ? quotas.data.items : [],
+      services: services.success ? services.data.items : [],
+      errors: [...new Set(errors)]
+    });
   }
 
   public approvals(token: string): Promise<Result<{ items: readonly CloudConnectionModel[] }, Error>> {

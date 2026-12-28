@@ -90,7 +90,7 @@ func (s *ServiceCatalogService) CreateAppDomain(ctx context.Context, tenantID, a
 			return catalogContracts.AppDomain{}, err
 		}
 		dom := s.buildNewAppDomain(tenantID, appID, req)
-		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service_catalog.domain.created", Payload: map[string]any{"domainId": dom.ID}}
+		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service-catalog.domain.created.v1", Payload: map[string]any{"domainId": dom.ID}}
 		return s.domRepo.CreateDomain(ctx, dom, evt)
 	})
 }
@@ -170,7 +170,7 @@ func (s *ServiceCatalogService) UpdateAppDomain(ctx context.Context, in catalogC
 		}
 		now := s.clock.Now().UTC()
 		next.UpdatedAt = &now
-		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: next.ID, EventType: "service_catalog.domain.updated", Payload: map[string]any{"domainId": next.ID}}
+		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: next.ID, EventType: "service-catalog.domain.updated.v1", Payload: map[string]any{"domainId": next.ID}}
 		return s.domRepo.UpdateDomain(ctx, next, want, evt)
 	})
 }
@@ -191,7 +191,7 @@ func (s *ServiceCatalogService) DeleteAppDomain(ctx context.Context, tenantID, a
 		if want != cur.Version {
 			return instrument.FromExternal(sharedErrors.NewPreconditionFailedError("If-Match does not match current domain version"))
 		}
-		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: cur.ID, EventType: "service_catalog.domain.deleted", Payload: map[string]any{"domainId": cur.ID}}
+		evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: cur.ID, EventType: "service-catalog.domain.deleted.v1", Payload: map[string]any{"domainId": cur.ID}}
 		return s.domRepo.DeleteDomain(ctx, ports.DeleteDomainInput{TenantID: tenantID, AppID: appID, DomainID: domainID, ExpectedVersion: want, Event: evt})
 	})
 }
@@ -222,7 +222,7 @@ func (s *ServiceCatalogService) evaluateDomainDNSVerification(ctx context.Contex
 		dom.Status = "VERIFIED"
 	}
 	dom.UpdatedAt = &now
-	evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service_catalog.domain.verified", Payload: map[string]any{"domainId": dom.ID, "verified": ok}}
+	evt := ports.DomainOutboxEvent{AggregateType: "app_domain", AggregateID: dom.ID, EventType: "service-catalog.domain.verified.v1", Payload: map[string]any{"domainId": dom.ID, "verified": ok}}
 	return s.domRepo.UpdateDomain(ctx, dom, dom.Version, evt)
 }
 
@@ -253,7 +253,7 @@ func (s *ServiceCatalogService) IssueDomainCertificate(ctx context.Context, tena
 			return catalogContracts.DomainAsyncOperation{}, err
 		}
 		op := s.newDomainOp("SSL_ISSUE", "CERTIFICATE", cert.ID, "/api/v1/apps/"+appID+"/domains/"+domainID+"/ssl")
-		evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service_catalog.ssl.issuing", Payload: map[string]any{"certificateId": cert.ID, "domainId": domainID}}
+		evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service-catalog.certificate.issuance_started.v1", Payload: map[string]any{"certificateId": cert.ID, "domainId": domainID}}
 		return s.domRepo.SaveCertificate(ctx, domainID, cert, op, evt)
 	})
 }
@@ -323,7 +323,7 @@ func (s *ServiceCatalogService) RenewDomainCertificate(ctx context.Context, tena
 		}
 		cert.Status, cert.LastRenewalAt = "RENEWING", &now
 		op := s.newDomainOp("SSL_RENEW", "CERTIFICATE", cert.ID, "/api/v1/apps/"+appID+"/domains/"+domainID+"/ssl")
-		evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service_catalog.ssl.renewing", Payload: map[string]any{"certificateId": cert.ID}}
+		evt := ports.DomainOutboxEvent{AggregateType: "certificate", AggregateID: cert.ID, EventType: "service-catalog.certificate.renewal_started.v1", Payload: map[string]any{"certificateId": cert.ID}}
 		return s.domRepo.SaveCertificate(ctx, domainID, cert, op, evt)
 	})
 }

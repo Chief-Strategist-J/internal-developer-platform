@@ -147,6 +147,10 @@ const (
 		ORDER BY id ASC
 		LIMIT $4`
 
+	SelectAppDeploymentNetwork = `
+		SELECT mesh_enabled, COALESCE(domain_public_id, ''), COALESCE(path, ''), COALESCE(gateway_public_id, '')
+		FROM deployment_orchestrator.application_deployment_network WHERE tenant_id = $1 AND deployment_id = $2`
+
 	InsertAppDeploymentNetwork = `
 		INSERT INTO deployment_orchestrator.application_deployment_network (tenant_id, deployment_id, mesh_enabled, domain_public_id, path, gateway_public_id)
 		VALUES ($1, $2, $3, NULLIF($4, ''), NULLIF($5, ''), NULLIF($6, ''))`
