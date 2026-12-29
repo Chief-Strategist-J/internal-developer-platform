@@ -81,6 +81,7 @@ export class CloudConnectionsController extends BaseController<CloudConnectionsS
   }
 
   public async disconnect(token: string, c: CloudConnectionModel): Promise<void> {
+    this.state.details = null;
     await this.thenReload(token, () => this.api.disconnect(token, c));
   }
 

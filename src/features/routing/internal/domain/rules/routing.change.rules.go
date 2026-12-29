@@ -29,7 +29,7 @@ var transitions = map[string][]string{
 		contracts.ChangeStateSucceeded, contracts.ChangeStateFailed,
 		contracts.ChangeStatePendingConfirmation,
 	},
-	contracts.ChangeStatePendingConfirmation: {contracts.ChangeStateAwaitingSync},
+	contracts.ChangeStatePendingConfirmation: {contracts.ChangeStateAwaitingSync, contracts.ChangeStateFailed},
 	contracts.ChangeStateSucceeded:           {contracts.ChangeStateRolledBack},
 	contracts.ChangeStateFailed:              {contracts.ChangeStateRolledBack},
 }

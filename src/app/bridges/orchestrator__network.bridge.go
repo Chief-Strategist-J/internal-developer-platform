@@ -7,7 +7,6 @@ package bridges
 
 import (
 	"context"
-	"strings"
 
 	orchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	"internal-developer-platform/src/features/routing"
@@ -32,11 +31,14 @@ func (b orchestratorNetwork) PublishAppNetwork(ctx context.Context, p orchestrat
 		return "", err
 	}
 	changeID, err := b.routes.PublishAppRoute(ctx, p.TenantID, p.ActorID, routing.AppRoute{
-		Environment: p.Environment, Namespace: p.Namespace, Service: p.Service, Port: p.Port,
+		Environment: p.Environment, ClusterID: p.ClusterID, Namespace: p.Namespace, Service: p.Service, Port: p.Port,
 		Hostname: hostname, GatewayID: gatewayID, Path: p.Network.Path,
 	})
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace("domain " + hostname + " routed; network change " + changeID), nil
+	if changeID == "" {
+		return "domain " + hostname + ": route already up to date", nil
+	}
+	return "domain " + hostname + ": network change " + changeID + " created, not yet applied", nil
 }

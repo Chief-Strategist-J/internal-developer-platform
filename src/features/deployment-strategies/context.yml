@@ -205,6 +205,14 @@ entities:
         constraints: [ds_plans_replicas_ck]
         mutability: immutable
         data_class: internal
+      - name: min_samples
+        type: integer
+        null: no
+        default: "0"
+        normalize: none
+        constraints: [ds_plans_min_samples_ck]
+        mutability: immutable
+        data_class: internal
     invariants:
       - text: "Canary weights and step tolerances remain bounded monotonically within declared failure_threshold (DS-01)"
         enforced_by: rollout_plan_transition

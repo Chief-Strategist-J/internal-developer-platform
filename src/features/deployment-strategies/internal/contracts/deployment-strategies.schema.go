@@ -62,6 +62,9 @@ func ValidateRolloutPlan(plan RolloutPlan) error {
 	if plan.Replicas < 0 || plan.Replicas > MaxPlanReplicas {
 		return ErrInvalidReplicas
 	}
+	if plan.MinSamples < 0 {
+		return errors.New("minSamples cannot be negative")
+	}
 	switch plan.StrategyType {
 	case StrategyTypeCanary, StrategyTypeBlueGreen, StrategyTypeProgressiveMesh:
 	default:

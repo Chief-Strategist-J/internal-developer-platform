@@ -79,7 +79,7 @@ func (a *PostgresRepositoryAdapter) execInsertPlan(ctx context.Context, plan con
 	defer func() { _ = tx.Rollback() }()
 	if _, err = tx.ExecContext(ctx, queries.QueryInsertPlan,
 		plan.ID, plan.PublicID, plan.TenantID, plan.Name, string(plan.StrategyType),
-		stepsJSON, plan.FailureThreshold, sanitizeUUID(plan.CorrelationID), plan.Version, plan.Replicas,
+		stepsJSON, plan.FailureThreshold, sanitizeUUID(plan.CorrelationID), plan.Version, plan.Replicas, plan.MinSamples,
 	); err != nil {
 		return instrument.FromExternal(fmt.Errorf("failed to insert rollout plan: %w", err))
 	}
@@ -119,7 +119,7 @@ func (a *PostgresRepositoryAdapter) queryAndScanPlan(
 	scanErr := row.Scan(
 		&plan.ID, &plan.PublicID, &plan.TenantID, &plan.Name,
 		strategyTypeStr, stepsJSON, &plan.FailureThreshold,
-		&plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt, &plan.Replicas,
+		&plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt, &plan.Replicas, &plan.MinSamples,
 	)
 	if scanErr == sql.ErrNoRows {
 		return instrument.FromExternal(errors.NewNotFoundError(fmt.Sprintf("rollout plan %s not found", args[1])))
@@ -183,7 +183,7 @@ func scanPlans(rows *sql.Rows) ([]contracts.RolloutPlan, error) {
 		var steps []byte
 		if err := rows.Scan(
 			&plan.ID, &plan.PublicID, &plan.TenantID, &plan.Name, &strategy, &steps,
-			&plan.FailureThreshold, &plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt, &plan.Replicas,
+			&plan.FailureThreshold, &plan.CorrelationID, &plan.Version, &plan.CreatedAt, &plan.UpdatedAt, &plan.Replicas, &plan.MinSamples,
 		); err != nil {
 			return nil, instrument.FromExternal(fmt.Errorf("failed to scan rollout plan: %w", err))
 		}

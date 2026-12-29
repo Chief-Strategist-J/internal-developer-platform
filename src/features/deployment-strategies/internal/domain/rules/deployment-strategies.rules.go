@@ -16,6 +16,7 @@ package rules
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
@@ -47,6 +48,18 @@ func ValidateExpandContractMigration(migrationMetadata string) error {
 		return fmt.Errorf("%w: metadata contains non-expandable operations: %s", ErrBreakingMigrationBlock, migrationMetadata)
 	}
 	return nil
+}
+
+const zeroFailureConfidenceFactor = 3.0
+
+func RequiredCanaryRequests(planMin int, thresholdPct float64) float64 {
+	if planMin > 0 {
+		return float64(planMin)
+	}
+	if thresholdPct <= 0 {
+		return 1
+	}
+	return math.Ceil(zeroFailureConfidenceFactor * 100 / thresholdPct)
 }
 
 func EvaluateMetricThreshold(samples []float64, threshold float64, minSamples int) (contracts.AnalysisVerdict, float64, error) {

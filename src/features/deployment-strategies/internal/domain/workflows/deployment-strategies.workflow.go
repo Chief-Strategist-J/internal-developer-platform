@@ -186,10 +186,11 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 		return false, w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err), err)
 	}
 	requests := latestSample(counts)
-	if plan.MinSamples <= 0 || requests < float64(plan.MinSamples) {
+	required := rules.RequiredCanaryRequests(plan.MinSamples, plan.FailureThreshold)
+	if requests < required {
 		return true, w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
 			MetricName: "canary_requests", Query: countQuery, MeasuredValue: requests,
-			ThresholdValue: float64(plan.MinSamples), Verdict: contracts.AnalysisVerdictInconclusive,
+			ThresholdValue: required, Verdict: contracts.AnalysisVerdictInconclusive,
 		}, now)
 	}
 	return w.judgeErrorRate(ctx, exec, plan, now)

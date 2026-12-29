@@ -28,5 +28,6 @@ export class CloudConnectionsState extends BaseState {
     this.hostDraft = "";
     this.draft = emptyDraft("AWS");
     this.editing = null;
+    this.details = null;
   }
 }

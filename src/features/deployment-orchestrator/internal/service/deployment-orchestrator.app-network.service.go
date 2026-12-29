@@ -42,7 +42,7 @@ func (s *DeploymentOrchestratorService) networkPhase(ctx context.Context, dep co
 	default:
 		phase.Status = contracts.PhaseSucceeded
 		message, err := s.network.PublishAppNetwork(ctx, contracts.AppNetworkPublication{
-			TenantID: dep.TenantID, ActorID: dep.RequestedBy.ID, Environment: dep.Environment,
+			TenantID: dep.TenantID, ActorID: dep.RequestedBy.ID, Environment: dep.Environment, ClusterID: dep.Target.ClusterID,
 			Namespace: req.Namespace, Service: req.ServiceName, Port: req.Port, Network: network,
 		})
 		if err != nil {

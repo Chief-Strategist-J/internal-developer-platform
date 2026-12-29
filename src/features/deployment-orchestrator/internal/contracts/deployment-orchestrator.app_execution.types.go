@@ -74,6 +74,7 @@ type AppNetworkPublication struct {
 	TenantID    string
 	ActorID     string
 	Environment string
+	ClusterID   string
 	Namespace   string
 	Service     string
 	Port        int

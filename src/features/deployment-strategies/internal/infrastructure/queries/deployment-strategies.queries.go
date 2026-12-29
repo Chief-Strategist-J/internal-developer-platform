@@ -13,23 +13,23 @@ package queries
 const (
 	QueryInsertPlan = `
 INSERT INTO deployment_strategies.rollout_plans (
-    id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
-) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW(), $10);`
+    id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas, min_samples
+) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, NOW(), NOW(), $10, $11);`
 
 	QueryGetPlanByID = `
-SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
+SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas, min_samples
 FROM deployment_strategies.rollout_plans
 WHERE tenant_id = $1 AND id = $2;`
 
 	QueryListPlansByTenant = `
-SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
+SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas, min_samples
 FROM deployment_strategies.rollout_plans
 WHERE tenant_id = $1
 ORDER BY created_at ASC, id ASC
 LIMIT 100;`
 
 	QueryListPlansPageByTenant = `
-SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas
+SELECT id, public_id, tenant_id, name, strategy_type, steps, failure_threshold, correlation_id, version, created_at, updated_at, replicas, min_samples
 FROM deployment_strategies.rollout_plans
 WHERE tenant_id = $1 AND ($2 = '' OR (created_at, id) > (SELECT c.created_at, c.id FROM deployment_strategies.rollout_plans c WHERE c.tenant_id = $1 AND c.id = $2))
 ORDER BY created_at ASC, id ASC

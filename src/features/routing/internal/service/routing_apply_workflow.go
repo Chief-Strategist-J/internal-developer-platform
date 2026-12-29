@@ -97,7 +97,8 @@ func manifestOf(j *job, diff contracts.NetworkChangeDiff) (ports.Manifest, error
 }
 
 func (s *RoutingService) commit(ctx context.Context, j *job) error {
-	if _, err := s.ports.Repository.BeginStep(ctx, j.scope.TenantID, j.change.ID, contracts.LedgerCommit); err != nil {
+	step, err := s.ports.Repository.BeginStep(ctx, j.scope.TenantID, j.change.ID, contracts.LedgerCommit)
+	if err != nil {
 		return err
 	}
 	diff, err := s.Diff(ctx, j.scope, j.change.ID)
@@ -106,6 +107,9 @@ func (s *RoutingService) commit(ctx context.Context, j *job) error {
 	}
 	j.change.GitCommit, err = s.publish(ctx, j, diff)
 	if err != nil && j.change.State == contracts.ChangeStatePendingConfirmation {
+		if step.ElapsedSeconds >= j.settings.SyncTimeoutSeconds {
+			return errors.Join(err, s.move(ctx, j, contracts.ChangeStateFailed, failCommit))
+		}
 		return err
 	}
 	var app *sharedErrors.ApplicationError

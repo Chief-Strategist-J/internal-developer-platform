@@ -494,7 +494,7 @@ const canarySeriesSelector = `reporter="destination",destination_workload_namesp
 
 func subsetErrorRatio(namespace, workloadName, subset string) string {
 	selector := fmt.Sprintf(canarySeriesSelector, namespace, workloadName, subset)
-	return fmt.Sprintf(`(sum(rate(istio_requests_total{%s,response_code=~"5.*"}[1m])) / sum(rate(istio_requests_total{%s}[1m])))`, selector, selector)
+	return fmt.Sprintf(`((sum(rate(istio_requests_total{%s,response_code=~"5.*"}[1m])) or vector(0)) / sum(rate(istio_requests_total{%s}[1m])))`, selector, selector)
 }
 
 func buildDefaultAnalysisMetrics(namespace, workloadName string) []contracts.AnalysisMetric {

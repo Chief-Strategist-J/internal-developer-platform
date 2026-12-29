@@ -8,6 +8,7 @@ package tests
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -25,6 +26,8 @@ import (
 	"k8s.io/client-go/kubernetes"
 	"k8s.io/client-go/tools/clientcmd"
 
+	"internal-developer-platform/src/app/bridges"
+	orchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/infra/config"
@@ -55,6 +58,9 @@ func newRolloutEnv(t *testing.T) *rolloutEnv {
 	env := &rolloutEnv{tenant: newTenant("p4"), namespace: "p4-test-" + hex26()[:8], app: "app_" + hex26(), cluster: cfg.Mesh.ClusterIDs[0]}
 	env.startCluster(t, cfg.Kubernetes.ClusterInfo.TenantLabelKey)
 	module := deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{DB: db, Config: cfg})
+	apps := orchestrator.BuildModule(orchestrator.ModuleDeps{DB: db, Config: cfg}).AppCatalogProvider()
+	module.SetAppDirectory(bridges.NewStrategiesAppDirectory(apps))
+	insertApplication(t, db, env.tenant, env.app)
 	env.mux = http.NewServeMux()
 	for _, route := range module.Routes() {
 		handler, ok := route.Handler.(http.HandlerFunc)
@@ -73,6 +79,26 @@ func newRolloutEnv(t *testing.T) *rolloutEnv {
 		t.Fatalf("create plan: %v", err)
 	}
 	return env
+}
+
+func insertApplication(t *testing.T, db *sql.DB, tenant, app string) {
+	t.Helper()
+	tx, err := db.BeginTx(context.Background(), nil)
+	if err != nil {
+		t.Fatalf("begin: %v", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.Exec("SELECT set_config('app.current_tenant_id', $1, true)", tenant); err != nil {
+		t.Fatalf("set tenant: %v", err)
+	}
+	if _, err := tx.Exec(`INSERT INTO deployment_orchestrator.applications
+		(tenant_id, id, name, display_name, description, status, source_json, owner_team, labels_json, version, created_at, updated_at)
+		VALUES ($1, $2, $3, $4, '', 'ACTIVE', '{}'::jsonb, 'platform', '{}'::jsonb, 1, now(), now())`, tenant, app, testWorkload, testWorkload); err != nil {
+		t.Fatalf("insert application: %v", err)
+	}
+	if err := tx.Commit(); err != nil {
+		t.Fatalf("commit: %v", err)
+	}
 }
 
 func (e *rolloutEnv) startCluster(t *testing.T, tenantLabel string) {
