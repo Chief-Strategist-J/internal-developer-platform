@@ -280,7 +280,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No rollouts recorded yet.</Alert>
         ) : (
           <Table.ScrollContainer minWidth={720}>
-            <Table withTableBorder={false}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th style={TABLE_HEAD_CELL_STYLE}>Execution ID</Table.Th>
@@ -329,7 +329,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           }
         >
           <Table.ScrollContainer minWidth={480}>
-            <Table withTableBorder={false}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th w="28%" style={TABLE_HEAD_CELL_STYLE}>Property</Table.Th>

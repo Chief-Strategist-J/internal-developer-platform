@@ -68,7 +68,7 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
           />
 
           {state.isLoading && <TableSkeleton rows={4} columns={6} />}
-          {state.hasError && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
+          {state.hasError && <NoticeAlert notice={{ ok: false, text: state.errorMessage ?? "Unable to load services." }} />}
           {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
 
           {!state.isLoading && filtered.length > 0 && (

@@ -131,7 +131,7 @@ function DetailTableCard({ title, hint, icon, rows }: { title: string; hint: str
       height="100%"
     >
       <Table.ScrollContainer minWidth={280}>
-        <Table withTableBorder={false}>
+        <Table>
           <Table.Thead>
             <Table.Tr>
               <Table.Th w={KEY_COLUMN_WIDTH} style={ORCHESTRATOR_TH_STYLE}>Property</Table.Th>
@@ -171,7 +171,7 @@ function FailureReasons({ run }: { run: DeploymentRunModel }) {
       </Group>
       <ScrollArea.Autosize mah={360}>
         <Table.ScrollContainer minWidth={520}>
-          <Table withColumnBorders verticalSpacing={UI_SPACE.sm} fz="xs">
+          <Table>
             <Table.Thead><Table.Tr><Table.Th>Severity</Table.Th><Table.Th>Issue</Table.Th><Table.Th>How to fix</Table.Th></Table.Tr></Table.Thead>
             <Table.Tbody>
               {reasons.map((r, i) => (
@@ -291,7 +291,7 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
           paddedBody={false}
         >
           <Table.ScrollContainer minWidth={560}>
-            <Table withTableBorder={false}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th style={ORCHESTRATOR_TH_STYLE}>Stage</Table.Th>

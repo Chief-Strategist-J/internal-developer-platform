@@ -114,7 +114,7 @@ function StructuredValue({ fieldKey, value, depth }: { fieldKey: string; value: 
       <Stack gap={UI_SPACE.lg}>
         {flatEntries.length > 0 && (
           <Table.ScrollContainer minWidth={320}>
-            <Table withTableBorder striped highlightOnHover stickyHeader={false} verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg} fz="sm">
+            <Table stickyHeader={false}>
               <Table.Tbody>
                 {flatEntries.map(([k, v]) => (
                   <Table.Tr key={k}>

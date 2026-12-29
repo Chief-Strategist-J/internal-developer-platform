@@ -166,7 +166,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
           />
 
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Kind</Table.Th><Table.Th>Service</Table.Th><Table.Th>Cost center</Table.Th><Table.Th>Invoice month</Table.Th><Table.Th>Cost type</Table.Th><Table.Th ta="right">Net minor</Table.Th><Table.Th>Currency</Table.Th></Table.Tr>
               </Table.Thead>

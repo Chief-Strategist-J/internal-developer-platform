@@ -229,7 +229,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
             />
             {latest.violations.length > 0 ? (
               <Table.ScrollContainer minWidth={640}>
-                <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+                <Table>
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th>Invariant</Table.Th>
@@ -261,7 +261,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
           <Stack gap={8}>
             <SectionHeader title="Evaluation history" count={history.length} />
             <Table.ScrollContainer minWidth={600}>
-              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Workload</Table.Th>

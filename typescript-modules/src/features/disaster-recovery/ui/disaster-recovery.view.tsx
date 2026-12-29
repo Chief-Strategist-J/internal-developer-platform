@@ -288,7 +288,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Plan</Table.Th>

@@ -200,7 +200,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               <Stack gap={16}>
                 <SectionHeader title="OpenID Connect issuers" count={issuers.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>Issuer URL</Table.Th><Table.Th>Client ID</Table.Th><Table.Th>Algorithms</Table.Th><Table.Th>Production Multi-Factor Authentication</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {issuers.map((iss) => (
@@ -222,7 +222,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               <Stack gap={16}>
                 <SectionHeader title="Group role mappings" count={mappings.length} icon={<IconUsers size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>Group</Table.Th><Table.Th>Role</Table.Th><Table.Th>Scope</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {mappings.map((m) => (
@@ -268,7 +268,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               <Stack gap={16}>
                 <SectionHeader title="System for Cross-domain Identity Management users & active sessions" count={users.length} icon={<IconUsers size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>User</Table.Th><Table.Th>Email</Table.Th><Table.Th>Status</Table.Th><Table.Th>Roles</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {users.map((u) => (
@@ -290,7 +290,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                 {!users.length && <Alert variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
 
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>Session ID</Table.Th><Table.Th>Subject</Table.Th><Table.Th>Authentication Context</Table.Th><Table.Th>Expires</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {sessions.map((s) => (
@@ -351,7 +351,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
             <Stack gap={16}>
               <SectionHeader title="Recent identity audit events" count={auditLogs.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
               <Table.ScrollContainer minWidth={680}>
-                <Table striped highlightOnHover fz="sm">
+                <Table>
                   <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {auditLogs.slice(0, 10).map((ev) => (

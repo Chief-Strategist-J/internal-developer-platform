@@ -273,7 +273,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void loadTimeline()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={680}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Workload</Table.Th>

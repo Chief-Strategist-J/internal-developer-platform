@@ -383,7 +383,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Run ID</Table.Th>
@@ -425,7 +425,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
           <Stack gap={8}>
             <SectionHeader title="Managed resources" count={resources.length} />
             <Table.ScrollContainer minWidth={640}>
-              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Resource ID</Table.Th>

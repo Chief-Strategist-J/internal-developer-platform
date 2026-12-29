@@ -195,7 +195,7 @@ export function IaCSourceControlPanel({
         )}
         {availability.iacRepositories.length > 0 && (
           <Table.ScrollContainer minWidth={640}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Repository</Table.Th>

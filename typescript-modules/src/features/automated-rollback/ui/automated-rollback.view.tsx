@@ -111,7 +111,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
         </Alert>
       ) : (
         <Table.ScrollContainer minWidth={720}>
-          <Table withTableBorder={false}>
+          <Table>
             <Table.Thead>
               <Table.Tr>
                 {["Service", "Status", "Mode", "From → to", "Reason", "Started"].map((h) => (

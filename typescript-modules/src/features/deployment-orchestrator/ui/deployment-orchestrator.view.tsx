@@ -515,7 +515,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No deployment runs recorded yet.</Alert>
             ) : (
               <Table.ScrollContainer minWidth={720}>
-                <Table withTableBorder={false}>
+                <Table>
                   <Table.Thead>
                     <Table.Tr>
                       <Table.Th style={ORCHESTRATOR_TH_STYLE}>Service</Table.Th>

@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Group, Progress, Stack, Table, Text } from "@mantine/core";
-import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
+import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSwitch } from "../../../shared/ui/inputs";
 import { InfoHint } from "../../../shared/ui/info-hint";
@@ -92,7 +92,7 @@ export function DataTable<R>({ caption, columns, rows, rowKey }: { caption: stri
   return (
     <Stack gap={4}>
       <Table.ScrollContainer minWidth={720}>
-        <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+        <Table>
           <Table.Caption>{caption}</Table.Caption>
           <Table.Thead>
             <Table.Tr>

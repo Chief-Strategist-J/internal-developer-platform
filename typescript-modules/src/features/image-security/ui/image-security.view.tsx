@@ -235,7 +235,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             </Grid.Col>
           </Grid>
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Cluster</Table.Th><Table.Th>Slot</Table.Th><Table.Th>Digest</Table.Th><Table.Th>Scanned</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
               </Table.Thead>

@@ -58,7 +58,7 @@ export function partitionClusterApps(apps: ClusterApp[]): { deployed: ClusterApp
 export function ImageSummaryTable({ apps, repos }: { apps: ClusterApp[]; repos: Record<string, string> }) {
   return (
     <Table.ScrollContainer minWidth={900}>
-      <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+      <Table>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Application</Table.Th>

@@ -399,7 +399,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Environment UID</Table.Th>
@@ -492,7 +492,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
           <Stack gap={8}>
             <SectionHeader title="Cross-environment flows" count={flows.length} />
             <Table.ScrollContainer minWidth={640}>
-              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Flow ID</Table.Th>
