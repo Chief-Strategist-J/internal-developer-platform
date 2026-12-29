@@ -39,12 +39,11 @@ export function CommandPalette({
   }, [items, query]);
 
   useEffect(() => {
-    if (opened) {
-      setQuery("");
-      setActiveIndex(0);
-      const timer = setTimeout(() => inputRef.current?.focus(), 0);
-      return () => clearTimeout(timer);
-    }
+    if (!opened) return undefined;
+    setQuery("");
+    setActiveIndex(0);
+    const timer = setTimeout(() => inputRef.current?.focus(), 0);
+    return () => clearTimeout(timer);
   }, [opened]);
 
   useEffect(() => {
