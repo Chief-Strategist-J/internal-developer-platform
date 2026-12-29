@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { Box, Divider, Group, List, Paper, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { IconCheck, IconSitemap } from "@tabler/icons-react";
 import { AppButton } from "../shared/ui/action-button";
+import { UI_SPACE } from "../shared/theme/theme";
 
 const HIGHLIGHTS = [
   "Deploy a service from its code with policy and image checks",
@@ -15,20 +16,20 @@ const HIGHLIGHTS = [
 export function Welcome({ onSignIn, notice }: { onSignIn: () => void; notice: ReactNode }) {
   return (
     <SimpleGrid cols={{ base: 1, md: 2 }} spacing={0} mih="100vh">
-      <Stack justify="center" p={{ base: 24, md: 64 }} gap={24} bg="var(--bg-surface)" style={{ borderRight: "1px solid var(--border-subtle)" }}>
+      <Stack justify="center" p={{ base: 24, md: 64 }} gap={24} bg="var(--bg-surface)" className="welcome-brand-pane">
         <Group gap={8}>
           <ThemeIcon size={40} radius="md" variant="light" color="olive"><IconSitemap size={22} /></ThemeIcon>
           <Text size="lg" fw={600} style={{ fontFamily: "var(--font-display)" }}>Platform Portal</Text>
         </Group>
         <Title order={1} maw={480} style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.02em" }}>Your internal developer platform</Title>
-        <List spacing={12} size="sm" icon={<ThemeIcon size={20} radius="xl" variant="light" color="olive"><IconCheck size={12} /></ThemeIcon>}>
+        <List spacing={UI_SPACE.lg} size="sm" icon={<ThemeIcon size={20} radius="xl" variant="light" color="olive"><IconCheck size={12} /></ThemeIcon>}>
           {HIGHLIGHTS.map((text) => <List.Item key={text}>{text}</List.Item>)}
         </List>
       </Stack>
       <Stack component="main" justify="center" align="center" p={24}>
         <Box w="100%" maw={400}>
           {notice}
-          <Paper withBorder radius="md" p={32}>
+          <Paper withBorder radius="lg" p={32}>
             <Stack gap={16}>
               <Box>
                 <Title order={2} size="h3">Sign in</Title>

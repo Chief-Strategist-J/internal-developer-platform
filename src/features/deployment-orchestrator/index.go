@@ -47,6 +47,7 @@ type PolicyGateRequest struct {
 	TenantID     string
 	Namespace    string
 	WorkloadName string
+	ResourceJSON string
 }
 
 type PolicyGateResult struct {

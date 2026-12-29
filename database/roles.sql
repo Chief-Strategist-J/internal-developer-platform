@@ -84,6 +84,7 @@ SELECT idp_shared.ensure_feature_roles('platform', 'platform');
 SELECT idp_shared.ensure_feature_roles('orchestration', 'orchestration');
 SELECT idp_shared.ensure_feature_roles('routing', 'routing');
 SELECT idp_shared.ensure_feature_roles('mesh', 'mesh');
+SELECT idp_shared.ensure_feature_roles('server_deployment', 'server_deployment');
 
 -- Roles of features that have not migrated to the full role model yet (DML grants live in their migrations).
 -- svc_platform_audit_trail_relay / svc_secrets_management_relay / svc_incident_management_worker are legacy cross-tenant

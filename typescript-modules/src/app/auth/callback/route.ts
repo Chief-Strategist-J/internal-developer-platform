@@ -11,7 +11,7 @@ import {
   withServerRequestSpan,
 } from "../../../infra/observability/instrument/server";
 import { OIDC_CONSTANTS } from "../../../shared/constants/system.constants";
-import { backToPortal, FLOW_COOKIE, HINT_COOKIE, oidcSettings, publicOrigin, SESSION_COOKIE, TOKEN_COOKIE, traceHeaders } from "../oidc";
+import { backToPortal, FLOW_COOKIE, HINT_COOKIE, oidcSettings, publicOrigin, REFRESH_COOKIE, SESSION_COOKIE, TOKEN_COOKIE, traceHeaders } from "../oidc";
 
 export const dynamic = "force-dynamic";
 
@@ -56,7 +56,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           return backToPortal(req, "failed");
         }
         const { data } = await finished.json() as {
-          data: { accessToken?: string; idToken?: string; session: { id: string; expiresAt: string } };
+          data: { accessToken?: string; idToken?: string; refreshToken?: string; session: { id: string; expiresAt: string } };
         };
         if (!data.accessToken) {
           return backToPortal(req, "pending");
@@ -75,6 +75,14 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           JSON.stringify({ sessionId: data.session.id, clientId: flow.clientId, issuer: flow.issuer }),
           { httpOnly: true, secure, sameSite: "strict", path: "/auth", expires: new Date(data.session.expiresAt) },
         );
+        // WHY: set even when empty, so an earlier user's refresh token never outlives this sign-in.
+        res.cookies.set(REFRESH_COOKIE, data.refreshToken ?? "", {
+          httpOnly: true,
+          secure,
+          sameSite: "strict",
+          path: "/auth",
+          ...(data.refreshToken ? { expires: new Date(data.session.expiresAt) } : { maxAge: 0 }),
+        });
         if (data.idToken) {
           res.cookies.set(HINT_COOKIE, data.idToken, {
             httpOnly: true,

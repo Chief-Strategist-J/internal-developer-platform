@@ -151,7 +151,9 @@ func CheckUpgradeJustified(m contracts.Module, cloud string, inputs map[string]a
 	smallest, _ := smallestSize(m, cloud)
 	justification, _ := inputs["justification"].(string)
 	if size != "" && size != smallest && strings.TrimSpace(justification) == "" {
-		return sharederrors.NewRuleViolationError(RuleInputs, "size_class above the smallest viable class requires a justification")
+		err := sharederrors.NewRuleViolationError(RuleInputs, "size_class above the smallest viable class requires a justification")
+		err.Fields = []sharederrors.ProblemFieldError{{Pointer: "/inputs/justification", Detail: "required above the smallest size class", Rule: RuleInputs}}
+		return err
 	}
 	return nil
 }

@@ -23,6 +23,7 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 	var dir string
 	var img contracts.BuiltImage
 	defer func() { s.build.builder.Cleanup(context.WithoutCancel(ctx), dir, img, err != nil) }()
+	var deployed contracts.BuiltImage
 	steps := []struct {
 		name string
 		fn   func(context.Context) (string, error)
@@ -33,15 +34,17 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 			img, m, e = s.build.builder.Build(c, in, dir)
 			return
 		}},
-		{contracts.StageImageImport, func(c context.Context) (string, error) { return "", s.build.builder.Import(c, img) }},
-		{contracts.StageImageGate, func(c context.Context) (string, error) { return s.assessImage(c, run.TenantID, run.Namespace, img) }},
+		{contracts.StageImageImport, func(c context.Context) (m string, e error) { deployed, e = s.build.builder.Import(c, img); return }},
+		{contracts.StageImageGate, func(c context.Context) (string, error) {
+			return s.assessImage(c, run.TenantID, run.Namespace, deployed)
+		}},
 	}
 	for _, step := range steps {
 		if err = s.runStage(ctx, run, step.name, step.fn); err != nil {
 			return err
 		}
 	}
-	run.ImageRepository, run.ImageDigest = img.Repository, img.Digest
+	run.ImageRepository, run.ImageDigest = deployed.Repository, deployed.Digest
 	return nil
 }
 

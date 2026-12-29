@@ -34,6 +34,26 @@ patches:
                 env:
                   - name: TRACE_BASELINE_SAMPLING_PERCENT
                     value: "100"
+  # Every trace is kept here, which does not fit in the base memory limit.
+  - target:
+      kind: Deployment
+      name: tempo
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: tempo
+      spec:
+        template:
+          spec:
+            containers:
+              - name: tempo
+                env:
+                  - name: GOMEMLIMIT
+                    value: "1800MiB"
+                resources:
+                  limits:
+                    memory: 2Gi
   - patch: |-
       $patch: delete
       apiVersion: external-secrets.io/v1beta1

@@ -1,10 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { Alert, Badge, Code, CopyButton, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconActivityHeartbeat, IconChartBar, IconCheck, IconCopy, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
-import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { AppAutocomplete, AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert, ProblemCodeBadge } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
@@ -25,10 +27,10 @@ import {
 import { allPages } from "../../../shared/utils.pages";
 
 const STATUS_COLOR: Record<SLOStatus, string> = {
-  DRAFT: "gray",
-  ACTIVE: "green",
-  FROZEN: "red",
-  RETIRED: "dark"
+  DRAFT: THEME_STATUS_COLOR.neutral,
+  ACTIVE: THEME_STATUS_COLOR.ok,
+  FROZEN: THEME_STATUS_COLOR.danger,
+  RETIRED: THEME_STATUS_COLOR.neutral
 };
 
 export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
@@ -65,7 +67,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
   const [overrideTtl, setOverrideTtl] = useState<number>(1800);
   const [issuedToken, setIssuedToken] = useState("");
 
-  const [periodMonth, setPeriodMonth] = useState("2026-12");
+  const [periodMonth, setPeriodMonth] = useState(() => new Date().toISOString().slice(0, 7));
 
   const load = useCallback(async (cursor = "") => {
     if (!token) {
@@ -211,20 +213,28 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
             <Stack gap={8}>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Service Level Objective name" description="Unique name identifying this reliability objective" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-                <RefInput label="Service" description="Catalog service monitored by this objective" required value={serviceName} onChange={(e) => setServiceName(e.currentTarget.value)} />
+                <RefInput label="Service" description="Catalog service monitored by this objective" required {...FIELD_RULES.dnsLabel} value={serviceName} onChange={(e) => {
+                  const next = e.currentTarget.value;
+                  const known = slos.find((s) => s.serviceName === next);
+                  setServiceName(next);
+                  if (known) {
+                    setNamespace(known.namespace);
+                    setOwnerGroup(known.ownerGroup);
+                  }
+                }} />
                 <RefInput label="Namespace" description="Kubernetes namespace running the service" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-                <AppTextInput clearable label="Owner group" description="Team accountable for maintaining the error budget" required value={ownerGroup} onChange={(e) => setOwnerGroup(e.currentTarget.value)} />
+                <AppAutocomplete label="Owner group" description="Team accountable for maintaining the error budget" required data={[...new Set(slos.map((s) => s.ownerGroup).filter(Boolean))]} value={ownerGroup} onChange={setOwnerGroup} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
                 <AppSelect searchable label="Service Level Indicator kind" description="Reliability signal measured by the queries" data={["AVAILABILITY", "LATENCY"]} value={sliKind} onChange={(v) => setSliKind((v as SLIKind) ?? "AVAILABILITY")} />
-                <AppNumberInput showStepper label="Target (parts per million)" description="Success threshold expressed in parts per million" min={1} max={1000000} value={targetPpm} onChange={(v) => setTargetPpm(typeof v === "number" ? v : 999000)} />
+                <AppNumberInput showStepper label="Target (parts per million)" description="Success threshold expressed in parts per million" min={1} max={999999} value={targetPpm} onChange={(v) => setTargetPpm(typeof v === "number" ? v : 999000)} />
                 <AppNumberInput showStepper label="Window (days)" description="Rolling compliance evaluation window in days" min={1} max={90} value={windowDays} onChange={(v) => setWindowDays(typeof v === "number" ? v : 28)} />
                 <AppSelect searchable label="Freeze mode" description="Whether exhausted budgets block or only audit deployments" data={["ENFORCE", "AUDIT_ONLY"]} value={freezeMode} onChange={(v) => setFreezeMode((v as FreezeMode) ?? "ENFORCE")} />
                 <AppSelect searchable label="Custom Resource Definition family" description="Kubernetes operator format generated on export" data={["SLOTH", "PYRRA"]} value={crdFamily} onChange={(v) => setCrdFamily((v as CRDFamily) ?? "SLOTH")} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
-                <AppTextInput clearable label="Good events query" description="Prometheus metric query counting successful requests" required value={goodQuery} onChange={(e) => setGoodQuery(e.currentTarget.value)} />
-                <AppTextInput clearable label="Total events query" description="Prometheus metric query counting all eligible requests" required value={totalQuery} onChange={(e) => setTotalQuery(e.currentTarget.value)} />
+                <AppAutocomplete label="Good events query" description="Prometheus metric query counting successful requests" required data={[...new Set(slos.map((s) => s.goodEventsQuery).filter(Boolean))]} value={goodQuery} onChange={setGoodQuery} />
+                <AppAutocomplete label="Total events query" description="Prometheus metric query counting all eligible requests" required data={[...new Set(slos.map((s) => s.totalEventsQuery).filter(Boolean))]} value={totalQuery} onChange={setTotalQuery} />
               </SimpleGrid>
               <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Create objective</AppButton></Group>
             </Stack>
@@ -242,7 +252,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
           />
 
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Service</Table.Th><Table.Th>Kind</Table.Th><Table.Th ta="right">Target (parts per million)</Table.Th><Table.Th>Freeze</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
               </Table.Thead>
@@ -284,13 +294,13 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!slos.length && <Alert p={8} variant="light" color="gray">No SLO definitions registered yet.</Alert>}
+          {!slos.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No SLO definitions registered yet.</Alert>}
           {nextCursor && <AppButton compact intent="secondary" w="fit-content" onClick={() => void load(nextCursor)}>Load more</AppButton>}
         </Stack>
       </Paper>
 
       {lastEvaluation && (
-        <Alert p={8} color={lastEvaluation.burnClassification === "OK" ? "green" : "orange"} title={`Evaluation: ${lastEvaluation.serviceName} (${lastEvaluation.burnClassification})`}>
+        <Alert role="status" color={lastEvaluation.burnClassification === "OK" ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.warn} title={`Evaluation: ${lastEvaluation.serviceName} (${lastEvaluation.burnClassification})`}>
           <Text size="sm" className="tabular-nums">SLI: {lastEvaluation.sliPpm} ppm · Remaining budget: {lastEvaluation.remainingBudgetPpm} ppm · State: {lastEvaluation.budgetState} · Errors: {lastEvaluation.consumedErrors}/{lastEvaluation.allowableErrors}</Text>
         </Alert>
       )}
@@ -327,7 +337,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
               </Group>
             </Stack>
             {gateDecision && (
-              <Alert p={8} color={gateDecision.allowed ? "green" : "red"} title={gateDecision.allowed ? "Deployment Allowed" : "Deployment Blocked"}>
+              <Alert role="status" color={gateDecision.allowed ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger} title={gateDecision.allowed ? "Deployment Allowed" : "Deployment Blocked"}>
                 <Stack gap={8}>
                   <Text size="sm" className="tabular-nums">{gateDecision.reason} · Remaining: {gateDecision.remainingBudgetPpm} ppm</Text>
                   {gateDecision.reasonCode && (
@@ -346,12 +356,12 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
             <SectionHeader title="Issue budget override" icon={<IconKey size={15} aria-hidden="true" />} />
             <form onSubmit={(e) => void handleCreateOverride(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
               <Stack gap={16} style={{ flex: 1 }}>
-                <AppTextInput clearable label="Service Level Objective ID" description="Identifier of the frozen objective requiring an override" required value={overrideSloId} onChange={(e) => setOverrideSloId(e.currentTarget.value)} />
+                <AppSelect searchable label="Service Level Objective" description="Frozen objective requiring an override" required data={slos.map((s) => ({ value: s.id, label: `${s.name} (${s.serviceName})` }))} value={overrideSloId || null} onChange={(v) => setOverrideSloId(v ?? "")} />
                 <AppTextInput clearable label="Justification" description="Operational reason authorizing a temporary budget bypass" required value={overrideJustification} onChange={(e) => setOverrideJustification(e.currentTarget.value)} />
                 <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the one-time override token expires" min={60} max={86400} value={overrideTtl} onChange={(v) => setOverrideTtl(typeof v === "number" ? v : 1800)} />
                 <Group justify="flex-end" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}><AppButton type="submit" loading={busy}>Issue override</AppButton></Group>
                 {issuedToken && (
-                  <Alert p={8} color="yellow" title="One-time override token">
+                  <Alert role="status" color={THEME_STATUS_COLOR.pending} title="One-time override token">
                     <Group gap={8} wrap="nowrap" align="center">
                       <Text size="xs" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere", flex: 1 }}>{issuedToken}</Text>
                       <CopyButton value={issuedToken}>
@@ -380,7 +390,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
           <form onSubmit={(e) => void handleGenerateScorecard(e)}>
             <Grid gutter={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 9 }}>
-                <AppTextInput clearable label="Period month" description="Calendar month in year-month format for the reliability scorecard" placeholder="2026-12" required value={periodMonth} onChange={(e) => setPeriodMonth(e.currentTarget.value)} />
+                <AppTextInput clearable label="Period month" description="Calendar month in year-month format for the reliability scorecard" required {...FIELD_RULES.month} value={periodMonth} onChange={(e) => setPeriodMonth(e.currentTarget.value)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 3 }}>
                 <AppButton type="submit" intent="secondary" fullWidth loading={busy}>Generate scorecard</AppButton>
@@ -388,22 +398,22 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
             </Grid>
           </form>
           <Table.ScrollContainer minWidth={600}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead><Table.Tr><Table.Th>Month</Table.Th><Table.Th ta="right">Services</Table.Th><Table.Th ta="right">Met</Table.Th><Table.Th ta="right">Breached</Table.Th><Table.Th>Generated</Table.Th></Table.Tr></Table.Thead>
               <Table.Tbody>
                 {scorecards.map((sc) => (
                   <Table.Tr key={sc.id}>
                     <Table.Td className="tabular-nums">{sc.periodMonth}</Table.Td>
                     <Table.Td ta="right" className="tabular-nums">{sc.serviceCount}</Table.Td>
-                    <Table.Td ta="right"><Badge size="xs" color="green" className="tabular-nums">{sc.metCount}</Badge></Table.Td>
-                    <Table.Td ta="right"><Badge size="xs" color={sc.breachedCount > 0 ? "red" : "gray"} className="tabular-nums">{sc.breachedCount}</Badge></Table.Td>
+                    <Table.Td ta="right"><Badge size="xs" color={THEME_STATUS_COLOR.ok} className="tabular-nums">{sc.metCount}</Badge></Table.Td>
+                    <Table.Td ta="right"><Badge size="xs" color={sc.breachedCount > 0 ? THEME_STATUS_COLOR.danger : THEME_STATUS_COLOR.neutral} className="tabular-nums">{sc.breachedCount}</Badge></Table.Td>
                     <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(sc.generatedAt).toLocaleString()}</Table.Td>
                   </Table.Tr>
                 ))}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!scorecards.length && <Alert p={8} variant="light" color="gray">No monthly scorecards generated yet.</Alert>}
+          {!scorecards.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No monthly scorecards generated yet.</Alert>}
         </Stack>
       </Paper>
     </Stack>

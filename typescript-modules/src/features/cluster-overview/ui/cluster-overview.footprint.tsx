@@ -77,7 +77,7 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
                   </Stack>
                 </Paper>
               </SimpleGrid>
-              {f.workloads.length === 0 && f.pods.length === 0 && <Alert p={8} variant="light" color="gray">{TEXT.footprintEmpty}</Alert>}
+              {f.workloads.length === 0 && f.pods.length === 0 && <Alert variant="light" color="gray">{TEXT.footprintEmpty}</Alert>}
               <DataTable caption={SECTIONS.workloads} rows={f.workloads} rowKey={(w) => `${w.kind}/${w.name}`} columns={[
                 { header: "Workload", hint: "workloads", cell: (w) => `${w.kind} ${w.name}` },
                 { header: "Ready of desired", hint: "desiredReady", cell: (w) => <StatusBadge status={w.kind === "CronJob" || (w.ready >= w.desired && w.desired > 0) ? "healthy" : "degraded"} label={readyText(w)} /> },

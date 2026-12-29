@@ -9,6 +9,7 @@ import {
   IconAlertTriangle, IconCheck, IconCopy, IconPackage, IconPlayerPause, IconPlayerPlay, IconPlus,
   IconRefresh, IconRocket, IconTrash, IconX
 } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
@@ -146,9 +147,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
     <Stack gap={16} w="100%">
       {(activeRunCount > 0 || (p.inFlightActions && p.inFlightActions.length > 0)) && (
         <Alert
-          p={8}
           role="status"
-          color="olive"
+          color={THEME_STATUS_COLOR.active}
           variant="light"
           icon={<IconRocket size={15} aria-hidden="true" />}
         >
@@ -384,8 +384,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
           {p.loadingRuns && !p.workflowRuns.length ? (
             <Stack gap={8}><Skeleton height={34} /><Skeleton height={34} /></Stack>
           ) : (
-            <Table.ScrollContainer minWidth={720}>
-              <Table striped highlightOnHover fz="sm">
+            <Table.ScrollContainer minWidth={780}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Run ID</Table.Th>
@@ -520,7 +520,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                       </Group>
                       {p.runArtifacts.length > 0 ? (
                         <Table.ScrollContainer minWidth={380}>
-                          <Table withTableBorder fz="sm">
+                          <Table>
                             <Table.Thead>
                               <Table.Tr><Table.Th>Artifact ID</Table.Th><Table.Th>Name</Table.Th><Table.Th ta="right">Size</Table.Th><Table.Th>Expired</Table.Th></Table.Tr>
                             </Table.Thead>
@@ -593,9 +593,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                     </Group>
                     {p.runLogs?.truncated && (
                       <Alert
-                        p={8}
                         role="alert"
-                        color="orange"
+                        color={THEME_STATUS_COLOR.warn}
                         icon={<IconAlertTriangle size={15} aria-hidden="true" />}
                       >
                         Logs were truncated to stay within the configured archive/byte ceiling. Select an individual job to inspect narrower logs.
@@ -609,9 +608,9 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                           : entry.lines;
                         return (
                           <Box key={entry.name}>
-                            <Text size="sm" fw={600} mb={8}>{entry.name}</Text>
-                            <ScrollArea h={240} type="auto" style={{ border: "1px solid var(--border-subtle)", borderRadius: "var(--mantine-radius-sm)", background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: 8 }}>
-                              <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "0.75rem", whiteSpace: wrapLogs ? "pre-wrap" : "pre", fontVariantNumeric: "tabular-nums" }}>
+                            <Text size="sm" fw={600} mb={UI_SPACE.sm}>{entry.name}</Text>
+                            <ScrollArea h={240} type="auto" style={{ border: "1px solid var(--border-subtle)", borderRadius: "var(--mantine-radius-md)", background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: UI_SPACE.lg }}>
+                              <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "var(--mantine-font-size-xs)", whiteSpace: wrapLogs ? "pre-wrap" : "pre", fontVariantNumeric: "tabular-nums" }}>
                                 {filteredLines.map((l) => (
                                   <div key={`${entry.name}-${l.lineNumber}`}>
                                     <span style={{ color: "var(--fg-terminal-muted)", marginRight: 8 }}>{String(l.lineNumber).padStart(4, " ")}</span>
@@ -695,7 +694,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
 
             {p.bindings.length > 0 && (
               <Table.ScrollContainer minWidth={480}>
-                <Table striped fz="sm">
+                <Table>
                   <Table.Thead><Table.Tr><Table.Th>CI System</Table.Th><Table.Th>Pipeline</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {p.bindings.map((b) => (
@@ -765,7 +764,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                 </Fieldset>
                 {p.runs && p.runs.length > 0 && (
                   <Table.ScrollContainer minWidth={520}>
-                    <Table striped fz="sm">
+                    <Table>
                       <Table.Thead><Table.Tr><Table.Th>Git Reference</Table.Th><Table.Th>Commit</Table.Th><Table.Th>State</Table.Th><Table.Th>Timeline</Table.Th></Table.Tr></Table.Thead>
                       <Table.Tbody>
                         {p.runs.map((r) => (

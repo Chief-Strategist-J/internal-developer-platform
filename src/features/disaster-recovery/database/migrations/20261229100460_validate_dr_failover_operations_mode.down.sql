@@ -1,0 +1,1 @@
+-- forward-only: a validated constraint cannot be unvalidated; 20261229100450 down restores the old check

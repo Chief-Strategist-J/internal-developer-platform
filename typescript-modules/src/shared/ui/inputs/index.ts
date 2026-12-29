@@ -12,7 +12,6 @@ export {
   AppSwitch,
   AppTagsInput,
   AppTextarea,
-  AppTextInput,
   type AppAutocompleteProps,
   type AppCheckboxGroupProps,
   type AppCheckboxProps,
@@ -25,3 +24,4 @@ export {
   type AppTextareaProps,
   type AppTextInputProps
 } from "./fields";
+export { AppTextInput } from "./smart-text-input";

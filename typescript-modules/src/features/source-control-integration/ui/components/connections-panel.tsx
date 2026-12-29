@@ -5,6 +5,7 @@ import {
   Alert, Badge, Code, Drawer, Fieldset, Grid, Group, Modal, Paper, Skeleton, Stack, Table, Text
 } from "@mantine/core";
 import { IconBrandGithub, IconEdit, IconKey, IconPlugConnected, IconRefresh } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../../shared/theme/theme";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
@@ -45,7 +46,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
       setDetectNote("Could not recognise that address. Choose the provider yourself.");
       return;
     }
-    setDraft((d) => applyDetection(d, providers, found));
+    setDraft((d) => ({ ...applyDetection(d, providers, found), name: d.name || found.owner }));
     setDetectNote(`Detected ${found.owner}/${found.name}.`);
   };
 
@@ -139,7 +140,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
                 required
                 searchable
                 error={err("credentialRef")}
-                description="Choose a secret from Secrets. The platform never accepts a token here."
+                description={secretPaths.length === 0 ? "No secret is stored yet. Add the provider token under Secrets first; it cannot be typed here." : "Choose a secret from Secrets. The platform never accepts a token here."}
                 data={secretPaths.map((s) => ({ value: s, label: s }))}
                 value={draft.credentialRef || null}
                 onChange={(v) => setDraft({ ...draft, credentialRef: v ?? "" })}
@@ -288,7 +289,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
             >
               <Stack gap={8}>
                 {oauthNotice && (
-                  <Alert p={8} role="status" variant="light" color="olive" icon={<IconBrandGithub size={14} aria-hidden="true" />}>
+                  <Alert role="status" variant="light" color={THEME_STATUS_COLOR.active} icon={<IconBrandGithub size={14} aria-hidden="true" />}>
                     {oauthNotice}
                   </Alert>
                 )}
@@ -367,7 +368,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
           </Stack>
         ) : (
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Name</Table.Th>
@@ -444,14 +445,22 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
               <StateBadge state={drawerConn.state} />
               <Badge size="xs" variant="outline" className="tabular-nums">v{drawerConn.version}</Badge>
             </Group>
-            <Table withTableBorder withColumnBorders>
-              <Table.Tbody>
-                <Table.Tr><Table.Td w={120}>Public ID</Table.Td><Table.Td><Code>{drawerConn.publicId}</Code></Table.Td></Table.Tr>
-                <Table.Tr><Table.Td>Host</Table.Td><Table.Td><Code>{drawerConn.baseUrl}</Code></Table.Td></Table.Tr>
-                <Table.Tr><Table.Td>Auth scheme</Table.Td><Table.Td>{drawerConn.authScheme}</Table.Td></Table.Tr>
-                <Table.Tr><Table.Td>Scopes</Table.Td><Table.Td>{drawerConn.scopes.length ? drawerConn.scopes.join(", ") : "none reported"}</Table.Td></Table.Tr>
-              </Table.Tbody>
-            </Table>
+            <Table.ScrollContainer minWidth={380}>
+              <Table withTableBorder withColumnBorders>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th w="38%">Property</Table.Th>
+                    <Table.Th>Value</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  <Table.Tr><Table.Td c="dimmed" fw={500}>Public ID</Table.Td><Table.Td><Code>{drawerConn.publicId}</Code></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td c="dimmed" fw={500}>Host</Table.Td><Table.Td><Code>{drawerConn.baseUrl}</Code></Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td c="dimmed" fw={500}>Auth scheme</Table.Td><Table.Td>{drawerConn.authScheme}</Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td c="dimmed" fw={500}>Scopes</Table.Td><Table.Td>{drawerConn.scopes.length ? drawerConn.scopes.join(", ") : "none reported"}</Table.Td></Table.Tr>
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
             {drawerConn.stateReason && (
               <Alert p={16} role="status" color="orange" variant="light">
                 {drawerConn.stateReason}
@@ -537,7 +546,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                 onChange={(e) => setRevokeConfirmText(e.currentTarget.value)}
               />
             )}
-            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" data-autofocus={pending.action !== "revoke" ? true : undefined} onClick={() => setPending(null)}>
                 Cancel
               </AppButton>

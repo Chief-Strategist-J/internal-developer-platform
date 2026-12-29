@@ -4,7 +4,10 @@
  * Routing view: renders state and dispatches actions.
  */
 import { useState } from "react";
-import { Alert, Button, Group, Tabs } from "@mantine/core";
+import { Group, Stack, Tabs } from "@mantine/core";
+import { UI_SPACE } from "../../../shared/theme/theme";
+import { AppButton } from "../../../shared/ui/action-button";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import type { RoutingController } from "../controller/routing.controller";
 import { KINDS } from "../models/routing.model";
@@ -26,21 +29,23 @@ export function RoutingViewComponent({ state, controller, token }: Props) {
   const body = { controller, clusterId, token };
   const kind = KINDS.find((k) => k.label === tab);
   return (
-    <>
+    <Stack gap={UI_SPACE.lg}>
       <SectionHeader title="Routing" subtitle="Gateways, routes, traffic policy and their GitOps changes" />
-      <Group align="flex-end" my="sm">
+      <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
         <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
-        <Button disabled={!draft} onClick={load}>Load cluster</Button>
+        <AppButton disabled={!draft} onClick={load}>Load cluster</AppButton>
       </Group>
-      <Tabs value={tab} onChange={(value) => value && setTab(value)} mb="sm">
-        <Tabs.List>{TABS.map((name) => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>
+      <Tabs value={tab} onChange={(value) => value && setTab(value)}>
+        <Tabs.List className="portal-tabs-list">{TABS.map((name) => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>
       </Tabs>
       {tab === "Traffic policy" && <RoutingPolicy {...body} />}
       {tab === "Network changes" && <RoutingChanges {...body} />}
       {tab === "Delivery settings" && <RoutingPlatform controller={controller} token={token} />}
-      {!clusterId && (kind || tab === "Delivery settings") && <Alert>Enter a cluster ID.</Alert>}
+      {!clusterId && (kind || tab === "Delivery settings") && (
+        <NoticeAlert notice={{ ok: true, severity: "info", text: "Enter a cluster ID." }} />
+      )}
       {clusterId && kind && <RoutingResources key={`${tab}:${clusterId}`} kind={kind} {...body} />}
       {clusterId && tab === "Delivery settings" && <RoutingDelivery {...body} />}
-    </>
+    </Stack>
   );
 }

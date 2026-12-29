@@ -156,7 +156,20 @@ export interface CreateIaCRequestInput {
   inputs: Record<string, string | number | boolean>;
 }
 
+export interface IaCFieldError {
+  pointer: string;
+  detail: string;
+  rule?: string;
+}
+
+export class IaCProblemError extends Error {
+  constructor(message: string, readonly fields: readonly IaCFieldError[]) {
+    super(message);
+  }
+}
+
 interface Envelope<T> {
+  errors?: readonly IaCFieldError[];
   data?: T;
   code?: string;
   detail?: string;
@@ -269,7 +282,7 @@ export class InfrastructureAsCodeHttpAdapter {
         return ok(payload.data);
       }
       const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      return err(new IaCProblemError(payload?.traceId ? `${message} (trace ${payload.traceId})` : message, payload?.errors ?? []));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

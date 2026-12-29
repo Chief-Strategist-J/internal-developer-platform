@@ -116,7 +116,7 @@ export const theme = createTheme({
           backgroundColor: "var(--bg-surface-elevated)"
         },
         th: {
-          fontSize: "0.75rem",
+          fontSize: "11px",
           textTransform: "uppercase",
           letterSpacing: "0.04em",
           color: "var(--text-primary)",

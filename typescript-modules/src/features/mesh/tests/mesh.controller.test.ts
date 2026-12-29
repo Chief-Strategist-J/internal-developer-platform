@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { MeshHttpAdapter } from "../adapter/mesh.adapter";
 import { MeshController } from "../controller/mesh.controller";
-import { CLUSTER_PANELS, OBSERVABILITY_PANELS, meshUrl, sections } from "../models/mesh.model";
+import { CLUSTER_PANELS, OBSERVABILITY_PANELS, meshUrl, sections, telemetryGap } from "../models/mesh.model";
 import { MeshState } from "../state/mesh.state";
 
 const target = { clusterId: "local", minutes: "15", serviceId: "YS9i" };
@@ -20,6 +20,12 @@ test("panel URLs carry the window or the time range", () => {
   assert.match(meshUrl("/x/{id}", target, "window"), /^\/x\/YS9i\?window=900$/);
   const range = meshUrl(OBSERVABILITY_PANELS[0]!.path, target, "range", now);
   assert.match(range, /from=2026-01-01T00%3A45%3A00.000Z&to=2026-01-01T01%3A00%3A00.000Z$/);
+});
+
+test("nested fields are shown one by one and a telemetry gap is named", () => {
+  const data = { telemetry: { collected: false, reason: "no metrics" }, byResponseCode: {} };
+  assert.deepEqual(sections(data).fields, [["telemetry.collected", "false"], ["telemetry.reason", "no metrics"], ["byResponseCode", "{}"]]);
+  assert.equal(telemetryGap(data), "no metrics");
 });
 
 test("a missing number is shown as not collected, never as zero", () => {

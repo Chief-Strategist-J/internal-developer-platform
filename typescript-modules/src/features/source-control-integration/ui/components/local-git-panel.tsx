@@ -5,6 +5,7 @@ import {
   Alert, Badge, Box, Code, Fieldset, Grid, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text
 } from "@mantine/core";
 import { IconGitBranch, IconLock, IconRefresh, IconTerminal2 } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../../shared/theme/theme";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppCheckbox, AppSelect, AppTextarea, AppTextInput } from "../../../../shared/ui/inputs";
 import { ProblemAlert } from "../../../../shared/ui/problem-alert";
@@ -235,9 +236,8 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
 
                 {isProtectedWrite && (
                   <Alert
-                    p={8}
                     role="alert"
-                    color="red"
+                    color={THEME_STATUS_COLOR.danger}
                     icon={<IconLock size={15} aria-hidden="true" />}
                   >
                     Protected branch &ldquo;{draft.branch}&rdquo; cannot receive direct {draft.operation} operations. Switch to a feature branch first.
@@ -281,7 +281,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
             <Stack gap={8}><Skeleton height={34} /><Skeleton height={34} /></Stack>
           ) : (
             <Table.ScrollContainer minWidth={680}>
-              <Table striped highlightOnHover fz="sm">
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Job ID</Table.Th>
@@ -338,7 +338,6 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
 
             {p.selectedJob.job.errorMessage && (
               <ProblemAlert
-                p={8}
                 problem={{
                   detail: p.selectedJob.job.errorMessage,
                   ...(p.selectedJob.job.errorCode ? { code: p.selectedJob.job.errorCode } : {})
@@ -348,7 +347,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
 
             {p.selectedJob.job.result?.patch && (
               <Box>
-                <Text size="sm" fw={600} mb={8}>Compare unified patch</Text>
+                <Text size="sm" fw={600} mb={UI_SPACE.sm}>Compare unified patch</Text>
                 <Code block>{p.selectedJob.job.result.patch}</Code>
               </Box>
             )}
@@ -358,13 +357,13 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
               type="auto"
               style={{
                 border: "1px solid var(--border-subtle)",
-                borderRadius: "var(--mantine-radius-sm)",
+                borderRadius: "var(--mantine-radius-md)",
                 background: "var(--bg-terminal)",
                 color: "var(--fg-terminal)",
-                padding: 8
+                padding: UI_SPACE.lg
               }}
             >
-              <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "0.75rem", whiteSpace: "pre-wrap", fontVariantNumeric: "tabular-nums" }}>
+              <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "var(--mantine-font-size-xs)", whiteSpace: "pre-wrap", fontVariantNumeric: "tabular-nums" }}>
                 {p.selectedJob.logs.map((l) => {
                   const scrubbed = stripAnsiAndFormatLog(l.chunk);
                   return (

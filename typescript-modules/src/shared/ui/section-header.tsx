@@ -20,8 +20,8 @@ export function SectionHeader({ title, count, subtitle, badge, actions, icon }: 
       align="center"
       wrap="wrap"
       gap={UI_SPACE.sm}
-      px={12}
-      py={10}
+      px={UI_SPACE.lg}
+      py={UI_SPACE.sm}
       bg="var(--bg-surface-elevated)"
       style={{
         border: "1px solid var(--border-subtle)",
@@ -32,7 +32,7 @@ export function SectionHeader({ title, count, subtitle, badge, actions, icon }: 
       <Box miw={0}>
         <Group gap={UI_SPACE.sm} wrap="wrap" align="center">
           {icon}
-          <Title order={3} fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.012em" }}>
+          <Title order={3} fw={500} c="var(--text-primary)" style={{ letterSpacing: "-0.012em" }}>
             {title}
           </Title>
           {typeof count === "number" && (

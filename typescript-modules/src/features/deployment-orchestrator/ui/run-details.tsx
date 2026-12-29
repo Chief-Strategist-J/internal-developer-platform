@@ -24,8 +24,8 @@ const LOG_STYLE: React.CSSProperties = {
   padding: UI_SPACE.lg
 };
 const LOG_HEADER_STYLE: React.CSSProperties = {
-  borderBottom: "1px solid rgba(232, 241, 216, 0.14)",
-  background: "rgba(255, 255, 255, 0.03)"
+  borderBottom: "1px solid var(--border-subtle)",
+  background: "color-mix(in srgb, var(--fg-terminal) 5%, transparent)"
 };
 const LOG_MAX_HEIGHT = 260;
 const BUILD_LOGS_TITLE = "Build logs";
@@ -130,22 +130,24 @@ function DetailTableCard({ title, hint, icon, rows }: { title: string; hint: str
       paddedBody={false}
       height="100%"
     >
-      <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
-        <Table.Thead>
-          <Table.Tr>
-            <Table.Th w={KEY_COLUMN_WIDTH} style={ORCHESTRATOR_TH_STYLE}>Property</Table.Th>
-            <Table.Th style={ORCHESTRATOR_TH_STYLE}>Value</Table.Th>
-          </Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((r) => (
-            <Table.Tr key={r.label}>
-              <Table.Td c="dimmed" fw={500} style={{ verticalAlign: "top" }}>{r.label}</Table.Td>
-              <Table.Td fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere", verticalAlign: "top" }}>{r.node}</Table.Td>
+      <Table.ScrollContainer minWidth={280}>
+        <Table withTableBorder={false}>
+          <Table.Thead>
+            <Table.Tr>
+              <Table.Th w={KEY_COLUMN_WIDTH} style={ORCHESTRATOR_TH_STYLE}>Property</Table.Th>
+              <Table.Th style={ORCHESTRATOR_TH_STYLE}>Value</Table.Th>
             </Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((r) => (
+              <Table.Tr key={r.label}>
+                <Table.Td c="dimmed" fw={500} style={{ verticalAlign: "top" }}>{r.label}</Table.Td>
+                <Table.Td fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere", verticalAlign: "top" }}>{r.node}</Table.Td>
+              </Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
     </OrchestratorSectionCard>
   );
 }
@@ -168,18 +170,20 @@ function FailureReasons({ run }: { run: DeploymentRunModel }) {
         ))}
       </Group>
       <ScrollArea.Autosize mah={360}>
-        <Table withTableBorder withColumnBorders verticalSpacing={4} fz="xs">
-          <Table.Thead><Table.Tr><Table.Th>Severity</Table.Th><Table.Th>Issue</Table.Th><Table.Th>How to fix</Table.Th></Table.Tr></Table.Thead>
-          <Table.Tbody>
-            {reasons.map((r, i) => (
-              <Table.Tr key={`${r.code}-${i}`}>
-                <Table.Td><Badge size="xs" variant="light" color={REASON_SEVERITY_COLOR[r.severity]}>{r.severity}</Badge></Table.Td>
-                <Table.Td><Text size="xs" fw={600}>{r.title}</Text>{r.detail && <Text size="xs" c="dimmed">{r.detail}</Text>}</Table.Td>
-                <Table.Td><Text size="xs">{r.fix}</Text></Table.Td>
-              </Table.Tr>
-            ))}
-          </Table.Tbody>
-        </Table>
+        <Table.ScrollContainer minWidth={520}>
+          <Table withColumnBorders verticalSpacing={UI_SPACE.sm} fz="xs">
+            <Table.Thead><Table.Tr><Table.Th>Severity</Table.Th><Table.Th>Issue</Table.Th><Table.Th>How to fix</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {reasons.map((r, i) => (
+                <Table.Tr key={`${r.code}-${i}`}>
+                  <Table.Td><Badge size="xs" variant="light" color={REASON_SEVERITY_COLOR[r.severity]}>{r.severity}</Badge></Table.Td>
+                  <Table.Td><Text size="xs" fw={600}>{r.title}</Text>{r.detail && <Text size="xs" c="dimmed">{r.detail}</Text>}</Table.Td>
+                  <Table.Td><Text size="xs">{r.fix}</Text></Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
       </ScrollArea.Autosize>
     </Stack>
   );
@@ -243,7 +247,9 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
     buildStarted && { label: "Build started", node: show(buildStarted, "build_started_at") },
     buildFinished && { label: "Build finished", node: show(buildFinished, "build_finished_at") },
     run.image_repository && { label: "Image repository", node: run.image_repository },
-    run.image_digest && { label: "Image digest", node: <Copyable value={run.image_digest} label="image digest" /> }
+    run.image_digest
+      ? { label: "Image digest", node: <Copyable value={run.image_digest} label="image digest" /> }
+      : { label: "Image", node: `No image yet. ${run.failure_reason || run.stages.find((s) => FAILED_STAGE_STATUSES.includes(s.status))?.message || `Run status: ${word(run.status)}.`}` }
   ]);
   const deployment = present([
     run.environment && { label: "Environment", node: word(run.environment) },
@@ -285,7 +291,7 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
           paddedBody={false}
         >
           <Table.ScrollContainer minWidth={560}>
-            <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
+            <Table withTableBorder={false}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th style={ORCHESTRATOR_TH_STYLE}>Stage</Table.Th>
@@ -300,16 +306,18 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
                   <Table.Tr key={idx}>
                     <Table.Td fw={500}>{word(s.stage)}</Table.Td>
                     <Table.Td>
-                      <Group gap={6} wrap="nowrap">
-                        <Badge size="xs" variant="light" color={tone(s.status)}>{word(s.status)}</Badge>
-                        {isStageRunning(s) && <Text span size="xs" c="dimmed">{DEPLOYMENT_STAGE_NOTES.running}</Text>}
-                      </Group>
+                      <Stack gap={2}>
+                        <Group gap={6} wrap="nowrap">
+                          <Badge size="xs" variant="light" color={tone(s.status)}>{word(s.status)}</Badge>
+                          {isStageRunning(s) && <Text span size="xs" c="dimmed">{DEPLOYMENT_STAGE_NOTES.running}</Text>}
+                        </Group>
+                        {isScanSkipped(s) && <Text size="xs" c="dimmed" role="note">{s.message} {DEPLOYMENT_STAGE_NOTES.scanSkipped}</Text>}
+                      </Stack>
                     </Table.Td>
                     <Table.Td className="tabular-nums">{s.started_at ? show(s.started_at, "started_at") : <Text span size="xs" c="dimmed">—</Text>}</Table.Td>
                     <Table.Td className="tabular-nums">{s.finished_at ? show(s.finished_at, "finished_at") : <Text span size="xs" c="dimmed">—</Text>}</Table.Td>
                     <Table.Td ta="right" className="tabular-nums">
                       {s.duration_ms > 0 || s.finished_at ? formatDurationMs(s.duration_ms) : <Text span size="xs" c="dimmed">—</Text>}
-                      {isScanSkipped(s) && <Text size="xs" c="dimmed" role="note">{s.message} {DEPLOYMENT_STAGE_NOTES.scanSkipped}</Text>}
                     </Table.Td>
                   </Table.Tr>
                 ))}

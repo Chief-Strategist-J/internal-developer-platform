@@ -1,12 +1,14 @@
 "use client";
 
 import React, { useState } from "react";
-import { Alert, Box, Flex, Group, Paper, SimpleGrid, Stack, Stepper, Text } from "@mantine/core";
+import { Box, Flex, Group, Paper, SimpleGrid, Stack, Stepper } from "@mantine/core";
 import { IconCheck } from "@tabler/icons-react";
 import GUIDES from "../guides.json";
 import TITLES from "../plain-titles.json";
+import { UI_SPACE } from "../theme/theme";
 import { AppButton } from "./action-button";
 import { actionsOf, AddRecord } from "./add-record";
+import { NoticeAlert } from "./problem-alert";
 import { SectionHeader } from "./section-header";
 
 interface Task { goal: string; steps: string[][] }
@@ -55,12 +57,12 @@ function Flow({ task, token, onSignIn, views }: { task: Task; token: string | un
           <SectionHeader title={titleOf(targets[at]!)} subtitle={`Step ${at + 1} of ${targets.length}`} />
           {targets.map((target, i) => isForm(target) && token ? (
             <Box key={i} display={i === at ? "block" : "none"}>
-              <AddRecord path={target} token={token} open onSignIn={onSignIn} onAdded={() => setDone((d) => new Set(d).add(i))} />
+              <AddRecord path={target} token={token} open maxCols={2} onSignIn={onSignIn} onAdded={() => setDone((d) => new Set(d).add(i))} />
             </Box>
           ) : null)}
           {views.find((v) => v.id === targets[at])?.content}
         </Stack>
-        <Group justify="space-between" mt={16} pt={8} gap={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+        <Group justify="space-between" wrap="wrap" mt={UI_SPACE.lg} pt={UI_SPACE.sm} gap={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
           <AppButton compact intent="secondary" disabled={at === 0} onClick={() => setAt(at - 1)}>← Back</AppButton>
           {at < last && <AppButton compact disabled={!reachable(at + 1)} onClick={() => setAt(at + 1)}>Next →</AppButton>}
         </Group>
@@ -74,19 +76,20 @@ export function HowTo({ tasks, token, onSignIn, views }: { tasks: Task[]; token:
   const task = tasks.find((t) => t.goal === goal) ?? tasks[0]!;
   return (
     <Stack gap={16}>
-      {token === "" && <Alert p={8} variant="light" color="olive" role="status"><Text size="sm">Please sign in first, using the button at the top right.</Text></Alert>}
+      {token === "" && <NoticeAlert notice={{ ok: true, severity: "info", text: "Please sign in first, using the button at the top right." }} role="status" />}
       {tasks.length > 1 && (
-        <Paper p={16}>
-          <Stack gap={8}>
+        <Paper p={UI_SPACE.lg}>
+          <Stack gap={UI_SPACE.sm}>
             <SectionHeader title="What do you want to do?" count={tasks.length} />
-            <SimpleGrid cols={{ base: 1, sm: 2, md: 3, xl: 4 }} spacing={8} verticalSpacing={8}>
+            <SimpleGrid cols={{ base: 1, sm: 2, md: 3, xl: 4 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
               {tasks.map((t) => (
                 <AppButton
                   key={t.goal}
                   fullWidth
                   h="100%"
                   mih={40}
-                  py={8}
+                  py={UI_SPACE.sm}
+                  radius="md"
                   justify="flex-start"
                   styles={{ label: { whiteSpace: "normal", textAlign: "left", lineHeight: 1.3 } }}
                   intent={t === task ? "primary" : "secondary"}

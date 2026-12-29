@@ -2,7 +2,7 @@
 
 import React, { useState } from "react";
 import { newIdempotencyKey } from "../utils.keys";
-import { Group, Modal, Stack } from "@mantine/core";
+import { Group, Modal, ScrollArea, Stack } from "@mantine/core";
 import { BACKEND_CREATE_PATHS } from "../backend-lists";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { newValueError } from "../utils.create";
@@ -19,10 +19,12 @@ interface DialogBase {
 }
 
 /** Create dialog for entities that have a real create endpoint: reuses the generic AddRecord form for that path. */
-export function CreateRecordDialog({ opened, onClose, title, path, token, onSignIn, onCreated }: DialogBase & { path: string; token: string; onSignIn?: () => void; onCreated: (values: Record<string, unknown>) => void }) {
+export function CreateRecordDialog({ opened, onClose, title, path, token, onSignIn, onCreated }: DialogBase & { path: string; token: string; onSignIn?: () => void; onCreated: (values: Record<string, unknown>, response?: Record<string, unknown>) => void }) {
   return (
-    <Modal opened={opened} onClose={onClose} title={title} size="xl" centered radius="lg" padding={16} trapFocus closeOnEscape>
-      <AddRecord path={path} token={token} open inDialog onSignIn={onSignIn} onCancel={onClose} onAdded={(values) => { onCreated(values ?? {}); onClose(); }} />
+    <Modal opened={opened} onClose={onClose} title={title} size="xl" trapFocus closeOnEscape>
+      <ScrollArea.Autosize mah="70vh">
+        <AddRecord path={path} token={token} open inDialog onSignIn={onSignIn} onCancel={onClose} onAdded={(values, response) => { onCreated(values ?? {}, response); onClose(); }} />
+      </ScrollArea.Autosize>
     </Modal>
   );
 }
@@ -93,14 +95,14 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
     />
   );
   return (
-    <Modal opened={opened} onClose={close} title={title} centered radius="lg" trapFocus closeOnEscape>
+    <Modal opened={opened} onClose={close} title={title} trapFocus closeOnEscape>
       <form onSubmit={(e) => void submit(e)} noValidate>
         <Stack gap={16}>
           {field("code", labels.code, "Unique machine identifier code for this rollback reason.", true)}
           {field("label", labels.label, "Human-readable name displayed in rollback pickers.")}
           {field("category", labels.category, "Classification group for categorizing rollback reasons.")}
-          {error && <ProblemAlert p={16} problem={{ ...error, title: error.title ?? "Request failed" }} />}
-          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          {error && <ProblemAlert problem={{ ...error, title: error.title ?? "Request failed" }} />}
+          <Group justify="flex-end" gap={8} pt={8} wrap="wrap" style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <AppButton intent="secondary" onClick={close}>{labels.cancel}</AppButton>
             <AppButton type="submit" loading={busy}>{labels.submit}</AppButton>
           </Group>

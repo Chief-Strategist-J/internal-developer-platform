@@ -127,6 +127,14 @@ const (
 		ORDER BY id ASC
 		LIMIT $3`
 
+	ListCITrusts = `
+		SELECT tenant_id, id, public_id, service_name, environment, repository_id, resolved_repo_id,
+		       owner_id_condition, protected_refs, status, approved_by, terraform_stack_hcl, pr_ref, version
+		FROM identity_integration.identity_ci_trusts
+		WHERE tenant_id = $1 AND ($2 = '' OR id > $2)
+		ORDER BY id ASC
+		LIMIT $3`
+
 	InsertCITrust = `
 		INSERT INTO identity_integration.identity_ci_trusts (
 			tenant_id, id, public_id, service_name, environment, repository_id, resolved_repo_id,

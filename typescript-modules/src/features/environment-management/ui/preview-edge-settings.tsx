@@ -3,9 +3,12 @@
 import React, { useEffect, useState } from "react";
 import { Group, Paper, SimpleGrid, Stack } from "@mantine/core";
 import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";
-import { AppTextInput } from "../../../shared/ui/inputs";
+import { AppAutocomplete, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { listRows } from "../../../shared/backend-lists";
+import { authHeaders } from "../../../shared/utils.live";
+import { fetchAllPages } from "../../../shared/utils.pages";
 import { EnvironmentManagementHttpAdapter, PreviewEdgeSettings } from "../adapter/environment-management.adapter";
 
 const EMPTY: PreviewEdgeSettings = { dnsProjectId: "", dnsZone: "", iapBackendService: "" };
@@ -20,6 +23,19 @@ export function PreviewEdgeSettingsForm({ api, token }: { api: EnvironmentManage
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [lifecycle, setLifecycle] = useState<ActionLifecycle>("idle");
+
+  const [projects, setProjects] = useState<string[]>([]);
+
+  // Suggestions only: the field stays typeable when there is no Google Cloud connection to read.
+  useEffect(() => {
+    void fetchAllPages("/api/v1/cloud-connections", { headers: authHeaders(token), cache: "no-store" })
+      .then(({ response, body }) => {
+        if (!response.ok) return;
+        const ids = listRows(body).map((row) => (row["identity"] as { projectId?: string } | undefined)?.projectId ?? "");
+        setProjects([...new Set(ids.filter(Boolean))]);
+      })
+      .catch(() => setProjects([]));
+  }, [token]);
 
   useEffect(() => {
     void api.getPreviewEdgeSettings(token).then((res) => {
@@ -47,20 +63,16 @@ export function PreviewEdgeSettingsForm({ api, token }: { api: EnvironmentManage
           <Stack gap={8}>
             {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
             <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
-              {FIELDS.map((f) => (
-                <AppTextInput
-                  key={f.key}
-                  clearable
-                  label={f.label}
-                  description={f.description}
-                  value={values[f.key]}
-                  onChange={(e) => {
-                    const value = e.currentTarget.value;
-                    setLifecycle("idle");
-                    setValues((v) => ({ ...v, [f.key]: value }));
-                  }}
-                />
-              ))}
+              {FIELDS.map((f) => {
+                const shared = { key: f.key, clearable: true, label: f.label, description: f.description, value: values[f.key] };
+                const set = (value: string) => {
+                  setLifecycle("idle");
+                  setValues((v) => ({ ...v, [f.key]: value }));
+                };
+                return f.key === "dnsProjectId"
+                  ? <AppAutocomplete {...shared} data={projects} onChange={set} />
+                  : <AppTextInput {...shared} onChange={(e) => set(e.currentTarget.value)} />;
+              })}
             </SimpleGrid>
             <Group justify="flex-end" gap={8}>
               <AppButton type="submit" loading={busy} lifecycle={lifecycle} loadingText="Saving…" successText="Saved" errorText="Save failed">Save</AppButton>

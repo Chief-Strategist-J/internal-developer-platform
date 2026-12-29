@@ -1,3 +1,4 @@
+import type { IaCFieldError, IaCInputSpec } from "../adapter/infrastructure-as-code.adapter";
 export type CloudProvider = "AWS" | "GCP" | "AZURE" | "HTTP";
 
 export interface CloudIdentityModel {
@@ -122,3 +123,20 @@ export const identityOf = (c: CloudConnectionModel): string =>
 export const emptyDraft = (provider: CloudProvider): ConnectionDraft => ({
   provider, name: "", defaultRegion: "", allowedRegions: "", token: "", keyAddress: "", fields: {}
 });
+
+/** Sends only the inputs the module declares and the user filled, in their declared types. */
+export function moduleInputs(specs: readonly IaCInputSpec[], values: Readonly<Record<string, string>>): Record<string, string | number | boolean> {
+  return Object.fromEntries(specs.flatMap((spec) => {
+    const value = values[spec.Name]?.trim();
+    if (!value) return [];
+    return [[spec.Name, spec.Type === "bool" ? value === "true" : spec.Type === "int" ? Number(value) : value]];
+  }));
+}
+
+/** Splits server field errors into those next to a shown field and the rest. */
+export function placeFieldErrors(errors: readonly IaCFieldError[], pointers: readonly string[]) {
+  return {
+    byPointer: Object.fromEntries(errors.filter((e) => pointers.includes(e.pointer)).map((e) => [e.pointer, e.detail])) as Record<string, string | undefined>,
+    unmatched: errors.filter((e) => !pointers.includes(e.pointer))
+  };
+}

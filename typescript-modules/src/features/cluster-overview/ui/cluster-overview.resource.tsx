@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Badge, Group, Progress, Stack, Table, Text } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSwitch } from "../../../shared/ui/inputs";
 import { InfoHint } from "../../../shared/ui/info-hint";
@@ -142,13 +143,13 @@ export function ResourceSection<T>({ title, hint, resource, actions, children, r
         }
       />
       <Text size="xs" c="dimmed" role="status" aria-live="polite">{updated}</Text>
-      {problem && (notice ? <NoticeAlert notice={notice} /> : <Alert p={8} color="red" role="alert">{problem}</Alert>)}
-      {partial && <Alert p={8} color="yellow">{TEXT.partial}</Alert>}
-      {list?.truncated && <Alert p={8} color="yellow">{TEXT.truncated}</Alert>}
-      {hasMoreRows(list) && !list?.truncated && <Alert p={8} color="yellow">{TEXT.moreRows}</Alert>}
-      {list?.hasMore && list.nextCursor && <Group justify="flex-end"><AppButton compact intent="secondary" loading={loading} onClick={loadMore}>{TEXT.loadMore}</AppButton></Group>}
+      {problem && <NoticeAlert notice={notice ?? { ok: false, text: problem }} />}
+      {partial && <Alert color={THEME_STATUS_COLOR.pending} role="status">{TEXT.partial}</Alert>}
+      {list?.truncated && <Alert color={THEME_STATUS_COLOR.pending} role="status">{TEXT.truncated}</Alert>}
+      {hasMoreRows(list) && !list?.truncated && <Alert color={THEME_STATUS_COLOR.pending} role="status">{TEXT.moreRows}</Alert>}
+      {list?.hasMore && list.nextCursor && <Group justify="flex-end" wrap="wrap"><AppButton compact intent="secondary" loading={loading} onClick={loadMore}>{TEXT.loadMore}</AppButton></Group>}
       {loading && !data && <TableSkeleton rows={4} columns={4} />}
-      {empty ? <Alert p={8} variant="light" color="gray">{emptyText ?? TEXT.noRows}</Alert> : data && children(data)}
+      {empty ? <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>{emptyText ?? TEXT.noRows}</Alert> : data && children(data)}
     </Stack>
   );
 }

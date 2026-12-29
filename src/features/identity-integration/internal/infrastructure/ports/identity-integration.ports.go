@@ -38,6 +38,7 @@ type IdentityRepositoryPort interface {
 
 	SaveCITrust(ctx context.Context, trust contracts.CITrustPolicy, expectedVersion int64) error
 	GetCITrust(ctx context.Context, tenantID, id string) (*contracts.CITrustPolicy, error)
+	ListCITrustsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.CITrustPolicy, error)
 	FindApprovedCITrust(ctx context.Context, tenantID, serviceName, env, repoID string) (*contracts.CITrustPolicy, error)
 
 	SaveWorkloadIdentity(ctx context.Context, binding contracts.WorkloadIdentityBinding) error
@@ -67,7 +68,8 @@ type DownstreamRevocationPort interface {
 }
 
 type OIDCProviderPort interface {
-	ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (string, error)
+	ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (contracts.OIDCTokens, error)
+	RefreshTokens(ctx context.Context, req contracts.OIDCRefreshRequest) (contracts.OIDCTokens, error)
 }
 
 type SessionTokenPort interface {

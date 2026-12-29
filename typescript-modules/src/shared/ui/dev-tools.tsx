@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Anchor, CopyButton, Group, Popover, Stack, Text } from "@mantine/core";
 import { IconEye, IconEyeOff, IconTools } from "@tabler/icons-react";
-import { AppButton } from "./action-button";
+import { AppActionIcon, AppButton } from "./action-button";
 import { DetailBlockSkeleton } from "./shimmer";
 
 interface DevTool { name: string; url: string; username: string; password: string; note: string }
@@ -12,10 +12,10 @@ type Load = { state: "idle" | "loading" | "unavailable" } | { state: "ready"; to
 function Secret({ value }: { value: string }) {
   const [shown, setShown] = useState(false);
   return (
-    <Group gap={8} wrap="nowrap">
-      <Text size="sm" ff="monospace">{shown ? value : "•".repeat(Math.min(value.length, 12))}</Text>
-      <AppButton compact intent="ghost" aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? <IconEyeOff size={14} /> : <IconEye size={14} />}</AppButton>
-      <CopyButton value={value}>{({ copied, copy }) => <AppButton compact intent="ghost" onClick={copy}>{copied ? "Copied" : "Copy"}</AppButton>}</CopyButton>
+    <Group gap={8} wrap="nowrap" miw={0} style={{ flex: 1 }}>
+      <Text size="sm" ff="monospace" miw={0} style={{ flex: 1, overflowWrap: "anywhere" }}>{shown ? value : "•".repeat(Math.min(value.length, 12))}</Text>
+      <AppActionIcon compact variant="subtle" color="gray" style={{ flexShrink: 0 }} aria-label={shown ? "Hide password" : "Show password"} onClick={() => setShown(!shown)}>{shown ? <IconEyeOff size={14} aria-hidden="true" /> : <IconEye size={14} aria-hidden="true" />}</AppActionIcon>
+      <CopyButton value={value}>{({ copied, copy }) => <AppButton compact intent="ghost" style={{ flexShrink: 0 }} onClick={copy}>{copied ? "Copied" : "Copy"}</AppButton>}</CopyButton>
     </Group>
   );
 }

@@ -8,7 +8,7 @@ export const TABLE_HEAD_CELL_STYLE: React.CSSProperties = {
   backgroundColor: "var(--bg-surface-elevated)",
   color: "var(--text-primary)",
   fontWeight: 600,
-  fontSize: "0.75rem",
+  fontSize: "11px",
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   borderBottom: "1px solid var(--border-subtle)"
@@ -66,7 +66,7 @@ export function SectionCard({
         wrap="wrap"
         gap={UI_SPACE.sm}
         px={UI_SPACE.lg}
-        py={12}
+        py={UI_SPACE.sm}
         bg="var(--bg-surface-elevated)"
         style={{ borderBottom: "1px solid var(--border-subtle)", flexShrink: 0 }}
       >
@@ -77,7 +77,7 @@ export function SectionCard({
                 {icon}
               </ThemeIcon>
             )}
-            <Title order={4} fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.012em" }}>
+            <Title order={2} size="h3" fw={500} c="var(--text-primary)" style={{ letterSpacing: "-0.012em" }}>
               {title}
             </Title>
             {typeof count === "number" && (

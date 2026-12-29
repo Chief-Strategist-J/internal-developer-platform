@@ -194,7 +194,7 @@ export function ProblemAlert({
 
 export function NoticeAlert({
   notice,
-  p = 8,
+  p = 16,
   onClose,
   actions,
   extraBadges,

@@ -56,7 +56,6 @@ paths:
                   - TIER_0
                   - TIER_1
                   - TIER_2
-                  - TIER_3
                 primaryRegion:
                   type: string
                 drRegion:
@@ -363,7 +362,7 @@ paths:
                   type: string
                   enum:
                   - SWITCHOVER
-                  - REPLICA_FAILOVER
+                  - FAILOVER
                 initiator:
                   type: string
       responses:
@@ -963,7 +962,6 @@ components:
           - TIER_0
           - TIER_1
           - TIER_2
-          - TIER_3
         primaryRegion:
           type: string
         drRegion:

@@ -981,6 +981,22 @@ deployment_orchestrator:
   default_log_tail: 100 # source: OpenAPI getComposeProjectLogs tail default
   max_log_tail: 5000 # source: OpenAPI getComposeProjectLogs tail maximum
   async_operation_path_prefix: "/api/v1/operations/"
+  expose: # browser URL of a deployed service; an empty host_pattern skips publication with a stage message
+    cluster_id: "default" # source: mesh.cluster_ids, the platform's own cluster
+    host_pattern: "" # {service} and {namespace} are replaced; env DEPLOY_EXPOSE_HOST_PATTERN, dev.sh sets {service}.localhost
+    url_scheme: "http"
+    public_port: 0 # port a browser uses; 0 omits it; env DEPLOY_EXPOSE_PUBLIC_PORT
+    gateway_port: 80 # source: istio-ingressgateway service port http2
+  autoscaling: # UNSOURCED (owner decision): 0 skips the autoscaler with a stage message
+    max_replicas: 0
+    target_cpu_percent: 0
+  workload:
+    cpu_request: "" # UNSOURCED (owner decision); also required for the autoscaler
+    memory_request: "" # UNSOURCED
+    cpu_limit: "" # UNSOURCED
+    memory_limit: "" # UNSOURCED
+    run_as_non_root: false # direct deploys; the image must declare a numeric non-root USER
+    drop_all_capabilities: true # direct deploys
 
 routing:
   enabled: true # kill switch (I-15); unset values below still fail closed
@@ -1078,3 +1094,21 @@ mesh: # source: deploy/mesh/istio-operator.yaml, image-security-admission-policy
   protected_namespaces: ["kube-system", "kube-public", "kube-node-lease", "istio-system", "idp"]
   approval_environments: ["production"]
   max_response_bytes: 4194304 # decision: integration-policy.yml transport.max_response_bytes (I-147)
+
+server_deployment: # decision: placeholder limits and paths, to be confirmed by the owner
+  ssh_default_port: 22
+  ssh_dial_timeout_seconds: 10
+  command_timeout_seconds: 60
+  deploy_timeout_seconds: 1800
+  startup_check_seconds: 5
+  log_flush_seconds: 2
+  max_log_bytes: 65536
+  runtime_log_lines: 200
+  max_archive_bytes: 104857600
+  max_private_key_bytes: 16384
+  max_list_limit: 100
+  nginx_listen_port: 80
+  nginx_conf_dir: "/etc/nginx/conf.d"
+  remote_work_dir: "/tmp"
+  image_prefix: "idp"
+  allow_loopback_hosts: false

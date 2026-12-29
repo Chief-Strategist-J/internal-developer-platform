@@ -87,6 +87,9 @@ type CodeLocationProcessor struct{}
 
 func (CodeLocationProcessor) OnStart(parent context.Context, s sdktrace.ReadWriteSpan) {
 	trackLedger(parent, s.SpanContext().SpanID())
+	if tenant := ExtractTenantID(parent); tenant != "" {
+		s.SetAttributes(attribute.String("tenant.id", tenant))
+	}
 	for _, kv := range s.Attributes() {
 		if kv.Key == attrFunction {
 			return

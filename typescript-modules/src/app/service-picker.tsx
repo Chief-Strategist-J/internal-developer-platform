@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Badge, Box, Divider, Group, Paper, SimpleGrid, Stack, Table, Text, ThemeIcon } from "@mantine/core";
+import { Alert, Badge, Box, Divider, Group, List, Paper, SimpleGrid, Stack, Table, Text, ThemeIcon } from "@mantine/core";
 import {
   SEARCH_DEBOUNCE_MS, SERVICE_KIND_LABELS, dockerfileDetailEntries, filterServices, isComposeProblem, serviceCountNote, serviceKey,
   serviceSummaryLines, sourceFieldsFromService, type Source
 } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
-import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "../features/deployment-orchestrator/ui/orchestrator-panel";
+import { OrchestratorSectionCard } from "../features/deployment-orchestrator/ui/orchestrator-panel";
 import { SourceControlHttpAdapter, type DockerfileInspection, type RepositoryService } from "../features/source-control-integration/index";
 import { IconAlertTriangle, IconBrandDocker, IconCircle, IconCircleCheckFilled } from "@tabler/icons-react";
 import { DEPLOYMENT_HINTS, DEPLOYMENT_SEARCH_NOTICE } from "../features/deployment-orchestrator/models/deployment-orchestrator.descriptions";
@@ -127,7 +127,7 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
       {loaded && partial && (
         <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} title={DEPLOYMENT_SEARCH_NOTICE.title} style={FULL_ROW}>
           <Text size="sm">{DEPLOYMENT_SEARCH_NOTICE.detail}</Text>
-          {warnings.length > 0 && <ul style={{ margin: 0, paddingInlineStart: 20 }}>{warnings.map((w) => <li key={w}><Text size="sm" span>{w}</Text></li>)}</ul>}
+          {warnings.length > 0 && <List size="sm" mt={4}>{warnings.map((w) => <List.Item key={w}>{w}</List.Item>)}</List>}
         </Alert>
       )}
       {loaded && !partial && deployable.length === 0 && (
@@ -189,7 +189,7 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
                         ? <IconCircleCheckFilled size={20} color="var(--color-primary)" aria-label="Selected" style={{ flexShrink: 0 }} />
                         : <IconCircle size={20} color="var(--text-muted)" aria-hidden="true" style={{ flexShrink: 0 }} />}
                     </Group>
-                    <Group gap={6}>
+                    <Group gap={UI_SPACE.sm}>
                       <Badge size="xs" variant="light" color={selected ? THEME_STATUS_COLOR.active : THEME_STATUS_COLOR.neutral}>{SERVICE_KIND_LABELS[s.kind]}</Badge>
                       {!s.buildable && <Badge size="xs" variant="light" color={THEME_STATUS_COLOR.neutral}>Not buildable</Badge>}
                     </Group>
@@ -221,22 +221,24 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
             {inspectError && <Alert color={THEME_STATUS_COLOR.danger} role="alert" icon={<IconAlertTriangle size={16} aria-hidden="true" />}>{inspectError}</Alert>}
             {inspection && (
               <Stack gap={0}>
-                <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
-                  <Table.Thead>
-                    <Table.Tr>
-                      <Table.Th w="32%" style={ORCHESTRATOR_TH_STYLE}>Property</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Value</Table.Th>
-                    </Table.Tr>
-                  </Table.Thead>
-                  <Table.Tbody>
-                    {dockerfileDetailEntries(inspection).map(([label, text]) => (
-                      <Table.Tr key={label}>
-                        <Table.Td c="dimmed" fw={500}>{label}</Table.Td>
-                        <Table.Td ff="monospace" fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{text}</Table.Td>
+                <Table.ScrollContainer minWidth={360}>
+                  <Table>
+                    <Table.Thead>
+                      <Table.Tr>
+                        <Table.Th w="32%">Property</Table.Th>
+                        <Table.Th>Value</Table.Th>
                       </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
+                    </Table.Thead>
+                    <Table.Tbody>
+                      {dockerfileDetailEntries(inspection).map(([label, text]) => (
+                        <Table.Tr key={label}>
+                          <Table.Td c="dimmed" fw={500}>{label}</Table.Td>
+                          <Table.Td ff="monospace" fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{text}</Table.Td>
+                        </Table.Tr>
+                      ))}
+                    </Table.Tbody>
+                  </Table>
+                </Table.ScrollContainer>
                 {inspection.truncated && (
                   <Text size="xs" c="dimmed" px={UI_SPACE.lg} py={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }} role="note">
                     Note: this Dockerfile was too large to read completely, so the details above may be incomplete.

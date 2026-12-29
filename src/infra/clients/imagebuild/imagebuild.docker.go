@@ -20,10 +20,11 @@ import (
 )
 
 var (
-	tagPattern    = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,127}:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
-	targetPattern = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
-	digestPattern = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
-	secretPattern = regexp.MustCompile(`(?i)(token|password|secret|authorization)[=: ]+\S+`)
+	tagPattern        = regexp.MustCompile(`^[a-z0-9][a-z0-9._/-]{0,127}:[A-Za-z0-9_][A-Za-z0-9._-]{0,127}$`)
+	targetPattern     = regexp.MustCompile(`^[A-Za-z0-9_][A-Za-z0-9._-]{0,63}$`)
+	digestPattern     = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	nodeDigestPattern = regexp.MustCompile(`sha256:[0-9a-f]{64}`)
+	secretPattern     = regexp.MustCompile(`(?i)(token|password|secret|authorization)[=: ]+\S+`)
 )
 
 type boundedBuffer struct {
@@ -124,10 +125,48 @@ func ImportArgs(container string) []string {
 	return []string{"exec", "-i", container, ctrBinary, ctrNamespaceArg, "images", "import", argArchiveFlag}
 }
 
-func Import(ctx context.Context, tag, container string) error {
+// Import loads the image into the cluster node and returns the repository and the node's own manifest
+// digest, tagged in the node as repository@digest so that a pod can reference the image immutably.
+func Import(ctx context.Context, tag, container string) (string, string, error) {
 	if !tagPattern.MatchString(tag) {
-		return ErrBadSpec
+		return "", "", ErrBadSpec
 	}
+	if err := load(ctx, tag, container); err != nil {
+		return "", "", err
+	}
+	ref := nodeRef(tag)
+	out, err := exec.CommandContext(ctx, dockerBinary, nodeImageArgs(container, argList, "name=="+ref)...).Output()
+	if err != nil {
+		return "", "", err
+	}
+	digest, err := ParseDigest(nodeDigestPattern.FindString(string(out)))
+	if err != nil {
+		return "", "", err
+	}
+	named := ref[:strings.LastIndex(ref, ":")] + "@" + digest
+	if err := exec.CommandContext(ctx, dockerBinary, nodeImageArgs(container, argImageTag, argForce, ref, named)...).Run(); err != nil {
+		return "", "", err
+	}
+	return tag[:strings.LastIndex(tag, ":")], digest, nil
+}
+
+// nodeRef is the name containerd gives a saved image: a name without a registry host is on docker.io.
+func nodeRef(tag string) string {
+	host, _, found := strings.Cut(tag, "/")
+	if found && (strings.ContainsAny(host, ".:") || host == localRegistryHost) {
+		return tag
+	}
+	if !found {
+		return defaultRegistry + "/" + officialNamespace + "/" + tag
+	}
+	return defaultRegistry + "/" + tag
+}
+
+func nodeImageArgs(container string, args ...string) []string {
+	return append([]string{"exec", container, ctrBinary, ctrNamespaceArg, "images"}, args...)
+}
+
+func load(ctx context.Context, tag, container string) error {
 	save := exec.CommandContext(ctx, dockerBinary, "save", tag)
 	load := exec.CommandContext(ctx, dockerBinary, ImportArgs(container)...)
 	pipe, err := save.StdoutPipe()

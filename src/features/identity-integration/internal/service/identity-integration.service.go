@@ -378,13 +378,15 @@ func (s *IdentityService) resolveCallbackClaims(ctx context.Context, issuer cont
 	if s.oidc == nil {
 		return contracts.OIDCTokenClaims{}, errors.NewDownstreamUnavailableError("OIDC provider client unavailable")
 	}
-	idToken, err := s.oidc.ExchangeCode(ctx, contracts.OIDCCodeExchangeRequest{
+	tokens, err := s.oidc.ExchangeCode(ctx, contracts.OIDCCodeExchangeRequest{
 		IssuerURL: issuer.IssuerURL, ClientID: issuer.ClientID, Code: req.Code, RedirectURI: req.RedirectURI, PKCEVerifier: req.PKCEVerifier,
 	})
 	if err != nil {
 		return contracts.OIDCTokenClaims{}, err
 	}
-	return s.verifyRawIDToken(ctx, issuer, idToken)
+	claims, err := s.verifyRawIDToken(ctx, issuer, tokens.IDToken)
+	claims.RefreshToken = tokens.RefreshToken
+	return claims, err
 }
 
 func (s *IdentityService) SetSessionTokens(tokens ports.SessionTokenPort) {
@@ -462,7 +464,7 @@ func (s *IdentityService) createOIDCSession(ctx context.Context, tenantID string
 	sess := contracts.IdentitySession{
 		ID: newID("sid"), PublicID: newID("isid"), TenantID: tenantID,
 		UserID: user.ID, Issuer: user.Issuer, Subject: user.Subject,
-		ACR: claims.ACR, AMR: claims.AMR, GroupsSnapshot: claims.Groups, IDToken: claims.RawToken,
+		ACR: claims.ACR, AMR: claims.AMR, GroupsSnapshot: claims.Groups, IDToken: claims.RawToken, RefreshToken: claims.RefreshToken,
 		StepUpAt: stepUpAt, ExpiresAt: now.Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second),
 	}
 	if err := s.repo.SaveSession(ctx, sess); err != nil {
@@ -1321,6 +1323,12 @@ func (s *IdentityService) GetCITrust(ctx context.Context, tenantID, id string) (
 	})
 }
 
+func (s *IdentityService) ListCITrustsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.CITrustPolicy, error) {
+	return observed(ctx, "list_ci_trusts_page", func(ctx context.Context) ([]contracts.CITrustPolicy, error) {
+		return s.repo.ListCITrustsPage(ctx, tenantID, cursor, limit)
+	})
+}
+
 func (s *IdentityService) getCITrust(ctx context.Context, tenantID, id string) (*contracts.CITrustPolicy, error) {
 	return s.repo.GetCITrust(ctx, tenantID, id)
 }
@@ -1377,26 +1385,71 @@ func (s *IdentityService) revokeCITrust(ctx context.Context, tenantID, id, actor
 	return nil
 }
 
-func (s *IdentityService) RefreshSession(ctx context.Context, tenantID, sessionID string) (contracts.IdentitySession, error) {
-	return observed(ctx, "refresh_session", func(ctx context.Context) (contracts.IdentitySession, error) {
-		return s.refreshSession(ctx, tenantID, sessionID)
+// RefreshSession spends the provider refresh token for a new portal token. The session expiry never moves.
+func (s *IdentityService) RefreshSession(ctx context.Context, tenantID, sessionID, refreshToken string) (session contracts.IdentitySession, user contracts.IdentityUser, token string, err error) {
+	err = s.observe(ctx, "refresh_session", func(ctx context.Context) (opErr error) {
+		session, user, token, opErr = s.refreshSession(ctx, tenantID, sessionID, refreshToken)
+		return opErr
 	})
+	return session, user, token, err
 }
 
-func (s *IdentityService) refreshSession(ctx context.Context, tenantID, sessionID string) (contracts.IdentitySession, error) {
+func (s *IdentityService) refreshSession(ctx context.Context, tenantID, sessionID, refreshToken string) (contracts.IdentitySession, contracts.IdentityUser, string, error) {
+	fail := func(err error) (contracts.IdentitySession, contracts.IdentityUser, string, error) {
+		return contracts.IdentitySession{}, contracts.IdentityUser{}, "", err
+	}
+	if strings.TrimSpace(refreshToken) == "" {
+		return fail(errors.NewValidationError("session refresh requires a refresh token"))
+	}
+	if s.oidc == nil || s.tokens == nil {
+		return fail(errors.NewDownstreamUnavailableError("OIDC provider client or token issuer unavailable"))
+	}
 	sess, err := s.repo.GetSession(ctx, tenantID, sessionID)
 	if err != nil {
-		return contracts.IdentitySession{}, err
+		return fail(err)
 	}
 	if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
-		return contracts.IdentitySession{}, errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
+		return fail(errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked"))
 	}
-	sess.ExpiresAt = s.currentTime().UTC().Add(time.Duration(s.cfg.SessionMaxSeconds) * time.Second)
-	sess.Version++
-	if err := s.repo.SaveSession(ctx, *sess); err != nil {
-		return contracts.IdentitySession{}, err
+	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, sess.Issuer)
+	if err != nil {
+		return fail(err)
 	}
-	return *sess, nil
+	if issuer == nil {
+		return fail(errors.NewUnauthorizedError("ID-05 violation: unknown issuer"))
+	}
+	tokens, err := s.oidc.RefreshTokens(ctx, contracts.OIDCRefreshRequest{IssuerURL: issuer.IssuerURL, ClientID: issuer.ClientID, RefreshToken: refreshToken})
+	if err != nil {
+		return fail(err)
+	}
+	claims, err := s.verifyRawIDToken(ctx, *issuer, tokens.IDToken)
+	if err != nil {
+		return fail(err)
+	}
+	if err := checkRule(ctx, contracts.SpanRulesOIDCClaims, func() error {
+		return rules.ValidateOIDCRefreshedClaims(claims, *issuer, time.Duration(s.cfg.ClockSkewSeconds)*time.Second, s.currentTime().UTC())
+	}); err != nil {
+		return fail(err)
+	}
+	if claims.Issuer != sess.Issuer || claims.Subject != sess.Subject {
+		return fail(errors.NewUnauthorizedError("ID-06 violation: refresh token belongs to another session"))
+	}
+	user, err := s.upsertOIDCUser(ctx, tenantID, claims)
+	if err != nil {
+		return fail(err)
+	}
+	if user.Status != contracts.UserStatusActive {
+		return fail(errors.NewForbiddenError("ID-06 violation: user is not active"))
+	}
+	token, err := s.tokens.IssueSessionToken(ctx, user.TenantID, contracts.PrincipalID(user.Issuer, user.Subject), sess.ID, user.Roles, s.cfg.UserTokenTTLSeconds)
+	if err != nil {
+		return fail(err)
+	}
+	s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: user.Subject, evType: "token.issued", target: sess.ID, detail: user.Issuer})
+	sess.IDToken = tokens.IDToken
+	// WHY: a provider without rotation sends none back, and the held one stays valid.
+	sess.RefreshToken = cmp.Or(tokens.RefreshToken, refreshToken)
+	return *sess, *user, token, nil
 }
 
 func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantID, issuerURL, redirectURI, codeVerifier string) (contracts.OIDCAuthorizeResult, error) {

@@ -73,6 +73,13 @@ type AppExecutionRepositoryPort interface {
 
 type AppNetworkPort interface {
 	PublishAppNetwork(ctx context.Context, publication contracts.AppNetworkPublication) (string, error)
+	PublishServiceHost(ctx context.Context, publication contracts.ServicePublication) (string, error)
+	UnpublishServiceHost(ctx context.Context, publication contracts.ServicePublication) error
+}
+
+type AutoscalerPort interface {
+	ApplyAutoscaler(ctx context.Context, req contracts.DeployRequest, spec contracts.AutoscalerSpec) error
+	WorkloadExists(ctx context.Context, req contracts.DeployRequest) (bool, error)
 }
 
 type AppWorkloadPort interface {

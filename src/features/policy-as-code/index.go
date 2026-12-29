@@ -14,7 +14,21 @@ type ActiveWorkloadException struct {
 	ApproverID string
 }
 
+type WorkloadAdmissionInput struct {
+	TenantID     string
+	Namespace    string
+	WorkloadName string
+	ResourceJSON string
+}
+
+type WorkloadAdmission struct {
+	Allowed          bool
+	DenialReason     string
+	ExceptionApplied bool
+}
+
 type PolicyBridgeProvider interface {
+	EvaluateWorkloadAdmission(ctx context.Context, in WorkloadAdmissionInput) (WorkloadAdmission, error)
 	GetActiveExceptionForWorkload(ctx context.Context, tenantID string, namespace string, workloadName string) (*ActiveWorkloadException, error)
 }
 

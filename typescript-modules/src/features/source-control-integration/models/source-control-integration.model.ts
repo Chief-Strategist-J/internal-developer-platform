@@ -8,6 +8,8 @@ ARCHITECTURE BLUEPRINT: SOURCE CONTROL INTEGRATION MODELS (v3.0 strict contracts
    - SecretRefsPort decouples secrets-management so this feature contains zero cross-feature imports.
    - Zero inline comments below this header.
 */
+import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
+
 export const API_BASE = "/api/v1/source-control";
 
 export const SCM_TABS = ["overview", "repositories", "commits", "actions", "local", "dlq"] as const;
@@ -83,15 +85,15 @@ export const STATE_GLYPH: Readonly<Record<ConnectionState | RunState, string>> =
 };
 
 export const STATE_COLOR: Readonly<Record<ConnectionState | RunState, string>> = {
-  ACTIVE: "green",
-  DEGRADED: "yellow",
-  SUSPENDED: "gray",
-  REVOKED: "red",
-  QUEUED: "gray",
-  RUNNING: "olive",
-  SUCCEEDED: "green",
-  FAILED: "red",
-  CANCELLED: "gray"
+  ACTIVE: THEME_STATUS_COLOR.ok,
+  DEGRADED: THEME_STATUS_COLOR.pending,
+  SUSPENDED: THEME_STATUS_COLOR.neutral,
+  REVOKED: THEME_STATUS_COLOR.danger,
+  QUEUED: THEME_STATUS_COLOR.neutral,
+  RUNNING: THEME_STATUS_COLOR.active,
+  SUCCEEDED: THEME_STATUS_COLOR.ok,
+  FAILED: THEME_STATUS_COLOR.danger,
+  CANCELLED: THEME_STATUS_COLOR.neutral
 };
 
 export const ACTION_LABEL: Readonly<Record<ConnectionAction, string>> = {

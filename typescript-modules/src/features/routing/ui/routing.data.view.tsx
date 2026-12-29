@@ -4,7 +4,7 @@
  * Routing data view: one read hook and a plain rendering of any answer.
  */
 import { useEffect, useState } from "react";
-import { Code, Modal } from "@mantine/core";
+import { Code, Modal, ScrollArea } from "@mantine/core";
 import type { Result } from "../../../shared/client-kernel/index";
 
 export function useRoutingRead(load: () => Promise<Result<unknown, Error>>, key: string) {
@@ -22,8 +22,10 @@ export function useRoutingRead(load: () => Promise<Result<unknown, Error>>, key:
 
 export function RoutingDetail({ title, data, onClose }: Readonly<{ title: string; data: unknown; onClose: () => void }>) {
   return (
-    <Modal opened size="xl" title={title} onClose={onClose}>
-      <Code block>{JSON.stringify(data, null, 2)}</Code>
+    <Modal opened size="xl" title={title} onClose={onClose} centered trapFocus closeOnEscape>
+      <ScrollArea.Autosize mah={480}>
+        <Code block>{JSON.stringify(data, null, 2)}</Code>
+      </ScrollArea.Autosize>
     </Modal>
   );
 }

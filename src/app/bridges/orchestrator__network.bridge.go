@@ -7,6 +7,7 @@ package bridges
 
 import (
 	"context"
+	"strings"
 
 	orchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	"internal-developer-platform/src/features/routing"
@@ -22,6 +23,34 @@ type orchestratorNetwork struct {
 
 func NewOrchestratorNetworkBridge(catalog *servicecatalog.ServiceCatalogModule, routes *routing.RoutingModule) orchestrator.AppNetworkBridge {
 	return orchestratorNetwork{catalog: catalog, routes: routes}
+}
+
+func (b orchestratorNetwork) asRequester(ctx context.Context, p orchestrator.ServicePublication) context.Context {
+	return context.WithValue(ctx, middleware.SubjectContextKey, &authz.SubjectContext{ID: p.ActorID, TenantID: p.TenantID})
+}
+
+func appRouteOf(p orchestrator.ServicePublication, gatewayID string) routing.AppRoute {
+	return routing.AppRoute{
+		Environment: p.Environment, ClusterID: p.ClusterID, Namespace: p.Namespace, Service: p.Service, Port: p.Port,
+		Hostname: p.Hostname, GatewayID: gatewayID,
+	}
+}
+
+func (b orchestratorNetwork) PublishServiceHost(ctx context.Context, p orchestrator.ServicePublication) (string, error) {
+	ctx = b.asRequester(ctx, p)
+	gatewayID, gatewayChange, err := b.routes.EnsureAppGateway(ctx, p.TenantID, p.ActorID, routing.AppGateway{
+		ClusterID: p.ClusterID, Environment: p.Environment, Namespace: p.Namespace, Name: p.Service,
+		Host: p.Hostname, Port: p.GatewayPort, Protocol: p.Protocol,
+	})
+	if err != nil {
+		return "", err
+	}
+	routeChange, err := b.routes.PublishAppRoute(ctx, p.TenantID, p.ActorID, appRouteOf(p, gatewayID))
+	return strings.TrimSpace(gatewayChange + " " + routeChange), err
+}
+
+func (b orchestratorNetwork) UnpublishServiceHost(ctx context.Context, p orchestrator.ServicePublication) error {
+	return b.routes.RemoveAppRoute(b.asRequester(ctx, p), p.TenantID, p.ActorID, appRouteOf(p, ""))
 }
 
 func (b orchestratorNetwork) PublishAppNetwork(ctx context.Context, p orchestrator.AppNetworkPublication) (string, error) {

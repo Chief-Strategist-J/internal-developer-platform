@@ -1,4 +1,22 @@
 {
+ "/api/v1/apps": {
+  "feature": "deployment-orchestrator",
+  "fields": [
+   { "name": "name", "required": true, "type": "string", "pattern": "^[a-z][a-z0-9-]{1,62}$", "patternHint": "Start with a lowercase letter; 2 to 63 lowercase letters, digits or hyphens." },
+   { "name": "displayName", "required": false, "type": "string" },
+   { "name": "description", "required": false, "type": "string" },
+   { "name": "ownerTeam", "required": false, "type": "string" }
+  ],
+  "title": "Register an application"
+ },
+ "/api/v1/cluster/namespaces": {
+  "feature": "kubernetes-workload-provisioning",
+  "fields": [
+   { "name": "name", "required": true, "type": "string" },
+   { "name": "quotaPreset", "required": false, "type": "string" }
+  ],
+  "title": "Create a namespace"
+ },
  "/api/v1/auth/bindings": {
   "feature": "role-based-access-control",
   "fields": [
@@ -151,12 +169,12 @@
    {
     "name": "subjectId",
     "required": false,
-    "type": "string"
+    "type": "string", "requiredUnless": "jti"
    },
    {
     "name": "jti",
     "required": false,
-    "type": "string"
+    "type": "string", "requiredUnless": "subjectId"
    },
    {
     "name": "reason",
@@ -233,7 +251,7 @@
   "fields": [
    {
     "name": "clusterId",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
@@ -393,17 +411,17 @@
    },
    {
     "name": "planId",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
     "name": "workloadId",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
     "name": "targetImage",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
@@ -450,7 +468,7 @@
    {
     "name": "port",
     "required": false,
-    "type": "integer"
+    "type": "integer", "min": 1, "max": 65535
    },
    {
     "name": "replicas",
@@ -491,12 +509,12 @@
    {
     "name": "durationMins",
     "required": true,
-    "type": "integer"
+    "type": "integer", "min": 1, "max": 240
    },
    {
     "name": "justification",
     "required": true,
-    "type": "string"
+    "type": "string", "minLength": 10
    }
   ],
   "title": "Activate Emergency Break-Glass Role (Two-Person Quorum)"
@@ -622,7 +640,7 @@
     "name": "mode",
     "options": [
      "SWITCHOVER",
-     "REPLICA_FAILOVER"
+     "FAILOVER"
     ],
     "required": true,
     "type": "enum"
@@ -733,7 +751,7 @@
    },
    {
     "name": "evidenceLinks",
-    "required": false,
+    "required": true,
     "type": "strings"
    }
   ],
@@ -757,8 +775,7 @@
     "options": [
      "TIER_0",
      "TIER_1",
-     "TIER_2",
-     "TIER_3"
+     "TIER_2"
     ],
     "required": true,
     "type": "enum"
@@ -952,12 +969,12 @@
    },
    {
     "name": "issuerUrl",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
     "name": "clientId",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
@@ -1393,7 +1410,7 @@
    },
    {
     "name": "lifecycle",
-    "required": true,
+    "required": false,
     "type": "string"
    }
   ],
@@ -1919,12 +1936,12 @@
   "fields": [
    {
     "name": "source_env",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
     "name": "target_env",
-    "required": false,
+    "required": true,
     "type": "string"
    },
    {
@@ -1934,17 +1951,17 @@
    },
    {
     "name": "services",
-    "required": false,
+    "required": true,
     "type": "strings"
    },
    {
     "name": "methods",
-    "required": false,
+    "required": true,
     "type": "strings"
    },
    {
     "name": "identities",
-    "required": false,
+    "required": true,
     "type": "strings"
    },
    {
@@ -1954,8 +1971,8 @@
    },
    {
     "name": "ttl_seconds",
-    "required": false,
-    "type": "integer"
+    "required": true,
+    "type": "integer", "min": 1
    }
   ],
   "title": "Request a cross-environment flow"

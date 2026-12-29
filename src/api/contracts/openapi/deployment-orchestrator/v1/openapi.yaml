@@ -9395,6 +9395,7 @@ components:
           type: string
         endpoint_url:
           type: string
+          description: Browser URL of the published service (see stage publish-endpoint; QUEUED means the network change is not applied yet). Falls back to the cluster-internal URL when the service was not published.
         failure_reason:
           type: string
         dockerfile_path:
@@ -9686,6 +9687,7 @@ components:
           type: string
         endpoint_url:
           type: string
+          description: Browser URL of the published service (see stage publish-endpoint; QUEUED means the network change is not applied yet). Falls back to the cluster-internal URL when the service was not published.
         failure_reason:
           type: string
         stages:

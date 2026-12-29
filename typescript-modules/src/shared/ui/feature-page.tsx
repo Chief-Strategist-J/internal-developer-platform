@@ -42,12 +42,12 @@ export function FeaturePage(p: FeaturePageProps) {
     <Tabs value={activeTab} onChange={(v) => v && p.onTab(v)} keepMounted={false}>
       <Stack gap={16}>
         <Paper bg="var(--bg-surface)" p={16} pb={0} data-testid="feature-header-card" className="portal-header-card">
-          <Group justify="space-between" wrap="nowrap" align="flex-start" gap={8} h={60}>
+          <Group justify="space-between" wrap="nowrap" align="flex-start" gap={8} mih={60}>
             <Box miw={0} style={{ flex: 1 }}>
               <Text fz={11} fw={500} tt="uppercase" lts="0.06em" c="dimmed" lh="16px" truncate title={p.crumb}>
                 {p.crumb}
               </Text>
-              <Title order={2} fw={500} lh="24px" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={p.title}>
+              <Title order={1} size="h2" fw={500} lh="24px" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={p.title}>
                 {p.title}
               </Title>
               <Text size="sm" c="dimmed" lh="20px" truncate title={p.subtitle}>
@@ -55,7 +55,7 @@ export function FeaturePage(p: FeaturePageProps) {
               </Text>
             </Box>
             {p.badges && (
-              <Group gap={8} wrap="nowrap" justify="flex-end" style={{ flexShrink: 0 }} pt={2}>
+              <Group gap={8} wrap="wrap" justify="flex-end" style={{ flexShrink: 0 }} pt={2}>
                 {p.badges}
               </Group>
             )}

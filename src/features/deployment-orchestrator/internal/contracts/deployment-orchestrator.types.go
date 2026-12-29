@@ -62,6 +62,7 @@ const (
 	CIStateSucceeded  = "succeeded"
 	CIStateFailed     = "failed"
 	MsgBuildDeadline  = "build did not finish within the build deadline"
+	MsgBuildStalled   = "the build deadline passed while no worker was building this run"
 	MsgBuildRequest   = "stored build request is unreadable"
 	MsgBuildArtifact  = "ci image artifact is missing, malformed or from a registry that is not allowed"
 	MsgBuildCIFailed  = "ci workflow run did not succeed"

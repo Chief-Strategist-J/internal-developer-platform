@@ -100,7 +100,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
 
   return (
     <Stack gap={16}>
-      {note && <Alert variant="light" p={8}><Text size="sm">{note}</Text></Alert>}
+      {note && <Alert variant="light"><Text size="sm">{note}</Text></Alert>}
       <AppTextInput
         isSearch
         clearable
@@ -152,7 +152,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
       })}
       {groups.length === 0 && <Text c="dimmed">No setting matches “{filter}”.</Text>}
       {onSave && dirty > 0 && (
-        <Paper p={16} style={{ position: "sticky", bottom: 8, zIndex: 5 }}>
+        <Paper p={16} bg="var(--bg-surface-elevated)" style={{ position: "sticky", bottom: 8, zIndex: 5 }}>
           <Group justify="space-between" wrap="wrap" gap={8}>
             <Text size="sm">{dirty} unsaved change{dirty === 1 ? "" : "s"}{live ? "" : " (sign in to save)"}</Text>
             <Group gap={8}>

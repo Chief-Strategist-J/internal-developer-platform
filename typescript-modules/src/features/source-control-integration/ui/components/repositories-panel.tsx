@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   Alert, Badge, Code, Drawer, Grid, Group, Modal, Paper, ScrollArea, Skeleton,
   Stack, Table, Text
@@ -8,6 +8,7 @@ import {
 import {
   IconCloudDownload, IconGitBranch, IconGitCompare, IconKey, IconLock, IconPlus, IconRefresh, IconShieldCheck, IconTrash
 } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../../shared/theme/theme";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppAutocomplete, AppCheckbox, AppCheckboxGroup, AppSelect, AppTagsInput, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
@@ -86,6 +87,17 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
   const [headRef, setHeadRef] = useState("");
   const [cmpShown, setCmpShown] = useState(false);
 
+  // With one connection or one owner there is nothing to choose.
+  const onlyConnection = p.connections.length === 1 ? p.connections[0]!.publicId : "";
+  const onlyOwner = new Set(p.remoteRepos.map((r) => r.owner)).size === 1 ? p.remoteRepos[0]!.owner : "";
+  useEffect(() => {
+    if (registerOpen && onlyConnection && !regDraft.connectionId) pickRegConn(onlyConnection);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registerOpen, onlyConnection]);
+  useEffect(() => {
+    if (registerOpen && onlyOwner) setRegDraft((d) => (d.owner ? d : { ...d, owner: onlyOwner }));
+  }, [registerOpen, onlyOwner]);
+
   const activeConn = p.connections.find((c) => c.publicId === regDraft.connectionId);
   const regProblems = validateRepository(regDraft, activeConn);
   const cmpProblems = validateCompare(baseRef, headRef);
@@ -109,7 +121,8 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
   const remoteNames = p.remoteRepos.filter((r) => r.owner === regDraft.owner).map((r) => r.name);
 
   const pickRegConn = (cid: string) => {
-    setRegDraft({ ...regDraft, connectionId: cid, owner: "", name: "", purposes: [] });
+    const scopes = p.connections.find((c) => c.publicId === cid)?.scopes ?? [];
+    setRegDraft({ ...regDraft, connectionId: cid, owner: "", name: "", purposes: scopes.filter((s) => syncDraft.purposes.includes(s)) });
     if (cid) p.onLoadRemote(cid, { hard: false });
   };
 
@@ -199,8 +212,8 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               <Skeleton height={34} />
             </Stack>
           ) : (
-            <Table.ScrollContainer minWidth={920}>
-              <Table striped highlightOnHover fz="sm">
+            <Table.ScrollContainer minWidth={820}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Repository</Table.Th>
@@ -233,12 +246,12 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                         <Table.Td>{r.webhookStatus || "active"}</Table.Td>
                         <Table.Td><Badge size="xs" variant="dot" color={stateColor}>{stateLabel}</Badge></Table.Td>
                         <Table.Td ta="right">
-                          <Group gap={8} justify="flex-end" wrap="nowrap">
+                          <Group gap={UI_SPACE.sm} justify="flex-end" wrap="nowrap">
                             <AppButton compact intent="secondary" onClick={() => p.onOpenCommits(r)}>
-                              Open in Commits
+                              Commits
                             </AppButton>
                             <AppButton compact intent="secondary" onClick={() => p.onOpenActions(r)}>
-                              Open in Actions
+                              Actions
                             </AppButton>
                             <AppButton
                               compact
@@ -288,7 +301,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                   <Stack gap={8}><Skeleton height={28} /><Skeleton height={28} /></Stack>
                 ) : (
                   <Table.ScrollContainer minWidth={400}>
-                    <Table striped highlightOnHover fz="sm">
+                    <Table>
                       <Table.Thead>
                         <Table.Tr><Table.Th>Branch</Table.Th><Table.Th>HEAD SHA</Table.Th><Table.Th>Flags</Table.Th></Table.Tr>
                       </Table.Thead>
@@ -345,7 +358,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                   )}
                   {p.protection ? (
                     <Table.ScrollContainer minWidth={480}>
-                      <Table withTableBorder withColumnBorders fz="sm">
+                      <Table withColumnBorders>
                         <Table.Tbody>
                           <Table.Tr><Table.Td>Required approvals</Table.Td><Table.Td className="tabular-nums"><strong>{p.protection.requiredApprovals}</strong></Table.Td></Table.Tr>
                           <Table.Tr><Table.Td>Enforce admins</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.enforceAdmins ? "green" : "gray"}>{p.protection.enforceAdmins ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
@@ -360,7 +373,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                       </Table>
                     </Table.ScrollContainer>
                   ) : (
-                    <Alert p={8} role="status" variant="light" color="gray">
+                    <Alert role="status" variant="light" color={THEME_STATUS_COLOR.neutral}>
                       No protection rule configured for this branch.
                     </Alert>
                   )}
@@ -531,7 +544,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             >
               <Group mt={8} gap={16}>{(activeConn?.scopes ?? []).map((c) => <AppCheckbox key={c} value={c} label={c} />)}</Group>
             </AppCheckboxGroup>
-            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton
                 type="button"
                 intent="subtle"
@@ -542,6 +555,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               >
                 Rescan remote
               </AppButton>
+              <AppButton type="button" intent="secondary" onClick={() => setRegisterOpen(false)}>Cancel</AppButton>
               <AppButton type="submit" loading={p.busy}>Register</AppButton>
             </Group>
           </Stack>
@@ -613,7 +627,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
           ) : (
             <ScrollArea.Autosize mah={320} type="auto">
               <Table.ScrollContainer minWidth={380}>
-                <Table striped>
+                <Table>
                   <Table.Thead><Table.Tr><Table.Th>Repository</Table.Th><Table.Th>Default branch</Table.Th><Table.Th>Visibility</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {p.remoteRepos.map((rr) => (

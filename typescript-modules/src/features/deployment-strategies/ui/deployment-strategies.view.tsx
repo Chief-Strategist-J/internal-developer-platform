@@ -58,9 +58,8 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
       setSelected(null);
       return;
     }
-    const planRes = await api.listPlans(token);
+    const [planRes, res] = await Promise.all([api.listPlans(token), api.listRollouts(token)]);
     if (planRes.success) setPlans(planRes.data);
-    const res = await api.listRollouts(token);
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
       return;
@@ -256,7 +255,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={planForm} onChange={(patch) => setPlanForm((f) => ({ ...f, ...patch }))} />
             {notice && !notice.ok && <NoticeAlert notice={notice} />}
-            <Group justify="flex-end" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={() => setCreatingPlan(false)}>Cancel</AppButton>
               <AppButton type="submit" loading={busy}>Create plan</AppButton>
             </Group>
@@ -281,7 +280,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No rollouts recorded yet.</Alert>
         ) : (
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
+            <Table withTableBorder={false}>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th style={TABLE_HEAD_CELL_STYLE}>Execution ID</Table.Th>
@@ -329,38 +328,40 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
             </AppActionIcon>
           }
         >
-          <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th w="28%" style={TABLE_HEAD_CELL_STYLE}>Property</Table.Th>
-                <Table.Th style={TABLE_HEAD_CELL_STYLE}>Value</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Workload</Table.Td>
-                <Table.Td fw={500}>{selected.workloadId}</Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Target image</Table.Td>
-                <Table.Td ff="monospace" fw={500} style={{ overflowWrap: "anywhere" }}>{selected.targetImage}</Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Status</Table.Td>
-                <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[selected.status]}>{word(selected.status)}</Badge></Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Version</Table.Td>
-                <Table.Td className="tabular-nums">{selected.version}</Table.Td>
-              </Table.Tr>
-              {selected.errorMessage && (
+          <Table.ScrollContainer minWidth={480}>
+            <Table withTableBorder={false}>
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td c="dimmed" fw={500}>Error</Table.Td>
-                  <Table.Td c={THEME_STATUS_COLOR.danger}>{selected.errorMessage}</Table.Td>
+                  <Table.Th w="28%" style={TABLE_HEAD_CELL_STYLE}>Property</Table.Th>
+                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Value</Table.Th>
                 </Table.Tr>
-              )}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Workload</Table.Td>
+                  <Table.Td fw={500}>{selected.workloadId}</Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Target image</Table.Td>
+                  <Table.Td ff="monospace" fw={500} style={{ overflowWrap: "anywhere" }}>{selected.targetImage}</Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Status</Table.Td>
+                  <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[selected.status]}>{word(selected.status)}</Badge></Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Version</Table.Td>
+                  <Table.Td className="tabular-nums">{selected.version}</Table.Td>
+                </Table.Tr>
+                {selected.errorMessage && (
+                  <Table.Tr>
+                    <Table.Td c="dimmed" fw={500}>Error</Table.Td>
+                    <Table.Td c={THEME_STATUS_COLOR.danger}>{selected.errorMessage}</Table.Td>
+                  </Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </SectionCard>
       )}
     </Stack>

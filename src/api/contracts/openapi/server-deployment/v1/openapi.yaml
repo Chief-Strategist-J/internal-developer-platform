@@ -1,0 +1,241 @@
+openapi: 3.0.3
+info:
+  title: Server Deployment API
+  version: 1.0.0
+  description: Deploy connected repositories to customer servers over SSH with docker and nginx.
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/server-deployment/servers:
+    get:
+      operationId: serverDeployment_listServers
+      summary: List registered servers
+      description: List registered servers. Requires infrastructure read permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/ServerPage'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+    post:
+      operationId: serverDeployment_registerServer
+      summary: Register a server and read its host key fingerprint
+      description: Register a server and read its host key fingerprint. Requires infrastructure write permission.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/RegisterServer'}}}}
+      responses:
+        '201': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Server'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/servers/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    delete:
+      operationId: serverDeployment_deleteServer
+      summary: Remove a server that has no applications
+      description: Remove a server that has no applications. Requires infrastructure write permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Id'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/servers/{id}/trust:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: serverDeployment_trustServer
+      summary: Confirm the host key fingerprint and test the server
+      description: Confirm the host key fingerprint and test the server. Requires infrastructure write permission.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TrustServer'}}}}
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/TestResult'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/servers/{id}/test:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: serverDeployment_testServer
+      summary: Test docker, nginx and tar over SSH
+      description: Test docker, nginx and tar over SSH. Requires infrastructure write permission.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/TestResult'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/apps:
+    get:
+      operationId: serverDeployment_listApps
+      summary: List applications
+      description: List applications. Requires infrastructure read permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/AppPage'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+    post:
+      operationId: serverDeployment_createApp
+      summary: Create an application and deploy it
+      description: Create an application and deploy it. Requires infrastructure write permission.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/CreateApp'}}}}
+      responses:
+        '202': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Release'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/apps/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: serverDeployment_getApp
+      summary: Read an application
+      description: Read an application. Requires infrastructure read permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/App'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+    delete:
+      operationId: serverDeployment_deleteApp
+      summary: Remove the application from the server
+      description: Remove the application from the server. Requires infrastructure write permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Id'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/apps/{id}/deploy:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: serverDeployment_deployApp
+      summary: Deploy a commit
+      description: Deploy a commit. Requires infrastructure write permission.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Deploy'}}}}
+      responses:
+        '202': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Release'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/apps/{id}/rollback:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    post:
+      operationId: serverDeployment_rollbackApp
+      summary: Restore a previously live release
+      description: Restore a previously live release. Requires infrastructure write permission.
+      parameters:
+        - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
+      requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Rollback'}}}}
+      responses:
+        '202': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Release'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/apps/{id}/releases:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: serverDeployment_listReleases
+      summary: List releases
+      description: List releases. Requires infrastructure read permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/ReleasePage'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/apps/{id}/logs:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: serverDeployment_getRuntimeLog
+      summary: Read container logs
+      description: Read container logs. Requires infrastructure read permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/RuntimeLog'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/releases/{id}:
+    parameters:
+      - {name: id, in: path, required: true, schema: {type: string}}
+    get:
+      operationId: serverDeployment_getRelease
+      summary: Read a release with its deployment log
+      description: Read a release with its deployment log. Requires infrastructure read permission.
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Release'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    ProblemDetails: {type: object, required: [type, title, status], properties: {type: {type: string}, title: {type: string}, status: {type: integer}, detail: {type: string}}}
+    RegisterServer: {type: object, additionalProperties: false, required: [name, host, user, privateKey], properties: {name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, privateKey: {type: string, writeOnly: true}}}
+    TrustServer: {type: object, additionalProperties: false, required: [fingerprint], properties: {fingerprint: {type: string}}}
+    CreateApp: {type: object, additionalProperties: false, required: [serverId, name, repositoryId, commitSha, containerPort], properties: {serverId: {type: string}, name: {type: string}, repositoryId: {type: string}, commitSha: {type: string}, containerPort: {type: integer}, hostname: {type: string}, dockerfile: {type: string}}}
+    Deploy: {type: object, additionalProperties: false, required: [commitSha], properties: {commitSha: {type: string}}}
+    Rollback: {type: object, additionalProperties: false, required: [releaseId], properties: {releaseId: {type: string}}}
+    Server: {type: object, properties: {id: {type: string}, name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, fingerprint: {type: string}, trusted: {type: boolean}, createdAt: {type: string}}}
+    TestResult: {type: object, properties: {server: {$ref: '#/components/schemas/Server'}, ready: {type: boolean}, checks: {type: array, items: {type: object, properties: {name: {type: string}, ok: {type: boolean}, detail: {type: string}}}}}}
+    App: {type: object, properties: {id: {type: string}, serverId: {type: string}, name: {type: string}, repositoryId: {type: string}, dockerfile: {type: string}, containerPort: {type: integer}, hostname: {type: string}, url: {type: string}, status: {type: string}, liveCommit: {type: string}, createdAt: {type: string}}}
+    Release: {type: object, properties: {id: {type: string}, appId: {type: string}, commitSha: {type: string}, rollback: {type: boolean}, status: {type: string}, failure: {type: string}, log: {type: string}, createdAt: {type: string}}}
+    ServerPage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Server'}}, truncated: {type: boolean}}}
+    AppPage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/App'}}, truncated: {type: boolean}}}
+    ReleasePage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Release'}}, truncated: {type: boolean}}}
+    RuntimeLog: {type: object, properties: {log: {type: string}}}
+    Id: {type: object, properties: {id: {type: string}}}

@@ -16,6 +16,7 @@ import {
   IdentitySession,
   IdentityUser
 } from "../adapter/identity-integration.adapter";
+import { CiTrustPanel } from "./ci-trust.panel";
 
 export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new IdentityIntegrationHttpAdapter(baseUrl), [baseUrl]);
@@ -152,6 +153,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
       <Tabs w="100%" defaultValue="issuers">
         <Tabs.List mb={16} className="portal-tabs-list">
           <Tabs.Tab value="issuers">Issuers &amp; Mappings</Tabs.Tab>
+          <Tabs.Tab value="ci-trust">Repository approvals</Tabs.Tab>
           <Tabs.Tab value="scim">SCIM &amp; WIF</Tabs.Tab>
           <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
         </Tabs.List>
@@ -254,6 +256,10 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               </Stack>
             </Paper>
           </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="ci-trust">
+          <CiTrustPanel api={api} token={token} baseUrl={baseUrl} />
         </Tabs.Panel>
 
         <Tabs.Panel value="scim">

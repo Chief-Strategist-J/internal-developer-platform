@@ -61,7 +61,7 @@ Delegation commands (they hand work to a cheaper model; the files never enter yo
 ## Mandatory: never build without asking
 
 - Never build anything without asking the owner first and getting a yes. This covers image builds, `go build`, `go vet`, `go test`, `npm run build`, `cargo build`, `make` and any deploy that builds, such as `scripts/run/dev.sh cluster`. One yes covers one build.
-- To show frontend changes, run `scripts/run/dev.sh portal`: it reloads as files are saved and builds no image.
+- To show frontend changes, run `scripts/run/dev.sh portal`: it reloads as files are saved and builds no image. It compiles the Go backend if that changed, so ask first, or set `BUILD_SERVER_ENABLED=false` to run the frontend alone.
 
 ## Mandatory: no hardcoded values, no fake or in-memory adapters
 

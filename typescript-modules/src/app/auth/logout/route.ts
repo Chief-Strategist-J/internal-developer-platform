@@ -11,7 +11,7 @@ import {
   withServerRequestSpan,
 } from "../../../infra/observability/instrument/server";
 import { OIDC_CONSTANTS } from "../../../shared/constants/system.constants";
-import { oidcSettings, publicOrigin, SESSION_COOKIE, HINT_COOKIE, NO_STORE, discover, traceHeaders } from "../oidc";
+import { oidcSettings, publicOrigin, SESSION_COOKIE, HINT_COOKIE, REFRESH_COOKIE, NO_STORE, discover, traceHeaders } from "../oidc";
 
 export const dynamic = "force-dynamic";
 
@@ -85,6 +85,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }
       }
       const res = NextResponse.json({ url, revoked }, { headers: NO_STORE });
+      res.cookies.set(REFRESH_COOKIE, "", { path: "/auth", maxAge: 0 });
       res.cookies.set(HINT_COOKIE, "", { path: "/auth", maxAge: 0 });
       res.cookies.set(SESSION_COOKIE, "", { path: "/auth", maxAge: 0 });
       return res;

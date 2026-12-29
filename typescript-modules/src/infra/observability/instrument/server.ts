@@ -619,6 +619,17 @@ export function getDropCounters(): DropCounters {
   return { ...serverCounters };
 }
 
+/** A browser must never decide which tenant a span belongs to. */
+function dropBrowserTenant(value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.filter((item) => item?.key !== "tenant.id").map(dropBrowserTenant);
+  }
+  if (value === null || typeof value !== "object") {
+    return value;
+  }
+  return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, dropBrowserTenant(item)]));
+}
+
 /**
  * Relays a browser OTLP/HTTP JSON payload to `OTEL_EXPORTER_OTLP_ENDPOINT/v1/{signal}`.
  * Applies bounded size enforcement, JSON validation, Layer-1 redaction (plus optional
@@ -687,7 +698,7 @@ export async function forwardOtlpPayload(
     };
   }
 
-  const redactedPayload = redactOtlpJsonValue(parsed);
+  const redactedPayload = dropBrowserTenant(redactOtlpJsonValue(parsed));
   const targetUrl = `${endpoint}/v1/${signal}`;
 
   try {

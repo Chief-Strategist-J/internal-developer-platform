@@ -534,6 +534,22 @@ paths:
         required: false
         schema:
           type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Policies, exceptions, caller role and evaluation time are taken from the server.
+              required: [namespace, workloadId, resourceJson]
+              properties:
+                tenantId: {type: string}
+                namespace: {type: string}
+                workloadId: {type: string}
+                resourceJson: {type: string}
+                callerRole: {type: string, deprecated: true, description: Ignored.}
+                timestamp: {type: string, format: date-time, deprecated: true, description: Ignored.}
       responses:
         '200':
           description: Admission evaluated

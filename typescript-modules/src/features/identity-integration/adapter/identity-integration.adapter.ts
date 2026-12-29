@@ -133,6 +133,20 @@ function decodeTenantFromJwt(token: string): string {
   }
 }
 
+export interface CiTrust {
+  id: string;
+  serviceName: string;
+  environment: string;
+  repositoryId: string;
+  ownerIdCondition?: string;
+  status: string;
+  version: number;
+}
+
+export type CiTrustInput = Pick<CiTrust, "serviceName" | "environment" | "repositoryId"> & { ownerIdCondition: string; protectedRefs: readonly string[] };
+
+export interface SourceRepository { repositoryId: string; owner: string; name: string; defaultBranch?: string; serviceRef?: string }
+
 export class IdentityIntegrationHttpAdapter {
   constructor(private readonly baseUrl: string) {}
 
@@ -256,6 +270,28 @@ export class IdentityIntegrationHttpAdapter {
     const res = await this.call<IdentityAuditEvent[]>("GET", `${BASE}/audit-logs`, token);
     if (!res.success) return res;
     return ok(res.data.data ?? []);
+  }
+
+  public async listCiTrusts(token: string): Promise<Result<readonly CiTrust[], Error>> {
+    const res = await this.call<CiTrust[]>("GET", `${BASE}/ci-trust`, token);
+    return res.success ? ok(res.data.data ?? []) : res;
+  }
+
+  public async listRepositories(token: string): Promise<Result<readonly SourceRepository[], Error>> {
+    const res = await this.call<SourceRepository[]>("GET", "/api/v1/source-control/repositories", token);
+    return res.success ? ok(res.data.data ?? []) : res;
+  }
+
+  public async addCiTrust(token: string, input: CiTrustInput): Promise<Result<unknown, Error>> {
+    return this.call("POST", `${BASE}/ci-trust`, token, input);
+  }
+
+  public async approveCiTrust(token: string, id: string, version: number): Promise<Result<unknown, Error>> {
+    return this.call("POST", `${BASE}/ci-trust/${encodeURIComponent(id)}:approve`, token, undefined, version);
+  }
+
+  public async removeCiTrust(token: string, id: string, version: number): Promise<Result<unknown, Error>> {
+    return this.call("DELETE", `${BASE}/ci-trust/${encodeURIComponent(id)}`, token, undefined, version);
   }
 
   private async call<T>(

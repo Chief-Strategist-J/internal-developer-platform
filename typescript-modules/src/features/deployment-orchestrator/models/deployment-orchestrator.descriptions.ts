@@ -24,7 +24,7 @@ export const DEPLOYMENT_HINTS = {
 } as const;
 
 export const DEPLOYMENT_TABS = {
-  deploy: "Deploy",
+  deploy: "Deploy manually",
   process: "Build & Run Process",
   history: "Run History"
 } as const;
@@ -53,6 +53,7 @@ export const DEPLOYMENT_CREATE_LABELS = {
 
 export const DEPLOYMENT_RUN_ACTIONS = {
   deployAgain: "Deploy this version again",
+  edit: "Edit and redeploy",
   deployAgainTitle: "Deploy this version again",
   deployAgainConfirm: "The running version is replaced by the same image."
 } as const;

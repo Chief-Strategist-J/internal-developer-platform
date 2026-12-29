@@ -145,6 +145,10 @@ export function IaCSourceControlPanel({
   const gitlabAny = availability.supportedConnections.find((c) => c.providerType === "gitlab");
   const remoteOwners = [...new Set(remoteRepos.map((r) => r.owner))];
   const remoteNames = remoteRepos.filter((r) => r.owner === owner.trim()).map((r) => r.name);
+  const onlyOwner = remoteOwners.length === 1 ? remoteOwners[0]! : "";
+  useEffect(() => {
+    if (onlyOwner) setOwner((current) => current || onlyOwner);
+  }, [onlyOwner]);
   const problems = validateIaCRepositoryInput({ connectionId, owner, name, branchPolicy }, connections);
 
   const handleSubmit = async (e: React.FormEvent) => {

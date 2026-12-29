@@ -38,6 +38,7 @@ export const FIELD_UX_DEFAULTS = {
   compactSize: "sm" as const,
   dropdownMaxHeight: 260,
   emptyMessage: "No matching options",
+  requiredMessage: "This field is required",
   fullWidth: true,
   searchable: true,
   showStepper: true

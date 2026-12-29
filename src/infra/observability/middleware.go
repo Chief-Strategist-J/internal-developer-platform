@@ -61,7 +61,7 @@ func IngressTelemetryMiddleware(next http.Handler) http.Handler {
 	location := locationAttrs()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		ctx := otel.GetTextMapPropagator().Extract(r.Context(), propagation.HeaderCarrier(r.Header))
+		ctx := otel.GetTextMapPropagator().Extract(WithRequestTenantSlot(r.Context()), propagation.HeaderCarrier(r.Header))
 		attrs := append([]attribute.KeyValue{attribute.String("http.method", r.Method), attribute.String("http.target", r.URL.Path)}, location...)
 		ctx, span := GetTracer().StartServerSpan(ctx, r.Method, attrs...)
 		defer span.End()
@@ -85,6 +85,9 @@ func recordIngressOutcome(ctx context.Context, r *http.Request, status int, dura
 	span.SetAttributes(attribute.Int("http.status_code", status), attribute.Int64("duration_ms", durationMs))
 	if status >= 400 {
 		span.SetAttributes(attribute.String(attrErrorType, kindForStatus(status)))
+	}
+	if tenant := ExtractTenantID(ctx); tenant != "" {
+		span.SetAttributes(attribute.String("tenant.id", tenant))
 	}
 	logger := GetLogger()
 	logFields := []Field{String("method", r.Method), String("path", r.URL.Path), Int("status_code", status), Int64("duration_ms", durationMs)}

@@ -32,7 +32,7 @@ function StageStatusIcon({ status }: { status: PipelineStageStatus }) {
 function StageMetaRow({ label, value }: { label: string; value: string }) {
   return (
     <Group gap={UI_SPACE.sm} wrap="nowrap" align="baseline">
-      <Text size="xs" c="dimmed" w={STAGE_LABEL_WIDTH} style={{ flexShrink: 0 }}>{label}</Text>
+      <Text size="xs" c="dimmed" miw={STAGE_LABEL_WIDTH} style={{ flexShrink: 0 }}>{label}</Text>
       <Text size="xs" fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{value}</Text>
     </Group>
   );
@@ -76,7 +76,7 @@ function StageCard({ stage, run }: { stage: PipelineStageView; run: DeploymentRu
         {stage.commandOrDispatch && (
           <Box p={UI_SPACE.sm} bg="var(--bg-surface-elevated)" style={{ borderRadius: "var(--mantine-radius-sm)", border: "1px solid var(--border-subtle)" }}>
             <Stack gap={4}>
-              <Text fz={11} fw={600} tt="uppercase" lts="0.04em" c="dimmed">{commandLabel}</Text>
+              <Text fz="xs" fw={600} tt="uppercase" lts="0.04em" c="dimmed">{commandLabel}</Text>
               {ciHref ? (
                 <Anchor size="xs" href={ciHref} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                   {stage.commandOrDispatch}

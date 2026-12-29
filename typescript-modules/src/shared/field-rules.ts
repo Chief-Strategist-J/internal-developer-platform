@@ -1,0 +1,31 @@
+/** Formats and limits copied from the backend validation rules; spread onto the input they guard. */
+export const FIELD_RULES = {
+  // gitops, slo and workload rules: rxAppName, rxK8sName, dnsLabelPattern
+  dnsLabel: { pattern: "[a-z0-9]([a-z0-9\\-]{0,61}[a-z0-9])?", title: "Use 1 to 63 lowercase letters, digits or hyphens, starting and ending with a letter or digit." },
+  // gitops rxRevision
+  revision: { pattern: "[a-zA-Z0-9_\\-.\\/]{1,128}", title: "Use up to 128 letters, digits, dot, underscore, hyphen or slash." },
+  // workload rxCPUQuantity, rxMemoryQuantity, rxImageRef
+  cpu: { pattern: "[0-9]+m?", title: "Enter cores or millicores, such as 2 or 500m." },
+  memory: { pattern: "[0-9]+(Mi|Gi|Ki|M|G|K)?", title: "Enter a size such as 512Mi or 1Gi." },
+  imageRef: { pattern: "[a-zA-Z0-9_.\\-\\/]+(:[a-zA-Z0-9_.\\-]+)?(@sha256:[a-f0-9]{64})?", title: "Enter a valid container image reference." },
+  // image-security digestFilterRe
+  imageDigest: { pattern: "sha256:[0-9a-f]{64}", title: "Enter sha256: followed by 64 lowercase hexadecimal characters." },
+  // slo periodMonthPattern
+  month: { pattern: "[0-9]{4}-(0[1-9]|1[0-2])", title: "Enter the month as YYYY-MM." },
+  // secrets pathPattern
+  secretPath: { pattern: "[a-z0-9]([a-z0-9._\\/\\-]*[a-z0-9])?", title: "Use lowercase letters, digits, dot, underscore, hyphen or slash, starting and ending with a letter or digit." },
+  // policy-as-code limits
+  policyName: { maxLength: 256 },
+  policyExternalId: { maxLength: 128 },
+  policyRule: { maxLength: 4096 },
+  policyJustification: { minLength: 10 },
+  policyNamespace: { maxLength: 63 },
+  policyWorkload: { maxLength: 256 }
+} as const;
+
+/** Recovery objective ceilings in seconds per incident tier (disaster-recovery tier floors). */
+export const DR_TIER_LIMITS = {
+  TIER_0: { rto: 300, rpo: 0 },
+  TIER_1: { rto: 1800, rpo: 300 },
+  TIER_2: { rto: 14400, rpo: 3600 }
+} as const;

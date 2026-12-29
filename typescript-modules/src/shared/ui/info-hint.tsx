@@ -20,7 +20,7 @@ export function InfoHint({ subject, text }: { subject: string; text: string }) {
 
 export function LabelWithHint({ label, hint }: { label: string; hint: string }) {
   return (
-    <Group component="span" gap={4} wrap="nowrap" style={{ display: "inline-flex" }}>
+    <Group component="span" gap={4} wrap="wrap" style={{ display: "inline-flex" }}>
       {label}
       <InfoHint subject={label} text={hint} />
     </Group>

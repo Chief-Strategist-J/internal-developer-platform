@@ -61,7 +61,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
           nonce: data.nonce,
           code_challenge: data.codeChallenge,
           code_challenge_method: data.codeChallengeMethod,
-          prompt: ({ signup: "create", renew: "none" } as Record<string, string>)[req.nextUrl.searchParams.get("mode") ?? ""] ?? "login",
+          prompt: ({ signup: "create" } as Record<string, string>)[req.nextUrl.searchParams.get("mode") ?? ""] ?? "login",
         };
         for (const [key, value] of Object.entries(params)) {
           target.searchParams.set(key, value);

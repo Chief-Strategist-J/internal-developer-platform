@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Badge, Group, Paper, Stack, Tabs } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -91,12 +92,12 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
   };
 
   return (
-    <Paper withBorder p={16} w="100%">
-      <Stack gap={16}>
-        <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
-          <Group justify="space-between" align="center" wrap="wrap" gap={12}>
-            <Stack gap={8}>
-              <Badge size="sm" radius="md" variant="light" color={runtime === "kubernetes" ? "olive" : "teal"} w="fit-content">
+    <Paper withBorder p={UI_SPACE.lg} w="100%">
+      <Stack gap={UI_SPACE.lg}>
+        <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
+          <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm}>
+            <Stack gap={UI_SPACE.sm}>
+              <Badge size="sm" radius="md" variant="light" color={runtime === "kubernetes" ? THEME_STATUS_COLOR.active : "sand"} w="fit-content">
                 {runtime === "kubernetes" ? TEXT.breadcrumbKubernetes : TEXT.breadcrumbDocker}
               </Badge>
               <AppSegmentedControl
@@ -125,26 +126,24 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
               <Tabs.List className="portal-tabs-list" aria-label={DESCRIPTIONS.tabs}>
                 {KUBERNETES_TABS.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}
               </Tabs.List>
-              <Tabs.Panel value="apps" pt={16}>{applications}</Tabs.Panel>
-              <Tabs.Panel value="cluster" pt={16}><ClusterTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="workloads" pt={16}><WorkloadsTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="network" pt={16}><NetworkTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="volumes" pt={16}><VolumesTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="footprint" pt={16}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
-              <Tabs.Panel value="manage" pt={16}>
+              <Tabs.Panel value="apps" pt={UI_SPACE.lg}>{applications}</Tabs.Panel>
+              <Tabs.Panel value="cluster" pt={UI_SPACE.lg}><ClusterTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="workloads" pt={UI_SPACE.lg}><WorkloadsTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="network" pt={UI_SPACE.lg}><NetworkTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="volumes" pt={UI_SPACE.lg}><VolumesTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="footprint" pt={UI_SPACE.lg}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
+              <Tabs.Panel value="manage" pt={UI_SPACE.lg}>
                 <ManageTab baseUrl={baseUrl} token={token} initialSubtab={manageSubtab} refreshVersion={version} onSelectTab={handleSelectTab} onOpenManage={handleOpenManage} />
               </Tabs.Panel>
             </Tabs>
           </>
         ) : (
-          <Stack gap={16}>
-            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
-              <SectionHeader
-                title={TEXT.dockerRuntimeTitle}
-                subtitle={TEXT.dockerRuntimeSubtitle}
-                badge={<Badge size="sm" radius="md" variant="light" color="teal">{TEXT.dockerRuntimeBadge}</Badge>}
-              />
-            </Paper>
+          <Stack gap={UI_SPACE.lg}>
+            <SectionHeader
+              title={TEXT.dockerRuntimeTitle}
+              subtitle={TEXT.dockerRuntimeSubtitle}
+              badge={<Badge size="sm" radius="md" variant="light" color="sand">{TEXT.dockerRuntimeBadge}</Badge>}
+            />
             <DockerHostTab baseUrl={baseUrl} token={token} />
           </Stack>
         )}

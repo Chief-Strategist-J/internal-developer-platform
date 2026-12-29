@@ -3,7 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppNumberInput, AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { AppNumberInput, AppSelect, AppSwitch } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
@@ -197,7 +197,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
                   onChange={(v) => setEnvironment((v as ScalingEnvironment) || "PRODUCTION")}
                   data={["PRODUCTION", "NON_PRODUCTION"]}
                 />
-                <AppTextInput clearable label="Tier" description="Criticality tier controlling disruption and redundancy rules" required value={tier} onChange={(e) => setTier(e.currentTarget.value)} />
+                <AppSelect label="Tier" description="Criticality tier controlling disruption and redundancy rules" required allowDeselect={false} data={["TIER_0", "TIER_1", "TIER_2", "TIER_3"]} value={tier} onChange={(v) => setTier(v ?? "TIER_1")} />
                 <AppSelect searchable label="Replica writer" description="Controller authorized to adjust replica counts" value={writer} onChange={(v) => setWriter((v as ReplicaWriter) || "HPA")} data={["HPA", "KEDA", "NONE"]} />
                 <AppNumberInput showStepper label="Minimum replicas" description="Lower bound of running pods maintained at all times" min={0} value={minReplicas} onChange={(v) => setMinReplicas(Number(v) || 0)} />
                 <AppNumberInput showStepper label="Maximum replicas" description="Upper bound of pods allowed during peak scaling" min={1} value={maxReplicas} onChange={(v) => setMaxReplicas(Number(v) || 1)} />

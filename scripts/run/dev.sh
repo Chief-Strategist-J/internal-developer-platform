@@ -646,6 +646,8 @@ local_dependency() {
 local_build_settings() {
   local node
   node="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
+  export DEPLOY_EXPOSE_HOST_PATTERN="${DEPLOY_EXPOSE_HOST_PATTERN:-{service\}.localhost}"
+  export DEPLOY_EXPOSE_PUBLIC_PORT="${DEPLOY_EXPOSE_PUBLIC_PORT:-$(kubectl -n istio-system get svc istio-ingressgateway -o jsonpath='{.spec.ports[?(@.name=="http2")].nodePort}' 2>/dev/null || true)}"
   export BUILD_SERVER_ENABLED="${BUILD_SERVER_ENABLED:-true}"
   export BUILD_SERVER_EXECUTOR="${BUILD_SERVER_EXECUTOR:-host}"
   export BUILD_HOST_ALLOWED_ENVIRONMENTS="${BUILD_HOST_ALLOWED_ENVIRONMENTS:-development}"
@@ -812,6 +814,14 @@ prepare_local_dependencies() {
     local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 0 "${PROBE_HTTP}"
     export TEMPO_URL="http://127.0.0.1:${tempo_port}"
   fi
+  # Without these, SLO evaluation answers 503 and there is no workflow engine; both stay optional.
+  local prometheus_port="${LOCAL_PROMETHEUS_PORT:-9090}" temporal_port="${LOCAL_TEMPORAL_PORT:-7233}"
+  if [[ -z "${PROMETHEUS_URL:-}" ]] && local_dependency "Prometheus" "${NAMESPACE}" "prometheus" "${prometheus_port}" 9090 0 "${PROBE_HTTP}" && port_listening "${prometheus_port}"; then
+    export PROMETHEUS_URL="http://127.0.0.1:${prometheus_port}"
+  fi
+  if [[ -z "${TEMPORAL_HOST_PORT:-}" ]] && local_dependency "Temporal" "${NAMESPACE}" "temporal" "${temporal_port}" 7233 0 "${PROBE_HTTP}" && port_listening "${temporal_port}"; then
+    export TEMPORAL_HOST_PORT="127.0.0.1:${temporal_port}"
+  fi
   prepare_image_scanner
   prepare_argocd "${argocd_port}"
   if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
@@ -918,36 +928,35 @@ stop_argocd_sync() {
   kubectl -n "${ARGOCD_NAMESPACE}" patch application "${app}" --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}' >/dev/null
 }
 
-# A migration that is not on main may be unfinished and cannot be taken back, so an unapplied one stops
-# migration until it is merged or MIGRATE_UNCOMMITTED=1 is set.
-migrations_allowed() {
-  local file version applied waiting=()
-  while read -r file; do
-    version="$(basename "${file}")"
-    version="${version%%_*}"
-    applied="$(kubectl -n "${NAMESPACE}" exec statefulset/postgres -- psql -U postgres -d idp_db -Atc \
-      "SELECT 1 FROM platform.schema_migrations WHERE version = '${version}' LIMIT 1")"
-    [[ -n "${applied}" ]] || waiting+=("${file}")
-  done < <(
-    git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- '*.up.sql'
-    git -C "${REPO_ROOT}" diff --name-only --diff-filter=A origin/main -- '*.up.sql'
-  )
-  if (( ${#waiting[@]} )) && [[ "${MIGRATE_UNCOMMITTED:-}" != "1" ]]; then
-    log_error "Database not migrated. Merge these into main first, or set MIGRATE_UNCOMMITTED=1: ${waiting[*]}"
-    return 1
+# Versions in the skip file are unfinished. The runner gets a copy of the bundles without them, so the files stay put.
+# The runner still refuses a skipped version once a newer one is applied: finish it or renumber it first.
+run_migrate() (
+  local versions root
+  versions="$(sed -n '/^[0-9]\{14\}$/p' "${REPO_ROOT}/database/config/migrations.skip" 2>/dev/null | paste -sd'|')"
+  if [[ -z "${versions}" ]]; then
+    "${REPO_ROOT}/scripts/migrate/migrate.sh"
+    return
   fi
-}
+  log_info "Skipping unfinished migrations: ${versions//|/, }"
+  root="$(mktemp -d)"
+  trap 'rm -rf "${root}"' EXIT
+  cd "${REPO_ROOT}"
+  cp -r --parents database src/features/*/database/migrations "${root}"
+  find "${root}" -type f | grep -E "/(${versions})_[^/]*$" | xargs -r rm -f
+  jq --arg skip "/(${versions})_" '.checksums |= with_entries(select(.key | test($skip) | not))' \
+    database/schema.lock >"${root}/database/schema.lock"
+  MIGRATE_ROOT="${root}" "${REPO_ROOT}/scripts/migrate/migrate.sh"
+)
 
 migrate_cluster_db() {
   local port="${LOCAL_CLUSTER_DB_PORT:-15432}" forward status=0
   kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
-  migrations_allowed || return 0
   kubectl -n "${NAMESPACE}" port-forward statefulset/postgres "${port}:5432" >/dev/null 2>&1 &
   forward=$!
   sleep 3
   DB_PORT="${port}" DB_PASSWORD="$(credential POSTGRES_PASSWORD postgres-credentials)" \
     IDP_DEV_GATEWAY_PASSWORD="$(credential GATEWAY_PASSWORD postgres-credentials)" \
-    "${REPO_ROOT}/scripts/migrate/migrate.sh" || status=$?
+    run_migrate || status=$?
   kill "${forward}" 2>/dev/null || true
   return "${status}"
 }
@@ -1091,10 +1100,22 @@ prepare_backend() {
     fi
   done
 
+  # A local commit-signing secret, kept in an ignored file so it is the same on the next run.
+  if [[ "${DEPS}" == "local" && -z "${SERVICE_TEMPLATES_SCM_SIGNING_SECRET:-}" ]]; then
+    local signing="${REPO_ROOT}/bin/service-templates-signing.key"
+    [[ -s "${signing}" ]] || (umask 077 && mkdir -p "${REPO_ROOT}/bin" && openssl rand -hex 32 >"${signing}")
+    export SERVICE_TEMPLATES_SCM_SIGNING_SECRET="$(cat "${signing}")"
+  fi
   load_runtime_config
   export IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS="${IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS:-127.0.0.1/32}"
-  if [[ "${DEPS}" != "local" ]] || migrations_allowed; then
-    "${REPO_ROOT}/scripts/migrate/migrate.sh"
+  run_migrate
+  # The backend on this machine replaces the cluster's; both together exhaust the database's connections.
+  if [[ "${DEPS}" == "local" ]]; then
+    kubectl -n "${NAMESPACE}" scale deployment/platform-api --replicas=0 >/dev/null 2>&1 || true
+    # Its workers share the task queues, so the cluster's code would run some of this backend's workflow steps.
+    if [[ -n "${TEMPORAL_HOST_PORT:-}" ]]; then
+      kubectl -n "${NAMESPACE}" scale deployment/orchestration-worker --replicas=0 >/dev/null 2>&1 || true
+    fi
   fi
   export APP_ENV=development
   export PORT="${LOCAL_API_PORT:-8090}"
@@ -1106,6 +1127,25 @@ prepare_backend() {
     rm -f "${BINARY}"
     go build -o "${BINARY}" ./src
   fi
+}
+
+# A backend on this machine writes no container file for the node agent to read, so its lines go to Loki from here.
+# The tenant label is the one the server put on the line from the verified principal.
+# shortcut: one request per line, batch them if a chatty local backend slows down.
+ship_logs() {
+  local line payload
+  while IFS= read -r line; do
+    printf '%s\n' "${line}"
+    [[ "${DEPS}" == "local" && "${line}" == "{"* ]] || continue
+    payload="$(jq -cR 'fromjson? | select(.timestamp and .service and .level)
+      | (.timestamp | capture("^(?<s>[^.Z]+)([.](?<f>[0-9]+))?Z$")) as $t
+      | {streams: [{
+          stream: ({service_name: .service, level: .level} + (if .tenant_id then {tenant_id: .tenant_id} else {} end)),
+          values: [[((($t.s + "Z") | fromdateiso8601 | tostring) + ((($t.f // "") + "000000000")[0:9])),
+            ({body: ., traceid: (.trace_id // ""), spanid: (.span_id // "")} | tojson)]]
+        }]}' <<<"${line}")"
+    [[ -z "${payload}" ]] || curl -sS -m 2 -o /dev/null -H 'Content-Type: application/json' -d "${payload}" "${LOKI_URL}/loki/api/v1/push" || true
+  done
 }
 
 # Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
@@ -1198,6 +1238,11 @@ prepare_portal() {
   fi
 }
 
+# Only a backend on this machine can build (it needs Docker), so the portal gets one unless builds are turned off.
+if [[ "${MODE}" == "portal" && "${BUILD_SERVER_ENABLED:-true}" != "false" ]] && ! port_listening "${LOCAL_API_PORT:-8090}"; then
+  MODE=all
+fi
+
 if [[ "${MODE}" == "cluster" ]]; then
   update_cluster
 elif [[ "${MODE}" == "sign-in" ]]; then
@@ -1217,7 +1262,7 @@ elif [[ "${MODE}" == "deps" ]]; then
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
   ensure_tenant_key &
-  exec "${BINARY}"
+  exec "${BINARY}" > >(ship_logs)
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
@@ -1225,7 +1270,7 @@ elif [[ "${MODE}" == "portal" ]]; then
 else
   export BACKEND_URL="http://127.0.0.1:${LOCAL_API_PORT:-8090}"
   prepare_backend
-  "${BINARY}" &
+  "${BINARY}" > >(ship_logs) &
   CHILD_PIDS+=("$!")
   ensure_tenant_key
   prepare_portal

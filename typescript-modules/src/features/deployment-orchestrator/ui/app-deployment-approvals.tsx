@@ -1,8 +1,11 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Group, Table, Text, TextInput } from "@mantine/core";
+import { Group, Table, Text } from "@mantine/core";
+import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
+import { AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
 import { AppDeploymentRow, AppDeploymentWire } from "../models/deployment-orchestrator.app-deployment.model";
 import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
@@ -29,15 +32,21 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
     onDecided();
   };
   return (
-    <OrchestratorSectionCard title="Pending approvals" count={pending.length} actions={<AppButton intent="secondary" onClick={() => void reload()}>Refresh</AppButton>}>
-      {error && <Alert role="alert">{error}</Alert>}
+    <OrchestratorSectionCard title="Pending approvals" count={pending.length} actions={<AppButton compact intent="secondary" onClick={() => void reload()}>Refresh</AppButton>}>
+      {error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
       {pending.length === 0 ? (
-        <Text size="sm">No deployments are waiting for approval.</Text>
+        <Text size="sm" c="dimmed">No deployments are waiting for approval.</Text>
       ) : (
         <Table.ScrollContainer minWidth={640}>
           <Table>
             <Table.Thead>
-              <Table.Tr>{COLUMNS.map((name) => <Table.Th key={name} style={ORCHESTRATOR_TH_STYLE}>{name}</Table.Th>)}</Table.Tr>
+              <Table.Tr>
+                {COLUMNS.map((name) => (
+                  <Table.Th key={name} ta={name === "Decision" ? "right" : undefined} style={ORCHESTRATOR_TH_STYLE}>
+                    {name}
+                  </Table.Th>
+                ))}
+              </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
               {pending.map((dep) => (
@@ -47,12 +56,12 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
                   <Table.Td>{dep.image.repository}</Table.Td>
                   <Table.Td>{dep.requestedBy?.id}</Table.Td>
                   <Table.Td>
-                    <TextInput aria-label={`Reason for rejecting ${dep.id}`} value={reasons[dep.id] ?? ""} onChange={(event) => setReasons({ ...reasons, [dep.id]: event.currentTarget.value })} />
+                    <AppTextInput aria-label={`Reason for rejecting ${dep.id}`} value={reasons[dep.id] ?? ""} onChange={(event) => setReasons({ ...reasons, [dep.id]: event.currentTarget.value })} />
                   </Table.Td>
-                  <Table.Td>
-                    <Group gap="xs" wrap="nowrap">
-                      <AppButton intent="primary" onClick={() => void decide(dep, null)}>Approve</AppButton>
-                      <AppButton intent="secondary" disabled={!reasons[dep.id]?.trim()} onClick={() => void decide(dep, reasons[dep.id] ?? "")}>Reject</AppButton>
+                  <Table.Td ta="right">
+                    <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
+                      <AppButton compact intent="primary" onClick={() => void decide(dep, null)}>Approve</AppButton>
+                      <AppButton compact intent="secondary" disabled={!reasons[dep.id]?.trim()} onClick={() => void decide(dep, reasons[dep.id] ?? "")}>Reject</AppButton>
                     </Group>
                   </Table.Td>
                 </Table.Tr>

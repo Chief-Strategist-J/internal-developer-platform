@@ -1,5 +1,5 @@
 // Turns a filled form into the request to send, and finds which actions a "How it works" step talks about.
-export interface Field { name: string; type: string; required: boolean; options?: string[]; inPath?: boolean }
+export interface Field { name: string; type: string; required: boolean; options?: string[]; inPath?: boolean; pattern?: string; patternHint?: string; min?: number; max?: number; minLength?: number; requiredUnless?: string }
 export interface Action {
   help?: string; feature: string; title: string; fields: Field[] }
 

@@ -564,6 +564,29 @@ func (a *PostgresRepositoryAdapter) GetCITrust(ctx context.Context, tenantID, id
 	return &t, nil
 }
 
+func (a *PostgresRepositoryAdapter) ListCITrustsPage(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.CITrustPolicy, error) {
+	var out []contracts.CITrustPolicy
+	err := a.withTenantTx(ctx, tenantID, "db.select identity_ci_trusts", func(ctx context.Context, tx *sql.Tx) error {
+		rows, qErr := tx.QueryContext(ctx, queries.ListCITrusts, tenantID, cursor, limit)
+		if qErr != nil {
+			return mapPGError(qErr)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var t contracts.CITrustPolicy
+			var refsCSV string
+			if sErr := rows.Scan(&t.TenantID, &t.ID, &t.PublicID, &t.ServiceName, &t.Environment, &t.RepositoryID, &t.ResolvedRepoID,
+				&t.OwnerIDCondition, &refsCSV, &t.Status, &t.ApprovedBy, &t.TerraformStackHCL, &t.PRRef, &t.Version); sErr != nil {
+				return mapPGError(sErr)
+			}
+			t.ProtectedRefs = splitCSV(refsCSV)
+			out = append(out, t)
+		}
+		return mapPGError(rows.Err())
+	})
+	return out, err
+}
+
 func (a *PostgresRepositoryAdapter) FindApprovedCITrust(ctx context.Context, tenantID, serviceName, env, repoID string) (*contracts.CITrustPolicy, error) {
 	var t contracts.CITrustPolicy
 	var refsCSV string

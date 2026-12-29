@@ -103,6 +103,7 @@ type ControlPlanePort interface {
 
 type TenantBillingPort interface {
 	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+	UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error
 }
 
 type ArtifactAttestationPort interface {

@@ -62,6 +62,8 @@ type oidcSessionUserPayload struct {
 	User        contracts.IdentityUser    `json:"user"`
 	AccessToken string                    `json:"accessToken,omitempty"`
 	IDToken     string                    `json:"idToken,omitempty"`
+	// RefreshToken goes to the portal server only, which keeps it in an HttpOnly cookie.
+	RefreshToken string `json:"refreshToken,omitempty"`
 }
 
 type sessionRevokedPayload struct {
@@ -222,9 +224,10 @@ type oidcCallbackRequest struct {
 }
 
 type sessionRefRequest struct {
-	TenantID  string `json:"tenantId"`
-	SessionID string `json:"sessionId"`
-	Reason    string `json:"reason"`
+	RefreshToken string `json:"refreshToken,omitempty"`
+	TenantID     string `json:"tenantId"`
+	SessionID    string `json:"sessionId"`
+	Reason       string `json:"reason"`
 }
 
 type reconcileTriggerRequest struct {
@@ -350,6 +353,7 @@ func sessionPayload(sess contracts.IdentitySession, usr contracts.IdentityUser, 
 	out := oidcSessionUserPayload{Session: sess, User: usr, AccessToken: token}
 	if token != "" {
 		out.IDToken = sess.IDToken
+		out.RefreshToken = sess.RefreshToken
 	}
 	return out
 }
@@ -361,11 +365,14 @@ func (h *IdentityHandler) HandleSessionsRefresh(w http.ResponseWriter, r *http.R
 		if err := decodeClosedJSON(r, &req); err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, http.StatusBadRequest, err)
 		}
-		sess, err := h.svc.RefreshSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID)
+		if meta.TenantID != "" && req.TenantID != "" && meta.TenantID != req.TenantID {
+			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, errors.NewTenantMismatchError("The tenant in the request body differs from the request's tenant."))
+		}
+		sess, usr, token, err := h.svc.RefreshSession(ctx, effectiveTenant(meta, req.TenantID), req.SessionID, req.RefreshToken)
 		if err != nil {
 			return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
 		}
-		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, sess, sess.Version)
+		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, sessionPayload(sess, usr, token), usr.Version)
 		return nil
 	})
 }
@@ -887,6 +894,15 @@ func (h *IdentityHandler) HandleCITrust(w http.ResponseWriter, r *http.Request) 
 	_ = instrument.Span(r.Context(), "identity.ci_trust.handler", func(ctx context.Context) error {
 		if r.Method == http.MethodGet {
 			id := strings.TrimSpace(r.URL.Query().Get("id"))
+			if id == "" {
+				return writePagedIdentityList(w, r.WithContext(ctx), meta, pagedIdentityListSpec[contracts.CITrustPolicy]{
+					filterHash: middleware.BuildFilterHash("tenantId=" + meta.TenantID),
+					load: func(c string, l int) ([]contracts.CITrustPolicy, error) {
+						return h.svc.ListCITrustsPage(ctx, meta.TenantID, c, l)
+					},
+					idFn: func(t contracts.CITrustPolicy) string { return t.ID },
+				})
+			}
 			item, err := h.svc.GetCITrust(ctx, meta.TenantID, id)
 			if err != nil {
 				return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)

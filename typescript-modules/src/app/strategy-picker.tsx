@@ -1,18 +1,18 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Group, Modal, Stack } from "@mantine/core";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { Group, Modal, Stack } from "@mantine/core";
 import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS } from "../features/deployment-orchestrator/models/deployment-orchestrator.descriptions";
 import type { StrategySelection } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import {
   DeploymentStrategiesHttpAdapter, EMPTY_PLAN_FORM, PlanFormFields, STRATEGY_CREATE_LABELS, STRATEGY_TYPE_LABELS, buildPlanInput, planFormError,
   type PlanFormValues, type RolloutPlanModel
 } from "../features/deployment-strategies/index";
-import { THEME_STATUS_COLOR, UI_SPACE } from "../shared/theme/theme";
+import { UI_SPACE } from "../shared/theme/theme";
 import { AppButton } from "../shared/ui/action-button";
 import { LabelWithHint } from "../shared/ui/info-hint";
 import { AppSelect } from "../shared/ui/inputs";
+import { NoticeAlert } from "../shared/ui/problem-alert";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../shared/utils.create";
 
 export function StrategyPicker({ token, baseUrl, value, onChange }: { token: string; baseUrl: string; value: StrategySelection; onChange: (next: StrategySelection) => void }) {
@@ -77,12 +77,12 @@ export function StrategyPicker({ token, baseUrl, value, onChange }: { token: str
           onChange({ id: v ?? "", ...(plan?.replicas !== undefined ? { replicas: plan.replicas } : {}) });
         }}
       />
-      <Modal opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
+      <Modal opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} size="lg" trapFocus closeOnEscape>
         <form onSubmit={(e) => void create(e)} noValidate>
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
-            {error && <Alert color={THEME_STATUS_COLOR.danger} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">{error}</Alert>}
-            <Group justify="flex-end" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            {error && <NoticeAlert notice={{ ok: false, severity: "error", text: error }} />}
+            <Group justify="flex-end" gap={UI_SPACE.sm} pt={UI_SPACE.sm} wrap="wrap" style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={close}>Cancel</AppButton>
               <AppButton type="submit" loading={busy}>Create plan</AppButton>
             </Group>

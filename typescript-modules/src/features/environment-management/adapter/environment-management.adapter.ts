@@ -66,6 +66,8 @@ export interface EnvironmentModel {
   regions: readonly string[];
   project_ids: Record<string, string>;
   state: EnvironmentState;
+  identities?: Record<string, string>;
+  audit_findings?: readonly string[];
   posture_status?: string;
   version: number;
   created_at: string;

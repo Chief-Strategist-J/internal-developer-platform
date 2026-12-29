@@ -60,6 +60,8 @@ type DeploymentOrchestratorService struct {
 	network         ports.AppNetworkPort
 	workloads       ports.AppWorkloadPort
 	execLimits      contracts.AppExecutionLimits
+	exposure        contracts.ExposureSettings
+	autoscaler      ports.AutoscalerPort
 }
 
 func NewDeploymentOrchestratorService(
@@ -251,6 +253,7 @@ func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run
 	if rules.IsPlatformBuilt(run.BuildMode) {
 		return run, nil
 	}
+	ctx = context.WithoutCancel(ctx)
 	if s.engine != nil {
 		return s.executeViaProcessEngine(ctx, run, req)
 	}
@@ -348,12 +351,19 @@ func transitionToDeploying(ctx context.Context, run *contracts.DeploymentRun) er
 func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	rolloutStart := time.Now()
 	endpointURL, deployErr := s.rollout.ProvisionAndDeploy(ctx, req)
+	var exposed []contracts.StageResult
+	if deployErr == nil {
+		if endpointURL, exposed, deployErr = s.FinishRollout(ctx, req, run.TriggeredBy, endpointURL); deployErr != nil {
+			s.compensateRollout(ctx, &run, req)
+		}
+	}
 	rolloutDuration := time.Since(rolloutStart).Milliseconds()
 	if deployErr != nil {
 		run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusFailed, Message: deployErr.Error(), DurationMs: rolloutDuration})
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, deployErr.Error(), deployErr)
 	}
 	run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusPassed, Message: "kubernetes namespace, deployment, and service reconciled", DurationMs: rolloutDuration})
+	run.Stages = append(run.Stages, exposed...)
 	if s.ecosystem != nil {
 		postStages, postErr := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
 		recovered(ctx, "post_deploy_checks_skipped", postErr)
@@ -365,6 +375,46 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
 	return run, s.persistTerminalRun(ctx, run)
+}
+
+func (s *DeploymentOrchestratorService) compensateRollout(ctx context.Context, run *contracts.DeploymentRun, req contracts.DeployRequest) {
+	lifecycle, ok := s.rollout.(ports.WorkloadLifecyclePort)
+	if !ok {
+		return
+	}
+	fctx, cancel := s.finalizeCtx(ctx)
+	defer cancel()
+	stage := exposureStage("compensate-workload", contracts.StageStatusPassed, "workload resources created by this run removed; pre-existing resources kept")
+	if err := lifecycle.CompensateWorkload(fctx, req); err != nil {
+		stage = exposureStage(stage.Stage, contracts.StageStatusFailed, err.Error())
+	}
+	run.Stages = append(run.Stages, stage)
+}
+
+// awaitRollout returns only when the new pods are available. ctx bounds the wait.
+func (s *DeploymentOrchestratorService) awaitRollout(ctx context.Context, req contracts.DeployRequest) error {
+	if s.workloads == nil || s.build.settings.RolloutPollInterval <= 0 {
+		return nil
+	}
+	tick := time.NewTicker(s.build.settings.RolloutPollInterval)
+	defer tick.Stop()
+	for {
+		done, failure, err := s.workloads.ObserveRollout(ctx, req)
+		if err != nil {
+			return err
+		}
+		if done && failure == "" {
+			return nil
+		}
+		if done {
+			return fmt.Errorf("rollout failed: %s", failure)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the new pods did not become ready: %s", failure)
+		case <-tick.C:
+		}
+	}
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {

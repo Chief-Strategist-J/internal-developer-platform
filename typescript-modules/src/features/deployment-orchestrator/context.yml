@@ -11,6 +11,10 @@ contracts:
   - /api/v1/apps
   - /api/v1/apps/{appId}/deployments
   - /api/v1/apps/{appId}/environments
+  - /api/v1/clusters
+  - /api/v1/cluster/apps/footprint
+  - /api/v1/clusters/{clusterId}/workloads/{kind}/{namespace}/{name}/restart
+  - /api/v1/clusters/{clusterId}/mesh/virtual-services
 tiers: []
 deviations: []
 waivers: []

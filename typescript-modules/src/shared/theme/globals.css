@@ -44,7 +44,7 @@
   --bg-input-disabled: var(--mantine-color-dark-5);
   --border-input: var(--mantine-color-dark-4);
   --border-input-hover: var(--mantine-color-dark-3);
-  --color-primary-soft: rgba(139, 179, 74, 0.14);
+  --color-primary-soft: color-mix(in srgb, var(--color-primary) 14%, transparent);
   --color-success: var(--mantine-color-green-4);
   --color-warning: var(--mantine-color-orange-4);
   --color-danger: var(--mantine-color-red-4);
@@ -109,11 +109,6 @@ h4.mantine-Title-root {
   flex-direction: column;
   flex: 1;
   height: 100%;
-}
-
-.mantine-SimpleGrid-root .mantine-InputWrapper-root > .mantine-Input-wrapper,
-.mantine-Grid-root .mantine-InputWrapper-root > .mantine-Input-wrapper {
-  margin-top: auto;
 }
 
 .mantine-Input-wrapper,
@@ -215,6 +210,11 @@ textarea.mantine-Input-input,
 
 .mantine-Button-root[data-size="xs"] {
   min-height: 32px;
+}
+
+.mantine-ActionIcon-root[data-size="sm"] {
+  min-height: 32px;
+  min-width: 32px;
 }
 
 @media (pointer: coarse) {
@@ -356,7 +356,6 @@ code:not(pre code) {
   overflow-y: hidden;
   scrollbar-width: thin;
   -webkit-overflow-scrolling: touch;
-  height: 40px;
   min-height: 40px;
   border-bottom: 1px solid var(--border-subtle);
 }
@@ -368,8 +367,20 @@ code:not(pre code) {
 .portal-tabs-list .mantine-Tabs-tab {
   flex-shrink: 0;
   white-space: nowrap;
-  height: 40px;
   min-height: 40px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.welcome-brand-pane {
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+@media (min-width: 62em) {
+  .welcome-brand-pane {
+    border-bottom: none;
+    border-right: 1px solid var(--border-subtle);
+  }
 }
 
 .portal-status-rail {

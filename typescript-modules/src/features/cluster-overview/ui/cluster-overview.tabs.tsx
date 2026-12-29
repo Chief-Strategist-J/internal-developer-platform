@@ -235,7 +235,7 @@ export function NetworkTab({ api, managementApi, namespace, namespaces, version 
         {(d) => (
           <Stack gap={8}>
             <Text size="xs" c="dimmed">{TEXT.policyConfigNote}</Text>
-            {namespacesWithoutDefaultDeny(d.namespaces ?? []).map((n) => <Alert key={n} p={8} color="yellow">{n}: {TEXT.noDefaultDeny}. <Text span size="sm">{DESCRIPTIONS.defaultDeny}</Text></Alert>)}
+            {namespacesWithoutDefaultDeny(d.namespaces ?? []).map((n) => <Alert key={n} color="yellow">{n}: {TEXT.noDefaultDeny}. <Text span size="sm">{DESCRIPTIONS.defaultDeny}</Text></Alert>)}
             <DataTable caption={SECTIONS.policies} rows={d.policies ?? []} rowKey={(p) => `${p.namespace}/${p.name}`} columns={[
               { header: "Policy", cell: (p) => <><Text size="sm" fw={600}>{p.name}</Text><Text size="xs" c="dimmed">{p.namespace}</Text></> },
               { header: "Selects pods", cell: (p) => (p.selectsAllPods ? TEXT.allPods : labelsText(p.podSelector)) },

@@ -90,6 +90,9 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
 	wireRegistryBridges(deps, regSvc)
+	if deps.BillingBridge != nil {
+		svc.SetBillingPort(deps.BillingBridge)
+	}
 	configureAppEnvService(deps, regSvc, regRepo)
 	regSvc.SetEdgeSettingsStore(edgeStore)
 	sink := adapters.OutboxSink{Rows: regRepo}

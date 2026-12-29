@@ -18,6 +18,8 @@ export const TOKEN_COOKIE = "oidc_token";
 export const SESSION_COOKIE = "oidc_session";
 // WHY: Kept separate from the session cookie so an oversized ID token drops only the hint, not revocation.
 export const HINT_COOKIE = "oidc_id_token";
+export const REFRESH_COOKIE = "oidc_refresh";
+export const REFRESH_PATH = "/api/v1/identity/sessions:refresh";
 export const NO_STORE = { "cache-control": "no-store" };
 export const CALLBACK_PATH = "/auth/callback";
 

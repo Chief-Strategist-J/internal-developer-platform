@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
-import { RefInput } from "../../../shared/ui/ref-input";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { TableSkeleton } from "../../../shared/ui/shimmer";
 import { authHeaders } from "../../../shared/utils.live";
@@ -68,12 +68,12 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
           />
 
           {state.isLoading && <TableSkeleton rows={4} columns={6} />}
-          {state.hasError && <Alert p={8} color="red">{state.errorMessage}</Alert>}
-          {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert p={8} variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
+          {state.hasError && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
+          {!state.isLoading && !state.hasError && filtered.length === 0 && <Alert variant="light" color="gray">No services to show. Press Refresh, or register one below.</Alert>}
 
           {!state.isLoading && filtered.length > 0 && (
             <Table.ScrollContainer minWidth={640}>
-              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Service ID</Table.Th>
@@ -108,13 +108,13 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
           <form onSubmit={handleRegister}>
             <Stack gap={8}>
               <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
-                <RefInput label="Service ID" description="Unique slug identifying this service across platform catalogs" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
+                <AppTextInput clearable label="Service ID" description="Unique slug identifying this service across platform catalogs" required value={newId} onChange={(e) => setNewId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Display name" description="Human-readable service name shown in dashboards" required value={newName} onChange={(e) => setNewName(e.currentTarget.value)} />
                 <AppTextInput clearable label="Owner email" description="Primary team or owner contact email for this service" type="email" required value={newOwner} onChange={(e) => setNewOwner(e.currentTarget.value)} />
                 <AppSelect searchable label="Stage" description="Current operational maturity lifecycle stage" data={LIFECYCLES.map((value) => ({ value, label: word(value) }))} value={newLifecycle} onChange={(v) => setNewLifecycle((v ?? "production") as Lifecycle)} allowDeselect={false} />
               </SimpleGrid>
-              <Group justify="flex-end" align="center" gap={8}>
-                {!token && <Text size="sm" c="dimmed">Sign in to register.</Text>}
+              {!token && <Text size="sm" c="dimmed">Sign in to register.</Text>}
+              <Group justify="flex-end" align="center" gap={8} wrap="wrap">
                 <AppButton type="submit" lifecycle={state.isLoading ? "loading" : state.hasError ? "error" : "idle"} disabled={!token}>Register</AppButton>
               </Group>
             </Stack>

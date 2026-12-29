@@ -1,7 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Grid, Group, Paper, Stack, Table, Text } from "@mantine/core";
+import { FIELD_RULES } from "../../../shared/field-rules";
+import { Alert, Badge, Code, Grid, Group, Paper, Stack, Table } from "@mantine/core";
 import { IconKey, IconLock, IconRefresh } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppTextInput } from "../../../shared/ui/inputs";
@@ -55,7 +56,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
           <form onSubmit={(e) => { e.preventDefault(); void run(() => api.create(token, path, value), "Secret saved. Its value cannot be shown again."); }}>
             <Grid gutter={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 5 }}>
-                <AppTextInput clearable label="Name" description="Logical secret path referenced by applications and connections" required value={path} onChange={(e) => setPath(e.currentTarget.value)} />
+                <AppTextInput clearable label="Name" description="Logical secret path referenced by applications and connections" required {...FIELD_RULES.secretPath} value={path} onChange={(e) => setPath(e.currentTarget.value)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 5 }}>
                 <AppSecretInput label="Value" description="Sensitive secret payload encrypted at rest" required autoComplete="off" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
@@ -80,7 +81,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
             }
           />
           <Table.ScrollContainer minWidth={640}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Name</Table.Th><Table.Th ta="right">Version</Table.Th><Table.Th>State</Table.Th><Table.Th>Changed</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
               </Table.Thead>
@@ -95,7 +96,17 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
                       {s.state === "active" && (
                         <Group gap={8} justify="flex-end" wrap="nowrap">
                           <AppButton compact intent="secondary" onClick={() => { setReplacement(""); setEditing({ secret: s, action: "version" }); }}>New value</AppButton>
-                          <AppButton compact intent="danger" onClick={() => setEditing({ secret: s, action: "revoke" })}>Revoke</AppButton>
+                          <AppButton
+                            compact
+                            intent="danger"
+                            loading={busy}
+                            confirmTitle={`Revoke ${s.path}?`}
+                            confirmMessage="Every version stops working. This cannot be undone."
+                            confirmLabel="Revoke for good"
+                            onClick={() => void run(() => api.revoke(token, s), "Secret revoked.")}
+                          >
+                            Revoke
+                          </AppButton>
                         </Group>
                       )}
                     </Table.Td>
@@ -104,7 +115,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!items.length && <Alert p={8} variant="light" color="gray">No secrets yet.</Alert>}
+          {!items.length && <Alert variant="light" color="gray">No secrets yet.</Alert>}
           {next && <AppButton compact intent="secondary" w="fit-content" onClick={() => void load(next)}>Load more</AppButton>}
         </Stack>
       </Paper>
@@ -127,15 +138,6 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
             </form>
           </Stack>
         </Paper>
-      )}
-      {editing?.action === "revoke" && (
-        <Alert p={16} color="red" title={`Revoke ${editing.secret.path}?`}>
-          <Text size="sm" mb={8}>Every version stops working. This cannot be undone.</Text>
-          <Group justify="flex-end" wrap="wrap" gap={8}>
-            <AppButton compact intent="secondary" onClick={() => setEditing(null)}>Cancel</AppButton>
-            <AppButton compact color="red" loading={busy} onClick={() => void run(() => api.revoke(token, editing.secret), "Secret revoked.")}>Revoke for good</AppButton>
-          </Group>
-        </Alert>
       )}
       <Paper withBorder w="100%" p={16}>
         <Stack gap={16}>

@@ -811,6 +811,7 @@ type AppConfig struct {
 	SLOManagement            SLOManagementConfig            `yaml:"slo_management"`
 	IaC                      IaCConfig                      `yaml:"iac"`
 	CostAllocation           CostAllocationConfig           `yaml:"cost_allocation"`
+	ServerDeployment         ServerDeploymentConfig         `yaml:"server_deployment"`
 	GCP                      GCPConfig                      `yaml:"gcp"`
 	RBAC                     RBACConfig                     `yaml:"rbac"`
 	Identity                 IdentityConfig                 `yaml:"identity_integration"`
@@ -980,6 +981,7 @@ func applyIntEnvOverrides(cfg *AppConfig) {
 		{"PORT", &cfg.Server.Port},
 		{"ADMIN_PORT", &cfg.Server.AdminPort},
 		{"METRICS_PORT", &cfg.Server.MetricsPort},
+		{"DEPLOY_EXPOSE_PUBLIC_PORT", &cfg.DeploymentOrchestrator.Expose.PublicPort},
 	}
 	for _, b := range bindings {
 		if raw := os.Getenv(b.env); raw != "" {
@@ -997,6 +999,7 @@ func applyBuildEnvOverrides(cfg *AppConfig) {
 	applyEnvBindings([]strEnvBinding{
 		{"BUILD_SERVER_EXECUTOR", &cfg.Build.ServerExecutor},
 		{"BUILD_IMAGE_REPOSITORY_PREFIX", &cfg.Build.ImageRepositoryPrefix},
+		{"DEPLOY_EXPOSE_HOST_PATTERN", &cfg.DeploymentOrchestrator.Expose.HostPattern},
 		{"BUILD_CLUSTER_NODE_CONTAINER", &cfg.Build.ClusterNodeContainer},
 		{"BUILD_WORKSPACE_ROOT", &cfg.Build.WorkspaceRoot},
 	})

@@ -6,6 +6,7 @@ import (
 	"io"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"go.opentelemetry.io/otel/trace"
@@ -89,7 +90,26 @@ func WithTenantID(ctx context.Context, tenantID string) context.Context {
 	return context.WithValue(ctx, tenantContextKey{}, tenantID)
 }
 
+type requestTenantKey struct{}
+
+// The tenant is only known after authentication, deeper in the chain than the access log, so ingress leaves a slot for it.
+func WithRequestTenantSlot(ctx context.Context) context.Context {
+	return context.WithValue(ctx, requestTenantKey{}, &atomic.Value{})
+}
+
+// BindRequestTenant takes the tenant of the verified principal only, never a value the caller sent.
+func BindRequestTenant(ctx context.Context, tenantID string) {
+	if slot, ok := ctx.Value(requestTenantKey{}).(*atomic.Value); ok && tenantID != "" {
+		slot.Store(tenantID)
+	}
+}
+
 func ExtractTenantID(ctx context.Context) string {
+	if slot, ok := ctx.Value(requestTenantKey{}).(*atomic.Value); ok {
+		if val, ok := slot.Load().(string); ok {
+			return val
+		}
+	}
 	if val, ok := ctx.Value(tenantContextKey{}).(string); ok {
 		return val
 	}

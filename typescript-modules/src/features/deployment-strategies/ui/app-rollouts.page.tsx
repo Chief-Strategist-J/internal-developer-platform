@@ -4,7 +4,9 @@
  * Application rollouts as its own page: loads the plans the rollout form chooses from.
  */
 import { useEffect, useState } from "react";
-import { Alert } from "@mantine/core";
+import { Stack } from "@mantine/core";
+import { UI_SPACE } from "../../../shared/theme/theme";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { DeploymentStrategiesHttpAdapter, type RolloutPlanModel } from "../adapter/deployment-strategies.adapter";
 import type { DeployRunOption } from "../models/deployment-strategies.run-option";
 import { AppRolloutsPanel } from "./app-rollouts-panel";
@@ -22,9 +24,9 @@ export function AppRolloutsPage({ token, baseUrl, deployRuns }: Props) {
     });
   }, [token, baseUrl]);
   return (
-    <>
-      {problem && <Alert color="red" mb="sm">{problem}</Alert>}
+    <Stack gap={UI_SPACE.lg} w="100%">
+      {problem && <NoticeAlert notice={{ ok: false, text: problem }} onClose={() => setProblem("")} />}
       <AppRolloutsPanel token={token} baseUrl={baseUrl} plans={plans} deployRuns={deployRuns} />
-    </>
+    </Stack>
   );
 }

@@ -29,6 +29,32 @@ type DeploymentOrchestratorConfig struct {
 	DefaultLogTail           int      `yaml:"default_log_tail"`
 	MaxLogTail               int      `yaml:"max_log_tail"`
 	AsyncOperationPathPrefix string   `yaml:"async_operation_path_prefix"`
+
+	Expose      DeployExposeConfig      `yaml:"expose"`
+	Autoscaling DeployAutoscalingConfig `yaml:"autoscaling"`
+	Workload    DeployWorkloadConfig    `yaml:"workload"`
+}
+
+type DeployExposeConfig struct {
+	ClusterID   string `yaml:"cluster_id"`
+	HostPattern string `yaml:"host_pattern"`
+	URLScheme   string `yaml:"url_scheme"`
+	PublicPort  int    `yaml:"public_port"`
+	GatewayPort int    `yaml:"gateway_port"`
+}
+
+type DeployAutoscalingConfig struct {
+	MaxReplicas      int `yaml:"max_replicas"`
+	TargetCPUPercent int `yaml:"target_cpu_percent"`
+}
+
+type DeployWorkloadConfig struct {
+	CPURequest          string `yaml:"cpu_request"`
+	MemoryRequest       string `yaml:"memory_request"`
+	CPULimit            string `yaml:"cpu_limit"`
+	MemoryLimit         string `yaml:"memory_limit"`
+	RunAsNonRoot        bool   `yaml:"run_as_non_root"`
+	DropAllCapabilities bool   `yaml:"drop_all_capabilities"`
 }
 
 type ServiceCatalogDNSConfig struct {

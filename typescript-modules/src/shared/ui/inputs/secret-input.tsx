@@ -11,7 +11,8 @@ import {
   resolveFieldSize,
   resolveFieldStyles,
   resolveFieldWidth,
-  resolveLeftSection
+  resolveLeftSection,
+  useFieldCheck
 } from "./field-chrome";
 import { FieldUxOptions } from "./input.types";
 
@@ -40,19 +41,22 @@ export function AppSecretInput({
   error,
   ...rest
 }: Readonly<AppSecretInputProps>) {
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(rest.value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
   return (
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <PasswordInput
         {...rest}
+        {...check.handlers}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
         labelProps={resolveFieldLabelProps(labelProps)}
         errorProps={resolveFieldErrorProps(errorProps)}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         leftSection={resolveLeftSection(leftSection, { icon })}
       />

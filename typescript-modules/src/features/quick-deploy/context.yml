@@ -1,0 +1,15 @@
+feature: quick-deploy
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/deployments
+  - /api/v1/apps
+  - /api/v1/source-control/repositories
+  - /api/v1/identity/ci-trust
+tiers: []
+deviations: []
+waivers: []

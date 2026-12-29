@@ -24,7 +24,7 @@ type BuildEntitlementPort interface {
 type ImageBuilderPort interface {
 	FetchSource(ctx context.Context, in contracts.BuildInput) (string, error)
 	Build(ctx context.Context, in contracts.BuildInput, workDir string) (contracts.BuiltImage, string, error)
-	Import(ctx context.Context, img contracts.BuiltImage) error
+	Import(ctx context.Context, img contracts.BuiltImage) (contracts.BuiltImage, error)
 	Cleanup(ctx context.Context, workDir string, img contracts.BuiltImage, dropImage bool)
 }
 

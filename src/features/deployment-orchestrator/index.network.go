@@ -13,4 +13,5 @@ import (
 type (
 	AppNetworkPublication = contracts.AppNetworkPublication
 	AppNetworkBridge      = ports.AppNetworkPort
+	ServicePublication    = contracts.ServicePublication
 )

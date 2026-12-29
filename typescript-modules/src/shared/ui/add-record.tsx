@@ -10,6 +10,8 @@ import { CREATE_OPTION_VALUE, withCreateOption } from "../utils.create";
 import { newIdempotencyKey } from "../utils.keys";
 import { shouldClearPick, shouldFillDerived } from "../utils.picks";
 import { CreateRecordDialog } from "./create-dialog";
+import { CREATE_PATHS, kindFor } from "../ref-options";
+import { RefInput } from "./ref-input";
 import { LabelWithHint } from "./info-hint";
 import FORMS from "../create-forms.json";
 import { useMasterData } from "../master-data";
@@ -22,6 +24,7 @@ import { ActionLifecycle, AppButton } from "./action-button";
 import { AppAutocomplete, AppCheckbox, AppJsonInput, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "./inputs";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { ProblemAlert } from "./problem-alert";
+import { UI_SPACE } from "../theme/theme";
 import { fetchAllPages } from "../utils.pages";
 
 const PLAIN = TITLES as unknown as Record<string, [string, string]>;
@@ -74,11 +77,20 @@ function validateFields(
       const empty =
         f.type === "strings"
           ? !Array.isArray(val) || val.length === 0
-          : val === undefined || val === null || val === "";
+          : val === undefined || val === null || String(val).trim() === "";
       if (empty) {
         errors[f.name] = `${label(f.name)} is required`;
         continue;
       }
+    }
+    if (f.requiredUnless && !val && !currentValues[f.requiredUnless]) {
+      errors[f.name] = `Enter ${label(f.name)} or ${label(f.requiredUnless)}`;
+    }
+    if (val !== undefined && val !== null && val !== "") {
+      if (f.minLength !== undefined && String(val).trim().length < f.minLength) errors[f.name] = `${label(f.name)} must be at least ${f.minLength} characters`;
+      if (f.pattern && !new RegExp(f.pattern).test(String(val))) errors[f.name] = f.patternHint ?? `${label(f.name)} has an invalid format`;
+      if (f.min !== undefined && Number(val) < f.min) errors[f.name] = `${label(f.name)} must be at least ${f.min}`;
+      if (f.max !== undefined && Number(val) > f.max) errors[f.name] = `${label(f.name)} must be at most ${f.max}`;
     }
     if (f.type === "json" && typeof val === "string" && val.trim() !== "") {
       try {
@@ -108,9 +120,10 @@ interface AddRecordProps {
   token: string;
   open?: boolean;
   inDialog?: boolean;
+  maxCols?: 1 | 2 | 3;
   onSignIn?: () => void;
   onCancel?: () => void;
-  onAdded?: (values?: Record<string, unknown>) => void;
+  onAdded?: (values?: Record<string, unknown>, response?: Record<string, unknown>) => void;
 }
 
 const KNOWN_DATA_CLASSES = ["eu-pii", "gdpr", "sovereign-eu", "fedramp", "itar", "us-sovereign"] as const;
@@ -137,7 +150,7 @@ function inferFieldFromError(
   return matched;
 }
 
-export function AddRecord({ path, token, open = false, inDialog = false, onSignIn, onCancel, onAdded }: AddRecordProps) {
+export function AddRecord({ path, token, open = false, inDialog = false, maxCols, onSignIn, onCancel, onAdded }: AddRecordProps) {
   const action = ACTIONS[path];
   const [opened, setOpened] = useState(false);
   const [values, setValues] = useState<Record<string, unknown>>({});
@@ -251,6 +264,8 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
+    // WHY: a create dialog is a portal, so React would bubble its submit into the form that opened it.
+    e.stopPropagation();
     setError(null);
     setResult(null);
     const clientErrors = validateFields(visible, values);
@@ -317,7 +332,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
       setLifecycle("created");
       const typed = Object.entries(values).filter((entry): entry is [string, string] => typeof entry[1] === "string" && entry[1] !== "" && !TENANT_FIELDS.includes(entry[0]));
       setUsed((before) => ({ ...before, ...Object.fromEntries(typed.map(([name, value]) => [name, [...new Set([value, ...(before[name] ?? [])])].slice(0, 10)])) }));
-      onAdded?.(filled);
+      onAdded?.(filled, (reply?.data ?? reply ?? undefined) as Record<string, unknown> | undefined);
     } catch (err) {
       if (err instanceof SyntaxError) {
         setFieldErrors(validateFields(visible, values));
@@ -337,11 +352,14 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
     }
   };
 
-  const gridCols = (count: number) => ({
-    base: 1,
-    sm: count > 1 ? 2 : 1,
-    lg: inDialog ? (count > 1 ? 2 : 1) : count > 4 ? 3 : count > 1 ? 2 : 1
-  });
+  const gridCols = (count: number) => {
+    const cap = maxCols ?? (inDialog ? 2 : 3);
+    return {
+      base: 1,
+      sm: count > 1 && cap >= 2 ? 2 : 1,
+      lg: count > 4 && cap >= 3 ? 3 : count > 1 && cap >= 2 ? 2 : 1
+    };
+  };
 
   const renderFieldControl = (f: Action["fields"][number]) => {
     const fieldLabel = f.name === appName ? "Application" : label(f.name);
@@ -538,6 +556,11 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
       );
     }
     const options = optionsFor(f);
+    const kind = kindFor(fieldLabel);
+    // A form never offers to pick the very thing it creates.
+    if (kind && CREATE_PATHS[kind] !== path) {
+      return <RefInput key={f.name} {...common} monospace={mono} data={options} limit={50} value={(values[f.name] as string) ?? ""} onChange={(e) => set(f.name, e.currentTarget.value)} />;
+    }
     return (
       <AppAutocomplete
         key={f.name}
@@ -577,7 +600,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
           }}
         />
       ))}
-      {(open || opened) && <Box mt={8} w="100%">
+      {(open || opened) && <Box mt={inDialog ? 0 : UI_SPACE.sm} w="100%">
         {!token && (
           <Alert p={16} color="red" title="Authentication required">
             <Group justify="space-between" align="center" wrap="wrap" gap={8}>
@@ -619,8 +642,8 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
                       </SimpleGrid>
                     )}
                     {optionalBooleans.length > 0 && (
-                      <Paper withBorder p={12} radius="md" bg="var(--bg-surface)">
-                        <Group wrap="wrap" gap={16}>
+                      <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)">
+                        <Group wrap="wrap" gap={UI_SPACE.lg}>
                           {optionalBooleans.map(renderFieldControl)}
                         </Group>
                       </Paper>
@@ -642,16 +665,18 @@ export function AddRecord({ path, token, open = false, inDialog = false, onSignI
                 />
               )}
               {result && (
-                <Alert p={8} color="green" title="Done. This is what happened:">
+                <Alert p={UI_SPACE.lg} color="green" title="Done. This is what happened:">
                   <ScrollArea.Autosize mah={260}>
-                    <Table>
-                      <Table.Thead><Table.Tr>{Object.keys(result[0] ?? {}).map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
-                      <Table.Tbody>{result.map((row, i) => <Table.Tr key={i}>{Object.keys(result[0] ?? {}).map((c) => <Table.Td key={c} style={{ overflowWrap: "anywhere" }}>{c === "field" ? label(String(row[c])) : cell(row[c], c === "value" ? String(row["field"] ?? c) : c)}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
-                    </Table>
+                    <Table.ScrollContainer minWidth={Math.max(Object.keys(result[0] ?? {}).length * 120, 360)}>
+                      <Table>
+                        <Table.Thead><Table.Tr>{Object.keys(result[0] ?? {}).map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
+                        <Table.Tbody>{result.map((row, i) => <Table.Tr key={i}>{Object.keys(result[0] ?? {}).map((c) => <Table.Td key={c} style={{ overflowWrap: "anywhere" }}>{c === "field" ? label(String(row[c])) : cell(row[c], c === "value" ? String(row["field"] ?? c) : c)}</Table.Td>)}</Table.Tr>)}</Table.Tbody>
+                      </Table>
+                    </Table.ScrollContainer>
                   </ScrollArea.Autosize>
                 </Alert>
               )}
-              <Group justify="flex-end" gap={8}>
+              <Group justify="flex-end" gap={UI_SPACE.sm} wrap="wrap" pt={inDialog ? UI_SPACE.sm : undefined} style={inDialog ? { borderTop: "1px solid var(--border-subtle)" } : undefined}>
                 {onCancel && (
                   <AppButton intent="secondary" onClick={onCancel}>
                     Cancel

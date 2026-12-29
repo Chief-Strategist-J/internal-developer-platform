@@ -111,13 +111,15 @@ func (b *OrchestratorImageBuilder) Build(ctx context.Context, in deploymentorche
 	return deploymentorchestrator.BuiltImage{Repository: tag, Digest: res.Digest}, res.LogTail, nil
 }
 
-func (b *OrchestratorImageBuilder) Import(ctx context.Context, img deploymentorchestrator.BuiltImage) error {
+func (b *OrchestratorImageBuilder) Import(ctx context.Context, img deploymentorchestrator.BuiltImage) (deploymentorchestrator.BuiltImage, error) {
 	if b.Cfg.ClusterNodeContainer == "" {
-		return nil
+		return img, nil
 	}
-	return instrument.ClientSpan(ctx, spanBuildImport, func(ctx context.Context) error {
-		return imagebuild.Import(ctx, img.Repository, b.Cfg.ClusterNodeContainer)
+	err := instrument.ClientSpan(ctx, spanBuildImport, func(ctx context.Context) (callErr error) {
+		img.Repository, img.Digest, callErr = imagebuild.Import(ctx, img.Repository, b.Cfg.ClusterNodeContainer)
+		return callErr
 	})
+	return img, err
 }
 
 func (b *OrchestratorImageBuilder) importedAndDisposable() bool {

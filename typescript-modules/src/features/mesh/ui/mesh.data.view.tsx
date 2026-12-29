@@ -4,9 +4,13 @@
  * Mesh data view: loads one read and shows every field and list of the answer.
  */
 import { useEffect, useState } from "react";
-import { Alert, Loader, Table, Text } from "@mantine/core";
+import { Alert, Table, Text } from "@mantine/core";
+import { IconAlertTriangle } from "@tabler/icons-react";
 import type { Result } from "../../../shared/client-kernel/index";
-import { cell, sections, type MeshRow } from "../models/mesh.model";
+import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
+import { cell, sections, telemetryGap, type MeshRow } from "../models/mesh.model";
 
 export type MeshLoader = () => Promise<Result<unknown, Error>>;
 
@@ -44,11 +48,17 @@ function Rows({ name, rows }: Readonly<{ name: string; rows: MeshRow[] }>) {
 
 export function MeshData({ load, id }: Readonly<{ load: MeshLoader; id: string }>) {
   const { result } = useMeshRead(load, id);
-  if (!result) return <Loader size="sm" aria-label="Loading" />;
-  if (!result.success) return <Alert role="alert" color="red">{result.error.message}</Alert>;
+  if (!result) return <TableSkeleton rows={3} columns={3} />;
+  if (!result.success) return <NoticeAlert notice={{ ok: false, text: result.error.message }} />;
   const { fields, tables } = sections(result.data);
+  const gap = telemetryGap(result.data);
   return (
     <>
+      {gap && (
+        <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} title="No telemetry to show">
+          {gap}
+        </Alert>
+      )}
       {fields.map(([name, value]) => <Text key={name} size="sm"><b>{name}</b>: {value}</Text>)}
       {tables.map(([name, rows]) => <Rows key={name} name={name} rows={rows} />)}
     </>

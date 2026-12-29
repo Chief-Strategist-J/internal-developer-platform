@@ -29,6 +29,7 @@ export const BACKEND_LISTS: Readonly<Record<BackendListKind, ListSource>> = {
 export const BACKEND_CREATE_PATHS = {
   services: "/api/v1/services",
   environments: "/v1/environments",
+  namespaces: "/api/v1/cluster/namespaces",
   reasons: "/api/v1/automated-rollback/rollbacks/reasons"
 } as const;
 
@@ -80,7 +81,7 @@ export const FORM_FIELD_SOURCES: Readonly<Record<string, Readonly<Record<string,
   "/api/v1/deployments": {
     service_name: { kind: "services", valueKey: "name", createPath: BACKEND_CREATE_PATHS.services },
     environment: { kind: "environments", valueKey: "type_ref", createPath: BACKEND_CREATE_PATHS.environments },
-    namespace: { kind: "namespaces", valueKey: "name" },
+    namespace: { kind: "namespaces", valueKey: "name", createPath: BACKEND_CREATE_PATHS.namespaces },
     image_repository: { kind: "runs", valueKey: "image_repository" },
     image_digest: { kind: "runs", valueKey: "image_digest", filter: { parent: "image_repository", rowKey: "image_repository" } },
     strategy: { kind: "plans", valueKey: "name" }

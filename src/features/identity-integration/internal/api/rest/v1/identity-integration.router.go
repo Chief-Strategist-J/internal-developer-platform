@@ -157,7 +157,8 @@ func (r *IdentityRouter) registerOIDCRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointIdentityOIDCCallback, allowIDMethod(r.wrapOptional(r.handler.HandleOIDCCallback), http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentityOIDCBackchannelLogout, allowIDMethod(r.handler.HandleOIDCBackchannelLogout, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySSFEvents, allowIDMethod(r.handler.HandleSSFEvents, http.MethodPost))
-	mux.HandleFunc(constants.EndpointIdentitySessionsRefresh, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleSessionsRefresh)), http.MethodPost))
+	// The refresh token is the credential, as the code is at the callback; no idempotency store, so tokens are never persisted.
+	mux.HandleFunc(constants.EndpointIdentitySessionsRefresh, allowIDMethod(r.handler.HandleSessionsRefresh, http.MethodPost))
 	mux.HandleFunc(constants.EndpointIdentitySessionsLogout, allowIDMethod(r.signedIn(r.wrapUnsafe(r.handler.HandleSessionsLogout)), http.MethodPost))
 }
 

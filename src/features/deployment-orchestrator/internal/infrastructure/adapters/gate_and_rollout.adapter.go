@@ -12,6 +12,7 @@ package adapters
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"internal-developer-platform/src/shared/kernel"
 	"sync"
@@ -178,7 +179,11 @@ func buildGateStage(spec gateStageSpec) contracts.StageResult {
 	if !spec.allowed {
 		return contracts.StageResult{Stage: spec.name, Status: contracts.StageStatusBlocked, Message: spec.reason, DurationMs: spec.dur}
 	}
-	return contracts.StageResult{Stage: spec.name, Status: contracts.StageStatusPassed, Message: spec.passMsg, DurationMs: spec.dur}
+	msg := spec.passMsg
+	if spec.reason != "" {
+		msg += ": " + spec.reason
+	}
+	return contracts.StageResult{Stage: spec.name, Status: contracts.StageStatusPassed, Message: msg, DurationMs: spec.dur}
 }
 
 func buildGateStages(hasIdentity bool, out parallelGateOutcome) []contracts.StageResult {
@@ -267,7 +272,8 @@ func tracedGate(ctx context.Context, op string, req contracts.DeployRequest, fn 
 }
 
 type LiveKubernetesRolloutAdapter struct {
-	client *k8sclient.KubernetesClient
+	client   *k8sclient.KubernetesClient
+	settings contracts.WorkloadSettings
 }
 
 func NewLiveKubernetesRolloutAdapter(client *k8sclient.KubernetesClient) *LiveKubernetesRolloutAdapter {
@@ -317,7 +323,9 @@ func (a *LiveKubernetesRolloutAdapter) applyWorkloadManifests(ctx context.Contex
 
 func (a *LiveKubernetesRolloutAdapter) applyDeployment(ctx context.Context, req contracts.DeployRequest, labels map[string]string) error {
 	return instrument.ClientSpan(ctx, "k8s.rollout apply_deployment", func(c context.Context) error {
-		_, err := a.client.CreateOrUpdateDeploymentGuarded(c, req.Namespace, buildWorkloadDeployment(req, labels), tenantOwnerGuard(req.TenantID))
+		deployment := buildWorkloadDeployment(req, labels)
+		applyWorkloadSettings(&deployment.Spec, req, a.settings)
+		_, err := a.client.CreateOrUpdateDeploymentGuarded(c, req.Namespace, deployment, tenantOwnerGuard(req.TenantID))
 		return err
 	})
 }
@@ -380,6 +388,14 @@ func buildSourceAnnotations(req contracts.DeployRequest) map[string]string {
 	return out
 }
 
+// RenderWorkloadManifest is the Deployment the rollout applies, as the policy gate evaluates it.
+func RenderWorkloadManifest(req contracts.DeployRequest, settings contracts.WorkloadSettings) (string, error) {
+	deployment := buildWorkloadDeployment(req, buildWorkloadLabels(req))
+	applyWorkloadSettings(&deployment.Spec, req, settings)
+	raw, err := json.Marshal(deployment)
+	return string(raw), err
+}
+
 func buildWorkloadDeployment(req contracts.DeployRequest, labels map[string]string) *appsv1.Deployment {
 	replicas := int32(req.Replicas)
 	port := int32(req.Port)
@@ -410,11 +426,13 @@ func buildWorkloadPodSpec(name, imageRef string, port int32) corev1.PodSpec {
 }
 
 func buildWorkloadContainer(name, imageRef string, port int32) corev1.Container {
+	noEscalation := false
 	return corev1.Container{
 		Name: name, Image: imageRef, ImagePullPolicy: corev1.PullIfNotPresent,
-		Ports:          []corev1.ContainerPort{{ContainerPort: port}},
-		LivenessProbe:  &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(port)}}},
-		ReadinessProbe: &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/ready", Port: intstr.FromInt32(port)}}},
+		SecurityContext: &corev1.SecurityContext{AllowPrivilegeEscalation: &noEscalation},
+		Ports:           []corev1.ContainerPort{{ContainerPort: port}},
+		LivenessProbe:   &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/health", Port: intstr.FromInt32(port)}}},
+		ReadinessProbe:  &corev1.Probe{ProbeHandler: corev1.ProbeHandler{HTTPGet: &corev1.HTTPGetAction{Path: "/ready", Port: intstr.FromInt32(port)}}},
 	}
 }
 
@@ -462,6 +480,9 @@ func (a *LiveKubernetesRolloutAdapter) CompensateWorkload(ctx context.Context, r
 		err := a.attempt(ctx, "k8s.rollout delete_workload", func(opCtx context.Context) error {
 			cs := a.client.Clientset()
 			if later, err := supersededByLaterRun(opCtx, cs, req); err != nil || later {
+				return err
+			}
+			if err := deleteOwnedAutoscaler(opCtx, cs, req); err != nil {
 				return err
 			}
 			var err error

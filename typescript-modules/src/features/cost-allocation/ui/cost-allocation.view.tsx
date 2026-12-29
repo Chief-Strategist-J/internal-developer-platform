@@ -5,7 +5,7 @@ import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconCoins, IconRefresh, IconRocket } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
+import { AppAutocomplete, AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -41,7 +41,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
   const [replayReport, setReplayReport] = useState<ReplayReport | null>(null);
 
   const [runId, setRunId] = useState("");
-  const [invoiceMonth, setInvoiceMonth] = useState("2026-12");
+  const [invoiceMonth, setInvoiceMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [source, setSource] = useState<SourceKind>("EXPORT");
   const [platformCostCenter, setPlatformCostCenter] = useState("");
   const [ruleVersion, setRuleVersion] = useState("v1");
@@ -61,6 +61,8 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
       return;
     }
     setLines(res.data);
+    const billed = res.data[0]?.currency;
+    if (billed) setCurrency(billed);
   }, [api, token]);
 
   useEffect(() => {
@@ -237,13 +239,13 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
                 <AppTextInput clearable label="Run ID (optional)" description="Custom identifier for the run; leave blank to auto-generate" placeholder="auto-generated" value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Invoice month" description="Billing period in year-month format for reconciliation" required value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
                 <AppSelect searchable label="Source" description="Whether input billing lines come from cloud exports or estimates" data={["EXPORT", "ESTIMATE"]} value={source} onChange={(v) => setSource((v as SourceKind) ?? "EXPORT")} />
-                <AppTextInput clearable label="Platform cost center" description="Fallback cost center receiving unallocated shared costs" required value={platformCostCenter} onChange={(e) => setPlatformCostCenter(e.currentTarget.value)} />
+                <AppAutocomplete label="Platform cost center" description="Fallback cost center receiving unallocated shared costs" required data={[...new Set(lines.map((l) => l.costCenter).filter(Boolean))]} value={platformCostCenter} onChange={setPlatformCostCenter} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Rule version" description="Allocation rule set version applied to this run" required value={ruleVersion} onChange={(e) => setRuleVersion(e.currentTarget.value)} />
                 <AppSelect searchable label="Idle spread" description="Method used to distribute idle cluster capacity costs" data={["BY_REQUEST_SHARE", "PLATFORM"]} value={idleSpread} onChange={(v) => setIdleSpread((v as IdleSpread) ?? "BY_REQUEST_SHARE")} />
                 <AppTextInput clearable label="Invoice net minor" description="Total net invoice amount in minor currency units" required value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
-                <AppTextInput clearable label="Currency" description="Three-letter currency code for the invoice amounts" required value={currency} onChange={(e) => setCurrency(e.currentTarget.value)} />
+                <AppAutocomplete label="Currency" description="Three-letter currency code for the invoice amounts" required data={[...new Set(lines.map((l) => l.currency).filter(Boolean))]} value={currency} onChange={setCurrency} />
               </SimpleGrid>
               <AppTextarea clearable copyable label="Billing lines JSON" description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
               <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Run allocation</AppButton></Group>

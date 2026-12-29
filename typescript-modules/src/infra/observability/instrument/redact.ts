@@ -257,6 +257,8 @@ export function redactOtlpJsonValue(value: unknown, key = "", depth = 0): unknow
     return REDACTED;
   }
   if (typeof value === "string") {
+    // Trace ids and nanosecond times can look like card numbers; redacting one makes the collector reject the batch.
+    if (/^(traceId|spanId|parentSpanId)$|UnixNano$/.test(key) && /^[0-9a-f]+$/i.test(value)) return value;
     return redactString(value).value;
   }
   if (typeof value === "number" || typeof value === "boolean") {

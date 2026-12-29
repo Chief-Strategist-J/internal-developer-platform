@@ -232,43 +232,50 @@ type oidcDiscoveryDocument struct {
 	TokenEndpoint string `json:"token_endpoint"`
 }
 
-type oidcTokenResponse struct {
-	IDToken string `json:"id_token"`
-}
-
 func sameOrigin(left, right string) bool {
 	a, errA := url.Parse(left)
 	b, errB := url.Parse(right)
 	return errA == nil && errB == nil && a.Scheme == b.Scheme && a.Host != "" && strings.EqualFold(a.Host, b.Host)
 }
 
-func (a *HTTPIdentityClientsAdapter) ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (string, error) {
+func (a *HTTPIdentityClientsAdapter) ExchangeCode(ctx context.Context, req contracts.OIDCCodeExchangeRequest) (contracts.OIDCTokens, error) {
+	return a.requestTokens(ctx, req.IssuerURL, "exchange_code", url.Values{
+		"grant_type":    {"authorization_code"},
+		"client_id":     {req.ClientID},
+		"code":          {req.Code},
+		"redirect_uri":  {req.RedirectURI},
+		"code_verifier": {req.PKCEVerifier},
+	})
+}
+
+func (a *HTTPIdentityClientsAdapter) RefreshTokens(ctx context.Context, req contracts.OIDCRefreshRequest) (contracts.OIDCTokens, error) {
+	return a.requestTokens(ctx, req.IssuerURL, "refresh_tokens", url.Values{
+		"grant_type":    {"refresh_token"},
+		"client_id":     {req.ClientID},
+		"refresh_token": {req.RefreshToken},
+	})
+}
+
+func (a *HTTPIdentityClientsAdapter) requestTokens(ctx context.Context, issuerURL, op string, form url.Values) (contracts.OIDCTokens, error) {
 	discovery, err := doAdapterRequest[oidcDiscoveryDocument](ctx, a, httpAdapterRequest{
 		integrationID: oidcIntegrationID,
 		op:            "discover",
 		method:        http.MethodGet,
-		targetURL:     strings.TrimRight(req.IssuerURL, "/") + constants.OIDCDiscoveryPath,
+		targetURL:     strings.TrimRight(issuerURL, "/") + constants.OIDCDiscoveryPath,
 	})
 	if err != nil {
-		return "", err
+		return contracts.OIDCTokens{}, err
 	}
-	if discovery.Issuer != req.IssuerURL || !sameOrigin(req.IssuerURL, discovery.TokenEndpoint) {
-		return "", errors.NewDownstreamUnavailableError("OIDC discovery names another issuer or token host")
+	if discovery.Issuer != issuerURL || !sameOrigin(issuerURL, discovery.TokenEndpoint) {
+		return contracts.OIDCTokens{}, errors.NewDownstreamUnavailableError("OIDC discovery names another issuer or token host")
 	}
-	out, err := doAdapterRequest[oidcTokenResponse](ctx, a, httpAdapterRequest{
+	return doAdapterRequest[contracts.OIDCTokens](ctx, a, httpAdapterRequest{
 		integrationID: oidcIntegrationID,
-		op:            "exchange_code",
+		op:            op,
 		method:        http.MethodPost,
 		targetURL:     discovery.TokenEndpoint,
-		form: url.Values{
-			"grant_type":    {"authorization_code"},
-			"client_id":     {req.ClientID},
-			"code":          {req.Code},
-			"redirect_uri":  {req.RedirectURI},
-			"code_verifier": {req.PKCEVerifier},
-		},
+		form:          form,
 	})
-	return out.IDToken, err
 }
 
 func (a *HTTPIdentityClientsAdapter) FetchActiveRoster(ctx context.Context, tenantID string) (contracts.ReconciliationRoster, error) {

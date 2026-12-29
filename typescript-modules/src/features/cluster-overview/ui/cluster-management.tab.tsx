@@ -49,7 +49,7 @@ export function useActions(reload: () => void) {
 
 export function RowActions({ items }: { items: RowAction[] }) {
   return (
-    <Group gap={4} wrap="wrap">
+    <Group gap={4} justify="flex-end" wrap="wrap">
       {items.map((a) => (
         <AppButton key={a.label} compact intent={a.danger ? "danger" : "secondary"} confirmMessage={a.confirm} confirmLabel={a.label} onClick={a.run}>{a.label}</AppButton>
       ))}
@@ -68,7 +68,7 @@ export function ListPanel<R extends object, X extends object = object>({ title, 
       {(d) => (
         <Stack gap={8}>
           {banner}
-          <DataTable caption={title} rows={itemsOf(d)} rowKey={rowKey} columns={[...columns, ...(actionsFor ? [{ header: C.actions, cell: (r: R) => <RowActions items={actionsFor(r)} /> }] : [])]} />
+          <DataTable caption={title} rows={itemsOf(d)} rowKey={rowKey} columns={[...columns, ...(actionsFor ? [{ header: C.actions, align: "right" as const, cell: (r: R) => <RowActions items={actionsFor(r)} /> }] : [])]} />
           {after?.(d)}
         </Stack>
       )}
@@ -91,7 +91,7 @@ function RegisteredPanel({ baseUrl, token, onManage, refreshVersion = 0 }: { bas
       <ListPanel<RegisteredClusterRow> title={SECTIONS.registered} hint="registered" load={load} loadKey={`reg|${key}|${refreshVersion}`} rowKey={(r) => r.name} header={() => create(T.registerCluster, () => setRegistering(true))}
         columns={[
           { header: C.name, cell: (r) => nameCell({ name: r.name }) }, { header: C.status, cell: (r) => status(r.status) }, { header: C.location, cell: (r) => r.location },
-          { header: C.project, cell: (r) => r.projectId }, { header: C.channel, cell: (r) => r.releaseChannel }, { header: C.drift, cell: (r) => String(r.driftCount) }, { header: C.version, cell: (r) => String(r.version) }
+          { header: C.project, cell: (r) => r.projectId }, { header: C.channel, cell: (r) => r.releaseChannel }, { header: C.drift, align: "right", cell: (r) => String(r.driftCount) }, { header: C.version, align: "right", cell: (r) => String(r.version) }
         ]}
         actionsFor={(r) => [{ label: T.manage, run: () => onManage(r.name) }]} />
       <RegisterClusterDialog ssp={ssp} token={token} opened={registering} onClose={() => setRegistering(false)} onDone={() => setKey((k) => k + 1)} />
@@ -101,7 +101,7 @@ function RegisteredPanel({ baseUrl, token, onManage, refreshVersion = 0 }: { bas
 
 const eventColumns: Column<EventWire>[] = [
   { header: C.namespace, cell: (e) => e.namespace || T.none }, { header: C.type, cell: (e) => status(e.type) }, { header: C.reason, cell: (e) => e.reason },
-  { header: C.message, cell: (e) => <Text size="xs">{e.message}</Text> }, { header: C.object, cell: (e) => `${e.objectKind}/${e.objectName}` }, { header: C.count, cell: (e) => String(e.count) }, { header: C.lastSeen, cell: (e) => e.lastSeen }
+  { header: C.message, cell: (e) => <Text size="xs">{e.message}</Text> }, { header: C.object, cell: (e) => `${e.objectKind}/${e.objectName}` }, { header: C.count, align: "right", cell: (e) => String(e.count) }, { header: C.lastSeen, cell: (e) => e.lastSeen }
 ];
 
 const detailValue = (value: string | number | undefined | null): string => {
@@ -284,8 +284,8 @@ function WorkloadsPanel(c: Common) {
   const act = useActions(bump);
   const [kind, setKind] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
-  const [editing, setEditing] = useState<WorkloadRef | null>(null);
-  const [scaling, setScaling] = useState<WorkloadRef | null>(null);
+  const [editing, setEditing] = useState<WorkloadWire | null>(null);
+  const [scaling, setScaling] = useState<WorkloadWire | null>(null);
   const [rolling, setRolling] = useState<WorkloadRef | null>(null);
   return (
     <>
@@ -304,16 +304,16 @@ function WorkloadsPanel(c: Common) {
           const r: WorkloadRef = { kind: w.kind, namespace: w.namespace, name: w.name };
           return [
             view(c, T.details, "workloads", () => api.workload(r)), view(c, T.status, "workloads", () => api.workloadStatus(r)), view(c, T.history, "history", () => api.workloadHistory(r)),
-            { label: T.scale, run: () => setScaling(r) }, { label: T.editWorkload, run: () => setEditing(r) },
+            { label: T.scale, run: () => setScaling(w) }, { label: T.editWorkload, run: () => setEditing(w) },
             { label: T.restart, confirm: T.restartConfirm, run: () => void act.run((k) => api.restartWorkload(r, k)) },
             { label: T.rollback, run: () => setRolling(r) },
             { label: T.deleteLabel, danger: true, confirm: T.deleteConfirm, run: () => void act.run(() => api.deleteWorkload(r)) }
           ];
         }} />
       <CreateWorkloadDialog api={api} opened={creating} namespaces={namespaces} defaultNamespace={namespace} onClose={() => setCreating(false)} onDone={bump} />
-      <EditWorkloadDialog opened={editing !== null} onClose={() => setEditing(null)} onDone={bump} submit={(body, k) => api.updateWorkload(editing as WorkloadRef, body, k)} />
+      <EditWorkloadDialog current={editing} opened={editing !== null} onClose={() => setEditing(null)} onDone={bump} submit={(body, k) => api.updateWorkload(editing as WorkloadRef, body, k)} />
       <RollbackDialog opened={rolling !== null} onClose={() => setRolling(null)} onDone={bump} submit={(body, k) => api.rollbackWorkload(rolling as WorkloadRef, body, k)} />
-      <ScaleDialog opened={scaling !== null} onClose={() => setScaling(null)} onDone={bump} submit={(replicas, k) => api.scaleWorkload(scaling as WorkloadRef, { replicas }, k)} />
+      <ScaleDialog current={scaling?.desired} opened={scaling !== null} onClose={() => setScaling(null)} onDone={bump} submit={(replicas, k) => api.scaleWorkload(scaling as WorkloadRef, { replicas }, k)} />
     </>
   );
 }
@@ -337,7 +337,7 @@ function PodsPanel(c: Common) {
         )}
         columns={[
           { header: C.name, cell: (p) => nameCell(p) }, { header: C.phase, cell: (p) => status(p.phase) }, { header: C.ready, cell: (p) => yesNo(p.ready) }, { header: C.node, cell: (p) => p.node || T.none },
-          { header: C.restarts, cell: (p) => String(p.restarts) }, { header: C.owner, cell: (p) => p.owner || T.none }, { header: C.images, cell: (p) => join(p.images) }
+          { header: C.restarts, align: "right", cell: (p) => String(p.restarts) }, { header: C.owner, cell: (p) => p.owner || T.none }, { header: C.images, cell: (p) => join(p.images) }
         ]}
         actionsFor={(p) => {
           const r: PodRef = { namespace: p.namespace, podName: p.name };

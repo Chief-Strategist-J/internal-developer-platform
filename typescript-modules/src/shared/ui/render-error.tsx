@@ -6,6 +6,8 @@
 
 "use client";
 
+import { Box, Center } from "@mantine/core";
+import { UI_SPACE } from "../theme/theme";
 import { AppButton } from "./action-button";
 import { ProblemAlert } from "./problem-alert";
 
@@ -20,13 +22,17 @@ export function RenderError({
   traceId,
 }: Readonly<{ reset: () => void; traceId?: string }>) {
   return (
-    <ProblemAlert
-      problem={{
-        title: RENDER_ERROR_COPY.title,
-        detail: RENDER_ERROR_COPY.detail,
-        ...(traceId ? { traceId } : {}),
-      }}
-      actions={<AppButton intent="secondary" size="xs" onClick={reset}>{RENDER_ERROR_COPY.retry}</AppButton>}
-    />
+    <Center mih="60vh" p={UI_SPACE.lg}>
+      <Box w="100%" maw={640}>
+        <ProblemAlert
+          problem={{
+            title: RENDER_ERROR_COPY.title,
+            detail: RENDER_ERROR_COPY.detail,
+            ...(traceId ? { traceId } : {}),
+          }}
+          actions={<AppButton intent="secondary" compact onClick={reset}>{RENDER_ERROR_COPY.retry}</AppButton>}
+        />
+      </Box>
+    </Center>
   );
 }

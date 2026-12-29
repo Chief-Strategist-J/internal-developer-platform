@@ -7,10 +7,14 @@ import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, Ic
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
 import { authHeaders } from "../shared/utils.live";
 import { readyRunOptions } from "./run-options";
+import { UI_SPACE } from "../shared/theme/theme";
 import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
 import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
 import { ConnectorsViewComponent } from "../features/infrastructure-as-code/index";
+import { ServerDeploymentsView } from "../features/server-deployment/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
+import { QuickDeployView } from "../features/quick-deploy";
+import { nextPollDelayMs, pollDecision } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import { DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorState, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlState, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
 import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
@@ -33,7 +37,7 @@ import { FeatureDef, FEATURES, settingSpecs } from "./flows";
 import { MasterDataPage } from "./master-data";
 import { buildNetworkConsoles, createNetworkApps, NETWORK_NAV } from "./network-consoles";
 import { observe } from "./observe";
-import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
+import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, RENEW_URL, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { AuthNotice } from "./auth-notice";
@@ -67,6 +71,7 @@ const NAV = [
   ...LISTED.filter((f) => f.category !== "Delivery"),
   ...NETWORK_NAV,
   { id: CONNECTORS, name: "Connectors", category: "Infrastructure", planned: false },
+  { id: "server-deployment", name: "Server deployments", category: "Infrastructure", planned: false },
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
@@ -182,7 +187,7 @@ export default function DeveloperPortalPage() {
   const go = (id: string) => { onRouterTransition(selected, id); window.location.hash = id; setSelected(id); menu.close(); };
   const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
   const runOptions = readyRunOptions(apps.deployState.runs);
-  const needsRuns = selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
+  const needsRuns = selected === "deployment-orchestrator" || selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
   useEffect(() => {
     if (token && needsRuns) void apps.deploy.fetchRuns(authHeaders(token)["X-Tenant-ID"] ?? "", token);
   }, [apps, token, needsRuns]);
@@ -195,10 +200,12 @@ export default function DeveloperPortalPage() {
   closeMenuRef.current = menu.close;
   // WHY: still true after another tab removed the session, so dev-login never replaces a provider user.
   const providerRef = useRef(false);
+  const renewAbortRef = useRef<AbortController | null>(null);
   const endSession = useCallback(() => {
     window.localStorage.removeItem(SESSION_KEY);
     providerRef.current = false;
     signInRef.current = null;
+    renewAbortRef.current?.abort();
     setRenewal(null);
     setK8sFocus(null);
     setEpoch((e) => e + 1);
@@ -215,12 +222,28 @@ export default function DeveloperPortalPage() {
     setSelected("role-based-access-control");
     closeMenuRef.current();
   }, [endSession]);
-  const renewProvider = useCallback((held: Session | null) => {
+  const renewProvider = useCallback(async (held: Session | null) => {
     const step = providerStep(held, Date.now());
     if (!held || step === "end") return dropSession();
     if (step !== "redirect") return adopt(held);
     window.localStorage.setItem(SESSION_KEY, JSON.stringify({ ...held, tried: true }));
-    window.location.assign("/auth/start?mode=renew");
+    const abort = new AbortController();
+    renewAbortRef.current = abort;
+    // shortcut: two tabs reading the flag in the same instant both renew; take a Web Lock if the provider revokes reused tokens.
+    const answer = await tracedFetch(RENEW_URL, { method: "POST", signal: AbortSignal.timeout(RENEW_EARLY_MS) }).catch(() => null);
+    const renewed = await nextSession(answer, null);
+    // WHY: signed out here or in another tab while waiting, so the answer belongs to the ended session.
+    if (abort.signal.aborted) return;
+    const stored = savedSession();
+    if (!stored) return dropSession();
+    if (renewed) {
+      const session = { ...renewed, provider: true };
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      return adopt(session);
+    }
+    // A failed renewal keeps a session that has not expired.
+    if (stored.until <= Date.now()) return dropSession();
+    adopt(stored);
   }, [adopt, dropSession]);
   const signOut = useCallback(async () => {
     const held = savedSession();
@@ -306,7 +329,7 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} />,
+    "deployment-orchestrator": <><QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} /><DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} /></>,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
     "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
     [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} onSignIn={handleSignIn} />,
@@ -337,7 +360,7 @@ export default function DeveloperPortalPage() {
               <IconSitemap size={18} />
             </ThemeIcon>
             <Text size="lg" fw={500} truncate style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.015em" }}>Platform Portal</Text>
-            <Badge visibleFrom="sm" size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
+            <Badge visibleFrom="lg" size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
           </Group>
           <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
@@ -382,8 +405,8 @@ export default function DeveloperPortalPage() {
                       active={f.id === selected}
                       color={f.id === selected ? "olive" : undefined}
                       variant="light"
-                      py={8}
-                      px={12}
+                      py={UI_SPACE.sm}
+                      px={UI_SPACE.sm}
                       leftSection={<ThemeIcon size={28} radius="md" variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
                       style={{ borderRadius: "var(--mantine-radius-md)" }}
                       onClick={() => go(f.id)}
@@ -412,7 +435,7 @@ export default function DeveloperPortalPage() {
         <AuthNotice />
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <Box key={epoch} w="100%">
-            {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : def
+            {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : selected === "server-deployment" ? <ServerDeploymentsView {...consoleProps} /> : def
               ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
               : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
           </Box>

@@ -43,7 +43,8 @@ import {
   resolveRightSectionWidth,
   resolveSegmentedStyles,
   resolveToggleStyles,
-  useDebouncedCallback
+  useDebouncedCallback,
+  useFieldCheck
 } from "./field-chrome";
 import { FIELD_UX_DEFAULTS, FieldUxOptions } from "./input.types";
 
@@ -95,7 +96,9 @@ export function AppTextInput(props: Readonly<AppTextInputProps>) {
 
   const textValue = typeof value === "string" ? value : value === undefined || value === null ? "" : String(value);
   useDebouncedCallback(textValue, debounceMs, onDebouncedChange);
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
 
@@ -127,6 +130,8 @@ export function AppTextInput(props: Readonly<AppTextInputProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <TextInput
         {...rest}
+        {...check.handlers}
+        pattern={rest.pattern ?? (rest.required ? ".*\\S.*" : undefined)}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -135,7 +140,7 @@ export function AppTextInput(props: Readonly<AppTextInputProps>) {
         value={value}
         maxLength={maxLength}
         onChange={onChange}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         leftSection={resolveLeftSection(leftSection, { isSearch, icon, prefixText })}
         rightSection={resolveRightSection(rightSection, textValue.length > 0, rightOpts)}
@@ -201,7 +206,9 @@ export function AppSelect(props: Readonly<AppSelectProps>) {
   } = props;
 
   const strValue = typeof value === "string" ? value : "";
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
   const useCustomRight = Boolean(loading || (status && status !== "idle") || hasError || copyable || suffixText || rightAction);
@@ -220,6 +227,7 @@ export function AppSelect(props: Readonly<AppSelectProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <Select
         {...rest}
+        {...check.handlers}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -234,7 +242,7 @@ export function AppSelect(props: Readonly<AppSelectProps>) {
           onChange?.(next, option);
           if (next === null) onClear?.();
         }}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         leftSection={resolveLeftSection(leftSection, { isSearch, icon, prefixText })}
         rightSection={useCustomRight ? resolveRightSection(rightSection, Boolean(strValue), rightOpts) : rightSection}
@@ -299,7 +307,9 @@ export function AppAutocomplete(props: Readonly<AppAutocompleteProps>) {
 
   const strValue = typeof value === "string" ? value : "";
   useDebouncedCallback(strValue, debounceMs, onDebouncedChange);
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
 
@@ -325,6 +335,8 @@ export function AppAutocomplete(props: Readonly<AppAutocompleteProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <Autocomplete
         {...rest}
+        {...check.handlers}
+        pattern={rest.pattern ?? (rest.required ? ".*\\S.*" : undefined)}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -334,7 +346,7 @@ export function AppAutocomplete(props: Readonly<AppAutocompleteProps>) {
         maxLength={maxLength}
         value={value}
         onChange={onChange}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         leftSection={resolveLeftSection(leftSection, { isSearch, icon, prefixText })}
         rightSection={resolveRightSection(rightSection, strValue.length > 0, rightOpts)}
@@ -397,14 +409,16 @@ export function AppNumberInput(props: Readonly<AppNumberInputProps>) {
 
   const numericValue = typeof value === "number" ? value : value === "" || value === undefined ? undefined : Number(value);
   const hasNumericValue = numericValue !== undefined && !Number.isNaN(numericValue);
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
   const effectiveSize = rest.size ?? resolveFieldSize(compact);
-  const stepBtnH = 19;
+  const stepBtnH = 17;
   const stepBtnW = 28;
   const stepperTotalH = stepBtnH * 2;
-  const chevronSize = 14;
+  const chevronSize = 12;
 
   const bump = (delta: number) => {
     const base = hasNumericValue ? numericValue : (min ?? 0);
@@ -513,6 +527,7 @@ export function AppNumberInput(props: Readonly<AppNumberInputProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <NumberInput
         {...rest}
+        {...check.handlers}
         w="100%"
         size={effectiveSize}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -525,7 +540,7 @@ export function AppNumberInput(props: Readonly<AppNumberInputProps>) {
         value={value}
         onChange={onChange}
         hideControls
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         leftSection={resolveLeftSection(leftSection, { icon, prefixText })}
         rightSection={resolvedRightSection}
@@ -584,7 +599,9 @@ export function AppTagsInput(props: Readonly<AppTagsInputProps>) {
   } = props;
 
   const hasTags = Array.isArray(value) && value.length > 0;
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
   const useCustomRight = Boolean(loading || (status && status !== "idle") || hasError || suffixText || rightAction);
@@ -601,6 +618,7 @@ export function AppTagsInput(props: Readonly<AppTagsInputProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <TagsInput
         {...rest}
+        {...check.handlers}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -613,7 +631,7 @@ export function AppTagsInput(props: Readonly<AppTagsInputProps>) {
           onChange?.(next);
           if (next.length === 0) onClear?.();
         }}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         leftSection={resolveLeftSection(leftSection, { isSearch, icon, prefixText })}
         rightSection={useCustomRight ? resolveRightSection(rightSection, hasTags, rightOpts) : rightSection}
@@ -676,7 +694,9 @@ export function AppTextarea(props: Readonly<AppTextareaProps>) {
 
   const textValue = typeof value === "string" ? value : "";
   useDebouncedCallback(textValue, debounceMs, onDebouncedChange);
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
 
@@ -705,6 +725,7 @@ export function AppTextarea(props: Readonly<AppTextareaProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <Textarea
         {...rest}
+        {...check.handlers}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -713,7 +734,7 @@ export function AppTextarea(props: Readonly<AppTextareaProps>) {
         maxLength={maxLength}
         value={value}
         onChange={onChange}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         styles={resolveFieldStyles(monospace, styles, isError)}
         rightSection={resolveRightSection(rightSection, textValue.length > 0, rightOpts)}
         rightSectionWidth={resolveRightSectionWidth(rightSectionWidth, rightSection, textValue.length > 0, rightOpts)}
@@ -777,7 +798,9 @@ export function AppJsonInput(props: Readonly<AppJsonInputProps>) {
   } = props;
 
   const textValue = typeof value === "string" ? value : "";
-  const hasError = hasFieldError(error);
+  const check = useFieldCheck(value, rest);
+  const shownError = hasFieldError(error) ? error : check.message;
+  const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
   const rightOpts = {
@@ -797,6 +820,7 @@ export function AppJsonInput(props: Readonly<AppJsonInputProps>) {
     <Box w={resolveFieldWidth(fullWidth, w)}>
       <JsonInput
         {...rest}
+        {...check.handlers}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -804,7 +828,7 @@ export function AppJsonInput(props: Readonly<AppJsonInputProps>) {
         errorProps={resolveFieldErrorProps(errorProps)}
         value={value}
         onChange={onChange}
-        error={renderFieldError(error, status, statusMessage)}
+        error={renderFieldError(shownError, status, statusMessage)}
         validationError={validationError ? renderFieldError(validationError) : undefined}
         styles={resolveFieldStyles(monospace, styles, isError)}
         rightSection={resolveRightSection(rightSection, textValue.length > 0, rightOpts)}

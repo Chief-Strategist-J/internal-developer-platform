@@ -28,10 +28,12 @@ import (
 	"internal-developer-platform/src/features/self-service-provisioning/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
 	"internal-developer-platform/src/infra/clients/cloudresource"
+	"internal-developer-platform/src/infra/clients/cluster"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/shared/kernel"
 )
 
@@ -64,7 +66,9 @@ func newSSPCloudID(prefix string) string {
 func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	svc := service.NewSelfServiceProvisioningService(buildClusterPort(deps), buildCloudResourcePort(deps))
 	wireProvisioningPorts(svc, deps.DB, deps.GCPCredentials, deps.GCPAllowedAPIBaseURLs)
-	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	handler := restv1.NewSelfServiceProvisioningHandler(svc)
+	handler.SetPlatformCluster(platformCluster(deps))
+	router := restv1.NewSelfServiceProvisioningRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	cloudSvc := wireCloudDiscoveryService(deps, router)
 	return &SelfServiceProvisioningModule{
 		svc:      svc,
@@ -73,6 +77,21 @@ func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 
 		lifecycles: buildProvisioningLifecycles(svc, deps),
 	}
+}
+
+func platformCluster(deps ModuleDeps) restv1.PlatformCluster {
+	if deps.K8sClient == nil || deps.Config == nil || !deps.Config.Kubernetes.ClusterInfo.Enabled || len(deps.Config.Mesh.ClusterIDs) == 0 {
+		return restv1.PlatformCluster{}
+	}
+	ids := deps.Config.Mesh.ClusterIDs
+	return restv1.PlatformCluster{IDs: ids, Record: func(ctx context.Context) contracts.ClusterRecord {
+		status := cluster.ClusterStatusReady
+		if _, err := deps.K8sClient.Discovery().ServerVersion(); err != nil {
+			status = cluster.ClusterStatusDegraded
+			observability.GetLogger().Warn(ctx, "platform cluster unreachable", observability.String("cluster_id", ids[0]), observability.String("error", err.Error()))
+		}
+		return contracts.ClusterRecord{Spec: contracts.ClusterSpec{ClusterID: ids[0]}, Status: status}
+	}}
 }
 
 func wireCloudDiscoveryService(deps ModuleDeps, router *restv1.SelfServiceProvisioningRouter) *service.CloudDiscoveryService {
