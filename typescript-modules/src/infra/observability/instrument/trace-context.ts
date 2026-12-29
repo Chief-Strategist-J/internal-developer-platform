@@ -179,12 +179,8 @@ export function normalizeRouteTemplate(rawPath: string | undefined | null): stri
  * Returns true if the URL/path targets one of the telemetry relay endpoints.
  * Used to guarantee we never recursively trace or log telemetry export traffic.
  */
-export function isTelemetryRelayPath(
-  input: string,
-  traceRelayPath = "/telemetry/v1/traces",
-  logRelayPath = "/telemetry/v1/logs",
-): boolean {
-  let pathname = input.trim();
+function extractPathname(value: string): string {
+  let pathname = value.trim();
   const schemeIdx = pathname.indexOf("://");
   if (schemeIdx >= 0) {
     const afterScheme = pathname.slice(schemeIdx + 3);
@@ -199,10 +195,21 @@ export function isTelemetryRelayPath(
   if (hashIdx >= 0) {
     pathname = pathname.slice(0, hashIdx);
   }
+  return pathname;
+}
+
+export function isTelemetryRelayPath(
+  input: string,
+  traceRelayPath = "/telemetry/v1/traces",
+  logRelayPath = "/telemetry/v1/logs",
+): boolean {
+  const pathname = extractPathname(input);
+  const tracePath = extractPathname(traceRelayPath);
+  const logPath = extractPathname(logRelayPath);
   return (
-    pathname === traceRelayPath ||
-    pathname.startsWith(`${traceRelayPath}/`) ||
-    pathname === logRelayPath ||
-    pathname.startsWith(`${logRelayPath}/`)
+    pathname === tracePath ||
+    pathname.startsWith(`${tracePath}/`) ||
+    pathname === logPath ||
+    pathname.startsWith(`${logPath}/`)
   );
 }

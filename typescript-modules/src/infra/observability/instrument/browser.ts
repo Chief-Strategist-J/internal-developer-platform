@@ -290,7 +290,7 @@ function buildOtlpLogsPayload(batch: readonly CanonicalLogEntry[]): string {
   return JSON.stringify(payload);
 }
 
-function sendPayload(url: string, body: string, preferBeacon: boolean, kind: "traces" | "logs"): void {
+function sendPayload(url: string, body: string, preferBeacon: boolean, kind: "traces" | "logs"): Promise<void> {
   if (
     preferBeacon &&
     typeof navigator !== "undefined" &&
@@ -300,7 +300,7 @@ function sendPayload(url: string, body: string, preferBeacon: boolean, kind: "tr
       const blob = new Blob([body], { type: "application/json" });
       const queued = navigator.sendBeacon(url, blob);
       if (queued) {
-        return;
+        return Promise.resolve();
       }
     } catch {
       counters.relayErrors++;
@@ -314,23 +314,26 @@ function sendPayload(url: string, body: string, preferBeacon: boolean, kind: "tr
     } else {
       counters.logsDropped++;
     }
-    return;
+    return Promise.resolve();
   }
 
   try {
-    void fetchImpl(url, {
+    return fetchImpl(url, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body,
       keepalive: true,
-    }).catch(() => {
-      counters.relayErrors++;
-      if (kind === "traces") {
-        counters.tracesDropped++;
-      } else {
-        counters.logsDropped++;
-      }
-    });
+    }).then(
+      () => undefined,
+      () => {
+        counters.relayErrors++;
+        if (kind === "traces") {
+          counters.tracesDropped++;
+        } else {
+          counters.logsDropped++;
+        }
+      },
+    );
   } catch {
     counters.relayErrors++;
     if (kind === "traces") {
@@ -338,19 +341,24 @@ function sendPayload(url: string, body: string, preferBeacon: boolean, kind: "tr
     } else {
       counters.logsDropped++;
     }
+    return Promise.resolve();
   }
 }
 
 export async function flushBrowserTelemetry(preferBeacon = false): Promise<void> {
+  const pending: Promise<void>[] = [];
   if (traceQueue.length > 0) {
     const batch = traceQueue.splice(0, traceQueue.length);
     const body = buildOtlpTracesPayload(batch);
-    sendPayload(browserConfig.traceRelayPath, body, preferBeacon, "traces");
+    pending.push(sendPayload(browserConfig.traceRelayPath, body, preferBeacon, "traces"));
   }
   if (logQueue.length > 0) {
     const batch = logQueue.splice(0, logQueue.length);
     const body = buildOtlpLogsPayload(batch);
-    sendPayload(browserConfig.logRelayPath, body, preferBeacon, "logs");
+    pending.push(sendPayload(browserConfig.logRelayPath, body, preferBeacon, "logs"));
+  }
+  if (pending.length > 0) {
+    await Promise.all(pending);
   }
 }
 

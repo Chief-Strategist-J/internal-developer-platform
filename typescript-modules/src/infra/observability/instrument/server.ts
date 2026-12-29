@@ -371,8 +371,9 @@ export async function withServerRequestSpan<T>(
     typeof Headers !== "undefined" && opts.headers instanceof Headers
       ? opts.headers.get(HEADERS.TRACESTATE)
       : headerRecordGetter.get(opts.headers as Record<string, string | string[] | undefined>, HEADERS.TRACESTATE);
+  const tracestate = Array.isArray(tracestateRaw) ? tracestateRaw.join(",") : tracestateRaw;
 
-  const authorizedDepth = parseDebugTracestate(tracestateRaw, Boolean(opts.isDebugAuthorized));
+  const authorizedDepth = parseDebugTracestate(tracestate, Boolean(opts.isDebugAuthorized));
   const effectiveDepth = resolveActiveDepth(authorizedDepth);
   const loc = captureCodeLocation(0);
   const safeAttrs = redactAttributes(opts.attributes, serverConfig.maxAttrValueLen, serverConfig.maxAttrCount);
@@ -392,7 +393,7 @@ export async function withServerRequestSpan<T>(
     extracted,
     async (reqSpan) => {
       try {
-        let result = await fn(reqSpan);
+        let result: Awaited<T> = await fn(reqSpan);
         if (result instanceof Response) {
           const status = result.status;
           reqSpan.setAttribute(ATTRS.HTTP_RESPONSE_STATUS_CODE, status);
@@ -420,7 +421,7 @@ export async function withServerRequestSpan<T>(
                 status: result.status,
                 statusText: result.statusText,
                 headers: cloned,
-              }) as T;
+              }) as Awaited<T>;
             }
           }
         } else {

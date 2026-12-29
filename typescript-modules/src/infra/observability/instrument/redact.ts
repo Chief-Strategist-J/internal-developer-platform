@@ -81,7 +81,7 @@ function luhnCheck(digits: string): boolean {
  * Redacts known secret patterns, tokens, credentials, PII patterns, and URL
  * query/fragment/userinfo from arbitrary strings.
  */
-export function redactString(input: string, maxLen = DEFAULTS.MAX_ATTR_VALUE_LEN): { value: string; truncated: boolean } {
+export function redactString(input: string, maxLen: number = DEFAULTS.MAX_ATTR_VALUE_LEN): { value: string; truncated: boolean } {
   let out = input;
   out = out.replace(PRIVATE_KEY_RE, "[REDACTED_PRIVATE_KEY]");
   out = out.replace(BEARER_RE, "Bearer [REDACTED]");
@@ -128,7 +128,7 @@ export function sanitizeHeaderMap(headers: Record<string, string | undefined>): 
 export function redactSnapshotValue(
   value: unknown,
   dataClass: DataClass,
-  maxLen = DEFAULTS.MAX_SNAPSHOT_VALUE_LEN,
+  maxLen: number = DEFAULTS.MAX_SNAPSHOT_VALUE_LEN,
 ): { value: string; include: boolean; truncated: boolean } {
   if (dataClass === "secret") {
     return { value: "", include: false, truncated: false };
@@ -158,8 +158,8 @@ export function redactSnapshotValue(
 
 export function redactSnapshotFields(
   fields: readonly SnapshotField[],
-  maxLen = DEFAULTS.MAX_SNAPSHOT_VALUE_LEN,
-  maxCount = DEFAULTS.MAX_ATTR_COUNT,
+  maxLen: number = DEFAULTS.MAX_SNAPSHOT_VALUE_LEN,
+  maxCount: number = DEFAULTS.MAX_ATTR_COUNT,
 ): TelemetryAttributes {
   const attrs: TelemetryAttributes = {};
   let truncated = false;
@@ -192,8 +192,8 @@ export function redactSnapshotFields(
 
 export function redactAttributes(
   input: Record<string, unknown> | undefined,
-  maxLen = DEFAULTS.MAX_ATTR_VALUE_LEN,
-  maxCount = DEFAULTS.MAX_ATTR_COUNT,
+  maxLen: number = DEFAULTS.MAX_ATTR_VALUE_LEN,
+  maxCount: number = DEFAULTS.MAX_ATTR_COUNT,
 ): TelemetryAttributes {
   if (!input) {
     return {};
