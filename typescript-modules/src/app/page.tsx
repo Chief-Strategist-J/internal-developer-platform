@@ -16,6 +16,7 @@ import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, Ro
 import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogState, ServiceCatalogViewComponent } from "../features/service-catalog/index";
+import { onRouterTransition, tracedFetch } from "../infra/observability/instrument/browser";
 import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
 import { AppActionIcon, AppButton } from "../shared/ui/action-button";
 import { DevTools } from "../shared/ui/dev-tools";
@@ -36,6 +37,7 @@ import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, t
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { AuthNotice } from "./auth-notice";
+import { Welcome } from "./welcome";
 import { StrategyPicker } from "./strategy-picker";
 import { FEATURE_SOURCES } from "./sources";
 
@@ -177,7 +179,7 @@ export default function DeveloperPortalPage() {
     const res = await new SourceControlHttpAdapter(backendUrl).repositories(issued);
     return res.success ? Object.fromEntries(res.data.map((r) => [r.publicId, `${r.owner}/${r.name}`])) : {};
   }, [backendUrl]);
-  const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
+  const go = (id: string) => { onRouterTransition(selected, id); window.location.hash = id; setSelected(id); menu.close(); };
   const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
   const runOptions = readyRunOptions(apps.deployState.runs);
   const needsRuns = selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
@@ -224,7 +226,7 @@ export default function DeveloperPortalPage() {
     const held = savedSession();
     endSession();
     if (!held?.provider) return;
-    const res = await fetch("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${held.token}` } }).catch(() => null);
+    const res = await tracedFetch("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${held.token}` } }).catch(() => null);
     const body = res?.ok ? await res.json().catch(() => null) as { url?: string; revoked?: boolean } | null : null;
     if (!body?.revoked) window.sessionStorage.setItem(NOTICE_KEY, "unrevoked");
     window.location.assign(body?.url ?? "/?auth=signout");
@@ -234,8 +236,8 @@ export default function DeveloperPortalPage() {
     const task = (async () => {
       const held = savedSession();
       if (held?.provider || providerRef.current) return renewProvider(held);
-      const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
-      if (res?.status === 409) {
+      const res = await tracedFetch("/dev-login", { method: "POST" }).catch(() => null);
+      if (res?.status === 409 || res?.status === 404) {
         // Drop the stored session first, or a failed provider sign-in would redirect again on load.
         endSession();
         return window.location.assign("/auth/start");
@@ -315,8 +317,18 @@ export default function DeveloperPortalPage() {
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
+  // Signed out, the portal shows only sign-in; the saved session is restored in the same pass that sets hydrated.
+  if (!hydrated) return <Box data-portal-ready="false" />;
+  if (!token) {
+    return (
+      <Box data-portal-ready="true">
+        <Welcome onSignIn={handleSignIn} notice={<AuthNotice />} />
+      </Box>
+    );
+  }
+
   return (
-    <AppShell data-portal-ready={hydrated ? "true" : "false"} header={{ height: 56 }} navbar={{ width: 264, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16}>
+    <AppShell data-portal-ready="true" header={{ height: 56 }} navbar={{ width: 264, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16}>
       <AppShell.Header bg="var(--bg-surface)" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
         <Group h="100%" px={16} justify="space-between" wrap="nowrap" gap={8}>
           <Group gap={8} wrap="nowrap" miw={0} style={{ flex: 1 }}>
@@ -334,12 +346,7 @@ export default function DeveloperPortalPage() {
               <DevTools />
               {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
             </Group>
-            {token
-              ? <AppButton compact intent="secondary" onClick={() => void signOut()}>Sign out</AppButton>
-              : <>
-                <Anchor size="sm" href="/auth/start?mode=signup">Create account</Anchor>
-                <AppButton compact onClick={() => void signIn()}>Sign in</AppButton>
-              </>}
+            <AppButton compact intent="secondary" onClick={() => void signOut()}>Sign out</AppButton>
             <AppActionIcon compact variant="default" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
               {scheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
             </AppActionIcon>

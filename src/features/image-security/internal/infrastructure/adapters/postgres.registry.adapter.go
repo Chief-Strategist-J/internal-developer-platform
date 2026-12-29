@@ -57,13 +57,13 @@ func mapRegistryPGError(err error) error {
 			return sharedErrors.NewConflictError("registry is referenced by dependent records")
 		}
 		if pqErr.Code == "23505" {
-			return sharedErrors.NewDuplicateResourceError(pqErr.Message, "")
+			return sharedErrors.NewDuplicateResourceError("resource already exists", "")
 		}
-		if pqErr.Code == "23514" || pqErr.Code == "23502" {
-			return sharedErrors.NewValidationError(pqErr.Message)
+		if pqErr.Code == "23514" || pqErr.Code == "23P01" || pqErr.Code == "23502" {
+			return sharedErrors.NewValidationError("database constraint violation")
 		}
 	}
-	return sharedErrors.NewInternalError(err.Error())
+	return sharedErrors.NewInternalError("database operation failed")
 }
 
 func (a *PostgresRepositoryAdapter) CreateRegistry(ctx context.Context, reg contracts.Registry, evt ports.OutboxEvent) (contracts.Registry, error) {

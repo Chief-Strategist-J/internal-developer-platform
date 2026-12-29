@@ -13,6 +13,7 @@ import { MeshData, useMeshRead } from "./mesh.data.view";
 import { MeshNamespaces } from "./mesh.namespaces.view";
 import { MeshServices } from "./mesh.services.view";
 import { MeshSettingsForm } from "./mesh.settings.view";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 type Props = Readonly<{ state: MeshState; controller: MeshController; token: string; only?: "Observability" }>;
 type BodyProps = Readonly<{ controller: MeshController; target: MeshTarget; token: string }>;
@@ -59,7 +60,7 @@ export function MeshViewComponent({ state, controller, token, only }: Props) {
     <>
       <SectionHeader title={only ? "Mesh observability" : "Mesh"} subtitle="Istio status, namespaces, services and telemetry of the cluster" />
       <Group align="flex-end" my="sm">
-        <TextInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
+        <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
         <Select label="Time window (minutes)" data={choices} value={body.target.minutes || null} onChange={(minutes) => minutes && choose({ ...target, minutes })} />
         <Button onClick={() => choose({ ...target, clusterId: draft })}>Load cluster</Button>
       </Group>

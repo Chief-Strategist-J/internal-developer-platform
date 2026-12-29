@@ -25,6 +25,8 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
 
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	apperrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -100,7 +102,7 @@ func (c *K8sKMSClient) ensureKey(ctx context.Context, keyURI string) ([]byte, er
 		return extractKMSKey(sec)
 	}
 	if !apierrors.IsNotFound(err) {
-		return nil, apperrors.NewDownstreamUnavailableError("failed to read kms key secret")
+		return nil, unavailable(ctx, "failed to read kms key secret", err)
 	}
 	raw := make([]byte, k8sKMSKeyBytes)
 	if _, rErr := io.ReadFull(rand.Reader, raw); rErr != nil {
@@ -113,7 +115,12 @@ func (c *K8sKMSClient) ensureKey(ctx context.Context, keyURI string) ([]byte, er
 	if apierrors.IsAlreadyExists(cErr) {
 		return c.fetchKey(ctx, keyURI)
 	}
-	return nil, apperrors.NewDownstreamUnavailableError("failed to persist kms key secret")
+	return nil, unavailable(ctx, "failed to persist kms key secret", cErr)
+}
+
+func unavailable(ctx context.Context, message string, cause error) error {
+	instrument.Log(ctx, observability.LogLevelError, message, observability.Field{Key: "reason", Value: string(apierrors.ReasonForError(cause))})
+	return apperrors.NewDownstreamUnavailableError(message)
 }
 
 func (c *K8sKMSClient) fetchKey(ctx context.Context, keyURI string) ([]byte, error) {
@@ -122,7 +129,7 @@ func (c *K8sKMSClient) fetchKey(ctx context.Context, keyURI string) ([]byte, err
 		if apierrors.IsNotFound(err) {
 			return nil, apperrors.NewNotFoundError("kms key secret not found")
 		}
-		return nil, apperrors.NewDownstreamUnavailableError("failed to read kms key secret")
+		return nil, unavailable(ctx, "failed to read kms key secret", err)
 	}
 	return extractKMSKey(sec)
 }

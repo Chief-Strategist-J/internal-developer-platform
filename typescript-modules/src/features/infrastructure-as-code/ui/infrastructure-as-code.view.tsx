@@ -351,7 +351,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                           <AppButton compact color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</AppButton>
                         )}
                         {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
-                          <AppButton compact intent="danger" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</AppButton>
+                          <AppButton confirmMessage="Cancel this infrastructure run?" compact intent="danger" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</AppButton>
                         )}
                       </Group>
                     </Table.Td>

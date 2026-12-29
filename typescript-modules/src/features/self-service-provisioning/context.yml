@@ -1,0 +1,16 @@
+feature: self-service-provisioning
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/clusters
+  - /api/v1/clusters/gcp-connection
+  - /api/v1/clusters/posture
+  - /api/v1/cloud-resources
+  - /api/v1/cloud-resources/reconcile
+tiers: []
+deviations: []
+waivers: []

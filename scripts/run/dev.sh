@@ -6,6 +6,7 @@
 #        scripts/run/dev.sh replay-dead-letters
 #        scripts/run/dev.sh mesh-install|mesh-status|mesh-uninstall   (Istio; settings in .env.example)
 #        scripts/run/dev.sh keycloak-install|keycloak-uninstall       (local sign-in; settings in .env.keycloak.local)
+#        scripts/run/dev.sh sign-in                                (dev cluster: apply manifests and set up sign-in; builds nothing)
 set -Eeuo pipefail
 
 log_info() { echo -e "\033[1;34m[INFO]\033[0m $1"; }
@@ -205,12 +206,40 @@ load_keycloak_settings() {
   load_tool_defaults keycloak
 }
 
+# Signs in through the portal and Keycloak exactly as a browser would, and prints where it ends up.
+portal_sign_in() {
+  local jar headers page action cookies callback origin="${PORTAL_POST_LOGOUT_URI%/}"
+  jar="$(mktemp)" headers="$(mktemp)"
+  page="$(curl -sSL -D "${headers}" -c "${jar}" -b "${jar}" "${origin}/auth/start")"
+  action="$(printf '%s' "${page}" | grep -o 'action="[^"]*login-actions/authenticate[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')"
+  # Browsers keep Keycloak's secure cookies on *.localhost over http; curl drops them, so they are passed by hand.
+  cookies="$(sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' "${headers}" | grep -v '^oidc_' | paste -sd';')"
+  callback=""
+  if [[ -n "${action}" ]]; then
+    callback="$(printf '%s' "$2" | curl -sS -o /dev/null -w '%{redirect_url}' -H "Cookie: ${cookies}" \
+      --data-urlencode "username=$1" --data-urlencode password@- "${action}")"
+  fi
+  if [[ "${callback}" == "${origin}/"* ]]; then
+    curl -sSL -o /dev/null -w '%{url_effective}' -c "${jar}" -b "${jar}" "${callback}"
+    echo
+  else
+    echo "sign-in refused"
+  fi
+  rm -f "${jar}" "${headers}"
+}
+
 # A real Keycloak and SMTP catcher for local sign-in; the platform API must be running (dev.sh backend).
 keycloak_install() (
 for tool in docker curl jq openssl; do
   command -v "${tool}" >/dev/null || die "${tool} is required"
 done
 load_keycloak_settings
+# In the cluster Keycloak and the mail catcher are pods (deploy/k8s/overlays/dev/keycloak.yaml).
+if [[ -n "${KEYCLOAK_IN_CLUSTER:-}" ]]; then
+  KEYCLOAK_URL="${KEYCLOAK_IN_CLUSTER}" MAILPIT_CONTAINER=mailpit PLATFORM_API_URL="${CLUSTER_API_URL}"
+  # Browsers resolve *.localhost themselves; this curl needs to be told.
+  curl() { command curl --resolve "${KEYCLOAK_IN_CLUSTER#*://}:127.0.0.1" "$@"; }
+fi
 
 missing=()
 while read -r name; do
@@ -229,6 +258,7 @@ KEYCLOAK_PORT="${KEYCLOAK_URL##*:}"
 ISSUER="${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}"
 API="${PLATFORM_API_URL%/}"
 
+if [[ -z "${KEYCLOAK_IN_CLUSTER:-}" ]]; then
 running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
 
 start_container() {
@@ -265,9 +295,14 @@ until curl -fsS -o /dev/null "${KEYCLOAK_URL}/realms/master/.well-known/openid-c
   sleep 2
 done
 
+fi
+
+admin_sign_in() {
 admin_token="$(printf '%s' "${KEYCLOAK_ADMIN_PASSWORD}" | curl -fsS "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
   -d grant_type=password -d client_id=admin-cli --data-urlencode "username=${KEYCLOAK_ADMIN_USERNAME}" \
   --data-urlencode password@- | jq -er .access_token)" || die "Keycloak admin sign-in failed"
+}
+admin_sign_in
 
 # call METHOD URL TOKEN [JSON] [header...]
 call() {
@@ -366,15 +401,52 @@ ensure_mapping() {
 ensure_mapping "${KEYCLOAK_GROUP}" "${IDP_GROUP_ROLE}"
 ensure_mapping "${KEYCLOAK_ADMIN_GROUP}" "${IDP_ADMIN_ROLE}"
 
+# seed_user EMAIL PASSWORD FIRSTNAME [extra group]
+seed_user() {
+  local id group_id
+  id="$(call GET "${admin}/${KEYCLOAK_REALM}/users?exact=true&email=$(jq -rn --arg v "$1" '$v|@uri')" "${admin_token}" | jq -r '.[0].id // empty')"
+  if [[ -z "${id}" ]]; then
+    call POST "${admin}/${KEYCLOAK_REALM}/users" "${admin_token}" "$(SEED_PASSWORD="$2" jq -n --arg email "$1" --arg first "$3" \
+      '{username: $email, email: $email, firstName: $first, lastName: "User", enabled: true, emailVerified: true,
+        credentials: [{type: "password", value: env.SEED_PASSWORD, temporary: false}]}')" >/dev/null
+    id="$(call GET "${admin}/${KEYCLOAK_REALM}/users?exact=true&email=$(jq -rn --arg v "$1" '$v|@uri')" "${admin_token}" | jq -er '.[0].id')"
+    log_info "Created user $1."
+  fi
+  if [[ -n "${4:-}" ]]; then
+    group_id="$(call GET "${admin}/${KEYCLOAK_REALM}/groups?search=$4" "${admin_token}" | jq -er --arg n "$4" 'first(.[] | select(.name == $n)) | .id')"
+    call PUT "${admin}/${KEYCLOAK_REALM}/users/${id}/groups/${group_id}" "${admin_token}" >/dev/null
+  fi
+}
+
+if [[ -n "${IDP_SEED_ADMIN_EMAIL:-}" && -n "${IDP_SEED_DEVELOPER_EMAIL:-}" ]]; then
+  admin_sign_in
+  seed_user "${IDP_SEED_ADMIN_EMAIL}" "${IDP_SEED_ADMIN_PASSWORD}" Admin "${KEYCLOAK_ADMIN_GROUP}"
+  seed_user "${IDP_SEED_DEVELOPER_EMAIL}" "${IDP_SEED_DEVELOPER_PASSWORD}" Developer
+  # The platform learns about an account at its first sign-in.
+  portal_sign_in "${IDP_SEED_ADMIN_EMAIL}" "${IDP_SEED_ADMIN_PASSWORD}" >/dev/null
+  portal_sign_in "${IDP_SEED_DEVELOPER_EMAIL}" "${IDP_SEED_DEVELOPER_PASSWORD}" >/dev/null
+fi
+
 # Nobody can approve the first administrator in the portal, so this does it for pending members of the admin group.
 # shortcut: first page of users only; follow the cursor if a local tenant ever has more.
 call GET "${API}/api/v1/identity/scim/v2/Users" "${creator}" |
-  jq -c --arg group "${KEYCLOAK_ADMIN_GROUP}" '.data[] | select(.status == "PENDING_APPROVAL" and (.groups // [] | index($group)))' |
+  jq -c --arg group "${KEYCLOAK_ADMIN_GROUP}" --arg seed "${IDP_SEED_DEVELOPER_EMAIL:-}" \
+    '.data[] | select(.status == "PENDING_APPROVAL" and ((.groups // [] | index($group)) or .email == $seed))' |
   while read -r user; do
     call POST "${API}/api/v1/identity/users:approve" "${creator}" \
       "$(jq -c --arg tenant "${OIDC_TENANT_ID}" '{tenantId: $tenant, id: .id, expectedVersion: .version}' <<<"${user}")" "$(idem)" >/dev/null
     log_info "Approved administrator $(jq -r .email <<<"${user}")."
   done
+
+if [[ -n "${IDP_SEED_ADMIN_EMAIL:-}" && -n "${IDP_SEED_DEVELOPER_EMAIL:-}" ]]; then
+  for role in ADMIN DEVELOPER; do
+    email="IDP_SEED_${role}_EMAIL" password="IDP_SEED_${role}_PASSWORD"
+    result="$(portal_sign_in "${!email}" "${!password}")"
+    log_info "Sign-in check, ${!email}: ${result}"
+    [[ "${result}" == *"auth=ok"* ]] || die "${!email} cannot sign in"
+  done
+fi
+[[ -z "${KEYCLOAK_IN_CLUSTER:-}" ]] || exit 0
 
 cat <<EOF
 
@@ -436,7 +508,7 @@ case "${MODE}" in
   frontend) MODE=portal ;;
 esac
 case "${MODE}" in
-  all|backend|portal|deps|cluster) ;;
+  all|backend|portal|deps|cluster|sign-in) ;;
   *)
     echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards) or 5 (update the cluster)." >&2
     exit 2
@@ -786,11 +858,141 @@ apply_cluster_argocd() {
   printf '%s' "${ARGOCD_TOKEN}" | kubectl -n "${NAMESPACE}" create secret generic argocd-api-token --from-file=ARGOCD_TOKEN=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 }
 
+# Pods log in with the secret's password; a database that drifted from it crash-loops every new pod.
+sync_gateway_password() {
+  local password
+  # A new cluster has no database yet.
+  kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
+  kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout="${ROLLOUT_TIMEOUT:-180s}" >/dev/null
+  password="$(credential GATEWAY_PASSWORD postgres-credentials)"
+  kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- psql -U postgres -q -v ON_ERROR_STOP=1 -v pw="${password}" >/dev/null <<'SQL'
+SELECT format('ALTER ROLE idp_gateway PASSWORD %L', :'pw') FROM pg_roles WHERE rolname = 'idp_gateway' \gexec
+SQL
+}
+
+# Keeps a port open on this machine across pod restarts, after the script has ended.
+keep_forward() {
+  port_listening "$2" && return 0
+  setsid nohup bash -c "while true; do kubectl port-forward -n ${NAMESPACE} svc/$1 $2:$2; sleep 3; done" >/dev/null 2>&1 &
+}
+
+# What must exist before the Keycloak pod and the apps start.
+prepare_cluster_sign_in() (
+  load_keycloak_settings
+  [[ -n "${KEYCLOAK_ADMIN_USERNAME:-}" && -n "${KEYCLOAK_ADMIN_PASSWORD:-}" ]] || die "set the Keycloak admin sign-in in ${ENV_FILE}"
+  kubectl -n "${NAMESPACE}" exec statefulset/postgres -- psql -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname='keycloak'" | grep -q 1 ||
+    kubectl -n "${NAMESPACE}" exec statefulset/postgres -- createdb -U postgres keycloak
+  kubectl -n "${NAMESPACE}" create secret generic keycloak-admin --dry-run=client -o yaml \
+    --from-env-file=<(printf 'username=%s\npassword=%s\n' "${KEYCLOAK_ADMIN_USERNAME}" "${KEYCLOAK_ADMIN_PASSWORD}") | kubectl apply -f - >/dev/null
+  local corefile rule="rewrite name keycloak.localhost keycloak.${NAMESPACE}.svc.cluster.local"
+  corefile="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')"
+  if [[ "${corefile}" != *"${rule}"* ]]; then
+    kubectl -n kube-system patch configmap coredns --type merge \
+      -p "$(jq -n --arg c "${corefile/$'\n    ready'/$'\n    '"${rule}"$'\n    ready'}" '{data: {Corefile: $c}}')" >/dev/null
+  fi
+)
+
+# Realm, roles, users, and a real sign-in through the portal.
+setup_cluster_sign_in() {
+  local api_port="${LOCAL_CLUSTER_API_PORT:-18080}" issuer d
+  for d in keycloak mailpit platform-api developer-portal; do
+    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-300s}"
+  done
+  issuer="$(kubectl -n "${NAMESPACE}" get configmap internal-developer-platform-config -o jsonpath='{.data.OIDC_ISSUER_URL}')"
+  keep_forward keycloak 8081
+  keep_forward mailpit 8025
+  keep_forward developer-portal 7007
+  kubectl -n "${NAMESPACE}" port-forward svc/platform-api "${api_port}:8080" >/dev/null 2>&1 &
+  local forward=$!
+  curl -sf -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://127.0.0.1:${api_port}/healthz"
+  KEYCLOAK_IN_CLUSTER="${issuer%/realms/*}" CLUSTER_API_URL="http://127.0.0.1:${api_port}" DEV_NAMESPACE="${NAMESPACE}" keycloak_install
+  kill "${forward}" 2>/dev/null || true
+  # Written last, so an interrupted setup runs again next time.
+  kubectl -n "${NAMESPACE}" create configmap sign-in-ready --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+}
+
+# Argo CD would put back what is in Git and undo this checkout's settings.
+stop_argocd_sync() {
+  local app="internal-developer-platform-dev"
+  kubectl -n "${ARGOCD_NAMESPACE}" get application "${app}" >/dev/null 2>&1 || return 0
+  kubectl -n "${ARGOCD_NAMESPACE}" patch application "${app}" --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}' >/dev/null
+}
+
+# A migration that is not on main may be unfinished and cannot be taken back, so an unapplied one stops
+# migration until it is merged or MIGRATE_UNCOMMITTED=1 is set.
+migrations_allowed() {
+  local file version applied waiting=()
+  while read -r file; do
+    version="$(basename "${file}")"
+    version="${version%%_*}"
+    applied="$(kubectl -n "${NAMESPACE}" exec statefulset/postgres -- psql -U postgres -d idp_db -Atc \
+      "SELECT 1 FROM platform.schema_migrations WHERE version = '${version}' LIMIT 1")"
+    [[ -n "${applied}" ]] || waiting+=("${file}")
+  done < <(
+    git -C "${REPO_ROOT}" ls-files --others --exclude-standard -- '*.up.sql'
+    git -C "${REPO_ROOT}" diff --name-only --diff-filter=A origin/main -- '*.up.sql'
+  )
+  if (( ${#waiting[@]} )) && [[ "${MIGRATE_UNCOMMITTED:-}" != "1" ]]; then
+    log_error "Database not migrated. Merge these into main first, or set MIGRATE_UNCOMMITTED=1: ${waiting[*]}"
+    return 1
+  fi
+}
+
+migrate_cluster_db() {
+  local port="${LOCAL_CLUSTER_DB_PORT:-15432}" forward status=0
+  kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
+  migrations_allowed || return 0
+  kubectl -n "${NAMESPACE}" port-forward statefulset/postgres "${port}:5432" >/dev/null 2>&1 &
+  forward=$!
+  sleep 3
+  DB_PORT="${port}" DB_PASSWORD="$(credential POSTGRES_PASSWORD postgres-credentials)" \
+    IDP_DEV_GATEWAY_PASSWORD="$(credential GATEWAY_PASSWORD postgres-credentials)" \
+    "${REPO_ROOT}/scripts/migrate/migrate.sh" || status=$?
+  kill "${forward}" 2>/dev/null || true
+  return "${status}"
+}
+
+# PgBouncer reads the app login's password and a certificate from secrets.
+prepare_pgbouncer() {
+  local password dir
+  password="$(credential GATEWAY_PASSWORD postgres-credentials)"
+  printf '"idp_gateway" "%s"\n' "${password}" |
+    kubectl -n "${NAMESPACE}" create secret generic pgbouncer-users --from-file=userlist.txt=/dev/stdin --dry-run=client -o yaml |
+    kubectl apply -f - >/dev/null
+  kubectl -n "${NAMESPACE}" get secret pgbouncer-tls >/dev/null 2>&1 && return 0
+  dir="$(mktemp -d)"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=pgbouncer" -keyout "${dir}/tls.key" -out "${dir}/tls.crt" 2>/dev/null
+  kubectl -n "${NAMESPACE}" create secret tls pgbouncer-tls --cert="${dir}/tls.crt" --key="${dir}/tls.key" >/dev/null
+  rm -rf "${dir}"
+}
+
+# Applies this checkout's manifests and sets up sign-in. Builds nothing.
+apply_dev_cluster() {
+  local deployments=(platform-api local-git-worker orchestration-worker developer-portal) d
+  cd "${REPO_ROOT}"
+  stop_argocd_sync
+  migrate_cluster_db
+  sync_gateway_password
+  prepare_cluster_sign_in
+  prepare_pgbouncer
+  # Old pods go first, so two copies never run side by side.
+  kubectl -n "${NAMESPACE}" delete "${deployments[@]/#/deployment/}" --ignore-not-found --cascade=foreground >/dev/null
+  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
+  kubectl apply -f deploy/k8s/overlays/dev/kms-rbac.yaml >/dev/null
+  # It reads its settings and password only at start.
+  kubectl -n "${NAMESPACE}" rollout restart deployment/pgbouncer >/dev/null
+  kubectl -n "${NAMESPACE}" rollout status deployment/pgbouncer --timeout="${ROLLOUT_TIMEOUT:-300s}"
+  apply_cluster_argocd
+  for d in "${deployments[@]}"; do
+    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-300s}"
+  done
+  setup_cluster_sign_in
+}
+
 # Builds both images from this checkout, loads them into the local cluster, applies the manifests and restarts.
 update_cluster() {
-  local stamp="${REPO_ROOT}/bin/cluster-images.stamp" node image d
+  local stamp="${REPO_ROOT}/bin/cluster-images.stamp" node image
   local api="ghcr.io/scaibu/platform-api:latest" portal="ghcr.io/scaibu/developer-portal:latest"
-  local deployments=(platform-api local-git-worker orchestration-worker developer-portal)
   cd "${REPO_ROOT}"
   start_cluster_if_stopped
   node="$(docker ps --format '{{.Names}}' | grep -m1 -- '-control-plane$' || true)"
@@ -810,14 +1012,7 @@ update_cluster() {
     log_info "Loading ${image} into ${node}..."
     docker save "${image}" | docker exec -i "${node}" ctr -n k8s.io images import - >/dev/null
   done
-  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
-  apply_cluster_argocd
-  for d in "${deployments[@]}"; do
-    kubectl -n "${NAMESPACE}" rollout restart "deployment/${d}" >/dev/null
-  done
-  for d in "${deployments[@]}"; do
-    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-180s}"
-  done
+  apply_dev_cluster
   log_info "The cluster now runs this checkout."
 }
 
@@ -897,7 +1092,10 @@ prepare_backend() {
   done
 
   load_runtime_config
-  "${REPO_ROOT}/scripts/migrate/migrate.sh"
+  export IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS="${IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS:-127.0.0.1/32}"
+  if [[ "${DEPS}" != "local" ]] || migrations_allowed; then
+    "${REPO_ROOT}/scripts/migrate/migrate.sh"
+  fi
   export APP_ENV=development
   export PORT="${LOCAL_API_PORT:-8090}"
   export ADMIN_PORT="${LOCAL_ADMIN_PORT:-8091}"
@@ -928,10 +1126,47 @@ ensure_tenant_key() {
   esac
 }
 
+# Sets up whatever sign-in still lacks, so starting the portal is the only step. Builds nothing.
+use_cluster_sign_in() {
+  [[ -z "${OIDC_ISSUER_URL:-}" ]] || return 0
+  kubectl -n "${NAMESPACE}" get deployment platform-api >/dev/null 2>&1 || return 0
+  if ! getent hosts keycloak.localhost >/dev/null; then
+    log_info "Adding keycloak.localhost to /etc/hosts (asks for your password once)."
+    echo "127.0.0.1 keycloak.localhost" | sudo tee -a /etc/hosts >/dev/null || log_error "Could not add it; sign-in stays off."
+  fi
+  getent hosts keycloak.localhost >/dev/null || return 0
+  if ! sign_in_ready; then
+    log_info "Sign-in is not set up yet; setting it up."
+    apply_dev_cluster
+  fi
+  OIDC_ISSUER_URL="$(cluster_setting OIDC_ISSUER_URL)"
+  OIDC_TENANT_ID="$(cluster_setting OIDC_TENANT_ID)"
+  export OIDC_ISSUER_URL OIDC_TENANT_ID
+}
+
+cluster_setting() {
+  kubectl -n "${NAMESPACE}" get configmap internal-developer-platform-config -o "jsonpath={.data.$1}"
+}
+
+sign_in_ready() {
+  local issuer
+  issuer="$(cluster_setting OIDC_ISSUER_URL)"
+  [[ -n "${issuer}" ]] && kubectl -n "${NAMESPACE}" get configmap sign-in-ready >/dev/null 2>&1 || return 1
+  keep_forward keycloak 8081
+  keep_forward mailpit 8025
+  curl -sf -o /dev/null --retry 10 --retry-delay 2 --retry-connrefused "${issuer}/.well-known/openid-configuration"
+}
+
 prepare_portal() {
+  use_cluster_sign_in
   [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
-  export DEV_BOOTSTRAP_SECRET="${DEV_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET 2>/dev/null || true)}"
+  # A cluster deploy leaves a forward to the built portal on this port; the live one takes over.
+  pkill -f "svc/developer-portal 7007:7007" 2>/dev/null || true
+  # Signing in without a password is for automated tests only; ask for it with DEV_AUTO_LOGIN=1.
+  if [[ "${DEV_AUTO_LOGIN:-}" == "1" ]]; then
+    export DEV_BOOTSTRAP_SECRET="${DEV_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET 2>/dev/null || true)}"
+  fi
   if [[ "${DEPS:-local}" == "local" ]]; then
     forward_observability
     if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
@@ -965,6 +1200,8 @@ prepare_portal() {
 
 if [[ "${MODE}" == "cluster" ]]; then
   update_cluster
+elif [[ "${MODE}" == "sign-in" ]]; then
+  apply_dev_cluster
 elif [[ "${MODE}" == "deps" ]]; then
   prepare_local_dependencies
   # A caller that starts its own server reads these from the file.

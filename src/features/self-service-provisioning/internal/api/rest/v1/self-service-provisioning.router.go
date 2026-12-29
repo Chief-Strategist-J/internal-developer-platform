@@ -14,7 +14,6 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -207,18 +206,4 @@ func (r *SelfServiceProvisioningRouter) registerClusterInfraRoutes(mux *http.Ser
 	r.sspGet(constants.EndpointClusterInfrastructure, mux, r.cloudHandler.HandleGetClusterInfra)
 	r.sspPost(constants.EndpointClusterReconnect, mux, r.cloudHandler.HandleReconnectCluster)
 	r.sspGet(constants.EndpointClusterConnectionStatus, mux, r.cloudHandler.HandleGetClusterConnStatus)
-}
-
-func (r *SelfServiceProvisioningRouter) KernelRoutes() []kernel.Route {
-	routes := []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointCloudResources, Handler: http.HandlerFunc(r.handler.ProvisionResource)},
-	}
-	if r.cloudHandler == nil {
-		return routes
-	}
-	return append(routes,
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudResources, Handler: http.HandlerFunc(r.cloudHandler.HandleListCloudResources)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudResourceByID, Handler: http.HandlerFunc(r.cloudHandler.HandleGetCloudResource)},
-		kernel.Route{Method: http.MethodDelete, Pattern: constants.EndpointCloudResourceByID, Handler: http.HandlerFunc(r.cloudHandler.HandleDeleteCloudResource)},
-	)
 }

@@ -39,6 +39,11 @@ All coding agents (Claude, Gemini, Codex, Copilot) MUST enforce these rules befo
 
 <!-- gortex:communities:end -->
 
+## Mandatory: never build without asking
+
+- Never build anything without asking the owner first and getting a yes. This covers image builds, `go build`, `go vet`, `go test`, `npm run build`, `cargo build`, `make` and any deploy that builds, such as `scripts/run/dev.sh cluster`. One yes covers one build.
+- To show frontend changes, run `scripts/run/dev.sh portal`: it reloads as files are saved and builds no image.
+
 ## Mandatory: no hardcoded values, no fake or in-memory adapters
 
 - Never write hardcoded strings, numbers, URLs, ports, limits or timeouts in code. Read them from config, constants files or the contracts, and ask the owner when a value has no source.

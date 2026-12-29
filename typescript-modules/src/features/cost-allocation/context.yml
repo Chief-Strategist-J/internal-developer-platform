@@ -1,0 +1,12 @@
+feature: cost-allocation
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/cost-allocation/runs
+tiers: []
+deviations: []
+waivers: []

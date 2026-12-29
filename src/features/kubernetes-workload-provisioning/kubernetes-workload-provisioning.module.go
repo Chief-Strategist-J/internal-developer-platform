@@ -165,7 +165,6 @@ func wireServiceGuards(svc *service.WorkloadProvisioningService, deps ModuleDeps
 }
 
 func (m *WorkloadModule) Name() string                         { return "kubernetes-workload-provisioning" }
-func (m *WorkloadModule) Routes() []kernel.Route               { return nil }
 func (m *WorkloadModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *WorkloadModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *WorkloadModule) Provides() []string                   { return nil }

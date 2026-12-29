@@ -256,7 +256,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
             <form onSubmit={(e) => void handleInitiateFailover(e)} style={{ marginTop: "auto", paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
               <Grid align="flex-end" gutter={16}>
                 <Grid.Col span={{ base: 12, sm: 5 }}>
-                  <AppTextInput clearable label="Incident ID" description="Declared incident identifier authorizing failover" required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
+                  <RefInput clearable label="Incident ID" description="Declared incident identifier authorizing failover" required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 12, sm: 3 }}>
                   <AppSelect searchable label="Mode" description="Planned switchover or emergency failover" value={failoverMode} onChange={(v) => setFailoverMode((v as FailoverMode) || "SWITCHOVER")} data={["SWITCHOVER", "FAILOVER"]} />

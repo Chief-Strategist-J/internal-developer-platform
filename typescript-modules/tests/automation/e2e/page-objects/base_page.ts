@@ -46,6 +46,8 @@ export abstract class BasePage {
     await expect(this.page.locator("[data-portal-ready='true']")).toBeVisible({
       timeout: TEST_PARAMS.pollTotalTimeoutMs
     });
+    const signIn = this.page.getByRole("button", { name: "Sign in", exact: true });
+    if (await signIn.isVisible()) await signIn.click();
     await expect(this.page.getByRole("banner")).toBeVisible({ timeout: TEST_PARAMS.pollTotalTimeoutMs });
   }
 

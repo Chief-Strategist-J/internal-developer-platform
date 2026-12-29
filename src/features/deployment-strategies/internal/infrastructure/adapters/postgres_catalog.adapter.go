@@ -27,7 +27,7 @@ func (a *PostgresRepositoryAdapter) ListCatalog(ctx context.Context) ([]contract
 		if a.db == nil {
 			return instrument.FromExternal(errors.NewInternalError("postgres database connection is nil"))
 		}
-		tx, err := infradb.BeginFeatureTx(ctx, a.db, infradb.FeatureTxScope{Schema: strategiesDBSchema, Role: strategiesDBRole})
+		tx, err := infradb.BeginFeatureTx(ctx, a.db, infradb.FeatureTxScope{Schema: strategiesDBSchema, Role: strategiesDBRole, Platform: true})
 		if err != nil {
 			return instrument.FromExternal(errors.NewInternalError("failed to begin strategy catalog transaction", err))
 		}

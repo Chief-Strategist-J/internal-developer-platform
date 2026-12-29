@@ -267,19 +267,31 @@ func tryExec(t *testing.T, tx *sql.Tx, query string, args ...any) error {
 	return err
 }
 
+func tryCountQuery(t *testing.T, tx *sql.Tx, query string) (int, error) {
+	t.Helper()
+	execMust(t, tx, "SAVEPOINT try_count")
+	var n int
+	err := tx.QueryRow(query).Scan(&n)
+	if err != nil {
+		execMust(t, tx, "ROLLBACK TO SAVEPOINT try_count")
+	}
+	return n, err
+}
+
 func assertUnsetTenantFailsClosed(t *testing.T, tx *sql.Tx, tenantA string) {
 	t.Helper()
 	execMust(t, tx, `SELECT set_config('app.current_tenant_id', '', true)`)
 	for _, tbl := range tenantScopedSTTables {
-		var n int
-		if err := tx.QueryRow("SELECT count(*) FROM service_templates." + tbl).Scan(&n); err != nil {
+		n, err := tryCountQuery(t, tx, "SELECT count(*) FROM service_templates."+tbl)
+		if err != nil && !isPGCode(err, "22023") && !isPGCode(err, "42704") {
 			t.Fatalf("count %s without tenant: %v", tbl, err)
 		}
-		if n != 0 {
+		if err == nil && n != 0 {
 			t.Fatalf("DC-73: unset tenant read %d rows from %s", n, tbl)
 		}
 	}
-	if err := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 't', 'n', 'go', 'STATELESS', 'v1.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenantA, uuid.NewString(), "pub_"+uuid.NewString()[:8]); !isPGCode(err, "42501") && !isPGCode(err, "P0001") {
+	err := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 't', 'n', 'go', 'STATELESS', 'v1.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenantA, uuid.NewString(), "pub_"+uuid.NewString()[:8])
+	if !isPGCode(err, "42501") && !isPGCode(err, "P0001") && !isPGCode(err, "22023") && !isPGCode(err, "42704") {
 		t.Fatalf("DC-73: expected rejection of unset tenant insert, got %v", err)
 	}
 }

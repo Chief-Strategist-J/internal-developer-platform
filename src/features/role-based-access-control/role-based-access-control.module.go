@@ -87,7 +87,6 @@ type RBACModule struct {
 	bridge     RBACBridgeProvider
 	handler    *restv1.RBACHandler
 	router     *restv1.RBACRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -184,8 +183,6 @@ func buildModuleLifecycles(
 }
 
 func (m *RBACModule) Name() string { return "role-based-access-control" }
-
-func (m *RBACModule) Routes() []kernel.Route { return m.routes }
 
 func (m *RBACModule) RegisterRoutes(mux *http.ServeMux) {
 	if m.router != nil {

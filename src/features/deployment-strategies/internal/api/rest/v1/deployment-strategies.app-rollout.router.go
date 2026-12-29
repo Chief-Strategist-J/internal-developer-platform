@@ -12,7 +12,6 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/domain/rules"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -60,12 +59,4 @@ func (r *DeploymentStrategiesRouter) registerAppRollouts(mux *http.ServeMux) {
 		traced := instrument.TracedHandler(contracts.FeatureName+".api "+route.path, next)
 		mux.HandleFunc(route.method+" "+route.path, r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, route.action, traced))
 	}
-}
-
-func (r *DeploymentStrategiesRouter) appRolloutRoutes() []kernel.Route {
-	out := []kernel.Route{}
-	for _, route := range r.appRoutes() {
-		out = append(out, kernel.Route{Method: route.method, Pattern: route.path, Handler: route.handler})
-	}
-	return out
 }

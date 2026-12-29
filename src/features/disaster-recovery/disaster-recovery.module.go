@@ -12,6 +12,7 @@ package disasterrecovery
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"time"
 
@@ -88,9 +89,9 @@ func BuildModule(deps ModuleDeps) *DisasterRecoveryModule {
 		cliToken = deps.Config.DRCLI.AuthToken
 	}
 	cliHandler := cliv1.NewDisasterRecoveryCLIHandlerWithConfig(cliBaseURL, cliTenantID, cliToken)
-	lifecycles := []kernel.Lifecycle{
-		drLifecycle.NewReadinessProberLifecycle(svc, 30*time.Second),
-	}
+	prober := drLifecycle.NewReadinessProberLifecycle(svc, 30*time.Second)
+	prober.SetExclusive(db.NewExclusive(deps.DB, prober.Name()))
+	lifecycles := []kernel.Lifecycle{prober}
 	return &DisasterRecoveryModule{
 		svc:        svc,
 		bridge:     bridge,
@@ -113,7 +114,6 @@ func resolveCloudDR(cfg *config.AppConfig) adapters.CloudDRProvider {
 }
 
 func (m *DisasterRecoveryModule) Name() string                         { return "disaster-recovery" }
-func (m *DisasterRecoveryModule) Routes() []kernel.Route               { return nil }
 func (m *DisasterRecoveryModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *DisasterRecoveryModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *DisasterRecoveryModule) Provides() []string                   { return nil }

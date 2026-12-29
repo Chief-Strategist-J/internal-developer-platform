@@ -39,7 +39,6 @@ func BuildModule(database adapters.Pinger, redisAddr string, redisTimeout time.D
 }
 
 func (m *HealthChecksModule) Name() string                         { return "health-checks" }
-func (m *HealthChecksModule) Routes() []kernel.Route               { return nil }
 func (m *HealthChecksModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *HealthChecksModule) Lifecycles() []kernel.Lifecycle       { return nil }
 func (m *HealthChecksModule) Provides() []string                   { return nil }

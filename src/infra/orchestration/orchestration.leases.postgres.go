@@ -15,6 +15,8 @@ import (
 	"context"
 	"database/sql"
 	"time"
+
+	"internal-developer-platform/src/infra/db"
 )
 
 const (
@@ -42,14 +44,29 @@ func (s *PostgresLeaseStore) opContext() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), s.opTimeout)
 }
 
+// The app login has no rights on the lease table, so every statement runs as the platform worker role.
+func (s *PostgresLeaseStore) inTx(fn func(context.Context, *sql.Tx) error) error {
+	ctx, cancel := s.opContext()
+	defer cancel()
+	tx, err := db.BeginFeatureTx(ctx, s.db, db.FeatureTxScope{Schema: "deployment_orchestrator", Platform: true})
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := fn(ctx, tx); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
 func (s *PostgresLeaseStore) AcquireLease(key, owner string, ttl time.Duration) (int64, bool) {
 	if s.db == nil || key == "" || owner == "" || ttl <= 0 {
 		return 0, false
 	}
-	ctx, cancel := s.opContext()
-	defer cancel()
 	var token int64
-	err := s.db.QueryRowContext(ctx, acquireLeaseSQL, key, owner, ttl.Seconds()).Scan(&token)
+	err := s.inTx(func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, acquireLeaseSQL, key, owner, ttl.Seconds()).Scan(&token)
+	})
 	if err != nil {
 		return 0, false
 	}
@@ -60,19 +77,20 @@ func (s *PostgresLeaseStore) ReleaseLease(key, owner string) {
 	if s.db == nil {
 		return
 	}
-	ctx, cancel := s.opContext()
-	defer cancel()
-	_, _ = s.db.ExecContext(ctx, releaseLeaseSQL, key, owner)
+	_ = s.inTx(func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, releaseLeaseSQL, key, owner)
+		return err
+	})
 }
 
 func (s *PostgresLeaseStore) ValidateToken(key string, token int64) bool {
 	if s.db == nil || token <= 0 {
 		return false
 	}
-	ctx, cancel := s.opContext()
-	defer cancel()
 	var current int64
-	if err := s.db.QueryRowContext(ctx, validateLeaseSQL, key).Scan(&current); err != nil {
+	if err := s.inTx(func(ctx context.Context, tx *sql.Tx) error {
+		return tx.QueryRowContext(ctx, validateLeaseSQL, key).Scan(&current)
+	}); err != nil {
 		return false
 	}
 	return token == current

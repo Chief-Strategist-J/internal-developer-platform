@@ -6,11 +6,6 @@ import { fetchAllPages } from "../../../shared/utils.pages";
 import { problem } from "../../../shared/utils.plain";
 import { DomainRequest } from "../models/service-catalog.domains.model";
 
-function newTraceparent(): string {
-  const hex = (bytes: number) => Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
-  return `00-${hex(16)}-${hex(8)}-01`;
-}
-
 export interface ServiceCatalogApiPort {
   listServices(token: string, traceId?: string): Promise<Result<ServiceDescriptorModel[], Error>>;
   registerService(input: RegisterServiceInputModel, token: string, traceId?: string): Promise<Result<ServiceDescriptorModel, Error>>;
@@ -67,7 +62,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
   }
 
   public async read(path: string, token: string): Promise<Result<unknown, Error>> {
-    return this.result(() => fetchAllPages(`${this.baseUrl}${path}`, { headers: { ...authHeaders(token), traceparent: newTraceparent() }, cache: "no-store" }));
+    return this.result(() => fetchAllPages(`${this.baseUrl}${path}`, { headers: { ...authHeaders(token) }, cache: "no-store" }));
   }
 
   public async send(request: DomainRequest, token: string): Promise<Result<unknown, Error>> {
@@ -76,7 +71,6 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
         method: request.method,
         headers: {
           ...authHeaders(token),
-          traceparent: newTraceparent(),
           "Idempotency-Key": newIdempotencyKey(),
           ...(request.body === undefined ? {} : { "Content-Type": request.method === "PATCH" ? "application/merge-patch+json" : "application/json" }),
           ...(request.version === undefined ? {} : { "If-Match": `"${request.version}"` })

@@ -1,0 +1,13 @@
+feature: environment-management
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/projects
+  - /api/v1/projects:initialize
+tiers: []
+deviations: []
+waivers: []

@@ -13,6 +13,7 @@ import {
   validateGcpConnectionInput,
   type GCPConnectionModel
 } from "../features/self-service-provisioning/index";
+import { tracedFetch } from "../infra/observability/instrument/browser";
 import { ActionLifecycle, AppButton } from "../shared/ui/action-button";
 import { AppNumberInput, AppTextInput } from "../shared/ui/inputs";
 import { AppSecretInput } from "../shared/ui/inputs/secret-input";
@@ -65,7 +66,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
     applyConnection(res.data);
     setChecked(true);
     setStatus({ text: res.data ? `Connected to GCP project "${res.data.projectId}".` : "GCP connection is not configured." });
-    const argoRes = await fetch(`${baseUrl}/api/v1/reconciliations`, {
+    const argoRes = await tracedFetch(`${baseUrl}/api/v1/reconciliations`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store"
     }).catch(() => null);

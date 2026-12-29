@@ -67,20 +67,25 @@ func mapOrchestratorDBError(err error) error {
 	}
 	mapped := db.MapPostgresError(err, orchestratorNaturalConstraints, orchestratorRuleConstraints)
 	if mapped == err {
-		mapped = sharedErrors.NewInternalError(err.Error())
+		mapped = sharedErrors.NewInternalError("database operation failed")
 	}
 	return atBoundary(mapped, err)
 }
 
 func (r *PostgresOrchestratorRepository) withTenantTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
+	return r.withScopedTx(ctx, db.FeatureTxScope{TenantID: tenantID}, fn)
+}
+
+func (r *PostgresOrchestratorRepository) withScanTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	return r.withScopedTx(ctx, db.FeatureTxScope{Platform: true}, fn)
+}
+
+func (r *PostgresOrchestratorRepository) withScopedTx(ctx context.Context, scope db.FeatureTxScope, fn func(*sql.Tx) error) error {
 	if r.db == nil {
 		return sharedErrors.NewInternalError("postgres database connection is nil")
 	}
-	tx, err := db.BeginFeatureTx(ctx, r.db, db.FeatureTxScope{
-		Schema:   "deployment_orchestrator",
-		Role:     "svc_deployment_orchestrator",
-		TenantID: tenantID,
-	})
+	scope.Schema, scope.Role = "deployment_orchestrator", "svc_deployment_orchestrator"
+	tx, err := db.BeginFeatureTx(ctx, r.db, scope)
 	if err != nil {
 		return mapOrchestratorDBError(err)
 	}
@@ -281,7 +286,7 @@ func (r *PostgresOrchestratorRepository) ListRunsAwaitingOutcome(ctx context.Con
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs awaiting outcome", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
 		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", "")
 		var runs []contracts.DeploymentRun
-		err := r.withTenantTx(ctx, "", func(tx *sql.Tx) error {
+		err := r.withScanTx(ctx, func(tx *sql.Tx) error {
 			if _, scanErr := tx.ExecContext(ctx, queries.EnableReaperScan); scanErr != nil {
 				return mapOrchestratorDBError(scanErr)
 			}

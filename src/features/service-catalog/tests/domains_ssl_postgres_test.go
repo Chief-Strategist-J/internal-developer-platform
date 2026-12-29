@@ -4,7 +4,6 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE CATALOG APP DOMAINS & SSL POSTGRES T
  1. Role:
     - Exercises real PostgreSQL persistence, unique hostname conflict (409), cursor pagination,
     If-Match ETag updates/deletes, real NetDNSVerifierAdapter + HTTPTLSCertIssuerAdapter against
-    httptest.NewServer, AppLookup nil vs real Postgres lookup, and strict tenant isolation.
  2. Invariants:
     - Zero fakes/mocks/stubs; every function <= 28 lines, <= 5 params, zero comments below package.
 */

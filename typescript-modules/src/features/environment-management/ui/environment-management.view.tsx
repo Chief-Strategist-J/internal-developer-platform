@@ -233,7 +233,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
+                  <RefInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
                   <AppSelect
                     searchable
                     clearable={false}

@@ -19,6 +19,7 @@ import { ROLLBACK_CREATE_LABELS, ROLLBACK_HINTS, ROLLBACK_REASON_DIALOG, ROLLBAC
 import { EffectiveSettingsModel, RollbackEventModel, RollbackRunOption, RollbackTargetModel, TriggerRollbackModel, buildTriggerBody, canTriggerRollback } from "../models/automated-rollback.model";
 import { ROLLBACK_SETTINGS } from "../models/automated-rollback.settings";
 import { RollbackStatus } from "./automated-rollback.status";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 const EMPTY: TriggerRollbackModel = { serviceName: "", rolloutId: "", abortedSha: "", targetSha: "", mode: "CANARY_ABORT", reason: "", newWritesReadableByOldVersion: false };
 const COMMIT_PREVIEW_LENGTH = 7;
@@ -237,7 +238,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
                     value={form.serviceName || null}
                     onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("service") : set({ serviceName: v ?? "" }))}
                   />
-                  <AppTextInput
+                  <RefInput
                     required
                     clearable
                     label={<LabelWithHint label="Rollout ID" hint={ROLLBACK_HINTS.rollout} />}

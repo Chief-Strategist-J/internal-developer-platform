@@ -15,7 +15,6 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -110,15 +109,4 @@ func (r *DeploymentStrategiesRouter) rolloutsHTTPHandler() http.HandlerFunc {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	}
-}
-
-func (r *DeploymentStrategiesRouter) KernelRoutes() []kernel.Route {
-	return append(r.appRolloutRoutes(), []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleCreatePlan)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesPlans, Handler: http.HandlerFunc(r.handler.HandleListPlans)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesCatalog, Handler: http.HandlerFunc(r.handler.HandleListCatalog)},
-		{Method: http.MethodPost, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleStartRollout)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollouts, Handler: http.HandlerFunc(r.handler.HandleListRollouts)},
-		{Method: http.MethodGet, Pattern: constants.EndpointDeploymentStrategiesRollout, Handler: http.HandlerFunc(r.handler.HandleGetRollout)},
-	}...)
 }

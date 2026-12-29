@@ -4,6 +4,9 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INFRA DB ISOLATION & SCHEMA LOCK TESTS
 package db
 
 import (
+	"context"
+	"database/sql"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -54,6 +57,13 @@ func TestBuildSessionPreludeStatements_RejectsInvalidIdentifiers(t *testing.T) {
 	})
 	if err != nil || !strings.Contains(platStmts[2], "svc_platform_worker") {
 		t.Fatalf("expected platform scope with tenant to switch to svc_platform_worker, got %v err=%v", platStmts, err)
+	}
+}
+
+func TestBeginFeatureTx_FailsClosedWithoutTenantOrPlatformScope(t *testing.T) {
+	_, err := BeginFeatureTx(context.Background(), &sql.DB{}, FeatureTxScope{Schema: "routing", Role: "svc_routing", TenantID: "   "})
+	if !errors.Is(err, ErrScopeRequired) {
+		t.Fatalf("expected ErrScopeRequired when TenantID is blank and Platform is false, got %v", err)
 	}
 }
 

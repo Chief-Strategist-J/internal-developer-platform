@@ -83,7 +83,7 @@ func (a *PostgresAdapter) RunTenant(ctx context.Context, tenantID string, fn fun
 }
 
 func (a *PostgresAdapter) RunRelay(ctx context.Context, fn func(context.Context) error) error {
-	return a.run(ctx, "db.tx source_control relay", db.FeatureTxScope{Role: pgRelayRole}, fn)
+	return a.run(ctx, "db.tx source_control relay", db.FeatureTxScope{Role: pgRelayRole, Platform: true}, fn)
 }
 
 func pgTxFrom(ctx context.Context) (*sql.Tx, error) {

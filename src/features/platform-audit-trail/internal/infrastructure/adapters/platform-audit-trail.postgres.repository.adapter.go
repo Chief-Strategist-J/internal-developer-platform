@@ -134,7 +134,7 @@ func (a *PostgresAdapter) Run(ctx context.Context, fn func(ctx context.Context) 
 		return inSavepoint(ctx, tx, fn)
 	}
 	return instrument.ClientSpan(ctx, "db.tx audit_relay", func(ctx context.Context) error {
-		tx, err := a.begin(ctx, db.FeatureTxScope{Role: relayRole})
+		tx, err := a.begin(ctx, db.FeatureTxScope{Role: relayRole, Platform: true})
 		if err != nil {
 			return fmt.Errorf("begin audit unit of work: %w", mapError(err))
 		}

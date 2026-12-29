@@ -16,7 +16,6 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -49,14 +48,4 @@ func (r *AutoscalingRouter) RegisterRoutes(mux *http.ServeMux) {
 		evaluate = r.rbacMiddle.RequirePermission(authz.ResourceInfrastructure, authz.ActionScale, evaluate)
 	}
 	mux.HandleFunc(constants.EndpointAutoscalingEvaluatePlan, evaluate)
-}
-
-func (r *AutoscalingRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{
-			Method:  http.MethodPost,
-			Pattern: constants.EndpointAutoscalingEvaluatePlan,
-			Handler: http.HandlerFunc(r.handler.HandleEvaluatePlan),
-		},
-	}
 }

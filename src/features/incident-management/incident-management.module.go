@@ -66,8 +66,6 @@ func (m *IncidentManagementModule) SetAppLookupBridge(b IncidentAppLookupBridge)
 
 func (m *IncidentManagementModule) Name() string { return contracts.FeatureName }
 
-func (m *IncidentManagementModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
-
 func (m *IncidentManagementModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
 
 func (m *IncidentManagementModule) EventHandlers() []kernel.EventHandler { return nil }

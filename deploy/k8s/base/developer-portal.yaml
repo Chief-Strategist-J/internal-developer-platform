@@ -62,6 +62,20 @@ spec:
                 configMapKeyRef:
                   name: internal-developer-platform-config
                   key: OTEL_EXPORTER_OTLP_ENDPOINT
+            - name: OTEL_SERVICE_NAME
+              value: developer-portal
+            - name: APP_BUILD_REVISION
+              valueFrom:
+                configMapKeyRef:
+                  name: internal-developer-platform-config
+                  key: APP_BUILD_REVISION
+                  optional: true
+            - name: OBS_DEFAULT_DEPTH
+              valueFrom:
+                configMapKeyRef:
+                  name: internal-developer-platform-config
+                  key: OBS_DEFAULT_DEPTH
+                  optional: true
           resources:
             limits:
               cpu: "1000m"

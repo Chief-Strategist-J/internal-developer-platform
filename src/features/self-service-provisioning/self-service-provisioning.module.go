@@ -52,7 +52,6 @@ type SelfServiceProvisioningModule struct {
 	svc        *service.SelfServiceProvisioningService
 	cloudSvc   *service.CloudDiscoveryService
 	router     *restv1.SelfServiceProvisioningRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -68,10 +67,10 @@ func BuildModule(deps ModuleDeps) *SelfServiceProvisioningModule {
 	router := restv1.NewSelfServiceProvisioningRouter(restv1.NewSelfServiceProvisioningHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	cloudSvc := wireCloudDiscoveryService(deps, router)
 	return &SelfServiceProvisioningModule{
-		svc:        svc,
-		cloudSvc:   cloudSvc,
-		router:     router,
-		routes:     router.KernelRoutes(),
+		svc:      svc,
+		cloudSvc: cloudSvc,
+		router:   router,
+
 		lifecycles: buildProvisioningLifecycles(svc, deps),
 	}
 }
@@ -176,7 +175,6 @@ func (p *provisioningBridgeProvider) CountTenantClusters(ctx context.Context, te
 }
 
 func (m *SelfServiceProvisioningModule) Name() string                         { return "self-service-provisioning" }
-func (m *SelfServiceProvisioningModule) Routes() []kernel.Route               { return m.routes }
 func (m *SelfServiceProvisioningModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *SelfServiceProvisioningModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *SelfServiceProvisioningModule) Provides() []string                   { return nil }

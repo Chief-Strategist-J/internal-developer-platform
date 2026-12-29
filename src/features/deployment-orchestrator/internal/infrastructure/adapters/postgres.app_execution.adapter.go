@@ -23,7 +23,7 @@ import (
 func (r *PostgresOrchestratorRepository) ListExecutableAppDeployments(ctx context.Context, deadlineSeconds, limit int) ([]ports.ExecutableDeployment, error) {
 	return instrument.ClientSpanResult(ctx, "db.select application_deployments executable", func(ctx context.Context) ([]ports.ExecutableDeployment, error) {
 		var out []ports.ExecutableDeployment
-		err := r.withTenantTx(ctx, "", func(tx *sql.Tx) error {
+		err := r.withScanTx(ctx, func(tx *sql.Tx) error {
 			if _, err := tx.ExecContext(ctx, queries.EnableReaperScan); err != nil {
 				return mapAppsDBError(err)
 			}

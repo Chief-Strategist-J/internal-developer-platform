@@ -73,7 +73,7 @@ function CreateDomain({ state, controller, token }: Props) {
         <SimpleGrid cols={COLUMNS} spacing={8}>
           <AppTextInput label="Hostname" description="For example api.example.com" required value={hostname} onChange={(e) => setHostname(e.currentTarget.value)} />
           <RefInput label="Environment" required value={environment} onChange={(e) => setEnvironment(e.currentTarget.value)} />
-          <AppTextInput label="Application ID" description="Optional" value={appId} onChange={(e) => setAppId(e.currentTarget.value)} />
+          <RefInput label="Application ID" description="Optional" value={appId} onChange={(e) => setAppId(e.currentTarget.value)} />
           <BindingFields value={binding} set={setBinding} state={state} />
         </SimpleGrid>
         <Group justify="flex-end">
@@ -171,7 +171,7 @@ function Gateway({ controller, token, domain }: Props & { domain: NetworkDomainM
   }
   return (
     <Group gap={8} align="flex-end">
-      <AppTextInput label="Gateway ID" description="Mesh gateway to serve this domain (verified domains only)" value={gatewayId} onChange={(e) => setGatewayId(e.currentTarget.value)} />
+      <RefInput label="Gateway ID" description="Mesh gateway to serve this domain (verified domains only)" value={gatewayId} onChange={(e) => setGatewayId(e.currentTarget.value)} />
       <AppButton compact disabled={!gatewayId.trim()} onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/gateway"), body: { gatewayId: gatewayId.trim() } }, token)}>Attach</AppButton>
     </Group>
   );

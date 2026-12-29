@@ -52,6 +52,8 @@ type HTTPIdentityClientsAdapter struct {
 	gitHostBaseURL   string
 	bearerToken      string
 	client           *http.Client
+	issuerClient     *http.Client
+	timeout          time.Duration
 	disabled         atomic.Bool
 	mu               sync.Mutex
 	tokens           float64
@@ -71,9 +73,23 @@ func NewHTTPIdentityClientsAdapter(directoryBaseURL, wifBaseURL, bearerToken str
 			BlockRedirects:     true,
 			RedirectErrMessage: "identity HTTP redirect blocked per I-146",
 		}),
-		tokens:     20,
-		lastRefill: time.Now(),
+		issuerClient: resilience.NewGuardedHTTPClient(timeout, nil),
+		timeout:      timeout,
+		tokens:       20,
+		lastRefill:   time.Now(),
 	}
+}
+
+func (a *HTTPIdentityClientsAdapter) WithIssuerPrivateCIDRs(cidrs []string) *HTTPIdentityClientsAdapter {
+	a.issuerClient = resilience.NewGuardedHTTPClient(a.timeout, cidrs)
+	return a
+}
+
+func (a *HTTPIdentityClientsAdapter) clientFor(integrationID string) *http.Client {
+	if integrationID == oidcIntegrationID {
+		return a.issuerClient
+	}
+	return a.client
 }
 
 func (a *HTTPIdentityClientsAdapter) WithGitHostBaseURL(gitHostBaseURL string) *HTTPIdentityClientsAdapter {
@@ -186,7 +202,7 @@ func executeAdapterAttempt[T any](ctx context.Context, a *HTTPIdentityClientsAda
 		if err != nil {
 			return zero, err
 		}
-		resp, dErr := a.client.Do(httpReq)
+		resp, dErr := a.clientFor(req.integrationID).Do(httpReq)
 		if dErr != nil {
 			return zero, stderrors.Join(errors.NewDownstreamUnavailableError(dErr.Error()), instrument.FromExternal(dErr))
 		}

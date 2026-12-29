@@ -18,6 +18,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -41,6 +42,7 @@ type QuarantineReaper interface {
 }
 
 type QuarantineReaperLifecycle struct {
+	exclusive   db.Exclusive
 	svc         QuarantineReaper
 	interval    time.Duration
 	tickTimeout time.Duration
@@ -51,6 +53,8 @@ type QuarantineReaperLifecycle struct {
 func NewQuarantineReaperLifecycle(svc QuarantineReaper, interval, tickTimeout time.Duration) *QuarantineReaperLifecycle {
 	return &QuarantineReaperLifecycle{svc: svc, interval: interval, tickTimeout: tickTimeout}
 }
+
+func (l *QuarantineReaperLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *QuarantineReaperLifecycle) Name() string { return quarantineReaperName }
 
@@ -84,7 +88,7 @@ func (l *QuarantineReaperLifecycle) runLoop(loopCtx context.Context) {
 		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			l.RunOnce(loopCtx)
+			l.exclusive.Run(loopCtx, l.RunOnce)
 		}
 	}
 }

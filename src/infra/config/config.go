@@ -333,6 +333,8 @@ type IdentityConfig struct {
 	GitHostBaseURL        string   `yaml:"git_host_base_url"`
 	ClientBearerToken     string   `yaml:"client_bearer_token"`
 	ClientTimeoutSeconds  int      `yaml:"client_timeout_seconds"`
+
+	HTTPAllowedPrivateCIDRs []string `yaml:"http_allowed_private_cidrs"`
 }
 
 type ImageSecurityConfig struct {
@@ -1004,6 +1006,9 @@ func applyBuildEnvOverrides(cfg *AppConfig) {
 }
 
 func applySecurityEnvOverrides(cfg *AppConfig) {
+	if v := strings.TrimSpace(os.Getenv("IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS")); v != "" {
+		cfg.Identity.HTTPAllowedPrivateCIDRs = strings.Split(v, ",")
+	}
 	applyEnvBindings([]strEnvBinding{
 		{"SECRETS_ALLOWED_DATABASE_HOSTS", &cfg.SecretsManagement.AllowedDatabaseHosts},
 		{"INCIDENT_WEBHOOK_TOKENS", &cfg.IncidentManagement.WebhookTokens},
@@ -1485,8 +1490,26 @@ func validateEndpointAndSecretConfig(cfg *AppConfig, envLower string) error {
 	return validateDatabaseAndJWTSecrets(cfg, envLower, isDevEnvironment(envLower))
 }
 
+const (
+	minSecretLength    = 16
+	devBootstrapSecret = "platform-dev-bootstrap-secret-32bytes"
+)
+
+func validateBootstrapSecret(secret, envLower string, isDev bool) error {
+	if isDev || secret == "" {
+		return nil
+	}
+	if secret == devBootstrapSecret || len(secret) < minSecretLength {
+		return fmt.Errorf("rbac.bootstrap_secret must be at least %d characters and not the development value in %s", minSecretLength, envLower)
+	}
+	return nil
+}
+
 func validateDatabaseAndJWTSecrets(cfg *AppConfig, envLower string, isDev bool) error {
 	if err := validatePostgresDSN(strings.TrimSpace(cfg.Database.URL), envLower, isDev); err != nil {
+		return err
+	}
+	if err := validateBootstrapSecret(strings.TrimSpace(cfg.RBAC.BootstrapSecret), envLower, isDev); err != nil {
 		return err
 	}
 	jwtSecret := strings.TrimSpace(cfg.Auth.JWTSecret)
@@ -1497,8 +1520,8 @@ func validateDatabaseAndJWTSecrets(cfg *AppConfig, envLower string, isDev bool) 
 		log.Printf("WARN auth.jwt_secret is unset; set JWT_SECRET in environment")
 		return nil
 	}
-	if len(jwtSecret) < 16 {
-		return fmt.Errorf("jwt secret length must be at least 16 characters for security")
+	if len(jwtSecret) < minSecretLength {
+		return fmt.Errorf("jwt secret length must be at least %d characters for security", minSecretLength)
 	}
 	if !isDev && strings.TrimSpace(cfg.ArgoCD.WebhookSecret) == "" {
 		return fmt.Errorf("argocd.webhook_secret must be set via GITOPS_WEBHOOK_SECRET in %s", envLower)
@@ -1684,7 +1707,7 @@ func LoadCLISettings() CLISettings {
 		TenantID:            envSettingOrDefault("IDP_TENANT_ID", envSettingOrDefault("DEV_TENANT_ID", "tenant-fintech")),
 		APIURL:              envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
 		PortalURL:           envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
-		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", "platform-dev-bootstrap-secret-32bytes"),
+		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", devBootstrapSecret),
 		OTLPEndpoint:        envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
 		SupervisorMode:      envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
 		PortForwardEnabled:  envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),

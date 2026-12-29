@@ -38,7 +38,7 @@ const (
 	ContentTypeProblemJSON = "application/problem+json"
 	CacheControlNoStore    = "no-store"
 
-	CORSAllowHeadersValue = "Authorization, Content-Type, Idempotency-Key, If-Match, traceparent, X-Request-Id, X-Correlation-Id"
+	CORSAllowHeadersValue = "Authorization, Content-Type, Idempotency-Key, If-Match, traceparent, tracestate, X-Request-Id, X-Correlation-Id"
 	CORSAllowMethodsValue = "GET, POST, PUT, PATCH, DELETE, OPTIONS"
 
 	EndpointHealthz      = "/healthz"

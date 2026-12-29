@@ -76,7 +76,6 @@ type ModuleDeps struct {
 type DeploymentOrchestratorModule struct {
 	svc        *service.DeploymentOrchestratorService
 	router     *restv1.DeploymentOrchestratorRouter
-	routes     []kernel.Route
 	steps      []kernelorch.StepBinding
 	processes  []kernelorch.ProcessBinding
 	lifecycles []kernel.Lifecycle
@@ -107,7 +106,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	wireStrategyPlans(svc, deps)
 	wireAppCatalog(svc, repo, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, outcomeReaper(svc, deps, tcfg)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {
@@ -355,7 +354,6 @@ func buildIdentityGateFn(gate IdentityGateBridge) adapters.IdentityCheckFunc {
 }
 
 func (m *DeploymentOrchestratorModule) Name() string                         { return "deployment-orchestrator" }
-func (m *DeploymentOrchestratorModule) Routes() []kernel.Route               { return m.routes }
 func (m *DeploymentOrchestratorModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *DeploymentOrchestratorModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *DeploymentOrchestratorModule) Provides() []string {
@@ -595,4 +593,10 @@ func relayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
 		Source: "deployment-orchestrator", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
+}
+
+func outcomeReaper(svc *service.DeploymentOrchestratorService, deps ModuleDeps, tcfg config.TemporalConfig) kernel.Lifecycle {
+	reaper := lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)
+	reaper.SetExclusive(db.NewExclusive(deps.DB, reaper.Name()))
+	return reaper
 }

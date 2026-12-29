@@ -47,7 +47,7 @@ func mapPGError(err error) error {
 	if err == nil {
 		return nil
 	}
-	return errors.Join(classifyPGError(err), instrument.FromExternal(err))
+	return classifyPGError(err)
 }
 
 func classifyPGError(err error) error {
@@ -56,18 +56,24 @@ func classifyPGError(err error) error {
 		switch pqErr.Constraint {
 		case "identity_issuers_pk", "identity_issuers_url_uk", "identity_users_pk", "identity_users_iss_sub_uk",
 			"identity_sessions_pk", "identity_group_mappings_pk", "identity_ci_trusts_pk", "identity_wif_app_env_uk":
-			return sharedErrors.NewConflictError(pqErr.Constraint + ": " + pqErr.Message)
+			return sharedErrors.NewConflictError("resource already exists")
 		case "is_iss_alg_nonempty_ck", "is_usr_status_ck", "is_map_no_prod_write_ck", "is_ci_owner_cond_ck":
-			return sharedErrors.NewValidationError(pqErr.Constraint + ": " + pqErr.Message)
+			return sharedErrors.NewValidationError("database constraint violation")
 		}
 		if pqErr.Code == "23505" {
-			return sharedErrors.NewConflictError(pqErr.Message)
+			return sharedErrors.NewConflictError("resource already exists")
 		}
-		if pqErr.Code == "23514" || pqErr.Code == "23502" {
-			return sharedErrors.NewValidationError(pqErr.Message)
+		if pqErr.Code == "23514" || pqErr.Code == "23P01" || pqErr.Code == "23502" || pqErr.Code == "23503" {
+			return sharedErrors.NewValidationError("database constraint violation")
+		}
+		if pqErr.Code == "57014" {
+			return sharedErrors.NewDeadlineExceededError("storage statement deadline exceeded")
+		}
+		if pqErr.Code == "40001" || pqErr.Code == "40P01" {
+			return sharedErrors.NewDownstreamUnavailableError("storage temporarily unavailable")
 		}
 	}
-	return sharedErrors.NewInternalError(err.Error())
+	return sharedErrors.NewInternalError("database operation failed")
 }
 
 func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID, name string, fn func(context.Context, *sql.Tx) error) error {
@@ -83,7 +89,7 @@ func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID st
 		TenantID: tenantID,
 	})
 	if err != nil {
-		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
+		return instrument.FromExternal(mapPGError(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := instrument.HelperSpan(ctx, "db.insert tenant_ref", func(ctx context.Context) error {
@@ -96,7 +102,7 @@ func (a *PostgresRepositoryAdapter) runTenantTx(ctx context.Context, tenantID st
 		return err
 	}
 	if err := effect.Commit(ctx, tx); err != nil {
-		return errors.Join(sharedErrors.NewInternalError(err.Error()), instrument.FromExternal(err))
+		return instrument.FromExternal(mapPGError(err))
 	}
 	return nil
 }

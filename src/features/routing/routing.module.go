@@ -102,7 +102,6 @@ func (m *RoutingModule) setHost(ctx context.Context, tenantID string, in service
 }
 
 func (m *RoutingModule) Name() string                         { return "routing" }
-func (m *RoutingModule) Routes() []kernel.Route               { return nil }
 func (m *RoutingModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *RoutingModule) Lifecycles() []kernel.Lifecycle       { return []kernel.Lifecycle{m.lifecycle} }
 func (m *RoutingModule) Provides() []string                   { return nil }

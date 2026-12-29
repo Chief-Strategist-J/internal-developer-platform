@@ -29,26 +29,20 @@ func PruneExpiredRecords(ctx context.Context, conn *sql.DB, batchLimit int) ([]R
 	if conn == nil {
 		return nil, fmt.Errorf("database connection is required")
 	}
-	scConn, err := conn.Conn(ctx)
+	return scanRetentionResults(ctx, conn, batchLimit)
+}
+
+func scanRetentionResults(ctx context.Context, conn *sql.DB, batchLimit int) ([]RetentionResult, error) {
+	tx, err := BeginFeatureTx(ctx, conn, FeatureTxScope{Schema: "platform", Platform: true})
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = scConn.Close() }()
+	defer func() { _ = tx.Rollback() }()
 	var held bool
-	if err := scConn.QueryRowContext(ctx, queries.TryAdvisoryLockSQL, retentionAdvisoryLockKey).Scan(&held); err != nil {
+	if err := tx.QueryRowContext(ctx, queries.TryAdvisoryXactLockSQL, retentionAdvisoryLockKey).Scan(&held); err != nil || !held {
 		return nil, err
 	}
-	if !held {
-		return nil, nil
-	}
-	defer func() {
-		_, _ = scConn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, retentionAdvisoryLockKey)
-	}()
-	return scanRetentionResults(ctx, scConn, batchLimit)
-}
-
-func scanRetentionResults(ctx context.Context, conn *sql.Conn, batchLimit int) ([]RetentionResult, error) {
-	rows, err := conn.QueryContext(ctx, queries.PruneExpiredRecordsSQL, batchLimit)
+	rows, err := tx.QueryContext(ctx, queries.PruneExpiredRecordsSQL, batchLimit)
 	if err != nil {
 		return nil, err
 	}
@@ -61,14 +55,24 @@ func scanRetentionResults(ctx context.Context, conn *sql.Conn, batchLimit int) (
 		}
 		out = append(out, item)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, tx.Commit()
 }
 
 func OffboardTenant(ctx context.Context, conn *sql.DB, tenantID string, batchLimit int) (string, error) {
 	if conn == nil || strings.TrimSpace(tenantID) == "" {
 		return "", fmt.Errorf("database connection and tenantID are required")
 	}
+	tx, err := BeginFeatureTx(ctx, conn, FeatureTxScope{Schema: "platform", Platform: true})
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback() }()
 	var status string
-	err := conn.QueryRowContext(ctx, queries.OffboardTenantSQL, strings.TrimSpace(tenantID), batchLimit).Scan(&status)
-	return status, err
+	if err := tx.QueryRowContext(ctx, queries.OffboardTenantSQL, strings.TrimSpace(tenantID), batchLimit).Scan(&status); err != nil {
+		return "", err
+	}
+	return status, tx.Commit()
 }

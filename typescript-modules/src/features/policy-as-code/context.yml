@@ -1,0 +1,12 @@
+feature: policy-as-code
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/policies
+tiers: []
+deviations: []
+waivers: []

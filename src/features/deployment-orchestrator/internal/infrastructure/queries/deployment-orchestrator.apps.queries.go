@@ -125,7 +125,7 @@ const (
 		WHERE tenant_id = $1 AND id = $2
   AND status IN ('QUEUED', 'CHECKING_OUT', 'BUILDING', 'TESTING', 'SCANNING', 'PUSHING')`
 
-	ListExecutionLogsTail = `SELECT * FROM (
+	ListExecutionLogsTail = `SELECT sequence, logged_at, stream, source, message FROM (
 		SELECT sequence, logged_at, stream, source, message FROM deployment_orchestrator.execution_logs
 		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3 AND ($4 = '' OR stage = $4)
 		ORDER BY sequence DESC, resource_kind, resource_id LIMIT $5) recent ORDER BY sequence ASC`

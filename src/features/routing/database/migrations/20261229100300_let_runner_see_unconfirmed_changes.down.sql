@@ -13,6 +13,8 @@
 SET lock_timeout = '3s';
 SET statement_timeout = '10s';
 
+SELECT idp_shared.apply_tenant_isolation('routing.network_changes'::regclass, ARRAY['svc_routing']::name[], 'tenant_id', true);
+
 DROP POLICY IF EXISTS network_changes_runner ON routing.network_changes;
 CREATE POLICY network_changes_runner ON routing.network_changes FOR ALL TO svc_routing
     USING (current_setting('app.routing_runner', true) = 'on' AND state IN ('AWAITING_APPROVAL', 'APPROVED', 'COMMITTING', 'AWAITING_SYNC', 'VERIFYING'))

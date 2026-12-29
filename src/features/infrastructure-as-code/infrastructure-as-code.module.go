@@ -51,7 +51,6 @@ type ModuleDeps struct {
 type InfrastructureAsCodeModule struct {
 	svc        *service.InfrastructureAsCodeService
 	router     *restv1.InfrastructureAsCodeRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -90,7 +89,7 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 	})
 	handler := restv1.NewInfrastructureAsCodeHandler(svc, seconds(cfg.IaC.Runtime.SSEPollSeconds))
 	router := restv1.NewInfrastructureAsCodeRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &InfrastructureAsCodeModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(deps.DB, svc, cfg.IaC, out.publisher)}
+	return &InfrastructureAsCodeModule{svc: svc, router: router, lifecycles: buildLifecycles(deps.DB, svc, cfg.IaC, out.publisher)}
 }
 
 func (m *InfrastructureAsCodeModule) CloudSession(ctx context.Context, tenantID, connectionID string) (CloudSession, error) {
@@ -238,10 +237,6 @@ func (m *InfrastructureAsCodeModule) RegisterRoutes(mux *http.ServeMux) {
 
 func (m *InfrastructureAsCodeModule) Name() string {
 	return "infrastructure-as-code"
-}
-
-func (m *InfrastructureAsCodeModule) Routes() []kernel.Route {
-	return m.routes
 }
 
 func (m *InfrastructureAsCodeModule) Lifecycles() []kernel.Lifecycle {

@@ -17,6 +17,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -27,11 +28,10 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 
 	"internal-developer-platform/src/app/bridges"
-	orchestrator "internal-developer-platform/src/features/deployment-orchestrator"
 	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 	"internal-developer-platform/src/infra/config"
-	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -45,10 +45,12 @@ type rolloutEnv struct {
 	dyn                            dynamic.Interface
 	tenant, namespace, app, planID string
 	cluster                        string
+	cfg                            *config.AppConfig
 }
 
 func newRolloutEnv(t *testing.T) *rolloutEnv {
 	t.Helper()
+	t.Setenv("JWT_SECRET", hex26()+hex26())
 	db := openDatabase(t)
 	cfg, err := config.LoadConfig("../../../../config")
 	if err != nil {
@@ -57,18 +59,13 @@ func newRolloutEnv(t *testing.T) *rolloutEnv {
 	cfg.FeatureFlags.EnableMeshRouting = true
 	env := &rolloutEnv{tenant: newTenant("p4"), namespace: "p4-test-" + hex26()[:8], app: "app_" + hex26(), cluster: cfg.Mesh.ClusterIDs[0]}
 	env.startCluster(t, cfg.Kubernetes.ClusterInfo.TenantLabelKey)
-	module := deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{DB: db, Config: cfg})
-	apps := orchestrator.BuildModule(orchestrator.ModuleDeps{DB: db, Config: cfg}).AppCatalogProvider()
-	module.SetAppDirectory(bridges.NewStrategiesAppDirectory(apps))
+	env.cfg = cfg
+	rbacMW := bridges.NewRBACMiddlewareFromDB(db, cfg)
+	module := deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: rbacMW})
+	module.SetAppDirectory(bridges.NewStrategiesAppDirectoryFromDB(db, cfg))
 	insertApplication(t, db, env.tenant, env.app)
 	env.mux = http.NewServeMux()
-	for _, route := range module.Routes() {
-		handler, ok := route.Handler.(http.HandlerFunc)
-		if !ok {
-			t.Fatalf("route %s: unexpected handler type %T", route.Pattern, route.Handler)
-		}
-		env.mux.Handle(route.Method+" "+route.Pattern, handler)
-	}
+	module.RegisterRoutes(env.mux)
 	_, env.planID = newPlanIDs()
 	plan := contracts.RolloutPlan{
 		ID: env.planID, PublicID: env.planID, TenantID: env.tenant, Name: env.planID,
@@ -176,9 +173,18 @@ func (e *rolloutEnv) call(tenant, method, path, body string, headers ...string) 
 	for i := 0; i+1 < len(headers); i += 2 {
 		req.Header.Set(headers[i], headers[i+1])
 	}
-	subject := &authz.SubjectContext{ID: "p4-tester", TenantID: tenant}
+	id := "p4-tester-" + tenant
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": id, "jti": hex26(), "tenantId": tenant, "roles": []string{authz.RolePlatformAdmin},
+		"iss": e.cfg.Auth.Issuer, "exp": time.Now().Add(time.Minute).Unix(),
+	}).SignedString([]byte(e.cfg.Auth.JWTSecret))
+	if err != nil {
+		panic(err)
+	}
+	req.Header.Set(constants.HeaderAuthorization, constants.BearerPrefix+token)
+	req.Header.Set(constants.HeaderXTenantID, tenant)
 	rec := httptest.NewRecorder()
-	e.mux.ServeHTTP(rec, req.WithContext(context.WithValue(req.Context(), middleware.SubjectContextKey, subject)))
+	e.mux.ServeHTTP(rec, req)
 	return rec
 }
 

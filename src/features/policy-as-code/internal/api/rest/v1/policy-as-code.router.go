@@ -19,7 +19,6 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -84,17 +83,6 @@ func (r *PolicyAsCodeRouter) registerSubresourceRoute(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost, http.MethodPatch)
 		}
 	})
-}
-
-func (r *PolicyAsCodeRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointPoliciesEvaluate, Handler: http.HandlerFunc(r.handler.EvaluateAdmission)},
-		{Method: http.MethodPost, Pattern: constants.EndpointPoliciesAuditScan, Handler: http.HandlerFunc(r.handler.ExecuteAuditScan)},
-		{Method: http.MethodPost, Pattern: constants.EndpointPoliciesReconcileExceptions, Handler: http.HandlerFunc(r.handler.ReconcileExceptions)},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformPlanPolicyCheck, Handler: http.HandlerFunc(r.handler.CheckTerraformPlan)},
-		{Method: http.MethodGet, Pattern: constants.EndpointPolicies, Handler: http.HandlerFunc(r.handler.ListPolicies)},
-		{Method: http.MethodPost, Pattern: constants.EndpointPolicies, Handler: http.HandlerFunc(r.handler.CreatePolicy)},
-	}
 }
 
 func (r *PolicyAsCodeRouter) guard(action authz.Action, h http.HandlerFunc) http.HandlerFunc {

@@ -9,8 +9,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-
-	"github.com/google/uuid"
+	"strings"
 
 	"internal-developer-platform/src/features/routing/internal/contracts"
 	"internal-developer-platform/src/features/routing/internal/infrastructure/ports"
@@ -94,9 +93,9 @@ func (a *PostgresRoutingRepositoryAdapter) SaveChange(ctx context.Context, tenan
 	})
 }
 
-func (a *PostgresRoutingRepositoryAdapter) ClaimChanges(ctx context.Context, owner string, leaseSeconds int) ([]ports.ClaimedChange, error) {
+func (a *PostgresRoutingRepositoryAdapter) ClaimChanges(ctx context.Context, owner string, leaseSeconds int, handled []string) ([]ports.ClaimedChange, error) {
 	out := []ports.ClaimedChange{}
-	err := a.within(ctx, uuid.Nil.String(), func(tx *sql.Tx) error {
+	err := a.withinPlatform(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, queries.RunnerScope); err != nil {
 			return err
 		}
@@ -105,7 +104,7 @@ func (a *PostgresRoutingRepositoryAdapter) ClaimChanges(ctx context.Context, own
 			err := rows.Scan(&claim.TenantID, &claim.ID)
 			out = append(out, claim)
 			return err
-		}, owner, leaseSeconds)
+		}, owner, leaseSeconds, strings.Join(handled, ","))
 	})
 	return out, err
 }

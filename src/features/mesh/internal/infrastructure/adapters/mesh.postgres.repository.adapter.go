@@ -39,7 +39,15 @@ func NewPostgresRepositoryAdapter(pool *sql.DB) *PostgresRepositoryAdapter {
 }
 
 func (a *PostgresRepositoryAdapter) within(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
-	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: dbSchema, Role: dbRole, TenantID: tenantID})
+	return a.withinScope(ctx, db.FeatureTxScope{Schema: dbSchema, Role: dbRole, TenantID: tenantID}, fn)
+}
+
+func (a *PostgresRepositoryAdapter) withinPlatform(ctx context.Context, fn func(*sql.Tx) error) error {
+	return a.withinScope(ctx, db.FeatureTxScope{Schema: dbSchema, Role: dbRole, Platform: true}, fn)
+}
+
+func (a *PostgresRepositoryAdapter) withinScope(ctx context.Context, scope db.FeatureTxScope, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 	if err != nil {
 		return err
 	}
@@ -52,7 +60,7 @@ func (a *PostgresRepositoryAdapter) within(ctx context.Context, tenantID string,
 
 func (a *PostgresRepositoryAdapter) Settings(ctx context.Context) (contracts.PlatformSettings, error) {
 	out := contracts.PlatformSettings{WindowChoicesMinutes: []int{}}
-	err := a.within(ctx, uuid.Nil.String(), func(tx *sql.Tx) error {
+	err := a.withinPlatform(ctx, func(tx *sql.Tx) error {
 		var choices pq.Int64Array
 		err := tx.QueryRowContext(ctx, queries.SelectSettings).Scan(&out.RequestTimeoutSeconds, &out.MaxItems,
 			&out.DefaultWindowSeconds, &out.MaxWindowSeconds, &choices, &out.Version)

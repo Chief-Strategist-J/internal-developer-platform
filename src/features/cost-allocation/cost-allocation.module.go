@@ -47,7 +47,6 @@ type CostAllocationModule struct {
 	svc           *service.CostAllocationService
 	cloudSvc      *service.CloudCostService
 	router        *restv1.CostAllocationRouter
-	routes        []kernel.Route
 	catalogBridge CatalogLabelBridge
 	lifecycles    []kernel.Lifecycle
 }
@@ -90,7 +89,7 @@ func BuildModule(deps ModuleDeps) *CostAllocationModule {
 	cfgVals, billing := cloudCostConfigFromApp(deps.Config)
 	cloudSvc := service.NewCloudCostService(adapters.NewPostgresCloudCostAdapter(deps.DB), billing, cfgVals, time.Now, newCloudID)
 	router.SetCloudHandler(restv1.NewCloudCostHandler(cloudSvc, cfgVals.ForecastDefaultDay, cfgVals.ForecastMaxDays))
-	return &CostAllocationModule{svc: svc, cloudSvc: cloudSvc, router: router, routes: router.KernelRoutes(), catalogBridge: deps.CatalogBridge, lifecycles: relayLifecycles(deps.DB, deps.Broker)}
+	return &CostAllocationModule{svc: svc, cloudSvc: cloudSvc, router: router, catalogBridge: deps.CatalogBridge, lifecycles: relayLifecycles(deps.DB, deps.Broker)}
 }
 
 func (m *CostAllocationModule) BridgeProvider() CostBridgeProvider {
@@ -120,10 +119,6 @@ func (p *costBridgeProvider) UpsertTenantBillingAccount(ctx context.Context, ten
 
 func (m *CostAllocationModule) Name() string {
 	return "cost-allocation"
-}
-
-func (m *CostAllocationModule) Routes() []kernel.Route {
-	return m.routes
 }
 
 func (m *CostAllocationModule) RegisterRoutes(mux *http.ServeMux) {

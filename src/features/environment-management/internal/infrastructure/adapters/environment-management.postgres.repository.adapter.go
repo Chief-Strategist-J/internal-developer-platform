@@ -59,13 +59,13 @@ func mapPGError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		if pqErr.Code == "23505" {
-			return sharedErrors.NewConflictError(pqErr.Message)
+			return sharedErrors.NewConflictError("resource already exists")
 		}
-		if pqErr.Code == "23514" || pqErr.Code == "23502" || pqErr.Code == "23503" {
-			return sharedErrors.NewValidationError(pqErr.Message)
+		if pqErr.Code == "23514" || pqErr.Code == "23P01" || pqErr.Code == "23502" || pqErr.Code == "23503" {
+			return sharedErrors.NewValidationError("database constraint violation")
 		}
 	}
-	return sharedErrors.NewInternalError(err.Error())
+	return sharedErrors.NewInternalError("database operation failed")
 }
 
 func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {

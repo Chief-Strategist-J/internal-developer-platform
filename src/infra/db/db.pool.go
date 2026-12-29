@@ -12,7 +12,6 @@ package db
 import (
 	"context"
 	"database/sql"
-	"database/sql/driver"
 	"fmt"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"regexp"
@@ -40,23 +39,17 @@ func NewExclusive(pool *sql.DB, name string) Exclusive {
 		return nil
 	}
 	return func(ctx context.Context, fn func(context.Context)) {
-		conn, err := pool.Conn(ctx)
+		tx, err := pool.BeginTx(context.WithoutCancel(ctx), nil)
 		if err != nil {
 			reportExclusive(ctx, name, err)
 			return
 		}
-		defer func() { _ = conn.Close() }()
+		defer func() { reportExclusive(ctx, name, tx.Rollback()) }()
 		var held bool
-		if err := conn.QueryRowContext(ctx, queries.TryAdvisoryLockSQL, name).Scan(&held); err != nil || !held {
+		if err := tx.QueryRowContext(ctx, queries.TryAdvisoryXactLockSQL, name).Scan(&held); err != nil || !held {
 			reportExclusive(ctx, name, err)
 			return
 		}
-		defer func() {
-			if _, err := conn.ExecContext(context.WithoutCancel(ctx), queries.AdvisoryUnlockSQL, name); err != nil {
-				reportExclusive(ctx, name, err)
-				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
-			}
-		}()
 		fn(ctx)
 	}
 }
@@ -129,6 +122,17 @@ func ValidateIdentifier(ident string) error {
 	return nil
 }
 
+func SessionTimeoutStatements() ([]string, error) {
+	lockT, stmtT, err := resolveSessionTimeouts(FeatureTxScope{})
+	if err != nil {
+		return nil, err
+	}
+	return []string{
+		fmt.Sprintf("SET LOCAL lock_timeout = '%s'", lockT),
+		fmt.Sprintf("SET LOCAL statement_timeout = '%s'", stmtT),
+	}, nil
+}
+
 func BuildSessionPreludeStatements(scope FeatureTxScope) ([]string, error) {
 	if err := ValidateIdentifier(scope.Schema); err != nil {
 		return nil, fmt.Errorf("invalid schema: %w", err)
@@ -159,6 +163,10 @@ func resolveScopeRole(scope FeatureTxScope) string {
 func BeginFeatureTx(ctx context.Context, db *sql.DB, scope FeatureTxScope) (*sql.Tx, error) {
 	if db == nil {
 		return nil, fmt.Errorf("database pool is required")
+	}
+	scope.TenantID = strings.TrimSpace(scope.TenantID)
+	if !scope.Platform && scope.TenantID == "" {
+		return nil, ErrScopeRequired
 	}
 	stmts, err := BuildSessionPreludeStatements(scope)
 	if err != nil {

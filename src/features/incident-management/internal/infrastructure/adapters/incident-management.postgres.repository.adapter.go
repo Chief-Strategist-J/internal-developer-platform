@@ -167,7 +167,7 @@ func (a *PostgresAdapter) RunTenant(ctx context.Context, tenantID string, fn fun
 }
 
 func (a *PostgresAdapter) RunWorker(ctx context.Context, fn func(context.Context) error) error {
-	return a.run(ctx, "db.tx incident worker", db.FeatureTxScope{Role: workerRole}, fn)
+	return a.run(ctx, "db.tx incident worker", db.FeatureTxScope{Role: workerRole, Platform: true}, fn)
 }
 
 func originate(err error) error { return instrument.Originate(contracts.ErrorType(err), err) }

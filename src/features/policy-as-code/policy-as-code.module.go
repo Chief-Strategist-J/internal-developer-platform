@@ -127,7 +127,6 @@ func (p *tfpCheckProvider) CheckPlanPolicies(ctx context.Context, tenantID, plan
 type portCheckAlias = ports.TerraformPlanPort
 
 func (m *PolicyAsCodeModule) Name() string                         { return "policy-as-code" }
-func (m *PolicyAsCodeModule) Routes() []kernel.Route               { return nil }
 func (m *PolicyAsCodeModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *PolicyAsCodeModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *PolicyAsCodeModule) Provides() []string                   { return nil }

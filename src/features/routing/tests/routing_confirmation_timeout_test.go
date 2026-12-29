@@ -39,6 +39,11 @@ func TestUnconfirmedChangeFailsAfterTimeout(t *testing.T) {
 	}, service.Settings{})
 	scope := contracts.Scope{TenantID: uuid.NewString(), ActorID: "timeout-test", Platform: true}
 	change := unconfirmedChange(ctx, t, svc, repo, scope)
+	unconfirmedChange(ctx, t, svc, repo, contracts.Scope{TenantID: uuid.NewString(), ActorID: "timeout-test", Platform: true})
+	first, err := repo.ClaimChanges(ctx, "claim-test", 0, nil)
+	if err != nil || len(first) != 1 {
+		t.Fatalf("want one change per claim, got %d, %v", len(first), err)
+	}
 
 	if err := svc.Tick(ctx, "timeout-test"); err != nil {
 		t.Log(err)

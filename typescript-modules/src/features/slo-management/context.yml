@@ -1,0 +1,12 @@
+feature: slo-management
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/slo-management
+tiers: []
+deviations: []
+waivers: []

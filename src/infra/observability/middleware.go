@@ -68,6 +68,7 @@ func IngressTelemetryMiddleware(next http.Handler) http.Handler {
 		if sc := span.SpanContext(); sc.IsValid() {
 			w.Header().Set("X-Trace-Id", sc.TraceID().String())
 			w.Header().Set("X-Span-Id", sc.SpanID().String())
+			propagation.TraceContext{}.Inject(ctx, propagation.HeaderCarrier(w.Header()))
 		}
 		wrappedWriter := &statusLoggingResponseWriter{ResponseWriter: w, statusCode: http.StatusOK}
 		req := r.WithContext(ctx)

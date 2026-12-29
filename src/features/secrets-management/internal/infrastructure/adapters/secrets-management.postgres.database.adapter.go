@@ -297,12 +297,17 @@ func (p *PostgresProvisioner) with(ctx context.Context, name string, dsn contrac
 	})
 }
 
-func inTx(ctx context.Context, pool *sql.DB, fn func(*sql.Tx) error) error {
+func inTx(ctx context.Context, pool *sql.DB, timeout time.Duration, fn func(*sql.Tx) error) error {
 	tx, err := pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	if timeout > 0 {
+		if _, err = tx.ExecContext(ctx, "SELECT set_config('statement_timeout', $1, true)", fmt.Sprintf("%dms", timeout.Milliseconds())); err != nil {
+			return err
+		}
+	}
 	if err = fn(tx); err != nil {
 		return err
 	}
@@ -389,7 +394,7 @@ func (p *PostgresProvisioner) Create(ctx context.Context, dsn contracts.SecretVa
 		return err
 	}
 	return p.with(ctx, "db.target create_role", dsn, func(ctx context.Context, pool *sql.DB) error {
-		return inTx(ctx, pool, func(tx *sql.Tx) error {
+		return inTx(ctx, pool, p.timeout, func(tx *sql.Tx) error {
 			for _, g := range account.GrantRoles {
 				if err := checkGrant(ctx, tx, g); err != nil {
 					return err
@@ -410,7 +415,7 @@ func (p *PostgresProvisioner) Extend(ctx context.Context, dsn contracts.SecretVa
 	})
 }
 
-func dropRole(ctx context.Context, pool *sql.DB, username string) error {
+func dropRole(ctx context.Context, pool *sql.DB, timeout time.Duration, username string) error {
 	quoted := pq.QuoteIdentifier(username)
 	for _, st := range []targetStatement{{"db.grant pg_roles", queries.TargetAdoptRole}, {"db.alter pg_roles", queries.TargetDisableRole}} {
 		if err := execTarget(ctx, pool, st, fmt.Sprintf(st.template, quoted)); err != nil {
@@ -421,7 +426,7 @@ func dropRole(ctx context.Context, pool *sql.DB, username string) error {
 	if err := execTarget(ctx, pool, terminate, terminate.template, username); err != nil {
 		return err
 	}
-	return inTx(ctx, pool, func(tx *sql.Tx) error {
+	return inTx(ctx, pool, timeout, func(tx *sql.Tx) error {
 		for _, st := range []targetStatement{{"db.reassign pg_roles", queries.TargetReassignOwned}, {"db.drop pg_owned", queries.TargetDropOwned}, {"db.drop pg_roles", queries.TargetDropRole}} {
 			if err := execTarget(ctx, tx, st, fmt.Sprintf(st.template, quoted)); err != nil {
 				return err
@@ -440,6 +445,6 @@ func (p *PostgresProvisioner) Revoke(ctx context.Context, dsn contracts.SecretVa
 		if err != nil || !exists {
 			return err
 		}
-		return dropRole(ctx, pool, username)
+		return dropRole(ctx, pool, p.timeout, username)
 	})
 }

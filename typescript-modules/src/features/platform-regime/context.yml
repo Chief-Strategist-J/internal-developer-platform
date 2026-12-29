@@ -1,0 +1,12 @@
+feature: platform-regime
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/regimes
+tiers: []
+deviations: []
+waivers: []

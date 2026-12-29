@@ -141,7 +141,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Service ID" description="Catalog service identifier owning the manifests" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Application name" description="Argo CD application name to reconcile" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
+                  <RefInput clearable label="Application name" description="Argo CD application name to reconcile" required value={appName} onChange={(e) => setAppName(e.currentTarget.value)} />
                   <AppTextInput clearable label="Target revision" description="Git branch, tag, or commit hash to sync" placeholder="main or commit SHA" required value={targetRevision} onChange={(e) => setTargetRevision(e.currentTarget.value)} />
                 </SimpleGrid>
                 <Group wrap="wrap" gap={16}>
@@ -161,7 +161,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
             <form onSubmit={(e) => void handleFleetRollout(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2, md: 3 }} spacing={16} verticalSpacing={16}>
-                  <AppTextInput clearable label="Application name" description="Argo CD application targeted across the ring" required value={fleetApp} onChange={(e) => setFleetApp(e.currentTarget.value)} />
+                  <RefInput clearable label="Application name" description="Argo CD application targeted across the ring" required value={fleetApp} onChange={(e) => setFleetApp(e.currentTarget.value)} />
                   <AppTextInput clearable label="Target revision" description="Git branch, tag, or commit hash for this wave" required value={fleetRevision} onChange={(e) => setFleetRevision(e.currentTarget.value)} />
                   <AppTextInput clearable label="Cluster" description="Destination cluster identifier inside the ring" required value={fleetCluster} onChange={(e) => setFleetCluster(e.currentTarget.value)} />
                   <AppSelect

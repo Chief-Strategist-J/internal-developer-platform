@@ -1,0 +1,95 @@
+# Local sign-in for the dev cluster. Browsers reach Keycloak through a port forward at keycloak.localhost:8081;
+# pods reach the same name through the CoreDNS rewrite that scripts/run/dev.sh adds.
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+spec:
+  # Fixed so the API can allow exactly this one private address.
+  clusterIP: 10.96.81.81
+  selector:
+    app.kubernetes.io/name: keycloak
+  ports:
+    - port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+spec:
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: keycloak
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: keycloak
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:26.8.4
+          args: ["start-dev"]
+          env:
+            - {name: KC_HTTP_PORT, value: "8081"}
+            - {name: KC_HOSTNAME, value: "http://keycloak.localhost:8081"}
+            - {name: KC_DB, value: postgres}
+            - {name: KC_DB_URL, value: "jdbc:postgresql://postgres:5432/keycloak"}
+            - {name: KC_DB_USERNAME, value: postgres}
+            - name: KC_DB_PASSWORD
+              valueFrom: {secretKeyRef: {name: postgres-credentials, key: POSTGRES_PASSWORD}}
+            - name: KC_BOOTSTRAP_ADMIN_USERNAME
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: username}}
+            - name: KC_BOOTSTRAP_ADMIN_PASSWORD
+              valueFrom: {secretKeyRef: {name: keycloak-admin, key: password}}
+          ports:
+            - containerPort: 8081
+          readinessProbe:
+            httpGet: {path: /realms/master, port: 8081}
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            requests: {cpu: 100m, memory: 512Mi}
+            limits: {memory: 1Gi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mailpit
+spec:
+  selector:
+    app.kubernetes.io/name: mailpit
+  ports:
+    - {name: smtp, port: 1025, targetPort: 1025}
+    - {name: web, port: 8025, targetPort: 8025}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mailpit
+spec:
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: mailpit
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: mailpit
+    spec:
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mailpit
+          image: axllent/mailpit:v1.35.1
+          env:
+            - {name: MP_SMTP_BIND_ADDR, value: "0.0.0.0:1025"}
+            - {name: MP_UI_BIND_ADDR, value: "0.0.0.0:8025"}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}

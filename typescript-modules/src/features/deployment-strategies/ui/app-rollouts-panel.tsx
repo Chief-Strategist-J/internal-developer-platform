@@ -15,6 +15,7 @@ import { AppRolloutsController } from "../controller/deployment-strategies.app-r
 import { ACTION_STATES, MAX_REASON_LENGTH, TOTAL_WEIGHT, canSetTraffic, splitFor, type RolloutAction } from "../models/deployment-strategies.app-rollout";
 import type { DeployRunOption } from "../models/deployment-strategies.run-option";
 import { DeploymentStrategiesState } from "../state/deployment-strategies.state";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 const EMPTY = { planId: "", environment: "", clusterId: "", namespace: "", workloadId: "", targetImage: "", deployRunId: "" };
 const FIELDS = [
@@ -138,7 +139,7 @@ export function AppRolloutsPanel(props: Props) {
       <Stack gap={UI_SPACE.lg}>
         {model.state.notice && <NoticeAlert notice={model.state.notice} onClose={() => model.controller.dismiss()} />}
         <Group gap={UI_SPACE.sm} align="flex-end">
-          <AppTextInput label="Application ID" placeholder="app_..." value={model.state.appId} onChange={(e) => model.controller.chooseApp(e.currentTarget.value)} />
+          <RefInput label="Application ID" placeholder="app_..." value={model.state.appId} onChange={(e) => model.controller.chooseApp(e.currentTarget.value)} />
           <AppButton compact intent="secondary" disabled={!model.state.appId.trim()} onClick={() => void model.controller.load(props.token)}>Load rollouts</AppButton>
         </Group>
         <StartForm {...props} model={model} />

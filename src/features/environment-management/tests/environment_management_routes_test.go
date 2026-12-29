@@ -3,6 +3,7 @@ package tests
 import (
 	"context"
 	"net/http"
+	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -11,19 +12,16 @@ import (
 	"internal-developer-platform/src/shared/constants"
 )
 
-func TestKernelRoutesExposeSpecifiedMethods(t *testing.T) {
-	routes := restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(nil), nil, nil).KernelRoutes()
-	have := map[string]bool{}
-	for _, r := range routes {
-		have[r.Method+" "+r.Pattern] = true
-	}
-	for _, want := range []string{
-		http.MethodPatch + " " + constants.EndpointEnvClasses,
-		http.MethodPatch + " " + constants.EndpointEnvTypes,
-		http.MethodPost + " " + constants.EndpointEnvironmentsPrefix,
+func TestRoutesExposeSpecifiedPaths(t *testing.T) {
+	mux := http.NewServeMux()
+	restv1.NewEnvironmentManagementRouter(nil, restv1.NewEnvironmentRegistryHandler(nil), nil, nil).RegisterRoutes(mux)
+	for _, want := range []struct{ method, path string }{
+		{http.MethodPatch, constants.EndpointEnvClasses},
+		{http.MethodPatch, constants.EndpointEnvTypes},
+		{http.MethodPost, constants.EndpointEnvironmentsPrefix},
 	} {
-		if !have[want] {
-			t.Errorf("kernel route missing: %s", want)
+		if _, pattern := mux.Handler(httptest.NewRequest(want.method, want.path, nil)); pattern == "" {
+			t.Errorf("route missing: %s %s", want.method, want.path)
 		}
 	}
 }

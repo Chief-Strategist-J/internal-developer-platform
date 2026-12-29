@@ -19,6 +19,7 @@ import {
   StatementLine,
   StatementState
 } from "../adapter/cost-allocation.adapter";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 const STATE_COLOR: Record<StatementState, string> = {
   DRAFT: "gray",
@@ -191,7 +192,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
           <SectionHeader title="Inspect, replay, or publish a run (operator)" icon={<IconRocket size={15} aria-hidden="true" />} />
           <Grid gutter={8} align="flex-end">
             <Grid.Col span={{ base: 12, sm: 7 }}>
-              <AppTextInput clearable label="Run ID" description="Identifier of the cost allocation run to fetch, replay, or publish" value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
+              <RefInput clearable label="Run ID" description="Identifier of the cost allocation run to fetch, replay, or publish" value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
             </Grid.Col>
             <Grid.Col span={{ base: 12, sm: 5 }}>
               <Group gap={8} justify="flex-end" wrap="wrap">

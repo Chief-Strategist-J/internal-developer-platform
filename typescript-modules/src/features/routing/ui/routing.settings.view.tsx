@@ -11,6 +11,8 @@ import type { RoutingController } from "../controller/routing.controller";
 import { BALANCING_FIELDS, BREAKER_FIELDS, DELIVERY_FIELDS, HOST_FIELDS, PLATFORM_FIELDS, POLICY_FIELDS, RETRY_FIELDS, TIMEOUT_FIELDS, toDraft, type Draft, type Field } from "../models/routing.model";
 import { RoutingDetail, useRoutingRead } from "./routing.data.view";
 import { RoutingFormDialog, type FormRequest } from "./routing.form.view";
+import { AppButton } from "../../../shared/ui/action-button";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 type Props = Readonly<{ controller: RoutingController; clusterId: string; token: string }>;
 type Versioned = Draft & { version: number };
@@ -61,7 +63,7 @@ export function RoutingPolicy(props: Props) {
   return (
     <>
       <Group my="sm" align="flex-end">
-        <TextInput label="Application ID" value={appId} onChange={(e) => setAppId(e.currentTarget.value.trim())} />
+        <RefInput label="Application ID" value={appId} onChange={(e) => setAppId(e.currentTarget.value.trim())} />
         <TextInput label="Environment" value={environment} onChange={(e) => setEnvironment(e.currentTarget.value.trim())} />
         <Button disabled={!appId || !environment} onClick={() => setTarget({ appId, environment })}>Load policy</Button>
       </Group>
@@ -112,7 +114,7 @@ function GitHosts({ controller, token }: PlatformProps) {
           {hosts.map((entry) => (
             <Table.Tr key={entry.host}>
               <Table.Td>{entry.host}</Table.Td><Table.Td>{entry.createdBy}</Table.Td>
-              <Table.Td><Button size="xs" variant="light" color="red" onClick={() => { if (window.confirm(`Remove ${entry.host}?`)) void controller.removeGitHost(entry.host, token).then(done); }}>Remove</Button></Table.Td>
+              <Table.Td><AppButton intent="danger" confirmMessage="Remove this Git host? Changes can no longer be pushed to it." size="xs" variant="light" color="red" onClick={() => { void controller.removeGitHost(entry.host, token).then(done); }}>Remove</AppButton></Table.Td>
             </Table.Tr>
           ))}
         </Table.Tbody>

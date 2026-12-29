@@ -157,7 +157,7 @@ function AdminPanel({ state, controller, token }: PartProps) {
         {state.hosts.map((h) => (
           <Group key={h.host} justify="space-between">
             <Code>{h.host}</Code>
-            {state.isAdmin && <AppButton intent="secondary" disabled={state.isLoading} onClick={() => void controller.removeHost(token, h.host)}>Remove</AppButton>}
+            {state.isAdmin && <AppButton intent="danger" confirmMessage="Remove this host? Tokens are no longer sent to it." disabled={state.isLoading} onClick={() => void controller.removeHost(token, h.host)}>Remove</AppButton>}
           </Group>
         ))}
         {state.hosts.length === 0 && <Text size="sm" c="dimmed">No host is allowed yet. A platform administrator adds them here.</Text>}

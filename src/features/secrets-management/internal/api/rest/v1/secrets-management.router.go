@@ -110,18 +110,3 @@ func (r *SecretsRouter) commandRoutes() []kernel.Route {
 		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeaseRevoke, Handler: http.HandlerFunc(r.handler.HandleRevokeLease)},
 	}
 }
-
-func (r *SecretsRouter) KernelRoutes() []kernel.Route {
-	routes := []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointSecrets, Handler: r.guard(authz.ActionRead, r.handler.HandleList)},
-		{Method: http.MethodPost, Pattern: constants.EndpointSecrets, Handler: r.unsafe(constants.EndpointSecrets, r.handler.HandleCreate)},
-		{Method: http.MethodGet, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionRead, r.handler.HandleListLeases)},
-		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeases, Handler: r.guard(authz.ActionIssueLease, r.idemp.WrapRequired(constants.EndpointSecretsLeases, r.handler.HandleIssueLease))},
-		{Method: http.MethodPost, Pattern: constants.EndpointSecretsLeaseRetrieve, Handler: r.guard(authz.ActionIssueLease, r.idemp.WrapRequired(constants.EndpointSecretsLeaseRetrieve, r.handler.HandleRetrievePassword))},
-	}
-	for _, route := range r.commandRoutes() {
-		route.Handler = r.unsafe(route.Pattern, route.Handler.(http.Handler).ServeHTTP)
-		routes = append(routes, route)
-	}
-	return routes
-}

@@ -122,7 +122,6 @@ func buildBaselinePolicyRecord(deps ModuleDeps) contracts.PlatformRegimePolicyRe
 }
 
 func (m *PlatformRegimeModule) Name() string                         { return "platform-regime" }
-func (m *PlatformRegimeModule) Routes() []kernel.Route               { return nil }
 func (m *PlatformRegimeModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *PlatformRegimeModule) Lifecycles() []kernel.Lifecycle       { return nil }
 func (m *PlatformRegimeModule) Provides() []string                   { return nil }

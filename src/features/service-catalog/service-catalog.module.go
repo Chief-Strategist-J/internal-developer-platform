@@ -12,6 +12,7 @@ package servicecatalog
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"net/http"
 	"time"
@@ -108,7 +109,9 @@ func reconcileLifecycles(network *service.NetworkService, deps ModuleDeps) []ker
 		return nil
 	}
 	interval := time.Duration(deps.Config.ServiceCatalog.DNS.ReconcileTickSeconds) * time.Second
-	return []kernel.Lifecycle{lifecycle.NewDNSReconcileLifecycle(network, interval)}
+	reconcile := lifecycle.NewDNSReconcileLifecycle(network, interval)
+	reconcile.SetExclusive(db.NewExclusive(deps.DB, reconcile.Name()))
+	return []kernel.Lifecycle{reconcile}
 }
 
 func dnsProviders(deps ModuleDeps) map[string]ports.DNSProviderPort {
@@ -138,7 +141,6 @@ func (m *ServiceCatalogModule) SetAppLookupBridge(b AppLookupBridge) {
 }
 
 func (m *ServiceCatalogModule) Name() string                         { return "service-catalog" }
-func (m *ServiceCatalogModule) Routes() []kernel.Route               { return nil }
 func (m *ServiceCatalogModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *ServiceCatalogModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ServiceCatalogModule) Provides() []string                   { return nil }

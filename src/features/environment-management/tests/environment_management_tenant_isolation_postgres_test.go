@@ -16,6 +16,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"internal-developer-platform/src/features/environment-management/internal/contracts"
@@ -169,6 +170,19 @@ func countWhere(t *testing.T, tx *sql.Tx, table, col, tenant string) (total, for
 	return total, foreign
 }
 
+func assertNoTenantCountBlocked(t *testing.T, tx *sql.Tx, table, col, msg string) {
+	t.Helper()
+	var total, foreign int
+	err := tx.QueryRow(fmt.Sprintf(`SELECT count(*), count(*) FILTER (WHERE %s <> $1) FROM environment_management.%s`, col, table), "").Scan(&total, &foreign)
+	if err == nil {
+		require.Equal(t, 0, total, msg)
+		return
+	}
+	var pqErr *pq.Error
+	require.ErrorAs(t, err, &pqErr, msg)
+	require.Contains(t, []string{"22023", "42704"}, string(pqErr.Code), msg)
+}
+
 func TestEMRLS_RoleMatrixNoTenantTenantAndPlatformScope(t *testing.T) {
 	fx := newIsoFixture(t)
 	fx.newEnv(t, fx.a)
@@ -176,27 +190,23 @@ func TestEMRLS_RoleMatrixNoTenantTenantAndPlatformScope(t *testing.T) {
 	tables := map[string]string{"environments": "tenant_ref", "cross_env_flows": "tenant_ref", "access_requests": "tenant_ref", "operation_ledger": "tenant_ref", "outbox": "tenant_ref", "ephemeral_previews": "tenant_ref", "cidr_allocations": "tenant_id"}
 	for table, col := range tables {
 		tx := rolledTx(t, fx.db, nil)
-		total, _ := countWhere(t, tx, table, col, "")
-		require.Equal(t, 0, total, "%s: no tenant context must see 0 rows", table)
+		assertNoTenantCountBlocked(t, tx, table, col, table+": no tenant context must fail closed")
 		tx = rolledTx(t, fx.db, map[string]string{"app.current_tenant_id": ""})
-		total, _ = countWhere(t, tx, table, col, "")
-		require.Equal(t, 0, total, "%s: empty tenant GUC must not match empty-tenant legacy rows", table)
+		assertNoTenantCountBlocked(t, tx, table, col, table+": empty tenant GUC must fail closed")
 		tx = rolledTx(t, fx.db, map[string]string{"app.current_tenant": fx.a})
-		total, _ = countWhere(t, tx, table, col, "")
-		require.Equal(t, 0, total, "%s: legacy GUC name grants nothing", table)
+		assertNoTenantCountBlocked(t, tx, table, col, table+": legacy GUC name grants nothing")
 		tx = rolledTx(t, fx.db, map[string]string{"app.current_tenant_id": fx.a})
 		_, foreign := countWhere(t, tx, table, col, fx.a)
 		require.Equal(t, 0, foreign, "%s: tenant A must see only A", table)
 		tx = rolledTx(t, fx.db, map[string]string{"app.current_tenant_id": "tenant-none-" + fx.b})
-		total, _ = countWhere(t, tx, table, col, "")
+		total, _ := countWhere(t, tx, table, col, "")
 		require.Equal(t, 0, total, "%s: unknown tenant sees nothing", table)
 	}
 	txA := rolledTx(t, fx.db, map[string]string{"app.current_tenant_id": fx.a})
 	totalA, _ := countWhere(t, txA, "environments", "tenant_ref", fx.a)
 	require.Equal(t, 1, totalA)
 	txDeniedPlat := rolledTx(t, fx.db, map[string]string{"app.statement_scope": "platform"})
-	totalDenied, _ := countWhere(t, txDeniedPlat, "environments", "tenant_ref", "")
-	require.Equal(t, 0, totalDenied, "svc_environment_management must not escalate via app.statement_scope")
+	assertNoTenantCountBlocked(t, txDeniedPlat, "environments", "tenant_ref", "svc_environment_management must not escalate via app.statement_scope")
 	txP := rolledTxAsRole(t, fx.db, "svc_platform_worker", map[string]string{"app.statement_scope": "platform"})
 	totalP, _ := countWhere(t, txP, "environments", "tenant_ref", "")
 	require.GreaterOrEqual(t, totalP, 2, "svc_platform_worker platform scope sees all tenants")

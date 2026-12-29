@@ -4,6 +4,8 @@ namespace: dev
 resources:
   - ../../base
   - ../../base/security-secrets/dev
+  - keycloak.yaml
+  - pgbouncer.yaml
 secretGenerator:
   - name: platform-credentials
     literals:
@@ -54,6 +56,11 @@ patches:
       kind: Deployment
       name: platform-api
     patch: |-
+      - op: add
+        path: /spec/template/spec/containers/0/env/-
+        value:
+          name: IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS
+          value: 10.96.81.81/32
       - op: add
         path: /spec/template/spec/containers/0/env/-
         value:
@@ -144,6 +151,15 @@ patches:
       - op: replace
         path: /data/APP_ENV
         value: development
+      - op: replace
+        path: /data/OIDC_ISSUER_URL
+        value: http://keycloak.localhost:8081/realms/idp-local
+      - op: replace
+        path: /data/OIDC_TENANT_ID
+        value: tenant-fintech
+      - op: add
+        path: /data/PORTAL_PUBLIC_URL
+        value: http://localhost:7007
       - op: add
         path: /data/SECRETS_ALLOWED_DATABASE_HOSTS
         value: postgres.dev.svc

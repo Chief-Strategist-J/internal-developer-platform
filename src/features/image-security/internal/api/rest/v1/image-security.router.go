@@ -13,7 +13,6 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -106,30 +105,5 @@ func (r *ImageSecurityRouter) registryItemHandler() http.HandlerFunc {
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPatch, http.MethodDelete)
 		}
-	}
-}
-
-func (r *ImageSecurityRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityAssess, Handler: http.HandlerFunc(r.handler.HandleAssessScan)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityAssessSelfHosted, Handler: http.HandlerFunc(r.handler.HandleAssessSelfHosted)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityAssessCloudGCP, Handler: http.HandlerFunc(r.handler.HandleAssessCloudGCP)},
-		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityBackends, Handler: http.HandlerFunc(r.handler.HandleBackends)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityWaivers, Handler: http.HandlerFunc(r.handler.HandleCreateWaiver)},
-		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityInventory, Handler: http.HandlerFunc(r.handler.HandleInventory)},
-		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityInventoryByDigest, Handler: http.HandlerFunc(r.handler.HandleInventoryByDigest)},
-		{Method: http.MethodGet, Pattern: constants.EndpointImageSecurityVEX, Handler: http.HandlerFunc(r.handler.HandleVEX)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityVEX, Handler: http.HandlerFunc(r.handler.HandleVEX)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityQuarantine, Handler: http.HandlerFunc(r.handler.HandleQuarantine)},
-		{Method: http.MethodPost, Pattern: constants.EndpointImageSecurityTriggerRescan, Handler: http.HandlerFunc(r.handler.HandleTriggerRescan)},
-		{Method: http.MethodPost, Pattern: constants.EndpointRegistries, Handler: http.HandlerFunc(r.handler.HandleCreateRegistry)},
-		{Method: http.MethodGet, Pattern: constants.EndpointRegistries, Handler: http.HandlerFunc(r.handler.HandleListRegistries)},
-		{Method: http.MethodGet, Pattern: constants.EndpointRegistryByID, Handler: http.HandlerFunc(r.handler.HandleGetRegistry)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointRegistryByID, Handler: http.HandlerFunc(r.handler.HandleUpdateRegistry)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointRegistryByID, Handler: http.HandlerFunc(r.handler.HandleDeleteRegistry)},
-		{Method: http.MethodPost, Pattern: constants.EndpointRegistryTest, Handler: http.HandlerFunc(r.handler.HandleTestRegistry)},
-		{Method: http.MethodGet, Pattern: constants.EndpointImages, Handler: http.HandlerFunc(r.handler.HandleListImages)},
-		{Method: http.MethodGet, Pattern: constants.EndpointImageByID, Handler: http.HandlerFunc(r.handler.HandleGetImage)},
 	}
 }

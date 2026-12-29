@@ -192,6 +192,7 @@ rbac:
   require_step_up_mfa: false
 
 identity_integration:
+  http_allowed_private_cidrs: [] # private ranges a login provider may live in; empty refuses every private address
   user_token_ttl_seconds: 900
   ci_token_ttl_seconds: 3600
   session_idle_seconds: 1800

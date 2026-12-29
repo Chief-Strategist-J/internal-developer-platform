@@ -1,0 +1,12 @@
+feature: autoscaling
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/autoscaling/plans:evaluate
+tiers: []
+deviations: []
+waivers: []

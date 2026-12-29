@@ -20,7 +20,6 @@ import (
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	"internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -145,28 +144,4 @@ func (r *CostAllocationRouter) registerBudgetRoutes(mux *http.ServeMux) {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodPatch, http.MethodDelete)
 		}
 	})
-}
-
-func (r *CostAllocationRouter) KernelRoutes() []kernel.Route {
-	routes := []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointCostAllocationRuns, Handler: http.HandlerFunc(r.handler.HandleCreateRun)},
-		{Method: http.MethodGet, Pattern: constants.EndpointCostAllocationRuns, Handler: http.HandlerFunc(r.handler.HandleListLines)},
-		{Method: http.MethodGet, Pattern: constants.EndpointCostAllocationRunsPrefix + "{id}", Handler: http.HandlerFunc(r.handler.HandleRunSubresource)},
-	}
-	if r.cloudHandler == nil {
-		return routes
-	}
-	return append(routes,
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsOverview, Handler: http.HandlerFunc(r.cloudHandler.HandleGetOverview)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsAccounts, Handler: http.HandlerFunc(r.cloudHandler.HandleListByAccount)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsProjects, Handler: http.HandlerFunc(r.cloudHandler.HandleListByProject)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsResources, Handler: http.HandlerFunc(r.cloudHandler.HandleListByResource)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsServices, Handler: http.HandlerFunc(r.cloudHandler.HandleListByService)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsTrends, Handler: http.HandlerFunc(r.cloudHandler.HandleGetTrend)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsForecasts, Handler: http.HandlerFunc(r.cloudHandler.HandleGetForecast)},
-		kernel.Route{Method: http.MethodGet, Pattern: constants.EndpointCloudCostsBudgets, Handler: http.HandlerFunc(r.cloudHandler.HandleListBudgets)},
-		kernel.Route{Method: http.MethodPost, Pattern: constants.EndpointCloudCostsBudgets, Handler: http.HandlerFunc(r.cloudHandler.HandleCreateBudget)},
-		kernel.Route{Method: http.MethodPatch, Pattern: constants.EndpointCloudCostsBudgetByID, Handler: http.HandlerFunc(r.cloudHandler.HandleUpdateBudget)},
-		kernel.Route{Method: http.MethodDelete, Pattern: constants.EndpointCloudCostsBudgetByID, Handler: http.HandlerFunc(r.cloudHandler.HandleDeleteBudget)},
-	)
 }

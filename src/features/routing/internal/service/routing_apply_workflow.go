@@ -34,15 +34,17 @@ func (s *RoutingService) Tick(ctx context.Context, owner string) error {
 	if err != nil || platform.ApplyLeaseSeconds == nil {
 		return err
 	}
-	claims, err := s.ports.Repository.ClaimChanges(ctx, owner, *platform.ApplyLeaseSeconds)
-	if err != nil {
-		return err
-	}
 	var failures []error
-	for _, claim := range claims {
-		failures = append(failures, s.advance(ctx, claim))
+	var handled []string
+	for ctx.Err() == nil {
+		claims, err := s.ports.Repository.ClaimChanges(ctx, owner, *platform.ApplyLeaseSeconds, handled)
+		if err != nil || len(claims) == 0 {
+			return errors.Join(append(failures, err)...)
+		}
+		handled = append(handled, claims[0].ID)
+		failures = append(failures, s.advance(ctx, claims[0]))
 	}
-	return errors.Join(failures...)
+	return errors.Join(append(failures, ctx.Err())...)
 }
 
 func (s *RoutingService) advance(ctx context.Context, claim ports.ClaimedChange) error {

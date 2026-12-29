@@ -26,16 +26,27 @@ import (
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
+func mapTFPDBError(err error) error {
+	if err == nil {
+		return nil
+	}
+	mapped := db.MapPostgresError(err, nil, nil)
+	if mapped == err {
+		return sharedErrors.NewInternalError("database operation failed")
+	}
+	return fromExternal(mapped)
+}
+
 func (a *PostgresPolicyRepositoryAdapter) ListActiveTFPPolicies(ctx context.Context, tenantID string) ([]contracts.PolicyRecord, error) {
 	return instrument.ClientSpanResult(ctx, "db.select policies_tfp", func(ctx context.Context) ([]contracts.PolicyRecord, error) {
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: policyDBSchema, Role: policyDBRole, TenantID: tenantID})
 		if err != nil {
-			return nil, sharedErrors.NewInternalError(err.Error())
+			return nil, mapTFPDBError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
 		rows, err := tx.QueryContext(ctx, queries.FLOW_LIST_ACTIVE_TFP_POLICIES, tenantID)
 		if err != nil {
-			return nil, sharedErrors.NewInternalError(err.Error())
+			return nil, mapTFPDBError(err)
 		}
 		defer func() { _ = rows.Close() }()
 		items, sErr := scanTFPPolicyRows(rows)
@@ -57,7 +68,7 @@ func scanTFPPolicyRows(rows *sql.Rows) ([]contracts.PolicyRecord, error) {
 			&p.RuleExpression, &p.Exceptable, &p.DetectionPair, &p.Version, &p.CreatedAt, &p.UpdatedAt, &delAt,
 			(*pq.StringArray)(&p.AppliesToProviders), (*pq.StringArray)(&p.AppliesToTiers), (*[]byte)(&p.Rule),
 		); err != nil {
-			return nil, sharedErrors.NewInternalError(err.Error())
+			return nil, mapTFPDBError(err)
 		}
 		if delAt.Valid {
 			t := delAt.Time
@@ -72,7 +83,7 @@ func (a *PostgresPolicyRepositoryAdapter) SaveTFPCheckResult(ctx context.Context
 	return instrument.ClientSpanResult(ctx, "db.insert terraform_plan_checks", func(ctx context.Context) (contracts.PolicyCheckResult, error) {
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: policyDBSchema, Role: policyDBRole, TenantID: res.TenantID})
 		if err != nil {
-			return res, sharedErrors.NewInternalError(err.Error())
+			return res, mapTFPDBError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
 		resJSON, err := json.Marshal(res.Results)
@@ -80,7 +91,7 @@ func (a *PostgresPolicyRepositoryAdapter) SaveTFPCheckResult(ctx context.Context
 			return res, fromExternal(err)
 		}
 		if _, err := tx.ExecContext(ctx, queries.FLOW_INSERT_TFP_CHECK, res.TenantID, checkID, res.PlanID, res.Status, string(resJSON), res.EvaluatedAt); err != nil {
-			return res, sharedErrors.NewInternalError(err.Error())
+			return res, mapTFPDBError(err)
 		}
 		if err := appendTFPOutbox(ctx, tx, checkID, res); err != nil {
 			return res, err
@@ -103,7 +114,7 @@ func appendTFPOutbox(ctx context.Context, tx *sql.Tx, checkID string, res contra
 		}
 		eventID := uuid.NewString()
 		if _, err := tx.ExecContext(ctx, queries.FLOW_INSERT_TFP_OUTBOX, eventID, res.TenantID, checkID, "policy-as-code.tfp.checked.v1", string(evtJSON), res.EvaluatedAt, string(headers)); err != nil {
-			return sharedErrors.NewInternalError(err.Error())
+			return mapTFPDBError(err)
 		}
 		instrument.AddEvent(ctx, contracts.EventOutboxAppended, attribute.String("event.id", eventID))
 		return nil

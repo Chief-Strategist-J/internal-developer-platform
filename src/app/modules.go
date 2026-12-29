@@ -28,14 +28,6 @@ func (r *Registry) All() []kernel.Module {
 	return r.modules
 }
 
-func (r *Registry) Routes() []kernel.Route {
-	var out []kernel.Route
-	for _, m := range r.modules {
-		out = append(out, m.Routes()...)
-	}
-	return out
-}
-
 func (r *Registry) Lifecycles() []kernel.Lifecycle {
 	var out []kernel.Lifecycle
 	for _, m := range r.modules {

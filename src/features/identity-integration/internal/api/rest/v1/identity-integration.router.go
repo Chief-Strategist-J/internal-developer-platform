@@ -22,7 +22,6 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -257,64 +256,4 @@ func (r *IdentityRouter) registerTrustAndWorkloadRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointIdentityBreakglassActivate, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionExecute, r.wrapUnsafe(r.handler.HandleBreakglassActivate)), http.MethodPost))
 	r.registerGetPostRoute(mux, constants.EndpointIdentityWorkloadIdentities, authz.ResourceInfrastructure, r.handler.HandleWorkloadIdentities)
 	mux.HandleFunc(constants.EndpointIdentityAuditLogs, allowIDMethod(r.guard(authz.ResourceAuditLogs, authz.ActionRead, r.handler.HandleAuditLogs), http.MethodGet))
-}
-
-func (r *IdentityRouter) KernelRoutes() []kernel.Route {
-	mux := http.NewServeMux()
-	r.RegisterRoutes(mux)
-	routes := append(r.coreIdentityKernelRoutes(), r.adminIdentityKernelRoutes()...)
-	for i := range routes {
-		routes[i].Handler = mux
-	}
-	return routes
-}
-
-func (r *IdentityRouter) coreIdentityKernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityOIDCAuthorize, Handler: http.HandlerFunc(r.handler.HandleOIDCAuthorize)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityOIDCCallback, Handler: http.HandlerFunc(r.handler.HandleOIDCCallback)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySessionsRefresh, Handler: http.HandlerFunc(r.handler.HandleSessionsRefresh)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySessionsLogout, Handler: http.HandlerFunc(r.handler.HandleSessionsLogout)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityOIDCBackchannelLogout, Handler: http.HandlerFunc(r.handler.HandleOIDCBackchannelLogout)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySSFEvents, Handler: http.HandlerFunc(r.handler.HandleSSFEvents)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentitySCIMUsers, Handler: http.HandlerFunc(r.handler.HandleSCIMUsers)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySCIMUsers, Handler: http.HandlerFunc(r.handler.HandleSCIMUsers)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentitySCIMUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleSCIMUserByID)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointIdentitySCIMUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleSCIMUserByID)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointIdentitySCIMUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleSCIMUserByID)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentitySCIMGroups, Handler: http.HandlerFunc(r.handler.HandleSCIMGroups)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentitySCIMGroups, Handler: http.HandlerFunc(r.handler.HandleSCIMGroups)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityReconcileTrigger, Handler: http.HandlerFunc(r.handler.HandleReconcileTrigger)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityGroupMappings, Handler: http.HandlerFunc(r.handler.HandleGroupMappings)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityGroupMappings, Handler: http.HandlerFunc(r.handler.HandleGroupMappings)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointIdentityGroupMappingsPrefix, Handler: http.HandlerFunc(r.handler.HandleGroupMappingByID)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityGroupMappingsApprove, Handler: http.HandlerFunc(r.handler.HandleGroupMappingsApprove)},
-	}
-}
-
-func (r *IdentityRouter) adminIdentityKernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityProviders, Handler: http.HandlerFunc(r.handler.HandleProviders)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityProviders, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityIssuers, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityIssuers, Handler: http.HandlerFunc(r.handler.HandleIssuers)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleUserByID)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointIdentityUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleUserByID)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointIdentityUsersPrefix, Handler: http.HandlerFunc(r.handler.HandleUserByID)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityUsersApprove, Handler: http.HandlerFunc(r.handler.HandleUsersApprove)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentitySessions, Handler: http.HandlerFunc(r.handler.HandleSessions)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentitySessionsPrefix, Handler: http.HandlerFunc(r.handler.HandleSessionByID)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointIdentitySessionsPrefix, Handler: http.HandlerFunc(r.handler.HandleSessionByID)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityCITrust, Handler: http.HandlerFunc(r.handler.HandleCITrust)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityCITrust, Handler: http.HandlerFunc(r.handler.HandleCITrust)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityCITrustPrefix, Handler: http.HandlerFunc(r.handler.HandleCITrustByID)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityCITrustPrefix, Handler: http.HandlerFunc(r.handler.HandleCITrustByID)},
-		{Method: http.MethodDelete, Pattern: constants.EndpointIdentityCITrustPrefix, Handler: http.HandlerFunc(r.handler.HandleCITrustByID)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityTokensExchange, Handler: http.HandlerFunc(r.handler.HandleTokensExchange)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityMFAStepUp, Handler: http.HandlerFunc(r.handler.HandleMFAStepUp)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityBreakglassActivate, Handler: http.HandlerFunc(r.handler.HandleBreakglassActivate)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityWorkloadIdentities, Handler: http.HandlerFunc(r.handler.HandleWorkloadIdentities)},
-		{Method: http.MethodPost, Pattern: constants.EndpointIdentityWorkloadIdentities, Handler: http.HandlerFunc(r.handler.HandleWorkloadIdentities)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIdentityAuditLogs, Handler: http.HandlerFunc(r.handler.HandleAuditLogs)},
-	}
 }

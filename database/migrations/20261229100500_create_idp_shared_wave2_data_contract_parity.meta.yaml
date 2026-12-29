@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261229100500"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 30s
+lock_impact: low
+locks:
+  - object: feature constraints, mutable entity tables, schema-local tenant_ref tables, and platform.offboard_tenant
+    mode: SHARE_ROW_EXCLUSIVE
+    note: renames auto-generated CHECK/FK constraints to deterministic names, attaches missing DC-21/62/63 triggers, installs universal tenant_ref FKs, and expands platform.offboard_tenant across all erasable tenant tables
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: safe
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - platform-security
+  - platform-data

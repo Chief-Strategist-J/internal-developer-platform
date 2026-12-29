@@ -318,7 +318,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                 <RefInput label="Service name" description="Target service evaluated against remaining error budget" required value={gateService} onChange={(e) => setGateService(e.currentTarget.value)} />
                 <AppSelect searchable label="Deployment type" description="Change classification determining whether budget gates block" data={["FEATURE", "RELIABILITY", "HOTFIX", "BUGFIX", "ROLLBACK"]} value={gateType} onChange={(v) => setGateType((v as DeploymentType) ?? "FEATURE")} />
-                <AppTextInput clearable label="Deployment ID" description="Recorded in gate audits; required to enforce" value={gateDeploymentId} onChange={(e) => setGateDeploymentId(e.currentTarget.value)} />
+                <RefInput clearable label="Deployment ID" description="Recorded in gate audits; required to enforce" value={gateDeploymentId} onChange={(e) => setGateDeploymentId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Override token (optional)" description="One-time emergency token bypassing an exhausted error budget" value={gateOverrideToken} onChange={(e) => setGateOverrideToken(e.currentTarget.value)} />
               </SimpleGrid>
               <Group justify="flex-end" wrap="wrap" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>

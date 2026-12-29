@@ -214,7 +214,7 @@ const (
 
 	ClusterRelayReadScope   = `SET LOCAL ROLE cdc_self_service_provisioning`
 	ClusterRelayResetScope  = `RESET ROLE`
-	ClusterRelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	ClusterRelayTenantScope = `SELECT set_config('role', 'svc_self_service_provisioning', true), set_config('app.current_tenant_id', $1, true)`
 	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, 'cluster/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM self_service_provisioning.outbox
 	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`

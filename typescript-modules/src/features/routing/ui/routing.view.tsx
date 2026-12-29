@@ -4,7 +4,7 @@
  * Routing view: renders state and dispatches actions.
  */
 import { useState } from "react";
-import { Alert, Button, Group, Tabs, TextInput } from "@mantine/core";
+import { Alert, Button, Group, Tabs } from "@mantine/core";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import type { RoutingController } from "../controller/routing.controller";
 import { KINDS } from "../models/routing.model";
@@ -12,6 +12,7 @@ import type { RoutingState } from "../state/routing.state";
 import { RoutingChanges } from "./routing.changes.view";
 import { RoutingResources } from "./routing.resource.view";
 import { RoutingDelivery, RoutingPlatform, RoutingPolicy } from "./routing.settings.view";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 type Props = Readonly<{ state: RoutingState; controller: RoutingController; token: string }>;
 
@@ -28,7 +29,7 @@ export function RoutingViewComponent({ state, controller, token }: Props) {
     <>
       <SectionHeader title="Routing" subtitle="Gateways, routes, traffic policy and their GitOps changes" />
       <Group align="flex-end" my="sm">
-        <TextInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
+        <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
         <Button disabled={!draft} onClick={load}>Load cluster</Button>
       </Group>
       <Tabs value={tab} onChange={(value) => value && setTab(value)} mb="sm">
