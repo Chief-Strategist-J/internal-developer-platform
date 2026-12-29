@@ -1,65 +1,73 @@
 :root {
-  --bg-canvas: var(--mantine-color-body);
-  --bg-surface: var(--mantine-color-sand-0);
-  --bg-surface-elevated: var(--mantine-color-sand-2);
-  --border-subtle: var(--mantine-color-sand-3);
+  --bg-canvas: #fafafa;
+  --bg-surface: #ffffff;
+  --bg-surface-elevated: #f4f4f5;
+  --border-subtle: #e4e4e7;
   --bg-input: #ffffff;
-  --bg-input-hover: #fffdf9;
-  --bg-input-disabled: var(--bg-surface-elevated);
-  --border-input: var(--mantine-color-sand-4);
-  --border-input-hover: var(--mantine-color-sand-5);
-  --shadow-overlay: 0 12px 32px -12px rgba(48, 42, 32, 0.16), 0 2px 6px -2px rgba(48, 42, 32, 0.06);
+  --bg-input-hover: #fcfcfd;
+  --bg-input-disabled: #f4f4f5;
+  --border-input: #d4d4d8;
+  --border-input-hover: #a1a1aa;
+  --shadow-overlay: 0 12px 32px -10px rgba(9, 9, 11, 0.14), 0 2px 6px -2px rgba(9, 9, 11, 0.05);
+  --shadow-card: 0 1px 2px 0 rgba(9, 9, 11, 0.04);
+  --bg-header-glass: rgba(255, 255, 255, 0.84);
   --ease-ui: cubic-bezier(0.2, 0, 0, 1);
-  --mantine-color-body: var(--mantine-color-sand-1);
-  --mantine-color-default: var(--mantine-color-sand-0);
-  --text-primary: var(--mantine-color-text);
-  --text-secondary: var(--mantine-color-dimmed);
-  --text-muted: var(--mantine-color-dimmed);
+  --mantine-color-body: #fafafa;
+  --mantine-color-default: #ffffff;
+  --text-primary: #09090b;
+  --text-secondary: #52525b;
+  --text-muted: #71717a;
   --color-primary: var(--mantine-primary-color-filled);
-  --color-primary-soft: var(--mantine-color-olive-0);
-  --color-success: var(--mantine-color-green-8);
-  --color-warning: var(--mantine-color-orange-8);
-  --color-danger: var(--mantine-color-red-8);
-  --bg-diff-add: rgba(34, 197, 94, 0.1);
-  --bg-diff-del: rgba(239, 68, 68, 0.1);
-  --bg-terminal: #161813;
-  --fg-terminal: #e8f1d8;
-  --fg-terminal-muted: #a5b592;
-  --table-border-color: var(--border-subtle);
-  --table-striped-color: color-mix(in srgb, var(--mantine-color-sand-2) 52%, transparent);
-  --table-hover-color: color-mix(in srgb, var(--mantine-color-olive-1) 70%, transparent);
-  --table-selected-color: color-mix(in srgb, var(--mantine-color-olive-1) 88%, transparent);
+  --color-primary-soft: color-mix(in srgb, var(--mantine-color-olive-5) 12%, transparent);
+  --color-success: var(--mantine-color-green-7);
+  --color-warning: var(--mantine-color-orange-7);
+  --color-danger: var(--mantine-color-red-7);
+  --bg-diff-add: rgba(34, 197, 94, 0.09);
+  --bg-diff-del: rgba(239, 68, 68, 0.09);
+  --bg-terminal: #0c0c0e;
+  --fg-terminal: #e4e4e7;
+  --fg-terminal-muted: #a1a1aa;
+  --table-border-color: #e4e4e7;
+  --table-striped-color: rgba(244, 244, 245, 0.55);
+  --table-hover-color: rgba(111, 148, 53, 0.07);
+  --table-selected-color: rgba(111, 148, 53, 0.12);
   --space-sm: 8px;
   --space-lg: 16px;
 }
 
 :root[data-mantine-color-scheme="light"] {
-  --mantine-color-body: var(--mantine-color-sand-1);
-  --mantine-color-default: var(--mantine-color-sand-0);
+  --mantine-color-body: #fafafa;
+  --mantine-color-default: #ffffff;
 }
 
 :root[data-mantine-color-scheme="dark"] {
-  --mantine-color-body: var(--mantine-color-dark-7);
-  --bg-canvas: var(--mantine-color-dark-7);
-  --bg-surface: var(--mantine-color-dark-6);
-  --bg-surface-elevated: var(--mantine-color-dark-5);
-  --border-subtle: var(--mantine-color-dark-4);
-  --bg-input: var(--mantine-color-dark-7);
-  --bg-input-hover: var(--mantine-color-dark-6);
-  --bg-input-disabled: var(--mantine-color-dark-5);
-  --border-input: var(--mantine-color-dark-4);
-  --border-input-hover: var(--mantine-color-dark-3);
-  --shadow-overlay: 0 16px 36px -12px rgba(0, 0, 0, 0.48), 0 2px 8px -2px rgba(0, 0, 0, 0.28);
-  --color-primary-soft: color-mix(in srgb, var(--color-primary) 14%, transparent);
+  --mantine-color-body: #09090b;
+  --mantine-color-default: #111113;
+  --bg-canvas: #09090b;
+  --bg-surface: #111113;
+  --bg-surface-elevated: #18181b;
+  --border-subtle: #27272a;
+  --bg-input: #09090b;
+  --bg-input-hover: #141417;
+  --bg-input-disabled: #18181b;
+  --border-input: #323236;
+  --border-input-hover: #52525b;
+  --shadow-overlay: 0 18px 42px -12px rgba(0, 0, 0, 0.64), 0 2px 8px -2px rgba(0, 0, 0, 0.4);
+  --shadow-card: 0 1px 0 0 rgba(255, 255, 255, 0.03) inset;
+  --bg-header-glass: rgba(17, 17, 19, 0.82);
+  --text-primary: #fafafa;
+  --text-secondary: #a1a1aa;
+  --text-muted: #71717a;
+  --color-primary-soft: color-mix(in srgb, var(--color-primary) 16%, transparent);
   --color-success: var(--mantine-color-green-4);
   --color-warning: var(--mantine-color-orange-4);
   --color-danger: var(--mantine-color-red-4);
-  --bg-diff-add: rgba(34, 197, 94, 0.16);
-  --bg-diff-del: rgba(239, 68, 68, 0.16);
-  --table-border-color: var(--border-subtle);
-  --table-striped-color: rgba(255, 255, 255, 0.03);
-  --table-hover-color: rgba(139, 179, 74, 0.14);
-  --table-selected-color: rgba(139, 179, 74, 0.22);
+  --bg-diff-add: rgba(34, 197, 94, 0.14);
+  --bg-diff-del: rgba(239, 68, 68, 0.14);
+  --table-border-color: #27272a;
+  --table-striped-color: rgba(255, 255, 255, 0.018);
+  --table-hover-color: rgba(139, 179, 74, 0.12);
+  --table-selected-color: rgba(139, 179, 74, 0.2);
 }
 
 html {
@@ -126,7 +134,7 @@ h4.mantine-Title-root {
 .mantine-Card-root {
   --paper-bg: var(--bg-surface);
   border-color: var(--border-subtle);
-  box-shadow: none;
+  box-shadow: var(--shadow-card);
   background-image: none;
   transition: border-color 160ms var(--ease-ui), background-color 160ms var(--ease-ui);
 }
@@ -178,13 +186,29 @@ h4.mantine-Title-root {
 
 .mantine-Input-input {
   font-size: 13px;
+  color: var(--text-primary);
   background-color: var(--bg-input);
   background-image: none;
   border-color: var(--border-input);
-  box-shadow: none;
+  box-shadow: 0 1px 1px rgba(9, 9, 11, 0.025);
   transition:
-    background-color 150ms var(--ease-ui),
-    border-color 150ms var(--ease-ui);
+    background-color 140ms var(--ease-ui),
+    border-color 140ms var(--ease-ui),
+    box-shadow 140ms var(--ease-ui);
+}
+
+.mantine-Input-input::placeholder {
+  color: var(--text-muted);
+  opacity: 0.82;
+}
+
+.mantine-Input-section {
+  color: var(--text-muted);
+  transition: color 140ms var(--ease-ui);
+}
+
+.mantine-Input-wrapper:focus-within .mantine-Input-section {
+  color: var(--text-primary);
 }
 
 .mantine-Input-input:not(textarea) {
@@ -197,11 +221,29 @@ h4.mantine-Title-root {
   min-height: 36px;
 }
 
+.mantine-Pill-root {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-primary);
+  font-weight: 500;
+  transition: background-color 120ms var(--ease-ui), border-color 120ms var(--ease-ui);
+}
+
+.mantine-Pill-root:hover {
+  border-color: var(--border-input-hover);
+}
+
 textarea.mantine-Input-input,
 .mantine-Textarea-input,
 .mantine-JsonInput-input {
   min-height: 88px;
   height: auto;
+  line-height: 1.5;
+}
+
+.mantine-JsonInput-input {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 12px;
 }
 
 .mantine-Input-input:hover:not(:disabled):not([data-disabled="true"]):not(:focus):not(:focus-within) {
@@ -212,9 +254,8 @@ textarea.mantine-Input-input,
 .mantine-Input-input:focus,
 .mantine-Input-input:focus-within {
   border-color: var(--color-primary);
-  outline: 1px solid var(--color-primary);
-  outline-offset: 0;
-  box-shadow: none;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 16%, transparent);
 }
 
 .mantine-Input-input[data-error="true"] {
@@ -224,19 +265,22 @@ textarea.mantine-Input-input,
 .mantine-Input-input[data-error="true"]:focus,
 .mantine-Input-input[data-error="true"]:focus-within {
   border-color: var(--color-danger);
-  outline: 1px solid var(--color-danger);
-  outline-offset: 0;
-  box-shadow: none;
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-danger) 15%, transparent);
 }
 
 .mantine-Input-input:disabled,
 .mantine-Input-input[data-disabled="true"] {
   background-color: var(--bg-input-disabled);
+  color: var(--text-muted);
+  cursor: not-allowed;
   opacity: 0.72;
   box-shadow: none;
 }
 
+/* Overlays, dropdowns, comboboxes, and menus */
 .mantine-Combobox-dropdown,
+.mantine-Menu-dropdown,
 .mantine-Popover-dropdown,
 .mantine-Modal-content,
 .mantine-Drawer-content {
@@ -246,10 +290,74 @@ textarea.mantine-Input-input,
   box-shadow: var(--shadow-overlay);
 }
 
+.mantine-Combobox-dropdown,
+.mantine-Menu-dropdown {
+  padding: 4px;
+  border-radius: var(--mantine-radius-md);
+}
+
+.mantine-Combobox-options {
+  scrollbar-width: thin;
+  scrollbar-color: var(--border-input) transparent;
+}
+
+.mantine-Combobox-option,
+.mantine-Menu-item {
+  border-radius: var(--mantine-radius-sm);
+  font-size: 13px;
+  line-height: 1.4;
+  padding: 7px 10px;
+  color: var(--text-primary);
+  transition:
+    background-color 110ms var(--ease-ui),
+    color 110ms var(--ease-ui);
+}
+
+.mantine-Combobox-option:hover:not([data-combobox-disabled="true"]),
+.mantine-Combobox-option[data-combobox-selected="true"],
+.mantine-Menu-item[data-hovered="true"],
+.mantine-Menu-item:hover:not(:disabled) {
+  background-color: var(--bg-surface-elevated);
+}
+
+.mantine-Combobox-option[data-combobox-active="true"] {
+  background-color: var(--color-primary-soft);
+  color: var(--text-primary);
+  font-weight: 500;
+}
+
+.mantine-Combobox-group .mantine-Combobox-groupLabel,
+.mantine-Menu-label {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding: 6px 10px 4px;
+}
+
+.mantine-Combobox-empty {
+  font-size: 12px;
+  color: var(--text-muted);
+  padding: 12px 10px;
+}
+
+.mantine-Menu-divider {
+  border-color: var(--border-subtle);
+  margin-block: 4px;
+}
+
 .mantine-Modal-content,
 .mantine-Popover-dropdown,
-.mantine-Combobox-dropdown {
-  animation: portal-dialog-in 160ms var(--ease-ui);
+.mantine-Combobox-dropdown,
+.mantine-Menu-dropdown {
+  animation: portal-dialog-in 150ms var(--ease-ui);
+}
+
+.mantine-Modal-overlay,
+.mantine-Drawer-overlay {
+  backdrop-filter: blur(2px);
+  -webkit-backdrop-filter: blur(2px);
 }
 
 .mantine-Modal-header,
@@ -257,15 +365,158 @@ textarea.mantine-Input-input,
   backdrop-filter: saturate(120%);
 }
 
+/* Buttons & ActionIcons */
 .mantine-Button-root,
 .mantine-ActionIcon-root {
   background-image: none;
   box-shadow: none;
+  --button-section-spacing: 6px;
   transition:
-    background-color 150ms var(--ease-ui),
-    border-color 150ms var(--ease-ui),
-    color 150ms var(--ease-ui),
-    transform 150ms var(--ease-ui);
+    background-color 140ms var(--ease-ui),
+    border-color 140ms var(--ease-ui),
+    color 140ms var(--ease-ui),
+    box-shadow 140ms var(--ease-ui),
+    transform 100ms var(--ease-ui);
+}
+
+.mantine-Button-root[data-variant="default"],
+.mantine-ActionIcon-root[data-variant="default"] {
+  background-color: var(--bg-surface);
+  border-color: var(--border-input);
+  color: var(--text-primary);
+  box-shadow: 0 1px 1px rgba(9, 9, 11, 0.03);
+}
+
+.mantine-Button-root[data-variant="default"]:hover:not(:disabled):not([data-disabled="true"]),
+.mantine-ActionIcon-root[data-variant="default"]:hover:not(:disabled):not([data-disabled="true"]) {
+  background-color: var(--bg-surface-elevated);
+  border-color: var(--border-input-hover);
+}
+
+.mantine-Button-root[data-variant="subtle"]:hover:not(:disabled):not([data-disabled="true"]),
+.mantine-ActionIcon-root[data-variant="subtle"]:hover:not(:disabled):not([data-disabled="true"]) {
+  background-color: var(--bg-surface-elevated);
+}
+
+.mantine-Button-root:disabled,
+.mantine-Button-root[data-disabled="true"],
+.mantine-ActionIcon-root:disabled,
+.mantine-ActionIcon-root[data-disabled="true"] {
+  cursor: not-allowed;
+}
+
+/* Checkboxes, Switches, Radios & Segmented Controls */
+.mantine-Checkbox-input,
+.mantine-Radio-radio {
+  border-color: var(--border-input);
+  background-color: var(--bg-input);
+  transition:
+    background-color 130ms var(--ease-ui),
+    border-color 130ms var(--ease-ui),
+    box-shadow 130ms var(--ease-ui);
+}
+
+.mantine-Checkbox-input:hover:not(:disabled):not(:checked),
+.mantine-Radio-radio:hover:not(:disabled):not(:checked) {
+  border-color: var(--border-input-hover);
+}
+
+.mantine-Checkbox-input:focus-visible,
+.mantine-Radio-radio:focus-visible,
+.mantine-Switch-input:focus-visible + .mantine-Switch-track {
+  outline: none;
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--color-primary) 20%, transparent);
+}
+
+.mantine-Switch-track {
+  border-color: var(--border-input);
+  transition: background-color 150ms var(--ease-ui), border-color 150ms var(--ease-ui);
+}
+
+.mantine-Switch-thumb {
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.14);
+  transition: transform 150ms var(--ease-ui), inset-inline-start 150ms var(--ease-ui);
+}
+
+.mantine-SegmentedControl-root {
+  background-color: var(--bg-surface-elevated);
+  border: 1px solid var(--border-subtle);
+  padding: 2px;
+}
+
+.mantine-SegmentedControl-indicator {
+  background-color: var(--bg-surface);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 1px 2px rgba(9, 9, 11, 0.06);
+}
+
+.mantine-SegmentedControl-label {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-secondary);
+  transition: color 140ms var(--ease-ui);
+}
+
+.mantine-SegmentedControl-label[data-active] {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+/* Tooltips, Accordions, Progress, Keycaps, Dividers & Links */
+.mantine-Tooltip-tooltip {
+  font-size: 12px;
+  font-weight: 500;
+  padding: 5px 10px;
+  border-radius: var(--mantine-radius-sm);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  box-shadow: var(--shadow-overlay);
+}
+
+.mantine-Accordion-item {
+  border-color: var(--border-subtle);
+}
+
+.mantine-Accordion-control {
+  transition: background-color 140ms var(--ease-ui);
+}
+
+.mantine-Accordion-control:hover {
+  background-color: var(--bg-surface-elevated);
+}
+
+.mantine-Accordion-chevron {
+  color: var(--text-muted);
+  transition: transform 180ms var(--ease-ui), color 140ms var(--ease-ui);
+}
+
+.mantine-Progress-root {
+  background-color: var(--bg-surface-elevated);
+}
+
+.mantine-Progress-section {
+  transition: width 260ms var(--ease-ui);
+}
+
+.mantine-Kbd-root {
+  font-family: var(--mantine-font-family-monospace);
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 2px 5px;
+  background-color: var(--bg-surface);
+  color: var(--text-secondary);
+  border: 1px solid var(--border-input);
+  border-bottom-width: 2px;
+  border-radius: 4px;
+}
+
+.mantine-Divider-root {
+  border-color: var(--border-subtle);
+}
+
+.mantine-Anchor-root {
+  text-underline-offset: 3px;
+  transition: color 130ms var(--ease-ui), opacity 130ms var(--ease-ui);
 }
 
 .mantine-Button-root {
@@ -306,6 +557,7 @@ textarea.mantine-Input-input,
   .mantine-Modal-content,
   .mantine-Popover-dropdown,
   .mantine-Combobox-dropdown,
+  .mantine-Menu-dropdown,
   .portal-status-dot-live {
     animation: none;
   }
@@ -317,6 +569,20 @@ textarea.mantine-Input-input,
   .mantine-NavLink-root,
   .mantine-Tabs-tab,
   .mantine-Badge-root,
+  .mantine-Input-input,
+  .mantine-Input-section,
+  .mantine-Pill-root,
+  .mantine-Combobox-option,
+  .mantine-Menu-item,
+  .mantine-Checkbox-input,
+  .mantine-Radio-radio,
+  .mantine-Switch-track,
+  .mantine-Switch-thumb,
+  .mantine-SegmentedControl-label,
+  .mantine-Accordion-control,
+  .mantine-Accordion-chevron,
+  .mantine-Progress-section,
+  .mantine-Anchor-root,
   .mantine-Table-tbody .mantine-Table-tr {
     transition: none;
   }
@@ -336,10 +602,68 @@ textarea.mantine-Input-input,
   box-shadow: none;
 }
 
-.mantine-AppShell-navbar,
 .mantine-AppShell-header {
+  background-color: var(--bg-header-glass);
+  backdrop-filter: blur(12px) saturate(140%);
+  -webkit-backdrop-filter: blur(12px) saturate(140%);
+  border-color: var(--border-subtle);
+}
+
+.mantine-AppShell-navbar {
   background-color: var(--bg-surface);
   border-color: var(--border-subtle);
+}
+
+.portal-cmdk-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  height: 32px;
+  min-width: 190px;
+  padding: 0 8px 0 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--mantine-radius-sm);
+  background-color: var(--bg-surface-elevated);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  transition:
+    border-color 140ms var(--ease-ui),
+    background-color 140ms var(--ease-ui),
+    color 140ms var(--ease-ui);
+}
+
+.portal-cmdk-trigger:hover {
+  border-color: var(--border-input-hover);
+  color: var(--text-primary);
+}
+
+.portal-cmdk-trigger:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.portal-cmdk-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  border-radius: var(--mantine-radius-sm);
+  background-color: transparent;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 120ms var(--ease-ui), color 120ms var(--ease-ui);
+}
+
+.portal-cmdk-item[data-active="true"],
+.portal-cmdk-item:hover {
+  background-color: var(--color-primary-soft);
+  color: var(--text-primary);
 }
 
 .mantine-Tabs-tab {
@@ -423,18 +747,11 @@ textarea.mantine-Input-input,
 
 .mantine-Table-table {
   --table-border-color: var(--border-subtle);
-  --table-striped-color: color-mix(in srgb, var(--mantine-color-sand-2) 52%, transparent);
-  --table-hover-color: color-mix(in srgb, var(--mantine-color-olive-1) 70%, transparent);
   width: 100%;
   border-collapse: separate;
   border-spacing: 0;
   border-color: var(--border-subtle);
   background-color: var(--bg-surface);
-}
-
-:root[data-mantine-color-scheme="dark"] .mantine-Table-table {
-  --table-striped-color: rgba(255, 255, 255, 0.03);
-  --table-hover-color: rgba(139, 179, 74, 0.14);
 }
 
 .mantine-Table-scrollContainer .mantine-Table-table {
@@ -549,11 +866,11 @@ code:not(pre code) {
 }
 
 .portal-header-card {
-  min-height: 124px;
+  min-height: 0;
 }
 
 .portal-status-card {
-  min-height: 112px;
+  min-height: 0;
 }
 
 .portal-tabs-list {

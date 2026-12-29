@@ -28,11 +28,11 @@ const identityValue = (value: string | undefined, reachable: boolean) => (value 
 
 function ClusterKpiCard({ label, value, color, badge }: { label: string; value: React.ReactNode; color?: string; badge?: React.ReactNode }) {
   return (
-    <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-      <Stack gap={4}>
-        <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{label}</Text>
-        <Group gap={8} align="center" wrap="wrap">
-          <Text size="lg" fw={600} c={color} className="tabular-nums">{value}</Text>
+    <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+      <Stack gap={6}>
+        <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{label}</Text>
+        <Group gap={UI_SPACE.sm} align="baseline" wrap="wrap">
+          <Text fz="22px" fw={600} lh={1.2} c={color ?? "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{value}</Text>
           {badge}
         </Group>
       </Stack>
@@ -51,34 +51,34 @@ export function ClusterSummary({ overview }: { overview: OverviewWire }) {
     { label: TEXT.provider, value: identityValue(identity.provider, identity.reachable) }
   ];
   return (
-    <Stack gap={16}>
-      <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface)">
+    <Stack gap={UI_SPACE.lg}>
+      <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)">
         <Stack gap={UI_SPACE.lg}>
-          <Group justify="space-between" align="center" wrap="wrap" gap={8}>
-            <Text size="lg" fw={600}>{identity.name.trim() || TEXT.clusterFallbackTitle}</Text>
-            <Group gap={8} wrap="wrap">
+          <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm} pb={UI_SPACE.sm} style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+            <Text size="lg" fw={600} style={{ letterSpacing: "-0.015em" }}>{identity.name.trim() || TEXT.clusterFallbackTitle}</Text>
+            <Group gap={UI_SPACE.sm} wrap="wrap">
               <StatusBadge status={identity.reachable ? "healthy" : "unreachable"} label={identity.reachable ? TEXT.reachable : TEXT.unreachable} />
               <StatusBadge status={health} label={`${TEXT.healthPrefix}: ${health}`} />
             </Group>
           </Group>
-          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.sm}>
             {metadata.map((item) => (
               <Stack gap={2} key={item.label}>
-                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{item.label}</Text>
+                <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{item.label}</Text>
                 <Text size="sm" fw={500} className="tabular-nums">{item.value}</Text>
               </Stack>
             ))}
           </SimpleGrid>
         </Stack>
       </Paper>
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={8} verticalSpacing={8}>
-        <ClusterKpiCard label={TEXT.nodesReady} value={h.nodesReady} color={h.nodesReady > 0 ? "green" : undefined} />
-        <ClusterKpiCard label={TEXT.nodesNotReady} value={h.nodesNotReady} color={h.nodesNotReady > 0 ? "red" : undefined} />
-        <ClusterKpiCard label={TEXT.warningEvents} value={h.warningEvents} color={h.warningEvents > 0 ? "orange" : undefined} />
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
+        <ClusterKpiCard label={TEXT.nodesReady} value={h.nodesReady} color={h.nodesReady > 0 ? "var(--color-success)" : undefined} />
+        <ClusterKpiCard label={TEXT.nodesNotReady} value={h.nodesNotReady} color={h.nodesNotReady > 0 ? "var(--color-danger)" : undefined} />
+        <ClusterKpiCard label={TEXT.warningEvents} value={h.warningEvents} color={h.warningEvents > 0 ? "var(--color-warning)" : undefined} />
         <ClusterKpiCard label={TEXT.namespacesShown} value={h.namespacesShown} />
-        <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
+        <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
           <Stack gap={6}>
-            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.podsByPhase}</Text>
+            <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{TEXT.podsByPhase}</Text>
             {phaseEntries.length > 0 ? (
               <Group gap={4} wrap="wrap" className="tabular-nums">
                 {phaseEntries.map(([phase, count]) => (
@@ -288,11 +288,11 @@ export function CapacitySummary({ totals, namespace, onCreateClaim }: { totals: 
       : <Badge size="sm" variant="light" color="green">{TEXT.allBound}</Badge>)
     : undefined;
   return (
-    <Stack gap={8}>
-      <Group gap={4}><Text fw={600}>{SECTIONS.capacity}</Text><Hint id="capacitySummary" subject={SECTIONS.capacity} /></Group>
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={8} verticalSpacing={8}>
+    <Stack gap={UI_SPACE.sm}>
+      <Group gap={4}><Text fw={600} size="sm">{SECTIONS.capacity}</Text><Hint id="capacitySummary" subject={SECTIONS.capacity} /></Group>
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
         <ClusterKpiCard label={TEXT.totalClaims} value={totals.claims} />
-        <ClusterKpiCard label={TEXT.unboundClaims} value={totals.unbound} color={totals.unbound > 0 ? "orange" : undefined} badge={unboundBadge} />
+        <ClusterKpiCard label={TEXT.unboundClaims} value={totals.unbound} color={totals.unbound > 0 ? "var(--color-warning)" : undefined} badge={unboundBadge} />
         <ClusterKpiCard label={TEXT.requested} value={formatBytes(totals.requested) || TEXT.emptyValue} />
         <ClusterKpiCard label={TEXT.allocated} value={formatBytes(totals.allocated) || TEXT.emptyValue} />
         <ClusterKpiCard label={TEXT.providedByVolumes} value={formatBytes(totals.provided) || TEXT.emptyValue} />

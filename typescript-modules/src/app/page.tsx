@@ -1,13 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
-import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
+import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
 import { authHeaders } from "../shared/utils.live";
 import { readyRunOptions } from "./run-options";
-import { UI_SPACE } from "../shared/theme/theme";
 import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
 import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
 import { ConnectorsViewComponent } from "../features/infrastructure-as-code/index";
@@ -41,6 +40,7 @@ import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, R
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { AuthNotice } from "./auth-notice";
+import { CommandPalette } from "./command-palette";
 import { Welcome } from "./welcome";
 import { StrategyPicker } from "./strategy-picker";
 import { FEATURE_SOURCES } from "./sources";
@@ -82,9 +82,9 @@ const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
   "Security": IconShieldLock, "Developer Experience": IconUsers, "Financial Operations": IconCoin, "Governance": IconGavel, "Observability": IconActivity, "Site Reliability Engineering": IconUrgent, "Administration": IconDatabase
 };
 
-function CategoryIcon({ category }: { category: string }) {
+function CategoryIcon({ category, active = false }: { category: string; active?: boolean }) {
   const Icon = CATEGORY_ICONS[category] ?? IconRocket;
-  return <Icon size={16} />;
+  return <Icon size={16} stroke={1.75} style={{ color: active ? "var(--color-primary)" : "var(--text-muted)", flexShrink: 0 }} aria-hidden="true" />;
 }
 
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
@@ -133,6 +133,9 @@ export default function DeveloperPortalPage() {
   const [k8sFocus, setK8sFocus] = useState<ClusterFocus | null>(null);
   const [query, setQuery] = useState("");
   const [menuOpen, menu] = useDisclosure(false);
+  const [navCollapsed, setNavCollapsed] = useLocalStorage<boolean>({ key: "idp-nav-collapsed", defaultValue: false });
+  const [cmdkOpen, setCmdkOpen] = useState(false);
+  const rail = navCollapsed && !menuOpen;
   // WHY: a new object after every attempt, so a kept session gets its next timer.
   const [renewal, setRenewal] = useState<{ until: number } | null>(null);
   // WHY: bumped when a session ends, so nothing loaded for it outlives it.
@@ -153,15 +156,24 @@ export default function DeveloperPortalPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdkOpen((open) => !open);
+        return;
+      }
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target;
       if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       e.preventDefault();
-      searchBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      if (rail) {
+        setCmdkOpen(true);
+      } else {
+        searchBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [rail]);
 
   const apps = useMemo(() => {
     const done = () => setTick((t) => t + 1);
@@ -337,6 +349,10 @@ export default function DeveloperPortalPage() {
     ...buildSecurityOpsConsoles(consoleProps)
   };
   const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions });
+  const paletteItems = useMemo(
+    () => NAV.map((f) => ({ ...f, icon: <CategoryIcon category={f.category} /> })),
+    []
+  );
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
@@ -351,16 +367,38 @@ export default function DeveloperPortalPage() {
   }
 
   return (
-    <AppShell data-portal-ready="true" header={{ height: 56 }} navbar={{ width: 264, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16}>
-      <AppShell.Header bg="var(--bg-surface)" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+    <>
+    <CommandPalette
+      opened={cmdkOpen}
+      items={paletteItems}
+      selectedId={selected}
+      onClose={() => setCmdkOpen(false)}
+      onSelect={go}
+    />
+    <AppShell data-portal-ready="true" header={{ height: 52 }} navbar={{ width: rail ? 64 : 248, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16} transitionDuration={160}>
+      <AppShell.Header style={{ borderBottom: "1px solid var(--border-subtle)" }}>
         <Group h="100%" px={16} justify="space-between" wrap="nowrap" gap={8}>
           <Group gap={8} wrap="nowrap" miw={0} style={{ flex: 1 }}>
             <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="md" size="sm" aria-label="Toggle navigation" />
-            <ThemeIcon size={32} radius="md" variant="light" color="olive" style={{ flexShrink: 0 }}>
-              <IconSitemap size={18} />
+            <ThemeIcon size={28} radius="sm" variant="light" color="olive" style={{ flexShrink: 0 }}>
+              <IconSitemap size={16} />
             </ThemeIcon>
-            <Text size="lg" fw={500} truncate style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.015em" }}>Platform Portal</Text>
-            <Badge visibleFrom="lg" size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
+            <Text size="md" fw={600} truncate style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.02em" }}>Platform Portal</Text>
+            <Badge visibleFrom="lg" size="xs" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
+            <Box visibleFrom="sm" ml={8}>
+              <button
+                type="button"
+                className="portal-cmdk-trigger"
+                onClick={() => setCmdkOpen(true)}
+                aria-label="Open command palette"
+              >
+                <Group gap={6} wrap="nowrap">
+                  <IconSearch size={14} aria-hidden="true" />
+                  <span>Search…</span>
+                </Group>
+                <Kbd size="xs">⌘K</Kbd>
+              </button>
+            </Box>
           </Group>
           <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
@@ -376,43 +414,98 @@ export default function DeveloperPortalPage() {
           </Group>
         </Group>
       </AppShell.Header>
-      <AppShell.Navbar p={16} bg="var(--bg-surface)">
+      <AppShell.Navbar p={rail ? 8 : 12} bg="var(--bg-surface)">
         <Flex direction="column" h="100%" gap={8}>
-          <Box ref={searchBoxRef}>
-            <AppTextInput
-              isSearch
-              clearable
-              compact
-              aria-label="Search features"
-              placeholder={`Search ${NAV.length} features…`}
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
-              rightSection={!query ? <Kbd size="xs">/</Kbd> : undefined}
-            />
-          </Box>
+          {rail ? (
+            <Stack gap={6} align="center">
+              <Tooltip label="Expand sidebar" position="right" withArrow>
+                <Box visibleFrom="md">
+                  <AppActionIcon
+                    compact
+                    variant="subtle"
+                    aria-label="Expand sidebar"
+                    onClick={() => setNavCollapsed(false)}
+                  >
+                    <IconLayoutSidebarLeftExpand size={16} aria-hidden="true" />
+                  </AppActionIcon>
+                </Box>
+              </Tooltip>
+              <Tooltip label="Search features (⌘K)" position="right" withArrow>
+                <AppActionIcon
+                  compact
+                  variant="default"
+                  aria-label="Search features"
+                  onClick={() => setCmdkOpen(true)}
+                >
+                  <IconSearch size={15} aria-hidden="true" />
+                </AppActionIcon>
+              </Tooltip>
+            </Stack>
+          ) : (
+            <Group gap={6} wrap="nowrap" align="center">
+              <Box ref={searchBoxRef} style={{ flex: 1, minWidth: 0 }}>
+                <AppTextInput
+                  isSearch
+                  clearable
+                  compact
+                  aria-label="Search features"
+                  placeholder={`Search ${NAV.length} features…`}
+                  value={query}
+                  onChange={(e) => setQuery(e.currentTarget.value)}
+                  rightSection={!query ? <Kbd size="xs">/</Kbd> : undefined}
+                />
+              </Box>
+              <Tooltip label="Collapse sidebar" position="right" withArrow>
+                <Box visibleFrom="md" style={{ flexShrink: 0 }}>
+                  <AppActionIcon
+                    compact
+                    variant="subtle"
+                    aria-label="Collapse sidebar"
+                    onClick={() => setNavCollapsed(true)}
+                  >
+                    <IconLayoutSidebarLeftCollapse size={16} aria-hidden="true" />
+                  </AppActionIcon>
+                </Box>
+              </Tooltip>
+            </Group>
+          )}
           <ScrollArea flex={1} type="hover" scrollbarSize={6}>
             {CATEGORIES.map((category) => {
-              const items = matches.filter((f) => f.category === category);
+              const items = (rail ? NAV : matches).filter((f) => f.category === category);
               if (!items.length) return null;
               return (
                 <React.Fragment key={category}>
-                  <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed" mt={16} mb={8} px={8}>{category}</Text>
-                  {items.map((f) => (
-                    <NavLink
-                      key={f.id}
-                      component="button"
-                      label={<Text size="sm" fw={f.id === selected ? 600 : 500} truncate>{f.name}</Text>}
-                      active={f.id === selected}
-                      color={f.id === selected ? "olive" : undefined}
-                      variant="light"
-                      py={UI_SPACE.sm}
-                      px={UI_SPACE.sm}
-                      leftSection={<ThemeIcon size={28} radius="md" variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
-                      style={{ borderRadius: "var(--mantine-radius-md)" }}
-                      onClick={() => go(f.id)}
-                      rightSection={f.planned ? <Badge size="sm" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
-                    />
-                  ))}
+                  {rail ? (
+                    <Divider my={6} color="var(--border-subtle)" />
+                  ) : (
+                    <Text fz={11} fw={600} tt="uppercase" lts="0.06em" c="dimmed" mt={14} mb={4} px={8}>{category}</Text>
+                  )}
+                  {items.map((f) => {
+                    const isActive = f.id === selected;
+                    const navLink = (
+                      <NavLink
+                        key={f.id}
+                        component="button"
+                        label={rail ? null : <Text size="sm" fw={isActive ? 600 : 500} c={isActive ? "var(--text-primary)" : "var(--text-secondary)"} truncate>{f.name}</Text>}
+                        aria-label={rail ? f.name : undefined}
+                        active={isActive}
+                        color={isActive ? "olive" : undefined}
+                        variant="light"
+                        py={rail ? 8 : 6}
+                        px={rail ? 0 : 8}
+                        leftSection={<CategoryIcon category={f.category} active={isActive} />}
+                        styles={rail ? { root: { justifyContent: "center" }, body: { display: "none" }, section: { margin: 0 } } : undefined}
+                        style={{ borderRadius: "var(--mantine-radius-sm)" }}
+                        onClick={() => go(f.id)}
+                        rightSection={!rail && f.planned ? <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
+                      />
+                    );
+                    return rail ? (
+                      <Tooltip key={f.id} label={f.name} position="right" withArrow>
+                        {navLink}
+                      </Tooltip>
+                    ) : navLink;
+                  })}
                 </React.Fragment>
               );
             })}
@@ -442,5 +535,6 @@ export default function DeveloperPortalPage() {
         </RefDataProvider>
       </AppShell.Main>
     </AppShell>
+    </>
   );
 }

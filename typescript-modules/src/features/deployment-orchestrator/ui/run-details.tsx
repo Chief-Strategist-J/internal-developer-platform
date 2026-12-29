@@ -10,7 +10,7 @@ import { show, tone, word } from "../../../shared/utils.plain";
 import { safeHttpUrl } from "../../../shared/utils.url";
 import { DEPLOYMENT_HINTS, DEPLOYMENT_STAGE_NOTES } from "../models/deployment-orchestrator.descriptions";
 import { COMMIT_SHA_DISPLAY_LENGTH, REASON_SEVERITY_COLOR, guideForFailure, reasonCounts, runFailureReasons, type FailureGuideWire, buildCommandOrDispatch, buildPipelineStages, buildProviderLabel, formatDurationMs, isScanSkipped, isStageRunning, repositoryLinkUrl, runElapsedMs, type DeploymentRunModel } from "../models/deployment-orchestrator.model";
-import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
+import { OrchestratorSectionCard } from "./orchestrator-panel";
 
 type Row = { label: string; node: React.ReactNode };
 
@@ -18,14 +18,14 @@ const LOG_STYLE: React.CSSProperties = {
   whiteSpace: "pre-wrap",
   overflowWrap: "anywhere",
   fontSize: 12,
-  lineHeight: 1.5,
+  lineHeight: 1.6,
   background: "transparent",
   color: "var(--fg-terminal)",
   padding: UI_SPACE.lg
 };
 const LOG_HEADER_STYLE: React.CSSProperties = {
-  borderBottom: "1px solid var(--border-subtle)",
-  background: "color-mix(in srgb, var(--fg-terminal) 5%, transparent)"
+  borderBottom: "1px solid rgba(255, 255, 255, 0.08)",
+  background: "rgba(255, 255, 255, 0.03)"
 };
 const LOG_MAX_HEIGHT = 260;
 const BUILD_LOGS_TITLE = "Build logs";
@@ -134,8 +134,8 @@ function DetailTableCard({ title, hint, icon, rows }: { title: string; hint: str
         <Table>
           <Table.Thead>
             <Table.Tr>
-              <Table.Th w={KEY_COLUMN_WIDTH} style={ORCHESTRATOR_TH_STYLE}>Property</Table.Th>
-              <Table.Th style={ORCHESTRATOR_TH_STYLE}>Value</Table.Th>
+              <Table.Th w={KEY_COLUMN_WIDTH}>Property</Table.Th>
+              <Table.Th>Value</Table.Th>
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
@@ -294,11 +294,11 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th style={ORCHESTRATOR_TH_STYLE}>Stage</Table.Th>
-                  <Table.Th style={ORCHESTRATOR_TH_STYLE}>Status</Table.Th>
-                  <Table.Th style={ORCHESTRATOR_TH_STYLE}>Started</Table.Th>
-                  <Table.Th style={ORCHESTRATOR_TH_STYLE}>Finished</Table.Th>
-                  <Table.Th ta="right" style={ORCHESTRATOR_TH_STYLE}>Duration</Table.Th>
+                  <Table.Th>Stage</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th>Started</Table.Th>
+                  <Table.Th>Finished</Table.Th>
+                  <Table.Th ta="right">Duration</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>

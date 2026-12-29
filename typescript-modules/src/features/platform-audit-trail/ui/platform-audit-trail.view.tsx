@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Grid, Group, Paper, Stack, Table } from "@mantine/core";
+import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconFileText, IconRefresh } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -57,12 +57,47 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
     return text.toLowerCase().includes(normalized);
   });
 
+  const tierZeroCount = events.filter((ev) => ev.tier === 0).length;
+  const alertedCount = events.filter((ev) => ev.data.outcome.status === "failure" || ev.data.outcome.status === "denied").length;
+  const redactedCount = events.filter((ev) => ev.redacted).length;
+
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
-      <Paper withBorder w="100%" p={UI_SPACE.lg}>
-        <Stack gap={UI_SPACE.lg}>
+      <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Loaded events</Text>
+            <Text fz={22} lh={1.15} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{events.length}</Text>
+            <Text fz={11} c="var(--text-secondary)">Immutable stream</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Tier 0 critical</Text>
+            <Text fz={22} lh={1.15} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{tierZeroCount}</Text>
+            <Text fz={11} c="var(--text-secondary)">Security-grade tier</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Denied / Failed</Text>
+            <Text fz={22} lh={1.15} fw={600} c={alertedCount > 0 ? THEME_STATUS_COLOR.danger : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{alertedCount}</Text>
+            <Text fz={11} c="var(--text-secondary)">Needs review</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>PII redacted</Text>
+            <Text fz={22} lh={1.15} fw={600} c={redactedCount > 0 ? THEME_STATUS_COLOR.pending : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{redactedCount}</Text>
+            <Text fz={11} c="var(--text-secondary)">Sanitized records</Text>
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+
+      <Paper withBorder w="100%" p={UI_SPACE.lg} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader
             title="Audit events"
             subtitle="Append-only ledger"
@@ -70,13 +105,13 @@ export function PlatformAuditTrailViewComponent({ token, baseUrl, onSignIn }: { 
             icon={<IconFileText size={15} aria-hidden="true" />}
             badge={
               <Group gap={UI_SPACE.sm} wrap="wrap">
-                <Badge size="xs" variant="dot" color={THEME_STATUS_COLOR.ok}>Immutable</Badge>
-                <Badge size="xs" variant="dot" color={THEME_STATUS_COLOR.active} className="tabular-nums">Events loaded: {events.length}</Badge>
+                <Badge size="xs" radius="sm" variant="dot" color={THEME_STATUS_COLOR.ok}>Immutable</Badge>
+                <Badge size="xs" radius="sm" variant="dot" color={THEME_STATUS_COLOR.active} className="tabular-nums">Events loaded: {events.length}</Badge>
               </Group>
             }
             actions={<AppButton intent="secondary" compact leftSection={<IconRefresh size={12} aria-hidden="true" />} loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
-          <Grid gutter={UI_SPACE.sm} align="flex-end">
+          <Grid gutter={UI_SPACE.sm} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 12, sm: 9 }}>
               <AppTextInput isSearch clearable label="Filter events" description="Filter loaded audit records by actor, verb, target, or outcome" placeholder="actor, verb, resource, event type, or outcome" value={filter} onChange={(e) => setFilter(e.currentTarget.value)} />
             </Grid.Col>

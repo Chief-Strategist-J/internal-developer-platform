@@ -61,6 +61,23 @@ function itemLabel(item: unknown, parentKey: string, index: number): string {
   return `${base} #${index + 1}`;
 }
 
+const SECTION_LABEL_STYLE: React.CSSProperties = {
+  fontSize: "11px",
+  fontWeight: 500,
+  letterSpacing: "0.05em",
+  textTransform: "uppercase",
+  color: "var(--text-muted)"
+};
+
+function FormSection({ title, first = false, children }: { title: string; first?: boolean; children: React.ReactNode }) {
+  return (
+    <Stack gap={UI_SPACE.sm} pt={first ? 0 : UI_SPACE.lg} style={first ? undefined : { borderTop: "1px solid var(--border-subtle)" }}>
+      <Text style={SECTION_LABEL_STYLE}>{title}</Text>
+      {children}
+    </Stack>
+  );
+}
+
 function StructuredValue({ fieldKey, value, depth }: { fieldKey: string; value: unknown; depth: number }) {
   if (depth >= MAX_STRUCTURED_DEPTH) {
     return <Text size="sm" style={{ overflowWrap: "anywhere" }}>{value === null || value === undefined || value === "" ? TEXT.emptyValue : String(value)}</Text>;
@@ -95,9 +112,9 @@ function StructuredValue({ fieldKey, value, depth }: { fieldKey: string; value: 
     return (
       <Stack gap={UI_SPACE.sm}>
         {value.map((item, idx) => (
-          <Paper key={idx} withBorder p={UI_SPACE.lg} bg="var(--bg-surface)">
+          <Paper key={idx} withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)">
             <Stack gap={UI_SPACE.sm}>
-              <Text size="xs" fw={600} c="dimmed">{itemLabel(item, fieldKey, idx)}</Text>
+              <Text style={SECTION_LABEL_STYLE}>{itemLabel(item, fieldKey, idx)}</Text>
               <StructuredValue fieldKey={fieldKey} value={item} depth={depth + 1} />
             </Stack>
           </Paper>
@@ -118,7 +135,20 @@ function StructuredValue({ fieldKey, value, depth }: { fieldKey: string; value: 
               <Table.Tbody>
                 {flatEntries.map(([k, v]) => (
                   <Table.Tr key={k}>
-                    <Table.Th scope="row" w="36%" style={{ whiteSpace: "normal", textTransform: "none", letterSpacing: "normal", overflowWrap: "anywhere" }}>
+                    <Table.Th
+                      scope="row"
+                      w="36%"
+                      style={{
+                        whiteSpace: "normal",
+                        textTransform: "none",
+                        letterSpacing: "normal",
+                        fontSize: "12px",
+                        fontWeight: 500,
+                        color: "var(--text-secondary)",
+                        backgroundColor: "var(--bg-surface-elevated)",
+                        overflowWrap: "anywhere"
+                      }}
+                    >
                       {formatStructuredKey(k)}
                     </Table.Th>
                     <Table.Td><StructuredValue fieldKey={k} value={v} depth={depth + 1} /></Table.Td>
@@ -129,9 +159,9 @@ function StructuredValue({ fieldKey, value, depth }: { fieldKey: string; value: 
           </Table.ScrollContainer>
         )}
         {nestedEntries.map(([k, v]) => (
-          <Paper key={k} withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
+          <Paper key={k} withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface-elevated)">
             <Stack gap={UI_SPACE.sm}>
-              <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>{formatStructuredKey(k)}</Text>
+              <Text style={SECTION_LABEL_STYLE}>{formatStructuredKey(k)}</Text>
               <StructuredValue fieldKey={k} value={v} depth={depth + 1} />
             </Stack>
           </Paper>
@@ -211,16 +241,22 @@ export function EditClusterDialog({ api, opened, onClose, onDone, current, etag 
   return (
     <SaveDialog opened={opened} title={T.editCluster} hint={DESCRIPTIONS.clusterDetail} complete={parsed !== null && notes !== null && ifMatch.trim() !== ""} onClose={onClose} onDone={onDone}
       submit={(key) => api.updateMetadata(nonEmpty({ displayName: displayName.trim(), description: description.trim(), environment: environment.trim(), labels: parsed ?? undefined, annotations: notes ?? undefined }), key, ifMatch.trim())}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <AppTextInput label={T.fieldDisplayName} data-autofocus value={displayName} onChange={(e) => setDisplayName(e.currentTarget.value)} />
-        <AppTextInput label={T.fieldEnvironment} value={environment} onChange={(e) => setEnvironment(e.currentTarget.value)} />
-      </SimpleGrid>
-      <AppTextInput label={T.fieldDescription} value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldVersion} required value={ifMatch} onChange={(e) => setIfMatch(e.currentTarget.value)} />
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={parsed === null} />
-        <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
-      </SimpleGrid>
+      <FormSection title="Identity" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppTextInput label={T.fieldDisplayName} data-autofocus value={displayName} onChange={(e) => setDisplayName(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldEnvironment} value={environment} onChange={(e) => setEnvironment(e.currentTarget.value)} />
+        </SimpleGrid>
+        <AppTextInput label={T.fieldDescription} value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
+      </FormSection>
+      <FormSection title="Concurrency">
+        <AppTextInput label={T.fieldVersion} required value={ifMatch} onChange={(e) => setIfMatch(e.currentTarget.value)} />
+      </FormSection>
+      <FormSection title="Metadata">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={parsed === null} />
+          <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
+        </SimpleGrid>
+      </FormSection>
     </SaveDialog>
   );
 }
@@ -237,14 +273,18 @@ export function CreateNamespaceDialog({ api, opened, onClose, onDone }: Base) {
     <DryRunDialog opened={opened} size="lg" title={T.createNamespace} hint={DESCRIPTIONS.createNamespace} values={values} complete={values.name !== "" && parsed !== null && notes !== null}
       check={async (v, key) => toCreateResult(await api.checkNamespace(v, key), "Namespace", true)} create={async (v, key) => toCreateResult(await api.createNamespace(v, key), "Namespace", false)}
       onClose={onClose} onCreated={() => { onDone(); setName(""); setLabels(""); setAnnotations(""); setQuotaPreset(""); }}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        <AppTextInput label={T.fieldQuotaPreset} value={quotaPreset} onChange={(e) => setQuotaPreset(e.currentTarget.value)} />
-      </SimpleGrid>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={parsed === null} />
-        <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
-      </SimpleGrid>
+      <FormSection title="Identity" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldQuotaPreset} value={quotaPreset} onChange={(e) => setQuotaPreset(e.currentTarget.value)} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Metadata">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={parsed === null} />
+          <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
+        </SimpleGrid>
+      </FormSection>
     </DryRunDialog>
   );
 }
@@ -304,23 +344,31 @@ export function CreateWorkloadDialog({ api, opened, onClose, onDone, namespaces,
     <DryRunDialog opened={opened} size="lg" title={T.createWorkload} hint={DESCRIPTIONS.workloads} values={body} complete={Boolean(values.namespace && values.name && values.image) && notes !== null && env !== null}
       check={async (v, key) => toCreateResult(await api.checkWorkload(v, key), v.kind ?? "Workload", true)} create={async (v, key) => toCreateResult(await api.createWorkload(v, key), v.kind ?? "Workload", false)}
       onClose={onClose} onCreated={onDone}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <AppSelect label={<LabelWithHint label={T.fieldKind} hint={DESCRIPTIONS.workloadKind} />} data={[...WORKLOAD_MANAGED_KINDS]} value={kind} onChange={setKind} />
-        <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
-        <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        <AppTextInput label={T.fieldImage} required value={image} onChange={(e) => setImage(e.currentTarget.value)} />
-        <AppNumberInput label={T.fieldReplicas} min={0} max={REPLICAS_MAX} value={replicas} onChange={setReplicas} />
-        <AppNumberInput label={T.fieldPort} min={1} value={port} onChange={setPort} />
-        <AppTextInput label={T.fieldContainerName} value={containerName} onChange={(e) => setContainerName(e.currentTarget.value)} />
-        <AppTextInput label={T.fieldCommand} value={command} onChange={(e) => setCommand(e.currentTarget.value)} />
-        <AppTextInput label={T.fieldArgs} value={args} onChange={(e) => setArgs(e.currentTarget.value)} />
-        {kind === "CronJob" && <AppTextInput label={T.fieldSchedule} value={schedule} onChange={(e) => setSchedule(e.currentTarget.value)} />}
-        <ResourceFields cpuRequest={cpuRequest} setCpuRequest={setCpuRequest} cpuLimit={cpuLimit} setCpuLimit={setCpuLimit} memoryRequest={memoryRequest} setMemoryRequest={setMemoryRequest} memoryLimit={memoryLimit} setMemoryLimit={setMemoryLimit} />
-      </SimpleGrid>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <AppTextarea label={T.fieldEnv} minRows={2} autosize value={envText} onChange={(e) => setEnvText(e.currentTarget.value)} error={env === null ? T.invalidEnv : undefined} />
-        <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
-      </SimpleGrid>
+      <FormSection title="Target & Image" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppSelect label={<LabelWithHint label={T.fieldKind} hint={DESCRIPTIONS.workloadKind} />} data={[...WORKLOAD_MANAGED_KINDS]} value={kind} onChange={setKind} />
+          <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
+          <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldImage} required value={image} onChange={(e) => setImage(e.currentTarget.value)} />
+          <AppNumberInput label={T.fieldReplicas} min={0} max={REPLICAS_MAX} value={replicas} onChange={setReplicas} />
+          <AppNumberInput label={T.fieldPort} min={1} value={port} onChange={setPort} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Runtime & Resources">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppTextInput label={T.fieldContainerName} value={containerName} onChange={(e) => setContainerName(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldCommand} value={command} onChange={(e) => setCommand(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldArgs} value={args} onChange={(e) => setArgs(e.currentTarget.value)} />
+          {kind === "CronJob" && <AppTextInput label={T.fieldSchedule} value={schedule} onChange={(e) => setSchedule(e.currentTarget.value)} />}
+          <ResourceFields cpuRequest={cpuRequest} setCpuRequest={setCpuRequest} cpuLimit={cpuLimit} setCpuLimit={setCpuLimit} memoryRequest={memoryRequest} setMemoryRequest={setMemoryRequest} memoryLimit={memoryLimit} setMemoryLimit={setMemoryLimit} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Configuration">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppTextarea label={T.fieldEnv} minRows={2} autosize value={envText} onChange={(e) => setEnvText(e.currentTarget.value)} error={env === null ? T.invalidEnv : undefined} />
+          <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
+        </SimpleGrid>
+      </FormSection>
     </DryRunDialog>
   );
 }
@@ -350,19 +398,29 @@ export function EditWorkloadDialog({ opened, onClose, onDone, submit, current }:
   }) as UpdateClusterWorkloadRequest;
   return (
     <SaveDialog opened={opened} size="lg" title={T.editWorkload} hint={DESCRIPTIONS.workloads} complete={lab !== null && notes !== null && Object.keys(body).length > 0} onClose={onClose} onDone={onDone} submit={(key) => submit(body, key)}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <AppTextInput label={T.fieldImage} data-autofocus value={image} onChange={(e) => setImage(e.currentTarget.value)} />
-        <AppNumberInput label={T.fieldReplicas} min={0} max={REPLICAS_MAX} value={replicas} onChange={setReplicas} />
-        <ResourceFields cpuRequest={cpuRequest} setCpuRequest={setCpuRequest} cpuLimit={cpuLimit} setCpuLimit={setCpuLimit} memoryRequest={memoryRequest} setMemoryRequest={setMemoryRequest} memoryLimit={memoryLimit} setMemoryLimit={setMemoryLimit} />
-      </SimpleGrid>
-      <Group gap={UI_SPACE.lg} wrap="wrap">
-        <AppSwitch label={T.fieldPaused} checked={paused === true} onChange={(e) => setPaused(e.currentTarget.checked)} />
-        <AppSwitch label={T.fieldSuspend} checked={suspend === true} onChange={(e) => setSuspend(e.currentTarget.checked)} />
-      </Group>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={lab === null} />
-        <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
-      </SimpleGrid>
+      <FormSection title="Image & Scaling" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppTextInput label={T.fieldImage} data-autofocus value={image} onChange={(e) => setImage(e.currentTarget.value)} />
+          <AppNumberInput label={T.fieldReplicas} min={0} max={REPLICAS_MAX} value={replicas} onChange={setReplicas} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Resources">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <ResourceFields cpuRequest={cpuRequest} setCpuRequest={setCpuRequest} cpuLimit={cpuLimit} setCpuLimit={setCpuLimit} memoryRequest={memoryRequest} setMemoryRequest={setMemoryRequest} memoryLimit={memoryLimit} setMemoryLimit={setMemoryLimit} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Controls">
+        <Group gap={UI_SPACE.lg} wrap="wrap">
+          <AppSwitch label={T.fieldPaused} checked={paused === true} onChange={(e) => setPaused(e.currentTarget.checked)} />
+          <AppSwitch label={T.fieldSuspend} checked={suspend === true} onChange={(e) => setSuspend(e.currentTarget.checked)} />
+        </Group>
+      </FormSection>
+      <FormSection title="Metadata">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={lab === null} />
+          <MapField label={T.fieldAnnotations} value={annotations} onChange={setAnnotations} error={notes === null} />
+        </SimpleGrid>
+      </FormSection>
     </SaveDialog>
   );
 }
@@ -403,11 +461,15 @@ export function CreateServiceDialog({ api, opened, onClose, onDone, namespaces, 
   return (
     <DryRunDialog opened={opened} size="lg" title={T.createService} hint={DESCRIPTIONS.services} values={body} complete={Boolean(body.namespace && body.name && sel && prt && prt.length && lab)}
       check={async (v, key) => toCreateResult(await api.checkService(v, key), "Service", true)} create={async (v, key) => toCreateResult(await api.createService(v, key), "Service", false)} onClose={onClose} onCreated={onDone}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
-        <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      </SimpleGrid>
-      <ServiceFields type={type} setType={setType} selector={selector} setSelector={setSelector} ports={ports} setPorts={setPorts} labels={labels} setLabels={setLabels} selectorOk={sel !== null} portsOk={prt !== null} labelsOk={lab !== null} />
+      <FormSection title="Identity" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
+          <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Routing & Labels">
+        <ServiceFields type={type} setType={setType} selector={selector} setSelector={setSelector} ports={ports} setPorts={setPorts} labels={labels} setLabels={setLabels} selectorOk={sel !== null} portsOk={prt !== null} labelsOk={lab !== null} />
+      </FormSection>
     </DryRunDialog>
   );
 }
@@ -445,13 +507,19 @@ export function CreateClaimDialog({ api, opened, onClose, onDone, namespaces, de
   return (
     <DryRunDialog opened={opened} size="lg" title={T.createClaim} hint={DESCRIPTIONS.createClaim} values={values} complete={Object.values(values).every((v) => v !== "")}
       check={async (v, key) => toCreateResult(await api.checkClaim(v, key), "PersistentVolumeClaim", true)} create={async (v, key) => toCreateResult(await api.createClaim(v, key), "PersistentVolumeClaim", false)} onClose={onClose} onCreated={onDone}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
-        <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-        <AppSelect label={<LabelWithHint label={T.fieldStorageClass} hint={DESCRIPTIONS.fieldStorageClass} />} required data={classes ?? []} value={storageClass} onChange={setStorageClass} nothingFoundMessage={TEXT.noStorageClasses} />
-        <AppSelect label={<LabelWithHint label={T.fieldAccessMode} hint={DESCRIPTIONS.fieldAccessMode} />} required data={[...ACCESS_MODES]} value={accessMode} onChange={setAccessMode} />
-        <AppTextInput label={<LabelWithHint label={T.fieldSize} hint={DESCRIPTIONS.fieldSize} />} required value={size} onChange={(e) => setSize(e.currentTarget.value)} />
-      </SimpleGrid>
+      <FormSection title="Target" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
+          <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Storage Specification">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppSelect label={<LabelWithHint label={T.fieldStorageClass} hint={DESCRIPTIONS.fieldStorageClass} />} required data={classes ?? []} value={storageClass} onChange={setStorageClass} nothingFoundMessage={TEXT.noStorageClasses} />
+          <AppSelect label={<LabelWithHint label={T.fieldAccessMode} hint={DESCRIPTIONS.fieldAccessMode} />} required data={[...ACCESS_MODES]} value={accessMode} onChange={setAccessMode} />
+          <AppTextInput label={<LabelWithHint label={T.fieldSize} hint={DESCRIPTIONS.fieldSize} />} required value={size} onChange={(e) => setSize(e.currentTarget.value)} />
+        </SimpleGrid>
+      </FormSection>
       {classProblem && <NoticeAlert notice={classProblem} />}
       {classes && classes.length === 0 && <Alert color={THEME_STATUS_COLOR.pending} role="status">{TEXT.noStorageClasses}</Alert>}
     </DryRunDialog>
@@ -506,13 +574,17 @@ export function SecretDialog({ api, opened, onClose, onDone, namespaces, default
     <DryRunDialog opened={opened} size="lg" title={T.createSecret} hint={DESCRIPTIONS.secrets} values={body} complete={Boolean(body.namespace && body.name && parsed && Object.keys(parsed).length)}
       check={async (v, key) => toCreateResult(await api.checkSecret(v, key), "Secret", true)} create={async (v, key) => toCreateResult(await api.saveSecret(v, key), "Secret", false)} onClose={onClose} onCreated={() => { setValues(""); onDone(); }}>
       <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>{T.secretNote}</Alert>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
-        <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
-      </SimpleGrid>
-      <AppTextInput label={T.fieldSecretType} value={type} onChange={(e) => setType(e.currentTarget.value)} />
-      <AppTextarea label={T.fieldSecretValues} minRows={2} autosize autoComplete="off" value={values} onChange={(e) => setValues(e.currentTarget.value)} error={parsed === null ? T.invalidLines : undefined} />
-      <AppSwitch label={T.fieldUpsert} checked={upsert} onChange={(e) => setUpsert(e.currentTarget.checked)} />
+      <FormSection title="Identity" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
+          <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+        </SimpleGrid>
+        <AppTextInput label={T.fieldSecretType} value={type} onChange={(e) => setType(e.currentTarget.value)} />
+      </FormSection>
+      <FormSection title="Secret Data">
+        <AppTextarea label={T.fieldSecretValues} minRows={2} autosize autoComplete="off" value={values} onChange={(e) => setValues(e.currentTarget.value)} error={parsed === null ? T.invalidLines : undefined} />
+        <AppSwitch label={T.fieldUpsert} checked={upsert} onChange={(e) => setUpsert(e.currentTarget.checked)} />
+      </FormSection>
     </DryRunDialog>
   );
 }
@@ -571,25 +643,39 @@ export function LogsDialog({ api, pod, onClose }: { api: ClusterManagementHttpAd
   return (
     <Modal opened={pod !== null} onClose={onClose} centered size="xl" title={<LabelWithHint label={`${T.logs}: ${pod?.podName ?? ""}`} hint={DESCRIPTIONS.logs} />} trapFocus closeOnEscape returnFocus>
       <Stack gap={UI_SPACE.lg}>
-        <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-          <AppSelect label={T.fieldContainer} clearable data={containers} value={container} onChange={setContainer} />
-          <AppNumberInput label={T.fieldTailLines} min={1} max={LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
-          <AppNumberInput label={T.fieldSinceSeconds} min={1} allowDecimal={false} value={since} onChange={setSince} />
-        </SimpleGrid>
-        <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.lg}>
-          <Group gap={UI_SPACE.lg} wrap="wrap">
-            <AppSwitch label={T.fieldTimestamps} checked={timestamps} onChange={(e) => setTimestamps(e.currentTarget.checked)} />
-            <AppSwitch label={T.fieldPrevious} checked={previous} onChange={(e) => setPrevious(e.currentTarget.checked)} />
+        <FormSection title="Query" first>
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+            <AppSelect label={T.fieldContainer} clearable data={containers} value={container} onChange={setContainer} />
+            <AppNumberInput label={T.fieldTailLines} min={1} max={LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
+            <AppNumberInput label={T.fieldSinceSeconds} min={1} allowDecimal={false} value={since} onChange={setSince} />
+          </SimpleGrid>
+          <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.lg} pt={UI_SPACE.sm}>
+            <Group gap={UI_SPACE.lg} wrap="wrap">
+              <AppSwitch label={T.fieldTimestamps} checked={timestamps} onChange={(e) => setTimestamps(e.currentTarget.checked)} />
+              <AppSwitch label={T.fieldPrevious} checked={previous} onChange={(e) => setPrevious(e.currentTarget.checked)} />
+            </Group>
+            <AppButton compact loading={busy} onClick={() => void load()}>{T.loadLogs}</AppButton>
           </Group>
-          <AppButton compact loading={busy} onClick={() => void load()}>{T.loadLogs}</AppButton>
-        </Group>
+        </FormSection>
         {problem && <NoticeAlert notice={problem} />}
         {busy && logs === null && <TableSkeleton rows={3} columns={1} />}
         {logs?.truncated && <Alert color={THEME_STATUS_COLOR.pending} role="status">{T.logsTruncated}</Alert>}
         {logs !== null && (logs.lines.length ? (
-          <ScrollArea.Autosize mah={360} type="auto">
-            <Code block className="tabular-nums" style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: UI_SPACE.lg }}>{logs.lines.join("\n")}</Code>
-          </ScrollArea.Autosize>
+          <Stack gap={0} style={{ background: "var(--bg-terminal)", borderRadius: "var(--mantine-radius-md)", border: "1px solid var(--border-subtle)", overflow: "hidden" }}>
+            <Group justify="space-between" align="center" px={UI_SPACE.lg} py={UI_SPACE.sm} wrap="nowrap" style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)", background: "rgba(255, 255, 255, 0.03)" }}>
+              <Group gap={UI_SPACE.sm} wrap="nowrap" miw={0}>
+                <Text size="xs" fw={500} ff="monospace" c="var(--fg-terminal)" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                  {pod?.podName ?? "pod"}{container ? ` / ${container}` : ""}
+                </Text>
+              </Group>
+              <Text size="xs" ff="monospace" c="var(--fg-terminal-muted)" className="tabular-nums" style={{ flexShrink: 0 }}>
+                {logs.lines.length} lines
+              </Text>
+            </Group>
+            <ScrollArea.Autosize mah={360} type="auto">
+              <Code block className="tabular-nums" style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: UI_SPACE.lg, fontSize: 12, lineHeight: 1.6, margin: 0 }}>{logs.lines.join("\n")}</Code>
+            </ScrollArea.Autosize>
+          </Stack>
         ) : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
         <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
           <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
@@ -615,17 +701,21 @@ export function RegisterClusterDialog({ ssp, token, opened, onClose, onDone }: {
         const res = await ssp.provisionCluster(token, buildGkeClusterSpec({ clusterId, projectId, location, releaseChannel: releaseChannel as ReleaseChannel, kmsKeyName, privateCluster, backupAgentEnabled }));
         return res.success ? { ok: true as const, data: res.data } : { ok: false as const, problem: res.error.message };
       }}>
-      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <PlainTextInput label={T.fieldClusterId} required data-autofocus value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
-        <AppTextInput label={T.fieldProjectId} required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
-        <RegionInput cloud="gcp" label={T.fieldLocation} required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
-        <AppSelect label={T.fieldReleaseChannel} required data={[...RELEASE_CHANNELS]} value={releaseChannel} onChange={setReleaseChannel} />
-      </SimpleGrid>
-      <AppTextInput label={T.fieldKmsKey} required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
-      <Group gap={UI_SPACE.lg} wrap="wrap">
-        <AppSwitch label={T.fieldPrivate} checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
-        <AppSwitch label={T.fieldBackup} checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
-      </Group>
+      <FormSection title="Cluster Identity" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <PlainTextInput label={T.fieldClusterId} required data-autofocus value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldProjectId} required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
+          <RegionInput cloud="gcp" label={T.fieldLocation} required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
+          <AppSelect label={T.fieldReleaseChannel} required data={[...RELEASE_CHANNELS]} value={releaseChannel} onChange={setReleaseChannel} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Security & Protection">
+        <AppTextInput label={T.fieldKmsKey} required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.sm}>
+          <AppSwitch label={T.fieldPrivate} checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
+          <AppSwitch label={T.fieldBackup} checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
+        </SimpleGrid>
+      </FormSection>
     </SaveDialog>
   );
 }
@@ -674,11 +764,17 @@ export function DrainDialog({ opened, onClose, onDone, submit }: Omit<Base, "api
   return (
     <ResultDialog opened={opened} title={T.drain} hint={DESCRIPTIONS.schedulable} complete={g === undefined || (Number.isInteger(g) && g >= 0)} label={dryRun ? T.drainCheck : T.drain} onClose={onClose} onDone={onDone} submit={(key) => submit(body, key)}>
       <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>{T.drainConfirm}</Alert>
-      <AppNumberInput label={T.fieldGrace} min={0} allowDecimal={false} value={grace} onChange={setGrace} />
-      <AppSwitch label={T.fieldIgnoreDaemonSets} checked={ignoreDaemonSets} onChange={(e) => setIgnoreDaemonSets(e.currentTarget.checked)} />
-      <AppSwitch label={T.fieldDeleteEmptyDir} checked={deleteEmptyDirData} onChange={(e) => setDeleteEmptyDirData(e.currentTarget.checked)} />
-      <AppSwitch label={T.fieldForce} checked={force} onChange={(e) => setForce(e.currentTarget.checked)} />
-      <AppSwitch label={T.fieldDryRun} checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
+      <FormSection title="Eviction Timing" first>
+        <AppNumberInput label={T.fieldGrace} min={0} allowDecimal={false} value={grace} onChange={setGrace} />
+      </FormSection>
+      <FormSection title="Safety Options">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.sm}>
+          <AppSwitch label={T.fieldIgnoreDaemonSets} checked={ignoreDaemonSets} onChange={(e) => setIgnoreDaemonSets(e.currentTarget.checked)} />
+          <AppSwitch label={T.fieldDeleteEmptyDir} checked={deleteEmptyDirData} onChange={(e) => setDeleteEmptyDirData(e.currentTarget.checked)} />
+          <AppSwitch label={T.fieldForce} checked={force} onChange={(e) => setForce(e.currentTarget.checked)} />
+          <AppSwitch label={T.fieldDryRun} checked={dryRun} onChange={(e) => setDryRun(e.currentTarget.checked)} />
+        </SimpleGrid>
+      </FormSection>
     </ResultDialog>
   );
 }
@@ -711,9 +807,15 @@ export function ExecDialog({ api, pod, onClose }: { api: ClusterManagementHttpAd
     <ResultDialog opened={pod !== null} title={`${T.exec}: ${pod?.podName ?? ""}`} hint={DESCRIPTIONS.pods} complete={words !== null} label={T.exec} onClose={onClose} onDone={() => undefined}
       submit={(key) => api.execPod(pod as PodRef, body, key)}>
       <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>{T.execConfirm}</Alert>
-      <AppSelect label={T.fieldContainer} clearable data={containers} value={container} onChange={setContainer} />
-      <AppTextInput label={T.fieldExecCommand} required value={command} onChange={(e) => setCommand(e.currentTarget.value)} />
-      <AppSwitch label={T.fieldTty} checked={tty} onChange={(e) => setTty(e.currentTarget.checked)} />
+      <FormSection title="Target & Command" first>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+          <AppSelect label={T.fieldContainer} clearable data={containers} value={container} onChange={setContainer} />
+          <AppTextInput label={T.fieldExecCommand} required value={command} onChange={(e) => setCommand(e.currentTarget.value)} />
+        </SimpleGrid>
+      </FormSection>
+      <FormSection title="Session">
+        <AppSwitch label={T.fieldTty} checked={tty} onChange={(e) => setTty(e.currentTarget.checked)} />
+      </FormSection>
     </ResultDialog>
   );
 }

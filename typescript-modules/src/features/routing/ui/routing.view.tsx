@@ -4,8 +4,7 @@
  * Routing view: renders state and dispatches actions.
  */
 import { useState } from "react";
-import { Group, Stack, Tabs } from "@mantine/core";
-import { UI_SPACE } from "../../../shared/theme/theme";
+import { Badge, Box, Code, Group, Paper, Stack, Tabs } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
@@ -29,12 +28,20 @@ export function RoutingViewComponent({ state, controller, token }: Props) {
   const body = { controller, clusterId, token };
   const kind = KINDS.find((k) => k.label === tab);
   return (
-    <Stack gap={UI_SPACE.lg}>
-      <SectionHeader title="Routing" subtitle="Gateways, routes, traffic policy and their GitOps changes" />
-      <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-        <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
-        <AppButton disabled={!draft} onClick={load}>Load cluster</AppButton>
-      </Group>
+    <Stack gap={16}>
+      <SectionHeader
+        title="Routing"
+        subtitle="Gateways, routes, traffic policy and their GitOps changes"
+        badge={clusterId ? <Badge size="xs" radius="sm" variant="dot" color="green">Cluster: <Code fz={10}>{clusterId}</Code></Badge> : undefined}
+      />
+      <Paper withBorder radius="md" px={12} py={10} bg="var(--bg-surface)">
+        <Group align="flex-end" wrap="wrap" gap={8}>
+          <Box style={{ flex: "1 1 240px", maxWidth: 420, minWidth: 0 }}>
+            <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
+          </Box>
+          <AppButton disabled={!draft} onClick={load}>Load cluster</AppButton>
+        </Group>
+      </Paper>
       <Tabs value={tab} onChange={(value) => value && setTab(value)}>
         <Tabs.List className="portal-tabs-list">{TABS.map((name) => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>
       </Tabs>

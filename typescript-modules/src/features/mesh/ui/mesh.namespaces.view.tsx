@@ -4,7 +4,7 @@
  * Mesh namespaces view: validate, enroll with an explicit confirmation, and unenroll.
  */
 import { useState } from "react";
-import { Alert, Group, Modal, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Group, Modal, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import type { Result } from "../../../shared/client-kernel/index";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
@@ -103,13 +103,17 @@ export function MeshNamespaces({ controller, target, token }: Props) {
             <Table.Tbody>
               {rows.map((ns) => (
                 <Table.Tr key={ns.name}>
-                  <Table.Td>{ns.name}</Table.Td>
-                  <Table.Td>{ns.enrolled ? "Yes" : "No"}</Table.Td>
+                  <Table.Td fw={500}>{ns.name}</Table.Td>
+                  <Table.Td>
+                    <Badge size="xs" variant="light" color={ns.enrolled ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.neutral}>
+                      {ns.enrolled ? "Yes" : "No"}
+                    </Badge>
+                  </Table.Td>
                   <Table.Td className="tabular-nums">{ns.sidecarPods} of {ns.pods}</Table.Td>
                   <Table.Td ta="right" className="tabular-nums">{ns.restartRequiredPods}</Table.Td>
                   <Table.Td ta="right">
                     <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
-                      {ns.protected && <Text size="xs" c="dimmed">Protected</Text>}
+                      {ns.protected && <Badge size="xs" variant="outline" color={THEME_STATUS_COLOR.neutral}>Protected</Badge>}
                       {!ns.protected && !ns.enrolled && <AppButton compact onClick={() => setEnrolling(ns.name)}>Enroll</AppButton>}
                       {!ns.protected && ns.enrolled && <AppButton compact intent="subtle" onClick={() => void unenroll(ns.name)}>Unenroll</AppButton>}
                     </Group>

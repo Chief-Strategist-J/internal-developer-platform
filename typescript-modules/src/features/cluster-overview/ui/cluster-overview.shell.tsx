@@ -92,26 +92,31 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
   };
 
   return (
-    <Paper withBorder p={UI_SPACE.lg} w="100%">
+    <Paper withBorder p={UI_SPACE.lg} w="100%" bg="var(--bg-surface)">
       <Stack gap={UI_SPACE.lg}>
-        <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-          <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm}>
-            <Stack gap={UI_SPACE.sm}>
-              <Badge size="sm" radius="md" variant="light" color={runtime === "kubernetes" ? THEME_STATUS_COLOR.active : "sand"} w="fit-content">
-                {runtime === "kubernetes" ? TEXT.breadcrumbKubernetes : TEXT.breadcrumbDocker}
-              </Badge>
-              <AppSegmentedControl
-                aria-label={TEXT.runtimeSwitcherLabel}
-                value={runtime}
-                onChange={(value) => setRuntime(value as RuntimeMode)}
-                data={RUNTIME_MODES.map((mode) => ({ value: mode.value, label: mode.label }))}
-              />
-            </Stack>
-            <AppButton intent="primary" onClick={() => setRegistering(true)}>
-              {TEXT.createRegisterCluster}
-            </AppButton>
-          </Group>
-        </Paper>
+        <Group
+          justify="space-between"
+          align="center"
+          wrap="wrap"
+          gap={UI_SPACE.sm}
+          pb={UI_SPACE.lg}
+          style={{ borderBottom: "1px solid var(--border-subtle)" }}
+        >
+          <Stack gap={UI_SPACE.sm}>
+            <Badge size="sm" radius="sm" variant="light" color={runtime === "kubernetes" ? THEME_STATUS_COLOR.active : "sand"} w="fit-content">
+              {runtime === "kubernetes" ? TEXT.breadcrumbKubernetes : TEXT.breadcrumbDocker}
+            </Badge>
+            <AppSegmentedControl
+              aria-label={TEXT.runtimeSwitcherLabel}
+              value={runtime}
+              onChange={(value) => setRuntime(value as RuntimeMode)}
+              data={RUNTIME_MODES.map((mode) => ({ value: mode.value, label: mode.label }))}
+            />
+          </Stack>
+          <AppButton intent="primary" onClick={() => setRegistering(true)}>
+            {TEXT.createRegisterCluster}
+          </AppButton>
+        </Group>
 
         {runtime === "kubernetes" ? (
           <>

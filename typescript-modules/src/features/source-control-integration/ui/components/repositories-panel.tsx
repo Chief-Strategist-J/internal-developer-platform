@@ -140,8 +140,8 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
 
   return (
     <Stack gap={16} w="100%">
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
-        <Stack gap={16}>
+      <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader
             title="Registered repositories"
             count={filteredRepos.length}
@@ -169,7 +169,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               </Group>
             }
           />
-          <Grid gutter={8} align="flex-end">
+          <Grid gutter={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 12, sm: 4, md: 6 }}>
               <AppTextInput
                 isSearch
@@ -201,11 +201,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               />
             </Grid.Col>
           </Grid>
-        </Stack>
-      </Paper>
 
-      <Paper withBorder w="100%" p={16}>
-        <Stack gap={16}>
           {p.loadingRepos && p.repos.length === 0 ? (
             <Stack gap={8}>
               <Skeleton height={34} />
@@ -232,21 +228,23 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                     return (
                       <Table.Tr key={r.publicId}>
                         <Table.Td>
-                          <Text size="sm" fw={600}>{r.owner}/{r.name}</Text>
+                          <Text size="sm" fw={600} ff="var(--mantine-font-family-monospace)" style={{ letterSpacing: "-0.01em" }}>
+                            {r.owner}/{r.name}
+                          </Text>
                         </Table.Td>
                         <Table.Td>{r.serviceRef ? <Code className="tabular-nums">{r.serviceRef}</Code> : "—"}</Table.Td>
-                        <Table.Td><Badge size="xs" variant="light">{r.branchPolicy ?? "pr-only"}</Badge></Table.Td>
+                        <Table.Td><Badge size="xs" radius="sm" variant="light">{r.branchPolicy ?? "pr-only"}</Badge></Table.Td>
                         <Table.Td>
-                          <Group gap={8} wrap="wrap">
+                          <Group gap={6} wrap="wrap">
                             {r.capabilities.length ? r.capabilities.map((cap) => (
-                              <Badge key={cap} size="xs" variant="outline">{cap}</Badge>
+                              <Badge key={cap} size="xs" radius="sm" variant="outline">{cap}</Badge>
                             )) : <Text size="xs" c="dimmed">none</Text>}
                           </Group>
                         </Table.Td>
-                        <Table.Td>{r.webhookStatus || "active"}</Table.Td>
-                        <Table.Td><Badge size="xs" variant="dot" color={stateColor}>{stateLabel}</Badge></Table.Td>
+                        <Table.Td><Text size="xs" c="var(--text-secondary)">{r.webhookStatus || "active"}</Text></Table.Td>
+                        <Table.Td><Badge size="xs" radius="sm" variant="dot" color={stateColor}>{stateLabel}</Badge></Table.Td>
                         <Table.Td ta="right">
-                          <Group gap={UI_SPACE.sm} justify="flex-end" wrap="nowrap">
+                          <Group gap={6} justify="flex-end" wrap="nowrap">
                             <AppButton compact intent="secondary" onClick={() => p.onOpenCommits(r)}>
                               Commits
                             </AppButton>
@@ -314,10 +312,12 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                                 compact
                                 onClick={() => p.onSelectBranch(b.name)}
                               >
-                                {b.name}
+                                <Text component="span" ff="var(--mantine-font-family-monospace)" size="xs" fw={500}>
+                                  {b.name}
+                                </Text>
                               </AppButton>
                             </Table.Td>
-                            <Table.Td><code className="tabular-nums">{(b.commitSha ?? b.headSha ?? "").slice(0, 10) || "—"}</code></Table.Td>
+                            <Table.Td><Code className="tabular-nums">{(b.commitSha ?? b.headSha ?? "").slice(0, 10) || "—"}</Code></Table.Td>
                             <Table.Td>
                               <Group gap={8}>
                                 {b.isDefault && <Badge size="xs" variant="light" color="olive">default</Badge>}

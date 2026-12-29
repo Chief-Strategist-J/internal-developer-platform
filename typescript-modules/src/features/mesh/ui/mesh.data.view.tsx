@@ -4,10 +4,10 @@
  * Mesh data view: loads one read and shows every field and list of the answer.
  */
 import { useEffect, useState } from "react";
-import { Alert, Table, Text } from "@mantine/core";
+import { Alert, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import type { Result } from "../../../shared/client-kernel/index";
-import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { TableSkeleton } from "../../../shared/ui/shimmer";
 import { cell, sections, telemetryGap, type MeshRow } from "../models/mesh.model";
@@ -28,21 +28,24 @@ export function useMeshRead(load: MeshLoader, key: string) {
 }
 
 function Rows({ name, rows }: Readonly<{ name: string; rows: MeshRow[] }>) {
-  if (rows.length === 0) return <Text size="sm">No {name}.</Text>;
+  if (rows.length === 0) return <Text size="sm" c="dimmed">No {name}.</Text>;
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
   return (
-    <Table.ScrollContainer minWidth={640}>
-      <Table aria-label={name}>
-        <Table.Thead>
-          <Table.Tr>{columns.map((column) => <Table.Th key={column}>{column}</Table.Th>)}</Table.Tr>
-        </Table.Thead>
-        <Table.Tbody>
-          {rows.map((row, index) => (
-            <Table.Tr key={index}>{columns.map((column) => <Table.Td key={column}>{column in row ? cell(row[column]) : ""}</Table.Td>)}</Table.Tr>
-          ))}
-        </Table.Tbody>
-      </Table>
-    </Table.ScrollContainer>
+    <Stack gap={UI_SPACE.sm}>
+      <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.05em" }}>{name}</Text>
+      <Table.ScrollContainer minWidth={640}>
+        <Table aria-label={name}>
+          <Table.Thead>
+            <Table.Tr>{columns.map((column) => <Table.Th key={column}>{column}</Table.Th>)}</Table.Tr>
+          </Table.Thead>
+          <Table.Tbody>
+            {rows.map((row, index) => (
+              <Table.Tr key={index}>{columns.map((column) => <Table.Td key={column}>{column in row ? cell(row[column]) : ""}</Table.Td>)}</Table.Tr>
+            ))}
+          </Table.Tbody>
+        </Table>
+      </Table.ScrollContainer>
+    </Stack>
   );
 }
 
@@ -53,14 +56,25 @@ export function MeshData({ load, id }: Readonly<{ load: MeshLoader; id: string }
   const { fields, tables } = sections(result.data);
   const gap = telemetryGap(result.data);
   return (
-    <>
+    <Stack gap={UI_SPACE.lg}>
       {gap && (
         <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} title="No telemetry to show">
           {gap}
         </Alert>
       )}
-      {fields.map(([name, value]) => <Text key={name} size="sm"><b>{name}</b>: {value}</Text>)}
+      {fields.length > 0 && (
+        <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
+          {fields.map(([name, value]) => (
+            <Paper key={name} withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+              <Stack gap={4}>
+                <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{name}</Text>
+                <Text size="sm" fw={600} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{value}</Text>
+              </Stack>
+            </Paper>
+          ))}
+        </SimpleGrid>
+      )}
       {tables.map(([name, rows]) => <Rows key={name} name={name} rows={rows} />)}
-    </>
+    </Stack>
   );
 }

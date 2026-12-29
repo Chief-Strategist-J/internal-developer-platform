@@ -4,7 +4,7 @@
  * Mesh view: renders state and dispatches actions.
  */
 import { useState } from "react";
-import { Alert, Group, Stack, Tabs, Text } from "@mantine/core";
+import { Alert, Group, Paper, Stack, Tabs, Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -70,15 +70,19 @@ export function MeshViewComponent({ state, controller, token, only }: Props) {
   return (
     <Stack gap={UI_SPACE.lg} w="100%">
       <SectionHeader title={only ? "Mesh observability" : "Mesh"} subtitle="Istio status, namespaces, services and telemetry of the cluster" />
-      <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-        <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
-        <AppSelect label="Time window (minutes)" data={choices} value={body.target.minutes || null} onChange={(minutes) => minutes && choose({ ...target, minutes })} />
-        <AppButton onClick={() => choose({ ...target, clusterId: draft })}>Load cluster</AppButton>
-      </Group>
+      <Paper withBorder p={UI_SPACE.lg} radius="lg" bg="var(--bg-surface)">
+        <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
+          <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
+          <AppSelect label="Time window (minutes)" data={choices} value={body.target.minutes || null} onChange={(minutes) => minutes && choose({ ...target, minutes })} />
+          <AppButton onClick={() => choose({ ...target, clusterId: draft })}>Load cluster</AppButton>
+        </Group>
+      </Paper>
       {!only && (
-        <Tabs value={tab} onChange={(value) => value && setTab(value)}>
-          <Tabs.List className="portal-tabs-list">{TABS.map((name) => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>
-        </Tabs>
+        <Paper withBorder p={0} px={UI_SPACE.lg} radius="lg" bg="var(--bg-surface)">
+          <Tabs value={tab} onChange={(value) => value && setTab(value)}>
+            <Tabs.List className="portal-tabs-list">{TABS.map((name) => <Tabs.Tab key={name} value={name}>{name}</Tabs.Tab>)}</Tabs.List>
+          </Tabs>
+        </Paper>
       )}
       {!result && <TableSkeleton rows={3} columns={3} />}
       {result && !result.success && (

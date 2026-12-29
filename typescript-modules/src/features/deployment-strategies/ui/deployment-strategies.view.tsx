@@ -9,7 +9,7 @@ import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
-import { SectionCard, TABLE_HEAD_CELL_STYLE } from "../../../shared/ui/section-card";
+import { SectionCard } from "../../../shared/ui/section-card";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
 import { word } from "../../../shared/utils.plain";
@@ -230,10 +230,10 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
               </SimpleGrid>
 
               {matchedRun && (
-                <Paper withBorder radius="md" p={UI_SPACE.sm} bg="var(--bg-surface-elevated)" component="section" aria-label={STRATEGY_HINTS.derivedTitle}>
+                <Paper withBorder radius="md" p={UI_SPACE.lg} bg="var(--bg-surface-elevated)" component="section" aria-label={STRATEGY_HINTS.derivedTitle}>
                   <Stack gap={4}>
                     <Group gap={4} wrap="nowrap">
-                      <Text fw={600} size="xs" tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>{STRATEGY_HINTS.derivedTitle}</Text>
+                      <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{STRATEGY_HINTS.derivedTitle}</Text>
                       <InfoHint subject={STRATEGY_HINTS.derivedTitle} text={STRATEGY_HINTS.derived} />
                     </Group>
                     <Text size="sm">Workload: <Code>{matchedRun.workloadId}</Code></Text>
@@ -283,13 +283,13 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Execution ID</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Workload</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Plan</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Status</Table.Th>
-                  <Table.Th ta="right" style={TABLE_HEAD_CELL_STYLE}>Weight</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Updated</Table.Th>
-                  <Table.Th ta="right" style={TABLE_HEAD_CELL_STYLE}>Actions</Table.Th>
+                  <Table.Th>Execution ID</Table.Th>
+                  <Table.Th>Workload</Table.Th>
+                  <Table.Th>Plan</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th ta="right">Weight</Table.Th>
+                  <Table.Th>Updated</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -332,8 +332,8 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
             <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th w="28%" style={TABLE_HEAD_CELL_STYLE}>Property</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Value</Table.Th>
+                  <Table.Th w="28%">Property</Table.Th>
+                  <Table.Th>Value</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>

@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, Anchor, Badge, Group, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
@@ -67,24 +67,26 @@ export function QuickDeployView({ token, baseUrl, pollDecision, pollDelayMs }: R
 
   return (
     <SectionCard title="Deploy" accentColor={THEME_STATUS_COLOR.active} subtitle="Pick a repository and an environment, then press Deploy. Everything else is filled in for you.">
-      <Stack gap={UI_SPACE.lg}>
+      <Stack gap={12}>
         {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} onClose={() => controller.dismiss()} />}
-        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg}>
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={12} verticalSpacing={12}>
           <AppSelect label="Repository" required searchable disabled={busy} emptyMessage="Connect a repository under Source control" data={lookups.repositories.map((r) => ({ value: r.repositoryId, label: `${r.owner}/${r.name}` }))} value={form.repositoryId || null} onChange={(v) => void controller.chooseRepository(token, v ?? "")} />
           <AppTextInput label="Branch" required disabled={busy} description={form.commitSha && `Commit ${form.commitSha.slice(0, 8)}`} value={form.branch} onChange={(e) => controller.edit({ branch: e.currentTarget.value, commitSha: "", serviceId: "" })} onBlur={() => { if (!form.commitSha) void controller.loadSource(token); }} />
           <AppSelect label="Service" required disabled={busy} emptyMessage="No Dockerfile found" data={state.services.map((s) => ({ value: serviceId(s), label: `${s.name} (${s.dockerfilePath})` }))} value={form.serviceId || null} onChange={(v) => controller.chooseService(v ?? "")} />
           <AppSelect label="Environment" required searchable disabled={busy} emptyMessage={environments.error || "No environments yet"} data={environmentOptions} value={form.environment || null} onChange={(v) => controller.edit({ environment: v ?? "", namespace: v ?? "" })} />
         </SimpleGrid>
-        <Disclosure label="More options (name, port, cluster, rollout plan)" forceOpen={missingDetail}>
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg}>
-            <AppSelect label="Existing application (optional)" searchable clearable disabled={busy} data={lookups.apps.map((a) => ({ value: a.id, label: a.name }))} value={lookups.apps.find((a) => a.name === form.serviceName)?.id ?? null} onChange={(v) => void controller.chooseApplication(token, v ?? "")} />
-            {text("serviceName", "Service name")}
-            {text("namespace", "Namespace")}
-            {text("port", "Port")}
-            <AppSelect label="Cluster" clearable disabled={busy} data={lookups.clusters.map((c) => ({ value: c.id, label: c.name }))} value={form.clusterId || null} onChange={(v) => controller.edit({ clusterId: v ?? "" })} />
-            <AppSelect label="Rollout plan" clearable disabled={busy} description="Without a plan the platform default is used." data={lookups.plans.map((p) => ({ value: p.id, label: p.name }))} value={form.planId || null} onChange={(v) => controller.edit({ planId: v ?? "" })} />
-          </SimpleGrid>
-        </Disclosure>
+        <Box pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <Disclosure label="More options (name, port, cluster, rollout plan)" forceOpen={missingDetail}>
+            <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={12} verticalSpacing={12}>
+              <AppSelect label="Existing application (optional)" searchable clearable disabled={busy} data={lookups.apps.map((a) => ({ value: a.id, label: a.name }))} value={lookups.apps.find((a) => a.name === form.serviceName)?.id ?? null} onChange={(v) => void controller.chooseApplication(token, v ?? "")} />
+              {text("serviceName", "Service name")}
+              {text("namespace", "Namespace")}
+              {text("port", "Port")}
+              <AppSelect label="Cluster" clearable disabled={busy} data={lookups.clusters.map((c) => ({ value: c.id, label: c.name }))} value={form.clusterId || null} onChange={(v) => controller.edit({ clusterId: v ?? "" })} />
+              <AppSelect label="Rollout plan" clearable disabled={busy} description="Without a plan the platform default is used." data={lookups.plans.map((p) => ({ value: p.id, label: p.name }))} value={form.planId || null} onChange={(v) => controller.edit({ planId: v ?? "" })} />
+            </SimpleGrid>
+          </Disclosure>
+        </Box>
 
         {unmet.map((s) => <Alert key={s.title} role="status" color={THEME_STATUS_COLOR.warn} title={s.title}>{s.fix}</Alert>)}
         {needsTrust && (
@@ -97,25 +99,63 @@ export function QuickDeployView({ token, baseUrl, pollDecision, pollDelayMs }: R
             </Stack>
           </Alert>
         )}
-        {problems.length > 0 && <Alert role="status" color={THEME_STATUS_COLOR.neutral} style={{ whiteSpace: "pre-line" }}>{problems.join("\n")}</Alert>}
 
-        <Group justify="flex-end">
-          {(decision === "errors" || decision === "ceiling") && <AppButton intent="secondary" onClick={() => { watchStart.current = Date.now(); controller.resume(); }}>Resume watching</AppButton>}
-          <AppButton loading={busy} disabled={!token || busy || problems.length > 0} onClick={() => void controller.deploy(token)}>Deploy</AppButton>
+        <Group
+          justify="space-between"
+          align="center"
+          wrap="wrap"
+          gap={8}
+          pt={12}
+          style={{ borderTop: "1px solid var(--border-subtle)" }}
+        >
+          <Box style={{ flex: 1, minWidth: 200 }}>
+            {problems.length > 0 && (
+              <Text size="xs" c="var(--text-secondary)" style={{ whiteSpace: "pre-line" }}>
+                {problems.join(" · ")}
+              </Text>
+            )}
+          </Box>
+          <Group gap={8} wrap="nowrap">
+            {(decision === "errors" || decision === "ceiling") && <AppButton intent="secondary" onClick={() => { watchStart.current = Date.now(); controller.resume(); }}>Resume watching</AppButton>}
+            <AppButton loading={busy} disabled={!token || busy || problems.length > 0} onClick={() => void controller.deploy(token)}>Deploy</AppButton>
+          </Group>
         </Group>
 
-        <Stack gap={UI_SPACE.sm} aria-live="polite">
-          {started && (Object.keys(STEP_TITLES) as StepId[]).map((id) => (
-            <Group key={id} gap={UI_SPACE.sm} wrap="nowrap" align="flex-start">
-              <Badge color={STATUS_COLOR[steps[id].status]} miw={90}>{steps[id].status}</Badge>
-              <Stack gap={0}>
-                <Text size="sm" fw={600}>{STEP_TITLES[id]}</Text>
-                {id === "exposure" && steps[id].note.startsWith("http")
-                  ? <Anchor size="sm" href={steps[id].note} target="_blank" rel="noopener noreferrer">{steps[id].note}</Anchor>
-                  : <Text size="sm" c="dimmed" style={{ whiteSpace: "pre-line" }}>{steps[id].note}</Text>}
-              </Stack>
-            </Group>
-          ))}
+        <Stack gap={0} aria-live="polite">
+          {started && (
+            <Paper withBorder radius="md" p={0} bg="var(--bg-canvas)" style={{ overflow: "hidden" }}>
+              {(Object.keys(STEP_TITLES) as StepId[]).map((id, idx, arr) => (
+                <Group
+                  key={id}
+                  gap={12}
+                  px={12}
+                  py={10}
+                  wrap="nowrap"
+                  align="flex-start"
+                  style={{ borderBottom: idx < arr.length - 1 ? "1px solid var(--border-subtle)" : undefined }}
+                >
+                  <Badge
+                    size="xs"
+                    radius="sm"
+                    variant={steps[id].status === "running" ? "dot" : "light"}
+                    color={STATUS_COLOR[steps[id].status]}
+                    miw={84}
+                    style={{ textAlign: "center", flexShrink: 0 }}
+                  >
+                    {steps[id].status}
+                  </Badge>
+                  <Stack gap={2} miw={0} style={{ flex: 1 }}>
+                    <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.01em" }}>
+                      {STEP_TITLES[id]}
+                    </Text>
+                    {id === "exposure" && steps[id].note.startsWith("http")
+                      ? <Anchor size="xs" ff="var(--mantine-font-family-monospace)" href={steps[id].note} target="_blank" rel="noopener noreferrer">{steps[id].note}</Anchor>
+                      : steps[id].note ? <Text size="xs" c="var(--text-secondary)" style={{ whiteSpace: "pre-line" }}>{steps[id].note}</Text> : null}
+                  </Stack>
+                </Group>
+              ))}
+            </Paper>
+          )}
         </Stack>
       </Stack>
     </SectionCard>

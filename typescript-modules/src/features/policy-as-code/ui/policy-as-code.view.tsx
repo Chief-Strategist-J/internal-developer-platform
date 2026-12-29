@@ -43,77 +43,96 @@ function severityColor(severity: PolicySeverity): string {
 }
 
 export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanReport }>) {
+  const hasFindings = report.findings.length > 0;
   return (
-    <Alert p={UI_SPACE.lg} color={report.findings.length > 0 ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok} title="Audit scan report">
-      <SimpleGrid cols={{ base: 2, sm: 4 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
-        <Paper withBorder p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
-          <Stack gap={0}>
-            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Workloads scanned</Text>
-            <Text size="md" fw={600} className="tabular-nums">{report.totalWorkloadsScanned}</Text>
-          </Stack>
-        </Paper>
-        <Paper withBorder p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
-          <Stack gap={0}>
-            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Policies evaluated</Text>
-            <Text size="md" fw={600} className="tabular-nums">{report.totalPoliciesEvaluated}</Text>
-          </Stack>
-        </Paper>
-        <Paper withBorder p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
-          <Stack gap={0}>
-            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Duration</Text>
-            <Text size="md" fw={600} className="tabular-nums">{report.durationMs}ms</Text>
-          </Stack>
-        </Paper>
-        <Paper withBorder p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
-          <Stack gap={0}>
-            <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Findings</Text>
-            <Text size="md" fw={600} c={report.findings.length > 0 ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok} className="tabular-nums">{report.findings.length}</Text>
-          </Stack>
-        </Paper>
-      </SimpleGrid>
-      {report.findings.length === 0 ? (
-        <Text size="sm" c="dimmed" mt={UI_SPACE.sm}>
-          No policy violations found across scanned workloads.
-        </Text>
-      ) : (
-        <Table.ScrollContainer minWidth={680} mt={UI_SPACE.sm}>
-          <Table>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th>Severity</Table.Th>
-                <Table.Th>Policy ID</Table.Th>
-                <Table.Th>Workload</Table.Th>
-                <Table.Th>Namespace</Table.Th>
-                <Table.Th>Enforcement point</Table.Th>
-                <Table.Th>Message</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              {report.findings.map((finding, index) => (
-                <Table.Tr key={`${finding.policyId}-${finding.workloadId}-${finding.namespace}-${index}`}>
-                  <Table.Td>
-                    <Badge size="xs" variant="light" color={severityColor(finding.severity)}>
-                      {finding.severity}
-                    </Badge>
-                  </Table.Td>
-                  <Table.Td>
-                    <Code className="tabular-nums">{finding.policyId}</Code>
-                  </Table.Td>
-                  <Table.Td>
-                    <Code>{finding.workloadId || "—"}</Code>
-                  </Table.Td>
-                  <Table.Td>{finding.namespace || "—"}</Table.Td>
-                  <Table.Td>
-                    <Code>{finding.enforcement}</Code>
-                  </Table.Td>
-                  <Table.Td>{finding.message}</Table.Td>
+    <Paper
+      withBorder
+      p={16}
+      radius="lg"
+      bg="var(--bg-surface)"
+      style={{
+        borderLeft: `3px solid var(--mantine-color-${hasFindings ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok}-6)`
+      }}
+    >
+      <Stack gap={12}>
+        <Group justify="space-between" wrap="wrap" gap={8}>
+          <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.015em" }}>
+            Audit scan report
+          </Text>
+          <Badge size="xs" radius="sm" variant="dot" color={hasFindings ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok}>
+            {hasFindings ? `${report.findings.length} finding${report.findings.length === 1 ? "" : "s"}` : "Clean"}
+          </Badge>
+        </Group>
+        <SimpleGrid cols={{ base: 2, sm: 4 }} spacing={8} verticalSpacing={8}>
+          <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+            <Stack gap={4}>
+              <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Workloads scanned</Text>
+              <Text fz={20} lh={1.2} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{report.totalWorkloadsScanned}</Text>
+            </Stack>
+          </Paper>
+          <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+            <Stack gap={4}>
+              <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Policies evaluated</Text>
+              <Text fz={20} lh={1.2} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{report.totalPoliciesEvaluated}</Text>
+            </Stack>
+          </Paper>
+          <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+            <Stack gap={4}>
+              <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Duration</Text>
+              <Text fz={20} lh={1.2} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{report.durationMs}ms</Text>
+            </Stack>
+          </Paper>
+          <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+            <Stack gap={4}>
+              <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Findings</Text>
+              <Text fz={20} lh={1.2} fw={600} c={hasFindings ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{report.findings.length}</Text>
+            </Stack>
+          </Paper>
+        </SimpleGrid>
+        {!hasFindings ? (
+          <Text size="sm" c="dimmed">
+            No policy violations found across scanned workloads.
+          </Text>
+        ) : (
+          <Table.ScrollContainer minWidth={680}>
+            <Table>
+              <Table.Thead>
+                <Table.Tr>
+                  <Table.Th>Severity</Table.Th>
+                  <Table.Th>Policy ID</Table.Th>
+                  <Table.Th>Workload</Table.Th>
+                  <Table.Th>Namespace</Table.Th>
+                  <Table.Th>Enforcement point</Table.Th>
+                  <Table.Th>Message</Table.Th>
                 </Table.Tr>
-              ))}
-            </Table.Tbody>
-          </Table>
-        </Table.ScrollContainer>
-      )}
-    </Alert>
+              </Table.Thead>
+              <Table.Tbody>
+                {report.findings.map((finding, index) => (
+                  <Table.Tr key={`${finding.policyId}-${finding.workloadId}-${finding.namespace}-${index}`}>
+                    <Table.Td>
+                      <Badge size="xs" radius="sm" variant="light" color={severityColor(finding.severity)}>
+                        {finding.severity}
+                      </Badge>
+                    </Table.Td>
+                    <Table.Td>
+                      <Code className="tabular-nums">{finding.policyId}</Code>
+                    </Table.Td>
+                    <Table.Td>
+                      <Code>{finding.workloadId || "—"}</Code>
+                    </Table.Td>
+                    <Table.Td>{finding.namespace || "—"}</Table.Td>
+                    <Table.Td>
+                      <Code>{finding.enforcement}</Code>
+                    </Table.Td>
+                    <Table.Td>{finding.message}</Table.Td>
+                  </Table.Tr>
+                ))}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
+        )}
+      </Stack>
+    </Paper>
   );
 }
 
@@ -281,15 +300,50 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
 
   if (!token) return <SignInRequired title="Sign in to manage policies" onSignIn={onSignIn} />;
 
+  const denyCount = policies.filter((p) => p.LifecycleState === "DENY").length;
+  const auditWarnCount = policies.filter((p) => p.LifecycleState === "AUDIT" || p.LifecycleState === "WARN").length;
+  const highSeverityCount = policies.filter((p) => p.Severity === "CRITICAL" || p.Severity === "HIGH").length;
+
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
-        <Stack gap={16}>
+      <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Loaded policies</Text>
+            <Text fz={22} lh={1.15} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{policies.length}</Text>
+            <Text fz={11} c="var(--text-secondary)">Registered controls</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Enforcing (Deny)</Text>
+            <Text fz={22} lh={1.15} fw={600} c={denyCount > 0 ? THEME_STATUS_COLOR.ok : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{denyCount}</Text>
+            <Text fz={11} c="var(--text-secondary)">Blocking admission</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Audit / Warn</Text>
+            <Text fz={22} lh={1.15} fw={600} c={auditWarnCount > 0 ? THEME_STATUS_COLOR.warn : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{auditWarnCount}</Text>
+            <Text fz={11} c="var(--text-secondary)">Non-blocking rollout</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Critical / High</Text>
+            <Text fz={22} lh={1.15} fw={600} c={highSeverityCount > 0 ? THEME_STATUS_COLOR.danger : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{highSeverityCount}</Text>
+            <Text fz={11} c="var(--text-secondary)">Elevated severity</Text>
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+
+      <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader title="New policy" icon={<IconPlus size={15} aria-hidden="true" />} />
           <form onSubmit={(e) => void handleCreate(e)}>
-            <Stack gap={8}>
+            <Stack gap={10}>
               <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="External ID" description="Unique rule reference identifier across policy catalogs" required {...FIELD_RULES.policyExternalId} value={externalId} onChange={(e) => setExternalId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Name" description="Human-readable policy title shown in admission reports" required {...FIELD_RULES.policyName} value={name} onChange={(e) => setName(e.currentTarget.value)} />
@@ -305,7 +359,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
                 <AppTextInput clearable label="Rule expression" description="Boolean policy expression evaluated against workload manifests" required {...FIELD_RULES.policyRule} value={ruleExpression} onChange={(e) => setRuleExpression(e.currentTarget.value)} />
                 <AppTextInput clearable label="Description" description="Summary explaining why this control is enforced" value={description} onChange={(e) => setDescription(e.currentTarget.value)} />
               </SimpleGrid>
-              <Group justify="space-between" wrap="wrap" gap={8}>
+              <Group justify="space-between" wrap="wrap" gap={8} pt={10} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                 <AppSwitch compact label="Allow policy exceptions" description="Permit time-bounded approved exceptions for specific workloads" checked={exceptable} onChange={(e) => setExceptable(e.currentTarget.checked)} />
                 <AppButton type="submit" loading={busy}>Create policy</AppButton>
               </Group>
@@ -459,16 +513,47 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
             </Stack>
           </form>
           {verdict && (
-            <Alert p={UI_SPACE.lg} color={verdict.allowed ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger} title={verdict.allowed ? "Admission Allowed" : "Admission Denied"}>
-              <Stack gap={UI_SPACE.sm}>
-                <Group gap={UI_SPACE.sm} wrap="wrap">
-                  <Badge size="sm" variant="light" color={THEME_STATUS_COLOR.neutral} className="tabular-nums">Evaluated rules: {verdict.evaluatedRuleCount}</Badge>
-                  <Badge size="sm" variant="light" color={verdict.violations.length > 0 ? THEME_STATUS_COLOR.danger : THEME_STATUS_COLOR.ok} className="tabular-nums">Violations: {verdict.violations.length}</Badge>
-                  <Badge size="sm" variant="light" color={verdict.warnings.length > 0 ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.neutral} className="tabular-nums">Warnings: {verdict.warnings.length}</Badge>
+            <Paper
+              withBorder
+              p={16}
+              radius="lg"
+              bg="var(--bg-surface)"
+              style={{
+                borderLeft: `3px solid var(--mantine-color-${verdict.allowed ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}-6)`
+              }}
+            >
+              <Stack gap={12}>
+                <Group justify="space-between" wrap="wrap" gap={8}>
+                  <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.015em" }}>
+                    {verdict.allowed ? "Admission Allowed" : "Admission Denied"}
+                  </Text>
+                  <Badge size="xs" radius="sm" variant="dot" color={verdict.allowed ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>
+                    {verdict.allowed ? "Allowed" : "Denied"}
+                  </Badge>
                 </Group>
-                {verdict.denialReason && <Text size="sm" fw={600}>{verdict.denialReason}</Text>}
+                <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+                  <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                    <Stack gap={4}>
+                      <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Evaluated rules</Text>
+                      <Text fz={20} lh={1.2} fw={600} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{verdict.evaluatedRuleCount}</Text>
+                    </Stack>
+                  </Paper>
+                  <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                    <Stack gap={4}>
+                      <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Violations</Text>
+                      <Text fz={20} lh={1.2} fw={600} c={verdict.violations.length > 0 ? THEME_STATUS_COLOR.danger : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{verdict.violations.length}</Text>
+                    </Stack>
+                  </Paper>
+                  <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                    <Stack gap={4}>
+                      <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Warnings</Text>
+                      <Text fz={20} lh={1.2} fw={600} c={verdict.warnings.length > 0 ? THEME_STATUS_COLOR.warn : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{verdict.warnings.length}</Text>
+                    </Stack>
+                  </Paper>
+                </SimpleGrid>
+                {verdict.denialReason && <Text size="sm" fw={500} c="var(--text-primary)">{verdict.denialReason}</Text>}
               </Stack>
-            </Alert>
+            </Paper>
           )}
           {scanReport && <AuditScanReportPanel report={scanReport} />}
         </Stack>

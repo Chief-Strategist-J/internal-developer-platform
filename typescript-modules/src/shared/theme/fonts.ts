@@ -1,8 +1,8 @@
-import { Plus_Jakarta_Sans, Roboto, Roboto_Mono } from "next/font/google";
+import { Inter, JetBrains_Mono, Plus_Jakarta_Sans } from "next/font/google";
 
-export const roboto = Roboto({
+export const inter = Inter({
   subsets: ["latin"],
-  weight: ["400", "500", "700"],
+  weight: ["400", "500", "600", "700"],
   variable: "--font-sans",
   display: "swap"
 });
@@ -14,11 +14,11 @@ export const plusJakartaSans = Plus_Jakarta_Sans({
   display: "swap"
 });
 
-export const robotoMono = Roboto_Mono({
+export const jetbrainsMono = JetBrains_Mono({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["400", "500", "600"],
   variable: "--font-mono",
   display: "swap"
 });
 
-export const fontClassNames = `${roboto.variable} ${plusJakartaSans.variable} ${robotoMono.variable}`;
+export const fontClassNames = `${inter.variable} ${plusJakartaSans.variable} ${jetbrainsMono.variable}`;

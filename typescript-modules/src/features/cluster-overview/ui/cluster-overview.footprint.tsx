@@ -45,36 +45,36 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
       {query && (
         <ResourceSection title={SECTIONS.footprint} hint="footprint" resource={resource} auto={{ value: auto, onChange: setAuto }}>
           {(f) => !f ? null : (
-            <Stack gap={16}>
-              <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={8} verticalSpacing={8}>
-                <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-                  <Stack gap={4}>
-                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintNamespace}</Text>
-                    <Text size="sm" fw={600}>{f.namespace || TEXT.emptyValue}</Text>
+            <Stack gap={UI_SPACE.lg}>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 5 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
+                <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+                  <Stack gap={6}>
+                    <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{TEXT.footprintNamespace}</Text>
+                    <Text size="sm" fw={600} c="var(--text-primary)">{f.namespace || TEXT.emptyValue}</Text>
                   </Stack>
                 </Paper>
-                <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-                  <Stack gap={4}>
-                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintService}</Text>
-                    <Text size="sm" fw={600}>{f.service || TEXT.emptyValue}</Text>
+                <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+                  <Stack gap={6}>
+                    <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{TEXT.footprintService}</Text>
+                    <Text size="sm" fw={600} c="var(--text-primary)">{f.service || TEXT.emptyValue}</Text>
                   </Stack>
                 </Paper>
-                <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-                  <Stack gap={4}>
-                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintResolvedBy}</Text>
+                <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+                  <Stack gap={6}>
+                    <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{TEXT.footprintResolvedBy}</Text>
                     <Badge size="sm" variant="light" color="gray" w="fit-content">{f.resolvedBy || TEXT.emptyValue}</Badge>
                   </Stack>
                 </Paper>
-                <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-                  <Stack gap={4}>
-                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintRun}</Text>
-                    {f.deployRunId ? <Code className="tabular-nums">{f.deployRunId}</Code> : <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>}
+                <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+                  <Stack gap={6}>
+                    <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{TEXT.footprintRun}</Text>
+                    {f.deployRunId ? <Code className="tabular-nums" w="fit-content">{f.deployRunId}</Code> : <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>}
                   </Stack>
                 </Paper>
-                <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
-                  <Stack gap={4}>
-                    <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.footprintCommit}</Text>
-                    {f.commitSha ? <Code className="tabular-nums">{f.commitSha.slice(0, 8)}</Code> : <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>}
+                <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" h="100%">
+                  <Stack gap={6}>
+                    <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em", lineHeight: 1.3 }}>{TEXT.footprintCommit}</Text>
+                    {f.commitSha ? <Code className="tabular-nums" w="fit-content">{f.commitSha.slice(0, 8)}</Code> : <Text size="sm" c="dimmed">{TEXT.emptyValue}</Text>}
                   </Stack>
                 </Paper>
               </SimpleGrid>

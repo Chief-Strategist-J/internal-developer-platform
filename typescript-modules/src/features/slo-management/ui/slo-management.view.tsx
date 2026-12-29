@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FIELD_RULES } from "../../../shared/field-rules";
-import { Alert, Badge, Code, CopyButton, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Box, Code, CopyButton, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconActivityHeartbeat, IconChartBar, IconCheck, IconCopy, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
@@ -202,15 +202,50 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
 
   if (!token) return <SignInRequired title="Sign in to manage SLOs" onSignIn={onSignIn} />;
 
+  const activeSlos = slos.filter((s) => s.status === "ACTIVE").length;
+  const frozenSlos = slos.filter((s) => s.status === "FROZEN").length;
+  const enforcingSlos = slos.filter((s) => s.freezeMode === "ENFORCE").length;
+
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
-        <Stack gap={16}>
+      <SimpleGrid cols={{ base: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Total objectives</Text>
+            <Text fz={22} lh={1.15} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{slos.length}</Text>
+            <Text fz={11} c="var(--text-secondary)">Defined SLOs</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Active</Text>
+            <Text fz={22} lh={1.15} fw={600} c={activeSlos > 0 ? THEME_STATUS_COLOR.ok : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{activeSlos}</Text>
+            <Text fz={11} c="var(--text-secondary)">Evaluating budgets</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Frozen</Text>
+            <Text fz={22} lh={1.15} fw={600} c={frozenSlos > 0 ? THEME_STATUS_COLOR.danger : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{frozenSlos}</Text>
+            <Text fz={11} c="var(--text-secondary)">Budget exhausted</Text>
+          </Stack>
+        </Paper>
+        <Paper withBorder radius="md" p={12} bg="var(--bg-surface)">
+          <Stack gap={4}>
+            <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Enforcing gate</Text>
+            <Text fz={22} lh={1.15} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{enforcingSlos}</Text>
+            <Text fz={11} c="var(--text-secondary)">Blocking deploys</Text>
+          </Stack>
+        </Paper>
+      </SimpleGrid>
+
+      <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader title="Create Service Level Objective definition" icon={<IconActivityHeartbeat size={15} aria-hidden="true" />} />
           <form onSubmit={(e) => void handleCreateSLO(e)}>
-            <Stack gap={8}>
+            <Stack gap={10}>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Service Level Objective name" description="Unique name identifying this reliability objective" required value={name} onChange={(e) => setName(e.currentTarget.value)} />
                 <RefInput label="Service" description="Catalog service monitored by this objective" required {...FIELD_RULES.dnsLabel} value={serviceName} onChange={(e) => {
@@ -236,7 +271,9 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
                 <AppAutocomplete label="Good events query" description="Prometheus metric query counting successful requests" required data={[...new Set(slos.map((s) => s.goodEventsQuery).filter(Boolean))]} value={goodQuery} onChange={setGoodQuery} />
                 <AppAutocomplete label="Total events query" description="Prometheus metric query counting all eligible requests" required data={[...new Set(slos.map((s) => s.totalEventsQuery).filter(Boolean))]} value={totalQuery} onChange={setTotalQuery} />
               </SimpleGrid>
-              <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Create objective</AppButton></Group>
+              <Group justify="flex-end" gap={8} pt={10} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                <AppButton type="submit" loading={busy}>Create objective</AppButton>
+              </Group>
             </Stack>
           </form>
         </Stack>
@@ -300,22 +337,77 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
       </Paper>
 
       {lastEvaluation && (
-        <Alert role="status" color={lastEvaluation.burnClassification === "OK" ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.warn} title={`Evaluation: ${lastEvaluation.serviceName} (${lastEvaluation.burnClassification})`}>
-          <Text size="sm" className="tabular-nums">SLI: {lastEvaluation.sliPpm} ppm · Remaining budget: {lastEvaluation.remainingBudgetPpm} ppm · State: {lastEvaluation.budgetState} · Errors: {lastEvaluation.consumedErrors}/{lastEvaluation.allowableErrors}</Text>
-        </Alert>
+        <Paper
+          role="status"
+          withBorder
+          p={16}
+          radius="lg"
+          bg="var(--bg-surface)"
+          style={{
+            borderLeft: `3px solid var(--mantine-color-${lastEvaluation.burnClassification === "OK" ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.warn}-6)`
+          }}
+        >
+          <Stack gap={12}>
+            <Group justify="space-between" wrap="wrap" gap={8}>
+              <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.015em" }}>
+                Evaluation: {lastEvaluation.serviceName} ({lastEvaluation.burnClassification})
+              </Text>
+              <Badge size="xs" radius="sm" variant="dot" color={lastEvaluation.burnClassification === "OK" ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.warn}>
+                {lastEvaluation.budgetState}
+              </Badge>
+            </Group>
+            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>SLI</Text>
+                  <Text fz={20} lh={1.2} fw={600} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{lastEvaluation.sliPpm} ppm</Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Remaining budget</Text>
+                  <Text fz={20} lh={1.2} fw={600} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{lastEvaluation.remainingBudgetPpm} ppm</Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Errors consumed</Text>
+                  <Text fz={20} lh={1.2} fw={600} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{lastEvaluation.consumedErrors}/{lastEvaluation.allowableErrors}</Text>
+                </Stack>
+              </Paper>
+            </SimpleGrid>
+          </Stack>
+        </Paper>
       )}
 
       {exportedCrd && (
-        <Paper withBorder w="100%" p={16}>
-          <Stack gap={8}>
+        <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+          <Stack gap={12}>
             <SectionHeader
               title={`${exportedCrd.crdFamily} CRD Manifest`}
               badge={<Code className="tabular-nums">{exportedCrd.sloId}</Code>}
               icon={<IconActivityHeartbeat size={15} aria-hidden="true" />}
             />
-            <ScrollArea.Autosize mah={320}>
-              <Code block>{exportedCrd.manifest}</Code>
-            </ScrollArea.Autosize>
+            <Box
+              style={{
+                border: "1px solid var(--border-subtle)",
+                borderRadius: "var(--mantine-radius-md)",
+                overflow: "hidden",
+                background: "var(--bg-terminal)"
+              }}
+            >
+              <Group justify="space-between" px={12} py={6} style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
+                <Text fz={11} fw={500} ff="var(--mantine-font-family-monospace)" c="var(--fg-terminal)">
+                  {exportedCrd.crdFamily.toLowerCase()}-slo.yaml
+                </Text>
+                <Text fz={11} ff="var(--mantine-font-family-monospace)" c="var(--fg-terminal-muted)">YAML</Text>
+              </Group>
+              <ScrollArea.Autosize mah={320}>
+                <Code block bg="var(--bg-terminal)" c="var(--fg-terminal)" p={16} style={{ borderRadius: 0 }}>
+                  {exportedCrd.manifest}
+                </Code>
+              </ScrollArea.Autosize>
+            </Box>
           </Stack>
         </Paper>
       )}

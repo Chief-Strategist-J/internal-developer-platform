@@ -1,7 +1,7 @@
 import { createTheme, MantineColorsTuple } from "@mantine/core";
 
 const olive: MantineColorsTuple = ["#f4f9ea", "#e8f1d8", "#cfe3b0", "#b5d385", "#9fc562", "#8bb34a", "#6f9435", "#567526", "#43591f", "#2f3f14"];
-const sand: MantineColorsTuple = ["#fbf7ef", "#f5eee4", "#ebe0cd", "#ddd0bd", "#cbbba3", "#b09d82", "#8a7a60", "#6b5e49", "#4d4334", "#302a20"];
+const sand: MantineColorsTuple = ["#ffffff", "#fafafa", "#f4f4f5", "#e4e4e7", "#d4d4d8", "#a1a1aa", "#71717a", "#52525b", "#27272a", "#09090b"];
 
 export const THEME_STATUS_COLOR = {
   active: "olive",
@@ -22,21 +22,21 @@ export const theme = createTheme({
   primaryColor: "olive",
   primaryShade: { light: 7, dark: 5 },
   colors: { olive, sand },
-  fontFamily: "var(--font-sans), Roboto, system-ui, -apple-system, 'Segoe UI', sans-serif",
-  fontFamilyMonospace: "var(--font-mono), 'Roboto Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
+  fontFamily: "var(--font-sans), Inter, system-ui, -apple-system, 'Segoe UI', sans-serif",
+  fontFamilyMonospace: "var(--font-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
   fontSizes: { xs: "11px", sm: "12px", md: "13px", lg: "15px", xl: "17px" },
   headings: {
-    fontFamily: "var(--font-display), 'Plus Jakarta Sans', var(--font-sans), Roboto, sans-serif",
-    fontWeight: "500",
+    fontFamily: "var(--font-display), 'Plus Jakarta Sans', var(--font-sans), Inter, sans-serif",
+    fontWeight: "600",
     sizes: {
-      h1: { fontSize: "20px", lineHeight: "1.25", fontWeight: "500" },
-      h2: { fontSize: "17px", lineHeight: "1.3", fontWeight: "500" },
-      h3: { fontSize: "14px", lineHeight: "1.35", fontWeight: "500" },
-      h4: { fontSize: "13px", lineHeight: "1.4", fontWeight: "500" }
+      h1: { fontSize: "22px", lineHeight: "1.25", fontWeight: "600" },
+      h2: { fontSize: "18px", lineHeight: "1.3", fontWeight: "600" },
+      h3: { fontSize: "14px", lineHeight: "1.35", fontWeight: "600" },
+      h4: { fontSize: "13px", lineHeight: "1.4", fontWeight: "600" }
     }
   },
-  spacing: { xs: "4px", sm: "8px", md: "8px", lg: "16px", xl: "16px" },
-  radius: { xs: "8px", sm: "8px", md: "8px", lg: "16px", xl: "16px" },
+  spacing: { xs: "4px", sm: "8px", md: "8px", lg: "16px", xl: "24px" },
+  radius: { xs: "4px", sm: "6px", md: "8px", lg: "10px", xl: "12px" },
   defaultRadius: "sm",
   cursorType: "pointer",
   autoContrast: true,
@@ -61,7 +61,7 @@ export const theme = createTheme({
           background: "var(--bg-surface-elevated)",
           border: "1px solid var(--border-subtle)",
           textTransform: "uppercase",
-          letterSpacing: "0.04em",
+          letterSpacing: "0.05em",
           borderRadius: "var(--mantine-radius-sm)"
         }
       }
@@ -69,19 +69,19 @@ export const theme = createTheme({
     Popover: { defaultProps: { radius: "lg", shadow: "none" } },
     Tabs: {
       styles: {
-        list: { gap: UI_SPACE.sm, borderBottom: "1px solid var(--border-subtle)" },
+        list: { gap: 4, borderBottom: "1px solid var(--border-subtle)" },
         tab: {
-          paddingInline: UI_SPACE.lg,
+          paddingInline: 12,
           paddingBlock: UI_SPACE.sm,
           fontWeight: 500,
           fontSize: "var(--mantine-font-size-sm)",
           borderRadius: "var(--mantine-radius-sm) var(--mantine-radius-sm) 0 0",
-          transition: "color 150ms var(--ease-ui), background-color 150ms var(--ease-ui), border-color 150ms var(--ease-ui)"
+          transition: "color 140ms var(--ease-ui), background-color 140ms var(--ease-ui), border-color 140ms var(--ease-ui)"
         }
       }
     },
-    Button: { defaultProps: { size: "sm", radius: "xl" } },
-    ActionIcon: { defaultProps: { size: "md", radius: "xl" } },
+    Button: { defaultProps: { size: "sm", radius: "sm" } },
+    ActionIcon: { defaultProps: { size: "md", radius: "sm" } },
     TextInput: { defaultProps: { size: "sm", radius: "sm" } },
     PasswordInput: { defaultProps: { size: "sm", radius: "sm" } },
     Select: { defaultProps: { size: "sm", radius: "sm" } },
@@ -94,10 +94,10 @@ export const theme = createTheme({
     NumberInput: { defaultProps: { size: "sm", radius: "sm" } },
     Textarea: { defaultProps: { size: "sm", radius: "sm" } },
     JsonInput: { defaultProps: { size: "sm", radius: "sm" } },
-    Checkbox: { defaultProps: { size: "sm", radius: "sm" } },
+    Checkbox: { defaultProps: { size: "sm", radius: "xs" } },
     Switch: { defaultProps: { size: "sm" } },
-    SegmentedControl: { defaultProps: { size: "sm", radius: "xl" } },
-    Pill: { defaultProps: { radius: "md" } },
+    SegmentedControl: { defaultProps: { size: "sm", radius: "sm" } },
+    Pill: { defaultProps: { radius: "sm" } },
     Table: {
       defaultProps: {
         verticalSpacing: UI_SPACE.sm,
@@ -118,8 +118,8 @@ export const theme = createTheme({
         th: {
           fontSize: "11px",
           textTransform: "uppercase",
-          letterSpacing: "0.04em",
-          color: "var(--text-primary)",
+          letterSpacing: "0.05em",
+          color: "var(--text-secondary)",
           fontWeight: 600,
           whiteSpace: "nowrap",
           backgroundColor: "var(--bg-surface-elevated)",
@@ -139,7 +139,7 @@ export const theme = createTheme({
           padding: UI_SPACE.lg
         },
         body: { padding: UI_SPACE.lg },
-        title: { fontWeight: 600, color: "var(--text-primary)" }
+        title: { fontWeight: 600, color: "var(--text-primary)", letterSpacing: "-0.015em" }
       }
     },
     Drawer: {
@@ -151,11 +151,11 @@ export const theme = createTheme({
           padding: UI_SPACE.lg
         },
         body: { padding: UI_SPACE.lg },
-        title: { fontWeight: 600, color: "var(--text-primary)" }
+        title: { fontWeight: 600, color: "var(--text-primary)", letterSpacing: "-0.015em" }
       }
     },
     Badge: {
-      defaultProps: { radius: "md" },
+      defaultProps: { radius: "sm" },
       styles: { root: { textTransform: "none" } }
     }
   }

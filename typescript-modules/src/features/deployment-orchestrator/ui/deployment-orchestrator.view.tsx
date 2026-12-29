@@ -22,7 +22,7 @@ import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK,
 import { BUILD_MODE_NOTES, BUILD_WORKFLOW_MISSING_CODE, COMMIT_SHA_DISPLAY_LENGTH, DEFAULT_BUILD_MODE, NO_SOURCE, NO_STRATEGY, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildModeChoices, buildModeUnavailableReason, buildRequestProblem, buildSourcePayload, canViewInKubernetes, initialBuildMode, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, pollDecision, prefillFromDockerfile, rollbackReasonError, runDetailEntries, runElapsedMs, formatDurationMs, strategyPayload, type BuildMode, type BuildOptionsWire, type BuildSettingsWire, type DeploymentRunModel, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, type Source, type StrategySelection } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
 import { BuildProcessPipeline } from "./build-process-pipeline";
-import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
+import { OrchestratorSectionCard } from "./orchestrator-panel";
 import { RunDetails } from "./run-details";
 import { RunRuntime } from "./run-runtime";
 import { BuildSettingsPanel } from "./build-settings-panel";
@@ -386,7 +386,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             {((state.hasError && state.errorCode === BUILD_WORKFLOW_MISSING_CODE) || (activeRun && isCiDispatchFailure(activeRun))) && (activeRun?.repository_id ?? source.repositoryId) && buildWorkflowAction?.({ ...source, repositoryId: activeRun?.repository_id ?? source.repositoryId, ref: activeRun?.ref ?? source.ref })}
 
             {activeRun && (
-              <Paper withBorder p={UI_SPACE.lg} radius="lg" bg="var(--bg-surface-elevated)" w="100%">
+              <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" w="100%">
                 <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm}>
                   <Group gap={UI_SPACE.sm} wrap="wrap" align="center">
                     <Text size="sm" fw={600}>Active run</Text>
@@ -518,12 +518,12 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                 <Table>
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Service</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Environment</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Status</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Source and build</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Run</Table.Th>
-                      <Table.Th ta="right" style={ORCHESTRATOR_TH_STYLE}>Actions</Table.Th>
+                      <Table.Th>Service</Table.Th>
+                      <Table.Th>Environment</Table.Th>
+                      <Table.Th>Status</Table.Th>
+                      <Table.Th>Source and build</Table.Th>
+                      <Table.Th>Run</Table.Th>
+                      <Table.Th ta="right">Actions</Table.Th>
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
@@ -636,9 +636,9 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                 )}
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
                   {([[DEPLOYMENT_ROLLBACK.currentLabel, rollTarget.current], [DEPLOYMENT_ROLLBACK.targetLabel, rollTarget.target]] as const).map(([title, r]) => r && (
-                    <Paper key={title} withBorder p={UI_SPACE.lg} radius="lg" bg="var(--bg-surface-elevated)" h="100%">
+                    <Paper key={title} withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface-elevated)" h="100%">
                       <Stack gap={4}>
-                        <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>{title}</Text>
+                        <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{title}</Text>
                         <Text size="xs" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{r.imageRepository}@{r.imageDigest}</Text>
                         <Text size="xs" ff="monospace" c="dimmed" className="tabular-nums">{r.commitSha.slice(0, COMMIT_SHA_DISPLAY_LENGTH)} · {r.ref}</Text>
                       </Stack>

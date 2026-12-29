@@ -189,8 +189,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
         </Alert>
       )}
 
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
-        <Stack gap={16}>
+      <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader
             title="Dispatch GitHub workflow"
             icon={<IconRocket size={15} aria-hidden="true" />}
@@ -214,7 +214,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
               if (!hasProblems(problems)) p.onDispatch(draft.workflowId, draft.ref, collectInputs());
             }}
           >
-            <Stack gap={8}>
+            <Stack gap={10} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <Grid gutter={8} align="flex-start">
                 <Grid.Col span={{ base: 12, sm: 6 }}>
                   <AppSelect
@@ -320,7 +320,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             count={p.workflowRuns.length}
             icon={<IconRocket size={15} aria-hidden="true" />}
           />
-          <Grid columns={24} gutter={8} align="flex-end">
+          <Grid columns={24} gutter={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 24, sm: 12, md: 5 }}>
               <AppSelect
                 searchable
@@ -399,10 +399,10 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                 <Table.Tbody>
                   {p.workflowRuns.map((r) => (
                     <Table.Tr key={r.runId}>
-                      <Table.Td className="tabular-nums"><code>{r.runId}</code> (#{r.runNumber})</Table.Td>
-                      <Table.Td>{r.name ?? r.workflowId}</Table.Td>
-                      <Table.Td className="tabular-nums">{r.headBranch ?? r.headSha.slice(0, 8)}</Table.Td>
-                      <Table.Td>{r.event ?? "—"}</Table.Td>
+                      <Table.Td className="tabular-nums"><Code className="tabular-nums">{r.runId}</Code> <Text component="span" size="xs" c="var(--text-muted)">#{r.runNumber}</Text></Table.Td>
+                      <Table.Td><Text size="sm" fw={500}>{r.name ?? r.workflowId}</Text></Table.Td>
+                      <Table.Td className="tabular-nums"><Code className="tabular-nums">{r.headBranch ?? r.headSha.slice(0, 8)}</Code></Table.Td>
+                      <Table.Td><Text size="xs" c="var(--text-secondary)">{r.event ?? "—"}</Text></Table.Td>
                       <Table.Td>
                         <Badge
                           size="xs"
@@ -607,9 +607,58 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                           ? entry.lines.filter((l) => l.text.toLowerCase().includes(q))
                           : entry.lines;
                         return (
-                          <Box key={entry.name}>
-                            <Text size="sm" fw={600} mb={UI_SPACE.sm}>{entry.name}</Text>
-                            <ScrollArea h={240} type="auto" style={{ border: "1px solid var(--border-subtle)", borderRadius: "var(--mantine-radius-md)", background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: UI_SPACE.lg }}>
+                          <Box
+                            key={entry.name}
+                            style={{
+                              border: "1px solid var(--border-subtle)",
+                              borderRadius: "var(--mantine-radius-md)",
+                              overflow: "hidden",
+                              background: "var(--bg-terminal)"
+                            }}
+                          >
+                            <Group
+                              justify="space-between"
+                              wrap="nowrap"
+                              px={12}
+                              py={6}
+                              bg="var(--bg-terminal)"
+                              style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}
+                            >
+                              <Group gap={8} wrap="nowrap" miw={0}>
+                                <Group gap={4} wrap="nowrap" aria-hidden="true">
+                                  <Box w={7} h={7} style={{ borderRadius: "999px", background: "rgba(255, 255, 255, 0.22)" }} />
+                                  <Box w={7} h={7} style={{ borderRadius: "999px", background: "rgba(255, 255, 255, 0.14)" }} />
+                                  <Box w={7} h={7} style={{ borderRadius: "999px", background: "rgba(255, 255, 255, 0.09)" }} />
+                                </Group>
+                                <Text
+                                  size="xs"
+                                  fw={500}
+                                  ff="var(--mantine-font-family-monospace)"
+                                  c="var(--fg-terminal)"
+                                  truncate
+                                >
+                                  {entry.name}
+                                </Text>
+                              </Group>
+                              <Text
+                                fz={11}
+                                ff="var(--mantine-font-family-monospace)"
+                                c="var(--fg-terminal-muted)"
+                                className="tabular-nums"
+                                style={{ flexShrink: 0 }}
+                              >
+                                {filteredLines.length} lines
+                              </Text>
+                            </Group>
+                            <ScrollArea
+                              h={240}
+                              type="auto"
+                              style={{
+                                background: "var(--bg-terminal)",
+                                color: "var(--fg-terminal)",
+                                padding: UI_SPACE.lg
+                              }}
+                            >
                               <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "var(--mantine-font-size-xs)", whiteSpace: wrapLogs ? "pre-wrap" : "pre", fontVariantNumeric: "tabular-nums" }}>
                                 {filteredLines.map((l) => (
                                   <div key={`${entry.name}-${l.lineNumber}`}>

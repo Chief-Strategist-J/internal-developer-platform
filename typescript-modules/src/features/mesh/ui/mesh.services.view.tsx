@@ -25,7 +25,7 @@ export function MeshServices({ controller, target, token }: Readonly<{ controlle
       {result && !result.success && <NoticeAlert notice={{ ok: false, text: result.error.message }} />}
       {!result && <TableSkeleton rows={3} columns={3} />}
       {result?.success && services.length === 0 && <Text size="sm" c="dimmed">No services are visible to you on this cluster.</Text>}
-      <AppSelect label="Service" searchable value={serviceId} onChange={setServiceId} data={services.map((s) => ({ value: s.id, label: `${s.namespace} / ${s.name}` }))} />
+      <AppSelect w={{ base: "100%", sm: 360 }} label="Service" searchable value={serviceId} onChange={setServiceId} data={services.map((s) => ({ value: s.id, label: `${s.namespace} / ${s.name}` }))} />
       {serviceId && (
         <>
           <Tabs value={active} onChange={(value) => value && setActive(value)}>
