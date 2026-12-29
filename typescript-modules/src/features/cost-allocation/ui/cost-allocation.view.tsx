@@ -185,7 +185,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!lines.length && <Alert p={8} variant="light" color="gray">No published statement lines for your tenant yet.</Alert>}
+          {!lines.length && <Alert variant="light" color="gray">No published statement lines for your tenant yet.</Alert>}
         </Stack>
       </Paper>
 
@@ -214,13 +214,13 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
             </Grid.Col>
           </Grid>
           {lastAllocation && (
-            <Alert p={8} color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
+            <Alert color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
               <Text size="sm" className="tabular-nums">Allocated: {lastAllocation.allocatedMinor} {lastAllocation.currency} · Invoice: {lastAllocation.invoiceMinor} · Diff: {lastAllocation.differenceMinor} · Violations: {lastAllocation.violations.length}</Text>
               <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>Result hash: {lastAllocation.resultHash}</Text>
             </Alert>
           )}
           {replayReport && (
-            <Alert p={8} color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
+            <Alert color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
               <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>Stored: {replayReport.storedHash} · Replay: {replayReport.replayHash}</Text>
             </Alert>
           )}
@@ -230,7 +230,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
         </Stack>
       </Paper>
 
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
+      <Paper withBorder w="100%" p={16}>
         <Stack gap={16}>
           <SectionHeader title="Create allocation run (operator)" icon={<IconCoins size={15} aria-hidden="true" />} />
           <form onSubmit={(e) => void handleCreateRun(e)}>

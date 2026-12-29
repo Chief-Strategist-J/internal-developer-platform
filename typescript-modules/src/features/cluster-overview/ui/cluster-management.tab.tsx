@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Badge, Group, Paper, SimpleGrid, Stack, Tabs, Text } from "@mantine/core";
+import { UI_SPACE } from "../../../shared/theme/theme";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -133,13 +134,13 @@ export function ClusterRecordCard({ cluster, banner }: { cluster: ClusterWire; b
     { label: C.annotations, value: detailMapValue(cluster.annotations) }
   ];
   return (
-    <Stack gap={12}>
+    <Stack gap={UI_SPACE.lg}>
       {banner}
-      <Paper withBorder p={16} bg="var(--bg-surface)">
-        <Stack gap={12}>
-          <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+      <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface)">
+        <Stack gap={UI_SPACE.lg}>
+          <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm}>
             <Text size="lg" fw={600}>{displayName}</Text>
-            <Group gap={8} wrap="wrap">
+            <Group gap={UI_SPACE.sm} wrap="wrap">
               <StatusBadge status={cluster.reachable ? "healthy" : "unreachable"} label={cluster.reachable ? TEXT.reachable : TEXT.notReachable} />
               {cluster.status ? (
                 <StatusBadge status={cluster.status} label={`${C.status}: ${cluster.status}`} />
@@ -149,7 +150,7 @@ export function ClusterRecordCard({ cluster, banner }: { cluster: ClusterWire; b
             </Group>
           </Group>
           {cluster.description && <Text size="sm" c="dimmed">{cluster.description}</Text>}
-          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={12} verticalSpacing={12}>
+          <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
             {fields.map((field) => (
               <Stack gap={2} key={field.label}>
                 <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{field.label}</Text>
@@ -157,7 +158,7 @@ export function ClusterRecordCard({ cluster, banner }: { cluster: ClusterWire; b
               </Stack>
             ))}
           </SimpleGrid>
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={12} verticalSpacing={12}>
+          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
             {mapFields.map((field) => (
               <Stack gap={2} key={field.label}>
                 <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{field.label}</Text>
@@ -213,20 +214,20 @@ function NodesPanel(c: Common) {
     <>
       <ListPanel<NodeWire, { aggregate?: NodeAggregateWire }> title={SECTIONS.nodes} hint="nodes" load={load} loadKey={`nodes|${key}`} rowKey={(n) => n.name} banner={act.banner}
         after={(d) => d.aggregate && (
-          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
-            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+          <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
+            <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
               <Stack gap={4}>
                 <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.nodesReady}</Text>
                 <Text size="lg" fw={600} c={d.aggregate.nodesReady > 0 ? "green" : undefined} className="tabular-nums">{d.aggregate.nodesReady}</Text>
               </Stack>
             </Paper>
-            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+            <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
               <Stack gap={4}>
                 <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.nodesNotReady}</Text>
                 <Text size="lg" fw={600} c={d.aggregate.nodesNotReady > 0 ? "red" : undefined} className="tabular-nums">{d.aggregate.nodesNotReady}</Text>
               </Stack>
             </Paper>
-            <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+            <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
               <Stack gap={4}>
                 <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{C.allocatable}</Text>
                 <Text size="sm" fw={600} className="tabular-nums">{amounts(d.aggregate.allocatable)}</Text>

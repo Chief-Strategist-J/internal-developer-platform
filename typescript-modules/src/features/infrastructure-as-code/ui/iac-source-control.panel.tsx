@@ -184,12 +184,12 @@ export function IaCSourceControlPanel({
           </Badge>
         </Group>
         {loadError && (
-          <Alert p={8} color="orange" variant="light" role="status">
+          <Alert color="orange" variant="light" role="status">
             {loadError}
           </Alert>
         )}
         {!availability.activeConnections.length && (
-          <Alert p={8} color="orange" variant="light">
+          <Alert color="orange" variant="light">
             No active GitHub or GitLab connection found. Connect GitHub or GitLab in Source control integration before registering an IaC repository.
           </Alert>
         )}

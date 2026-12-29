@@ -228,7 +228,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!items.length && <Alert p={8} variant="light" color="gray">No reconciliations yet.</Alert>}
+          {!items.length && <Alert variant="light" color="gray">No reconciliations yet.</Alert>}
           {nextCursor && (
             <Group justify="flex-end" gap={8}>
               <AppButton compact intent="secondary" onClick={() => void load(nextCursor)}>Load more</AppButton>
@@ -237,12 +237,12 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
         </Stack>
       </Paper>
       {driftReport && (
-        <Alert p={8} color={driftReport.hasDrift ? "orange" : "green"} title={`Drift diff: ${driftReport.appName} (${driftReport.targetRevision})`} withCloseButton onClose={() => setDriftReport(null)}>
+        <Alert color={driftReport.hasDrift ? "orange" : "green"} title={`Drift diff: ${driftReport.appName} (${driftReport.targetRevision})`} withCloseButton onClose={() => setDriftReport(null)}>
           <Text size="sm" className="tabular-nums">Total drift: {driftReport.totalDriftCount} · Ignored: {driftReport.ignoredCount} · Auto-sync eligible: {driftReport.canAutoSync ? "Yes" : "No"}</Text>
         </Alert>
       )}
       {fleetResult && (
-        <Alert p={8} color={fleetResult.halted ? "red" : "green"} title={`Fleet rollout: ${fleetResult.appName}`} withCloseButton onClose={() => setFleetResult(null)}>
+        <Alert color={fleetResult.halted ? "red" : "green"} title={`Fleet rollout: ${fleetResult.appName}`} withCloseButton onClose={() => setFleetResult(null)}>
           <Text size="sm" className="tabular-nums">Targets evaluated: {fleetResult.results.length} · Halted: {fleetResult.halted ? "Yes" : "No"}</Text>
         </Alert>
       )}

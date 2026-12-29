@@ -141,8 +141,8 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames, onSignIn }: Props)
   const apps = (snapshot?.apps ?? []).filter((a) => !namespace || a.namespace === namespace);
   const { deployed, system } = partitionClusterApps(apps);
   return (
-    <Paper withBorder p={16} w="100%">
-      <Stack gap={12}>
+    <Paper withBorder p={UI_SPACE.lg} w="100%">
+      <Stack gap={UI_SPACE.lg}>
         <SectionHeader
           title={snapshot ? `Applications on ${snapshot.cluster}` : "Cluster"}
           count={snapshot ? apps.length : undefined}

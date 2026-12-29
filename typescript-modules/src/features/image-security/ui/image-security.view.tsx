@@ -211,7 +211,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             </Stack>
           </form>
           {verdict && (
-            <Alert p={8} color={verdict.admitted ? "green" : "red"} title={`Verdict: ${verdict.scanStatus}`}>
+            <Alert color={verdict.admitted ? "green" : "red"} title={`Verdict: ${verdict.scanStatus}`}>
               <Text size="sm" className="tabular-nums">Admitted: {verdict.admitted ? "Yes" : "No"} · Critical vulnerabilities: {verdict.criticalCveCount} · High vulnerabilities: {verdict.highCveCount} · Secrets: {verdict.secretsCount} · Software Bill of Materials: {verdict.hasValidSbom ? "Valid" : "Missing"}</Text>
               {verdict.blockReason && <Text size="sm" fw={600}>{verdict.blockReason}</Text>}
             </Alert>
@@ -266,7 +266,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!inventory.length && <Alert p={8} variant="light" color="gray">No runtime image digests recorded yet.</Alert>}
+          {!inventory.length && <Alert variant="light" color="gray">No runtime image digests recorded yet.</Alert>}
           {nextCursor && <AppButton compact intent="secondary" w="fit-content" onClick={() => void load(nextCursor)}>Load more</AppButton>}
         </Stack>
       </Paper>

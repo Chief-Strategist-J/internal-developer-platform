@@ -251,7 +251,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
                 </Table>
               </Table.ScrollContainer>
             ) : (
-              <Alert p={8} variant="light" color="green">0 invariant violations detected.</Alert>
+              <Alert variant="light" color="green">0 invariant violations detected.</Alert>
             )}
           </Stack>
         </Paper>

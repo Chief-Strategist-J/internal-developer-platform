@@ -2,11 +2,13 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
 import { TableSkeleton } from "../../../shared/ui/shimmer";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { CloudConnectionHttpAdapter } from "../adapter/infrastructure-as-code.adapter";
@@ -114,21 +116,21 @@ function ConnectionList({ state, controller, token }: PartProps) {
     <Table.ScrollContainer minWidth={720}>
       <Table>
         <Table.Thead>
-          <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Provider</Table.Th><Table.Th>Status</Table.Th><Table.Th>Verified identity</Table.Th><Table.Th>Actions</Table.Th></Table.Tr>
+          <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Provider</Table.Th><Table.Th>Status</Table.Th><Table.Th>Verified identity</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
         </Table.Thead>
         <Table.Tbody>
           {state.connections.map((c) => (
             <Table.Tr key={c.connectionId}>
               <Table.Td>{c.name}</Table.Td>
               <Table.Td>{providerModel(c.provider).label}</Table.Td>
-              <Table.Td><Badge color={needsApproval(c) ? "yellow" : statusColor(c.status)}>{needsApproval(c) ? "Awaiting approval" : statusLabel(c.status)}</Badge></Table.Td>
+              <Table.Td><Badge size="xs" color={needsApproval(c) ? THEME_STATUS_COLOR.pending : statusColor(c.status)}>{needsApproval(c) ? "Awaiting approval" : statusLabel(c.status)}</Badge></Table.Td>
               <Table.Td>{c.identity ? <Code>{c.identity.principal}</Code> : "not verified"}</Table.Td>
-              <Table.Td>
-                <Group gap={8}>
-                  <AppButton intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.validate(token, c)}>Test connection</AppButton>
-                  <AppButton intent="secondary" disabled={state.isLoading} onClick={() => controller.edit(c)}>Edit</AppButton>
-                  <AppButton intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.showDetails(token, c)}>Details</AppButton>
-                  <AppButton intent="secondary" disabled={state.isLoading || c.status === "DISCONNECTED"} onClick={() => void controller.disconnect(token, c)}>Disconnect</AppButton>
+              <Table.Td ta="right">
+                <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
+                  <AppButton compact intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.validate(token, c)}>Test connection</AppButton>
+                  <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => controller.edit(c)}>Edit</AppButton>
+                  <AppButton compact intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.showDetails(token, c)}>Details</AppButton>
+                  <AppButton compact intent="secondary" disabled={state.isLoading || c.status === "DISCONNECTED"} onClick={() => void controller.disconnect(token, c)}>Disconnect</AppButton>
                 </Group>
               </Table.Td>
             </Table.Tr>
@@ -154,9 +156,9 @@ function ConnectionDetails({ state }: Pick<PartProps, "state">) {
         <SectionHeader title="Connection details" subtitle={state.connections.find((c) => c.connectionId === details.connectionId)?.name ?? details.connectionId} />
         {details.errors.map((message) => <Alert key={message} color="yellow">{message}</Alert>)}
         {rows.map(([label, value]) => (
-          <Group key={label} gap={8} wrap="nowrap" align="start">
-            <Text size="sm" fw={600} w={96}>{label}</Text>
-            <Text size="sm">{value || "none reported"}</Text>
+          <Group key={label} gap={UI_SPACE.sm} wrap="wrap" align="start">
+            <Text size="sm" fw={600} miw={96}>{label}</Text>
+            <Text size="sm" style={{ flex: 1, minWidth: 0, overflowWrap: "anywhere" }}>{value || "none reported"}</Text>
           </Group>
         ))}
       </Stack>
@@ -173,24 +175,24 @@ function AdminPanel({ state, controller, token }: PartProps) {
             <SectionHeader title="Waiting for approval" subtitle="Check that the tenant really owns this role or account. You cannot approve your own connection." />
             {state.approvals.length === 0 && <Text size="sm" c="dimmed">Nothing is waiting.</Text>}
             {state.approvals.map((c) => (
-              <Group key={c.connectionId} justify="space-between" wrap="nowrap">
+              <Group key={c.connectionId} justify="space-between" wrap="wrap" gap={UI_SPACE.sm}>
                 <Text size="sm">Tenant {c.tenantId}, {c.name} ({providerModel(c.provider).label}), created by {c.createdBy}. {identityOf(c)}</Text>
-                <AppButton intent="secondary" disabled={state.isLoading} onClick={() => void controller.approve(token, c)}>Approve</AppButton>
+                <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => void controller.approve(token, c)}>Approve</AppButton>
               </Group>
             ))}
           </>
         )}
         <SectionHeader title="Allowed hosts for HTTP tokens" subtitle="A token is only sent to a host on this list." />
         {state.hosts.map((h) => (
-          <Group key={h.host} justify="space-between">
+          <Group key={h.host} justify="space-between" wrap="wrap" gap={UI_SPACE.sm}>
             <Code>{h.host}</Code>
-            {state.isAdmin && <AppButton intent="danger" confirmMessage="Remove this host? Tokens are no longer sent to it." disabled={state.isLoading} onClick={() => void controller.removeHost(token, h.host)}>Remove</AppButton>}
+            {state.isAdmin && <AppButton compact intent="danger" confirmMessage="Remove this host? Tokens are no longer sent to it." disabled={state.isLoading} onClick={() => void controller.removeHost(token, h.host)}>Remove</AppButton>}
           </Group>
         ))}
         {state.hosts.length === 0 && <Text size="sm" c="dimmed">No host is allowed yet. A platform administrator adds them here.</Text>}
         {state.isAdmin && (
           <form onSubmit={(e) => { e.preventDefault(); void controller.addHost(token); }}>
-            <Group align="end" gap={8}>
+            <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
               <AppTextInput label="Host" description="Host or host:port, without https:// or a path." required value={state.hostDraft} onChange={(e) => controller.changeHost(e.currentTarget.value)} />
               <AppButton type="submit" loading={state.isLoading}>Allow host</AppButton>
             </Group>
@@ -214,19 +216,21 @@ export function ConnectorsViewComponent({ token, baseUrl, onSignIn }: { token: s
     <Stack gap={16}>
       <SectionHeader title="Connectors" subtitle="Connect AWS, Google Cloud, Azure or any HTTP service." actions={<AppButton onClick={() => { controller.edit(null); setAdding(true); }}>Add a connection</AppButton>} />
       {state.errorMessage && (
-        <Alert color="red" role="alert">
-          <Group justify="space-between">
-            <Text size="sm">{state.errorMessage}</Text>
+        <NoticeAlert
+          notice={{ ok: false, text: state.errorMessage }}
+          actions={
             <AppButton compact intent="secondary" loading={state.isLoading} onClick={() => void controller.load(token)}>Try again</AppButton>
-          </Group>
-        </Alert>
+          }
+        />
       )}
       <ConnectionList state={state} controller={controller} token={token} />
       <ConnectionDetails state={state} />
       <ServerConnections token={token} baseUrl={baseUrl} />
-      <Modal opened={adding || Boolean(state.editing)} onClose={() => { setAdding(false); controller.edit(null); }} centered size="lg" title={state.editing ? `Edit ${state.editing.name}` : "Add a connection"}>
-        {state.errorMessage && <Alert color="red" mb={8}>{state.errorMessage}</Alert>}
-        <ConnectionForm state={state} controller={controller} token={token} onSaved={() => setAdding(false)} />
+      <Modal opened={adding || Boolean(state.editing)} onClose={() => { setAdding(false); controller.edit(null); }} centered size="lg" trapFocus closeOnEscape title={state.editing ? `Edit ${state.editing.name}` : "Add a connection"}>
+        <Stack gap={UI_SPACE.lg}>
+          {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
+          <ConnectionForm state={state} controller={controller} token={token} onSaved={() => setAdding(false)} />
+        </Stack>
       </Modal>
       <Disclosure label={state.approvals.length > 0 ? `Approvals and allowed hosts (${state.approvals.length} waiting)` : "Approvals and allowed hosts"} forceOpen={state.approvals.length > 0}>
         <AdminPanel state={state} controller={controller} token={token} />

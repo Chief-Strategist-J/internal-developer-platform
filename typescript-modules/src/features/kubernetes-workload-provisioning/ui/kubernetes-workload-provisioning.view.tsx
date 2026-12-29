@@ -248,7 +248,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         </Paper>
       </SimpleGrid>
       {inspected && (
-        <Alert p={8} color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
+        <Alert color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
           <Group wrap="wrap" gap={8}>
             <Badge size="xs" variant="dot" color={STATUS_COLORS[inspected.status]}>{inspected.status}</Badge>
             <Text size="sm" className="tabular-nums">Namespace: {inspected.namespace} · Strategy: {inspected.strategy} · Replicas: {inspected.replicas}</Text>
@@ -296,7 +296,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!timeline.length && <Alert p={8} variant="light" color="gray">No timeline events recorded yet.</Alert>}
+          {!timeline.length && <Alert variant="light" color="gray">No timeline events recorded yet.</Alert>}
         </Stack>
       </Paper>
     </Stack>

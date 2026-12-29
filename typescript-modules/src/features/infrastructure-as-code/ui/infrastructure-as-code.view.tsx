@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Collapse, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
-import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { NoticeAlert, ProblemAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -277,7 +277,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       {cost && (
-        <Alert p={8} color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
+        <Alert color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
           <Group wrap="wrap" gap={16}>
             <Text size="sm" className="tabular-nums">Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
             <Text size="sm" className="tabular-nums">Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
@@ -338,9 +338,12 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                   </Stack>
                 )}
                 {unmatched.length > 0 && (
-                  <Alert p={8} color="red" role="alert" title="Request rejected">
-                    {unmatched.map((e) => <Text key={e.pointer + e.detail} size="sm">{e.pointer}: {e.detail}</Text>)}
-                  </Alert>
+                  <ProblemAlert
+                    problem={{
+                      title: "Request rejected",
+                      detail: unmatched.map((e) => `${e.pointer}: ${e.detail}`).join(" · ")
+                    }}
+                  />
                 )}
                 <Group wrap="wrap" gap={8} justify="flex-end" mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</AppButton>
@@ -368,7 +371,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Paper>
       </SimpleGrid>
       {preview && (
-        <Alert p={8} color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
+        <Alert color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
           <Text size="sm" className="tabular-nums">Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
         </Alert>
       )}
@@ -414,7 +417,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!runs.length && <Alert p={8} variant="light" color="gray">No IaC runs yet.</Alert>}
+          {!runs.length && <Alert variant="light" color="gray">No IaC runs yet.</Alert>}
         </Stack>
       </Paper>
       {resources.length > 0 && (
@@ -451,7 +454,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       {savings.length > 0 && (
         <Group wrap="wrap" gap={16}>
           {savings.map((s) => (
-            <Alert key={s.id} p={8} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
+            <Alert key={s.id} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
               <AppButton compact onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</AppButton>
             </Alert>
           ))}
@@ -460,7 +463,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       {drift.length > 0 && (
         <Group wrap="wrap" gap={16}>
           {drift.map((d) => (
-            <Alert key={d.id} p={8} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
+            <Alert key={d.id} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
               <Group gap={8} wrap="wrap">
                 <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "codify").then(() => load())}>Codify</AppButton>
                 <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "revert").then(() => load())}>Revert</AppButton>

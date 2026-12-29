@@ -214,7 +214,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!issuers.length && <Alert p={8} variant="light" color="gray">No OIDC issuers configured yet.</Alert>}
+                {!issuers.length && <Alert variant="light" color="gray">No OIDC issuers configured yet.</Alert>}
               </Stack>
             </Paper>
 
@@ -252,7 +252,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!mappings.length && <Alert p={8} variant="light" color="gray">No group mappings yet.</Alert>}
+                {!mappings.length && <Alert variant="light" color="gray">No group mappings yet.</Alert>}
               </Stack>
             </Paper>
           </Stack>
@@ -287,7 +287,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!users.length && <Alert p={8} variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
+                {!users.length && <Alert variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
 
                 <Table.ScrollContainer minWidth={640}>
                   <Table striped highlightOnHover fz="sm">
@@ -322,7 +322,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!sessions.length && <Alert p={8} variant="light" color="gray">No active identity sessions.</Alert>}
+                {!sessions.length && <Alert variant="light" color="gray">No active identity sessions.</Alert>}
               </Stack>
             </Paper>
 
@@ -366,7 +366,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                   </Table.Tbody>
                 </Table>
               </Table.ScrollContainer>
-              {!auditLogs.length && <Alert p={8} variant="light" color="gray">No identity audit events recorded yet.</Alert>}
+              {!auditLogs.length && <Alert variant="light" color="gray">No identity audit events recorded yet.</Alert>}
             </Stack>
           </Paper>
         </Tabs.Panel>

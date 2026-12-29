@@ -204,7 +204,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
-      <Alert p={8} color="yellow" title="Simulated results">
+      <Alert color="yellow" title="Simulated results">
         No cloud provider is connected for disaster recovery. Readiness, live Recovery Point Objective, drills and failover are simulated and do not show the state of real clusters or databases.
       </Alert>
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
@@ -322,16 +322,16 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!plans.length && <Alert p={8} variant="light" color="gray">No Disaster Recovery plans configured yet.</Alert>}
+          {!plans.length && <Alert variant="light" color="gray">No Disaster Recovery plans configured yet.</Alert>}
         </Stack>
       </Paper>
       {readiness && (
-        <Alert p={8} color={readiness.overallStatus === "READY" ? "green" : "orange"} title={`Readiness check (${readiness.overallStatus})`} withCloseButton onClose={() => setReadiness(null)}>
+        <Alert color={readiness.overallStatus === "READY" ? "green" : "orange"} title={`Readiness check (${readiness.overallStatus})`} withCloseButton onClose={() => setReadiness(null)}>
           <Text size="sm">Probes: {readiness.dependencyProbes.map((pr) => `${pr.dependencyName}: ${pr.status}`).join(" · ")}</Text>
         </Alert>
       )}
       {liveRpo && (
-        <Alert p={8} color={liveRpo.withinSla ? "green" : "red"} title={`Live Recovery Point Objective: ${liveRpo.planName}`} withCloseButton onClose={() => setLiveRpo(null)}>
+        <Alert color={liveRpo.withinSla ? "green" : "red"} title={`Live Recovery Point Objective: ${liveRpo.planName}`} withCloseButton onClose={() => setLiveRpo(null)}>
           <Text size="sm" className="tabular-nums">Current lag: {liveRpo.currentLagSecs}s / Target: {liveRpo.targetRpoSecs}s ({liveRpo.withinSla ? "Within Service Level Agreement" : "Service Level Agreement breached"})</Text>
         </Alert>
       )}

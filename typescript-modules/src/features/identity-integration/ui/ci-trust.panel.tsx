@@ -165,7 +165,7 @@ export function CiTrustPanel({ api, token, baseUrl }: { api: IdentityIntegration
                       <Table.Td>{t.serviceName}</Table.Td>
                       <Table.Td>{t.environment}</Table.Td>
                       <Table.Td><Code>{repositoryName(t.repositoryId)}</Code></Table.Td>
-                      <Table.Td><Badge color={t.status === "APPROVED" ? "green" : "yellow"}>{t.status.replaceAll("_", " ")}</Badge></Table.Td>
+                      <Table.Td><Badge size="xs" color={t.status === "APPROVED" ? "green" : "yellow"}>{t.status.replaceAll("_", " ")}</Badge></Table.Td>
                       <Table.Td ta="right">
                         <Group gap={8} justify="flex-end" wrap="nowrap">
                           {t.status === "PENDING_APPROVAL" && (

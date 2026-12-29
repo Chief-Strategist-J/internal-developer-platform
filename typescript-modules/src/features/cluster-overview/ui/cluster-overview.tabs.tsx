@@ -3,6 +3,7 @@
 import React, { useMemo, useState } from "react";
 import { Alert, Anchor, Badge, CopyButton, Group, Paper, SimpleGrid, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
+import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -27,7 +28,7 @@ const identityValue = (value: string | undefined, reachable: boolean) => (value 
 
 function ClusterKpiCard({ label, value, color, badge }: { label: string; value: React.ReactNode; color?: string; badge?: React.ReactNode }) {
   return (
-    <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+    <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
       <Stack gap={4}>
         <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{label}</Text>
         <Group gap={8} align="center" wrap="wrap">
@@ -51,8 +52,8 @@ export function ClusterSummary({ overview }: { overview: OverviewWire }) {
   ];
   return (
     <Stack gap={16}>
-      <Paper withBorder p={16} bg="var(--bg-surface)">
-        <Stack gap={12}>
+      <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface)">
+        <Stack gap={UI_SPACE.lg}>
           <Group justify="space-between" align="center" wrap="wrap" gap={8}>
             <Text size="lg" fw={600}>{identity.name.trim() || TEXT.clusterFallbackTitle}</Text>
             <Group gap={8} wrap="wrap">
@@ -75,7 +76,7 @@ export function ClusterSummary({ overview }: { overview: OverviewWire }) {
         <ClusterKpiCard label={TEXT.nodesNotReady} value={h.nodesNotReady} color={h.nodesNotReady > 0 ? "red" : undefined} />
         <ClusterKpiCard label={TEXT.warningEvents} value={h.warningEvents} color={h.warningEvents > 0 ? "orange" : undefined} />
         <ClusterKpiCard label={TEXT.namespacesShown} value={h.namespacesShown} />
-        <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+        <Paper withBorder p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
           <Stack gap={6}>
             <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>{TEXT.podsByPhase}</Text>
             {phaseEntries.length > 0 ? (
@@ -91,7 +92,7 @@ export function ClusterSummary({ overview }: { overview: OverviewWire }) {
         </Paper>
       </SimpleGrid>
       {h.namespacesShown === 0 && (
-        <Alert p={12} variant="light" color="olive" title={TEXT.noTenantNamespacesTitle} role="status" icon={<IconInfoCircle size={16} aria-hidden="true" />}>
+        <Alert variant="light" color="olive" title={TEXT.noTenantNamespacesTitle} role="status" icon={<IconInfoCircle size={16} aria-hidden="true" />}>
           <Text size="sm">{TEXT.noTenantNamespacesDetail}</Text>
         </Alert>
       )}
@@ -297,7 +298,7 @@ export function CapacitySummary({ totals, namespace, onCreateClaim }: { totals: 
         <ClusterKpiCard label={TEXT.providedByVolumes} value={formatBytes(totals.provided) || TEXT.emptyValue} />
       </SimpleGrid>
       {totals.claims === 0 && (
-        <Alert p={12} variant="light" color="yellow" title={TEXT.noClaimsTitle} role="status" icon={<IconInfoCircle size={16} aria-hidden="true" />}>
+        <Alert variant="light" color="yellow" title={TEXT.noClaimsTitle} role="status" icon={<IconInfoCircle size={16} aria-hidden="true" />}>
           <Group justify="space-between" align="center" wrap="wrap" gap={8}>
             <Text size="sm">{namespace ? TEXT.noClaimsNamespaceDetail : TEXT.noClaimsClusterDetail}</Text>
             {onCreateClaim && <AppButton compact intent="secondary" onClick={onCreateClaim}>{TEXT.createClaimButton}</AppButton>}
