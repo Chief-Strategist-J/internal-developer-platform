@@ -24,3 +24,13 @@ func TestIsAppRoute(t *testing.T) {
 		}
 	}
 }
+
+func TestRepublishAndClusterRules(t *testing.T) {
+	if !rules.ChangeNeverApplied(contracts.ChangeStateFailed) || rules.ChangeNeverApplied(contracts.ChangeStateSucceeded) || rules.ChangeNeverApplied(contracts.ChangeStateCommitting) {
+		t.Fatal("only a change that never applied is written again")
+	}
+	own := []string{"default", "local"}
+	if !rules.SameCluster("default", "local", own) || !rules.SameCluster("east", "east", own) || rules.SameCluster("default", "east", own) {
+		t.Fatal("only the platform's own cluster ids are aliases")
+	}
+}

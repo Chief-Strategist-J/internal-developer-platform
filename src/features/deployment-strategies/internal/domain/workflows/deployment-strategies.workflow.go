@@ -188,12 +188,27 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 	requests := latestSample(counts)
 	required := rules.RequiredCanaryRequests(plan.MinSamples, plan.FailureThreshold)
 	if requests < required {
-		return true, w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
-			MetricName: "canary_requests", Query: countQuery, MeasuredValue: requests,
-			ThresholdValue: required, Verdict: contracts.AnalysisVerdictInconclusive,
-		}, now)
+		breached, err := w.alreadyBreached(ctx, exec, plan.FailureThreshold, requests, required)
+		if err != nil {
+			return false, w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err), err)
+		}
+		if !breached {
+			return true, w.recordAnalysis(ctx, exec, contracts.RolloutAnalysisRun{
+				MetricName: "canary_requests", Query: countQuery, MeasuredValue: requests,
+				ThresholdValue: required, Verdict: contracts.AnalysisVerdictInconclusive,
+			}, now)
+		}
 	}
 	return w.judgeErrorRate(ctx, exec, plan, now)
+}
+
+func (w *CanaryRolloutWorkflow) alreadyBreached(ctx context.Context, exec *contracts.RolloutExecution, thresholdPct, requests, required float64) (bool, error) {
+	query, err := ErrorRateQuery(exec)
+	if err != nil {
+		return false, err
+	}
+	samples, err := w.analysis.QueryMetricSamples(ctx, exec.TenantID, exec.WorkloadID, query, analysisWindow)
+	return rules.BreachesFullSample(requests, latestSample(samples), thresholdPct, required), err
 }
 
 func (w *CanaryRolloutWorkflow) markAnalyzing(ctx context.Context, exec *contracts.RolloutExecution, weightPct int) error {

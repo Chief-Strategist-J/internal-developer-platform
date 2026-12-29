@@ -33,6 +33,7 @@ type Settings struct {
 	ApprovalEnvironments []string
 	PlatformEnvironment  string
 	IngressSelector      string
+	OwnClusterIDs        []string
 }
 
 type Ports struct {

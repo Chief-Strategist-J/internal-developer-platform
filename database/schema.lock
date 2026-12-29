@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261229100200",
+    "last_migration": "20261229100300",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -763,6 +763,10 @@
         "routing/20261229100200_add_network_change_confirmation_timeout.down.sql": "48459b34ded6d2c2fc4284fcfea99c7200980a31417986635a6f7e52d46b8c68",
         "routing/20261229100200_add_network_change_confirmation_timeout.meta.yaml": "a4d87877d6aaa834350841b4ddd7fb3c07ad9443244c2429c1bd66e04f081fba",
         "routing/20261229100200_add_network_change_confirmation_timeout.up.sql": "4102d0e5005f3e2eb56fc1cffd34f93442522d4a82cc2a772eba2cf18ed20dd4",
+        "routing/20261229100300_let_runner_see_unconfirmed_changes.check.sql": "3145c8a9402c1e190f855b5220bf8a165ae1017524d95d971256b6771373b1eb",
+        "routing/20261229100300_let_runner_see_unconfirmed_changes.down.sql": "a62274f57573394752e9495289c6a62e8faa81176a6c9205a62a98fcf8794fae",
+        "routing/20261229100300_let_runner_see_unconfirmed_changes.meta.yaml": "056dc8f506ace26abfe483aa6474e55122d5e3c6427515073027906dbcf77a7e",
+        "routing/20261229100300_let_runner_see_unconfirmed_changes.up.sql": "b169dcff3d63f9c14ea19bf19a36148b450197e3dd6b404f025c8881aa952505",
         "secrets-management/20261212110000_create_secrets_management_schema.down.sql": "961353d5ae143b53b9f0fcf18cda057fa3cde71e1b48e3335fbabe4f781cde71",
         "secrets-management/20261212110000_create_secrets_management_schema.up.sql": "ca80ee5a37251b1a2f46da80f81736aa7000f61c1fb820810b0db020ba14a228",
         "secrets-management/20261212110100_create_tenant_keys.down.sql": "99556bec1ac0bf11e179e33a90c1f263fee3289606abe4fc3c03f5b2ede0143b",

@@ -18,3 +18,16 @@ func TestRequiredCanaryRequests(t *testing.T) {
 		}
 	}
 }
+
+func TestBreachesFullSample(t *testing.T) {
+	cases := []struct {
+		name               string
+		requests, errorPct float64
+		want               bool
+	}{{"all failing", 200, 100, true}, {"four failures", 200, 2, true}, {"one failure", 100, 1, false}, {"no traffic", 0, 0, false}}
+	for _, c := range cases {
+		if got := rules.BreachesFullSample(c.requests, c.errorPct, 1, 300); got != c.want {
+			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
+		}
+	}
+}

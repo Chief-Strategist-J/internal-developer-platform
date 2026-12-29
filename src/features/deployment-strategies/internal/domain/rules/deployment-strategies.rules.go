@@ -62,6 +62,10 @@ func RequiredCanaryRequests(planMin int, thresholdPct float64) float64 {
 	return math.Ceil(zeroFailureConfidenceFactor * 100 / thresholdPct)
 }
 
+func BreachesFullSample(requests, errorPct, thresholdPct, required float64) bool {
+	return requests*errorPct > required*thresholdPct
+}
+
 func EvaluateMetricThreshold(samples []float64, threshold float64, minSamples int) (contracts.AnalysisVerdict, float64, error) {
 	if len(samples) < minSamples {
 		return contracts.AnalysisVerdictInconclusive, 0.0, ErrInsufficientSamples

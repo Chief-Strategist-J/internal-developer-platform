@@ -40,5 +40,5 @@ func (b orchestratorNetwork) PublishAppNetwork(ctx context.Context, p orchestrat
 	if changeID == "" {
 		return "domain " + hostname + ": route already up to date", nil
 	}
-	return "domain " + hostname + ": network change " + changeID + " created, not yet applied", nil
+	return "domain " + hostname + ": network change " + changeID + " is not applied yet", nil
 }

@@ -6,12 +6,28 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: APPLICATION ROUTE OWNERSHIP
 */
 package rules
 
-import "internal-developer-platform/src/features/routing/internal/contracts"
+import (
+	"slices"
+
+	"internal-developer-platform/src/features/routing/internal/contracts"
+)
 
 const (
 	FullWeight     = 100
 	MatchURIPrefix = "URI_PREFIX"
 )
+
+func ChangeNeverApplied(state string) bool {
+	switch state {
+	case contracts.ChangeStateFailed, contracts.ChangeStateExpired, contracts.ChangeStateInvalid, contracts.ChangeStateRolledBack:
+		return true
+	}
+	return false
+}
+
+func SameCluster(a, b string, ownClusterIDs []string) bool {
+	return a == b || (slices.Contains(ownClusterIDs, a) && slices.Contains(ownClusterIDs, b))
+}
 
 func IsAppRoute(routes []contracts.Route, service string) bool {
 	if len(routes) != 1 || routes[0].Name != "" || len(routes[0].Matches) > 1 || len(routes[0].Destinations) != 1 {

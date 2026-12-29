@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: Routing APPLICATION ROUTE PUBLICATION
 
   - One virtual service per deployed application service, written through the change flow.
-  - An unchanged desired route writes nothing, so publishing again is safe.
+  - An unchanged desired route writes nothing unless its last change never applied.
 */
 package service
 
@@ -14,6 +14,7 @@ import (
 
 	"internal-developer-platform/src/features/routing/internal/contracts"
 	"internal-developer-platform/src/features/routing/internal/domain/rules"
+	"internal-developer-platform/src/features/routing/internal/infrastructure/ports"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -42,7 +43,7 @@ func (s *RoutingService) PublishAppRoute(ctx context.Context, scope contracts.Sc
 		return "", err
 	}
 	clusterID := gateway.Base().ClusterID
-	if clusterID != in.ClusterID {
+	if !rules.SameCluster(clusterID, in.ClusterID, s.settings.OwnClusterIDs) {
 		return "", sharedErrors.NewConflictError("the gateway belongs to another cluster than the deployment")
 	}
 	all, err := s.List(ctx, query(scope, clusterID, contracts.ResourceKindVirtualService, ""))
@@ -78,7 +79,16 @@ func (s *RoutingService) updateAppRoute(ctx context.Context, scope contracts.Sco
 	same := slices.Equal(current.Hosts, []string{in.Hostname}) && slices.Equal(current.GatewayIds, []string{in.GatewayID}) &&
 		len(current.Routes) == 1 && reflect.DeepEqual(current.Routes[0].Matches, want.Matches) && reflect.DeepEqual(current.Routes[0].Destinations, want.Destinations)
 	if same {
-		return "", nil
+		changes, err := s.ports.Repository.ListChanges(ctx, scope.TenantID, ports.ChangeFilter{ResourceID: current.ID})
+		if err != nil {
+			return "", err
+		}
+		if len(changes) > 0 && !rules.ChangeNeverApplied(changes[0].State) {
+			if changes[0].State == contracts.ChangeStateSucceeded {
+				return "", nil
+			}
+			return changes[0].ID, nil
+		}
 	}
 	accepted, err := s.Mutate(ctx, scope, current, func(resource contracts.Resource) error {
 		virtual := resource.(*contracts.VirtualService)
