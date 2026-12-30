@@ -111,8 +111,9 @@ async function quickDeploy(page: Page): Promise<void> {
 
 /** Proof the deployment works for a person: history says Ready, its details open, and the app's address answers. */
 async function openDeployedApp(page: Page): Promise<void> {
-  await page.getByRole("tab", { name: /History/ }).click();
-  const newest = page.getByRole("row").filter({ hasText: "demo-service" }).first();
+  await page.reload();
+  await page.getByRole("tab", { name: "History", exact: true }).first().click();
+  const newest = page.getByRole("row").filter({ hasText: "demo-service" }).filter({ has: page.getByRole("button", { name: "Details" }) }).first();
   await expect(newest).toContainText("Ready", { timeout: 120_000 });
   await newest.getByRole("button", { name: "Details" }).click();
   const details = page.getByRole("dialog").first();
@@ -162,6 +163,7 @@ test("deploy chain phase", async ({ page }) => {
       await openDeployedApp(page);
     } else if (PHASE === "again" || PHASE === "rollback") {
       await fromHistory(page);
+      await openDeployedApp(page);
     } else if (PHASE === "api") {
       await apiPhase(page);
     } else {

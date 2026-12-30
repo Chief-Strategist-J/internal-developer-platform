@@ -41,7 +41,10 @@ export function usePortal(): Portal {
   const portal = { calls: [], sent: [], allow: [] } as unknown as Portal;
 
   test.beforeAll(async ({ browser }, info) => {
-    const page = await browser.newPage({ baseURL: info.project.use.baseURL, viewport: { width: 1440, height: 900 } });
+    const size = { width: 1440, height: 900 };
+    // E2E_VIDEO=<folder> keeps one video per feature, named after its spec file.
+    const folder = process.env["E2E_VIDEO"];
+    const page = await browser.newPage({ baseURL: info.project.use.baseURL, viewport: size, ...(folder ? { recordVideo: { dir: `${folder}/${info.file.split("/").pop()?.replace(".spec.ts", "")}`, size } } : {}) });
     portal.page = page;
     page.on("pageerror", (error) => problems.push(`pageerror: ${error.message.slice(0, 200)}`));
     page.on("request", (request) => {
