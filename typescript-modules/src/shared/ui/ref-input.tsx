@@ -107,8 +107,10 @@ export function RefInput({ label, value, onChange, monospace, ...rest }: RefInpu
   // A required field with a single possible answer is filled in; it stays editable.
   const fills = kind === "cluster" || kind === "tenant" || (Boolean(rest.required) && kind !== null && ONE_ANSWER.includes(kind));
   const only = fills && options.length === 1 ? options[0]! : "";
+  // Emptying the field by hand keeps it empty, so it is reported as missing.
+  const cleared = useRef(false);
   useEffect(() => {
-    if (only && value === "") onChangeRef.current?.({ currentTarget: { value: only }, target: { value: only } });
+    if (only && value === "" && !cleared.current) onChangeRef.current?.({ currentTarget: { value: only }, target: { value: only } });
   }, [only, value]);
   const added = before.current ? options.filter((o) => !before.current!.has(o)) : [];
   const picked = added.length === 1 ? added[0]! : "";
@@ -127,7 +129,7 @@ export function RefInput({ label, value, onChange, monospace, ...rest }: RefInpu
         data={options}
         renderOption={({ option }) => { const name = names.get(option.value); return name && name !== option.value ? `${name} (${option.value})` : option.value; }}
         monospace={monospace ?? (kind === "serviceId" || kind === "imageDigest")}
-        onChange={emit}
+        onChange={(next) => { cleared.current = next === ""; emit(next); }}
         dropdownMaxHeight={260}
         filter={({ options: all, search }) => {
           const items = all as { value: string; label: string }[];

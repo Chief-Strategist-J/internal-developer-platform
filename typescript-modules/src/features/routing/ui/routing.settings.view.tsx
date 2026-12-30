@@ -68,11 +68,13 @@ export function RoutingPolicy(props: Props) {
   const [target, setTarget] = useState<{ appId: string; environment: string } | null>(null);
   return (
     <Stack gap={UI_SPACE.lg}>
+      <form onSubmit={(e) => { e.preventDefault(); setTarget({ appId, environment }); }}>
       <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-        <RefInput label="Application ID" value={appId} onChange={(e) => setAppId(e.currentTarget.value.trim())} />
-        <RefInput label="Environment" value={environment} onChange={(e) => setEnvironment(e.currentTarget.value.trim())} />
-        <AppButton disabled={!appId || !environment} onClick={() => setTarget({ appId, environment })}>Load policy</AppButton>
+        <RefInput label="Application ID" required value={appId} onChange={(e) => setAppId(e.currentTarget.value.trim())} />
+        <RefInput label="Environment" required value={environment} onChange={(e) => setEnvironment(e.currentTarget.value.trim())} />
+        <AppButton type="submit">Load policy</AppButton>
       </Group>
+      </form>
       {target && <Policy key={`${target.appId}:${target.environment}`} {...props} {...target} />}
     </Stack>
   );

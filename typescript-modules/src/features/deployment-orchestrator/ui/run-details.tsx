@@ -269,9 +269,10 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
 
   return (
     <Stack gap={UI_SPACE.lg}>
-      {run.failure_reason && (
-        <Alert color={THEME_STATUS_COLOR.danger} title="Deployment failed" icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">
-          {run.failure_reason} See the build logs below for the full output.
+      {/* A stage such as publishing can fail while the run itself succeeds; its reason and fix still show. */}
+      {(run.failure_reason || runFailureReasons(run).length > 0) && (
+        <Alert color={THEME_STATUS_COLOR.danger} title={run.failure_reason ? "Deployment failed" : "Deployed with problems"} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">
+          {run.failure_reason && `${run.failure_reason} See the build logs below for the full output.`}
           <FailureGuide run={run} guides={guides} />
           <FailureReasons run={run} />
         </Alert>

@@ -15,4 +15,10 @@ type (
 	Config = contracts.Config
 	Keys   = ports.Keys
 	Source = ports.Source
+	Runs   = ports.Runs
+	DNS    = ports.DNS
+
+	BuildRun  = contracts.BuildRun
+	DNSRecord = contracts.DNSRecord
+	DNSEntry  = contracts.DNSEntry
 )

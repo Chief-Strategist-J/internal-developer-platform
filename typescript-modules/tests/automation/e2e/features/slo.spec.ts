@@ -22,11 +22,18 @@ test("slo: create an objective, see it, check the gate, delete it", async () => 
   expect(JSON.stringify(await portal.api("/api/v1/slo-management/slos"))).toContain(id);
 
   await portal.field(portal.page, "Service name").fill(id);
-  await portal.submit("Check gate", /^\/api\/v1\/slo-management\//);
+  // The gate check is a read, so it is awaited as one.
+  const [gate] = await Promise.all([
+    portal.page.waitForResponse((r) => new URL(r.url()).pathname === "/api/v1/slo-management/budget-gate"),
+    portal.page.getByRole("button", { name: "Check gate" }).click()
+  ]);
+  expect(gate.status()).toBe(200);
 
   await row.getByRole("button", { name: /Delete|Remove|Retire/ }).click();
   await portal.confirmIfAsked();
-  await expect(row).toHaveCount(0);
+  // Objectives are retired, never deleted: the row stays and can no longer be retired.
+  await expect(row).toContainText("RETIRED");
+  await expect(row.getByRole("button", { name: "Retire" })).toHaveCount(0);
 });
 
 for (const button of ["Create objective", "Issue override"]) {

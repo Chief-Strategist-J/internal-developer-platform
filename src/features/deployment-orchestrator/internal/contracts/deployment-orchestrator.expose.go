@@ -15,6 +15,14 @@ const (
 	PlaceholderSvc    = "{service}"
 	PlaceholderNs     = "{namespace}"
 	StageSkippedLabel = "skipped: "
+
+	ReasonCodePublish    = "PUBLISH-FAILED"
+	MsgPublishFailed     = "The service is running, but its browser address was not published."
+	FixPublishFailed     = "Fix the cause shown (routing platform settings, allowed Git host and the cluster's delivery settings are set on the mesh page, or by scripts/run/dev.sh seed locally), then deploy again."
+	MsgClusterNotOwn     = "only the platform's own cluster can be deployed to; connected clusters are not supported yet"
+	PointerClusterID     = "/cluster_id"
+	PointerTargetCluster = "/target/clusterId"
+	RuleForeignCluster   = "DO-CLUSTER-UNSUPPORTED"
 )
 
 type ExposureSettings struct {

@@ -3,13 +3,14 @@
 import { FormPage } from "../../../shared/ui/form-page";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Badge, Code, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
-import { UI_SPACE } from "../../../shared/theme/theme";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
+import { AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { ServerDeploymentHttpAdapter } from "../adapter/server-deployment.adapter";
-import { EMPTY_SERVER, PATHS, serverErrors, type Server, type ServerForm, type TestResult } from "../models/server-deployment.model";
+import { EMPTY_SERVER, PATHS, WEB_SERVERS, serverErrors, type Server, type ServerForm, type SetupRun, type TestResult } from "../models/server-deployment.model";
+import { SetupRuns } from "./setup-runs";
 
 /** Register, confirm the fingerprint of, test and remove SSH servers. Self-contained so any screen can mount it. */
 export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ token: string; baseUrl: string; onChanged?: () => void }>) {
@@ -19,6 +20,8 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
   const [form, setForm] = useState<ServerForm | null>(null);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
+  // Server id to the setup run to show ("" shows the newest one).
+  const [setups, setSetups] = useState<Record<string, string>>({});
 
   const act = useCallback(async (key: string, work: () => Promise<unknown>) => {
     setBusy(key);
@@ -42,6 +45,20 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
       setResults((all) => ({ ...all, [id]: result }));
     });
 
+  const setup = (id: string) =>
+    act(id, async () => {
+      const run = await api.post<SetupRun>(`${PATHS.servers}/${encodeURIComponent(id)}/setup`);
+      setSetups((all) => ({ ...all, [id]: run.id }));
+    });
+
+  const status = (id: string) =>
+    act(id, async () => {
+      const result = await api.read<TestResult>(`${PATHS.servers}/${encodeURIComponent(id)}/status`);
+      setResults((all) => ({ ...all, [id]: result }));
+    });
+
+  const reload = useCallback(() => void act("reload", async () => {}), [act]);
+
   const errors = form ? serverErrors(form) : {};
   const field = (key: "name" | "host" | "port" | "user", label: string) => form && (
     <AppTextInput label={label} required value={form[key]} error={form[key] ? errors[key] : undefined} onChange={(e) => setForm({ ...form, [key]: e.currentTarget.value })} />
@@ -49,7 +66,7 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
 
   return (
     <Stack gap={UI_SPACE.lg}>
-      <SectionHeader title="Servers" subtitle="Your own machines or cloud instances, reached over SSH. Each needs docker, nginx, tar and either root or passwordless sudo." actions={<AppButton onClick={() => { setError(""); setForm(EMPTY_SERVER); }}>Add a server</AppButton>} />
+      <SectionHeader title="Servers" subtitle="Your own machines or cloud instances, reached over SSH. Each needs tar and either root or passwordless sudo. Set up server installs Docker and the chosen web server." actions={<AppButton onClick={() => { setError(""); setForm(EMPTY_SERVER); }}>Add a server</AppButton>} />
       {error && !form && <NoticeAlert notice={{ ok: false, text: error }} />}
       {servers.length === 0 && <Text size="sm" c="dimmed">{busy === "load" ? "Loading servers." : "No server added yet."}</Text>}
       {servers.map((s) => (
@@ -60,6 +77,9 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
                 <Text fw={600}>{s.name}</Text>
                 <Text size="sm" c="dimmed">{s.user}@{s.host}:{s.port}</Text>
                 <Badge color={s.trusted ? "green" : "yellow"}>{s.trusted ? "Fingerprint confirmed" : "Confirm fingerprint"}</Badge>
+                {s.activeWebServer && <Badge color={THEME_STATUS_COLOR.neutral}>Serving: {s.activeWebServer}</Badge>}
+                {s.webServer && s.webServer !== s.activeWebServer && <Badge color={THEME_STATUS_COLOR.warn}>{s.webServer} chosen: run setup</Badge>}
+                {results[s.id] && <Badge color={results[s.id]!.ready ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{results[s.id]!.ready ? "Ready" : "Not ready"}</Badge>}
               </Group>
               <Group gap={UI_SPACE.sm} wrap="wrap">
                 {s.trusted
@@ -69,6 +89,15 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
               </Group>
             </Group>
             <Code>{s.fingerprint}</Code>
+            {s.trusted && (
+              <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
+                <AppSelect label="Web server" allowDeselect={false} disabled={busy === s.id} data={[...WEB_SERVERS]} value={s.webServer ?? null} onChange={(webServer) => { if (webServer && webServer !== s.webServer) void act(s.id, () => api.patch(`${PATHS.servers}/${encodeURIComponent(s.id)}`, { webServer })); }} />
+                <AppButton loading={busy === s.id} confirmTitle="Set up server" confirmLabel="Set up" confirmMessage={`Install Docker and ${s.webServer ?? "the web server"} on ${s.name}?`} onClick={() => void setup(s.id)}>Set up server</AppButton>
+                <AppButton intent="secondary" loading={busy === s.id} onClick={() => void status(s.id)}>Check status</AppButton>
+                <AppButton intent="subtle" onClick={() => setSetups(({ [s.id]: shown, ...rest }) => (shown === undefined ? { ...rest, [s.id]: "" } : rest))}>{setups[s.id] === undefined ? "Setup history" : "Hide setup history"}</AppButton>
+              </Group>
+            )}
+            {setups[s.id] !== undefined && <SetupRuns api={api} serverId={s.id} latest={setups[s.id] || undefined} onFinished={reload} />}
             {results[s.id]?.checks.map((c) => (
               <Group key={c.name} gap={UI_SPACE.sm} wrap="nowrap">
                 <Badge color={c.ok ? "green" : "red"}>{c.name}</Badge>

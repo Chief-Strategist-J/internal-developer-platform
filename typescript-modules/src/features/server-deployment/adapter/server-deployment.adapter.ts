@@ -30,6 +30,10 @@ export class ServerDeploymentHttpAdapter {
     return (await this.call(path, "POST", body ?? {}))?.data as T;
   }
 
+  public async patch<T>(path: string, body: object): Promise<T> {
+    return (await this.call(path, "PATCH", body))?.data as T;
+  }
+
   public async remove(path: string): Promise<void> {
     await this.call(path, "DELETE");
   }

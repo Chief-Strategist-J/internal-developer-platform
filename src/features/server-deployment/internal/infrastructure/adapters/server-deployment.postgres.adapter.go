@@ -126,17 +126,18 @@ func one[T any](ctx context.Context, p *PostgresStore, tenantID, op string, scan
 }
 
 func scanServer(row scanner) (s contracts.Server, err error) {
-	err = row.Scan(&s.TenantID, &s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.HostKey, &s.Fingerprint, &s.Trusted, &s.CreatedAt)
+	err = row.Scan(&s.TenantID, &s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.HostKey, &s.Fingerprint, &s.Trusted, &s.CreatedAt, &s.WebServer, &s.ActiveWeb)
 	return s, err
 }
 
 func scanApp(row scanner) (a contracts.App, err error) {
-	err = row.Scan(&a.TenantID, &a.ID, &a.ServerID, &a.Name, &a.RepositoryID, &a.Dockerfile, &a.ContainerPort, &a.Hostname, &a.CreatedAt, &a.Status, &a.LiveCommit)
+	err = row.Scan(&a.TenantID, &a.ID, &a.ServerID, &a.Name, &a.RepositoryID, &a.Dockerfile, &a.ContainerPort, &a.Hostname, &a.CreatedAt,
+		&a.CertExpiresAt, &a.CertError, &a.DNS.Provider, &a.DNS.Zone, &a.DNS.ConnectionID, &a.DNS.Type, &a.DNS.Value, &a.Status, &a.LiveCommit)
 	return a, err
 }
 
 func scanRelease(row scanner) (r contracts.Release, err error) {
-	err = row.Scan(&r.TenantID, &r.ID, &r.AppID, &r.CommitSHA, &r.Image, &r.Reuse, &r.HostPort, &r.Status, &r.Failure, &r.CreatedAt, &r.Log)
+	err = row.Scan(&r.TenantID, &r.ID, &r.AppID, &r.CommitSHA, &r.Image, &r.Reuse, &r.HostPort, &r.Status, &r.Failure, &r.CreatedAt, &r.Source, &r.RunID, &r.Log)
 	return r, err
 }
 
@@ -149,7 +150,7 @@ func (p *PostgresStore) Server(ctx context.Context, t, id string) (contracts.Ser
 }
 
 func (p *PostgresStore) InsertServer(ctx context.Context, s contracts.Server, e contracts.Event) error {
-	return p.change(ctx, s.TenantID, "insert_server", e, queries.InsertServer, s.TenantID, s.ID, s.Name, s.Host, s.Port, s.User, s.HostKey, s.Fingerprint, s.Trusted, s.CreatedAt)
+	return p.change(ctx, s.TenantID, "insert_server", e, queries.InsertServer, s.TenantID, s.ID, s.Name, s.Host, s.Port, s.User, s.HostKey, s.Fingerprint, s.Trusted, s.CreatedAt, s.WebServer, s.ActiveWeb)
 }
 
 func (p *PostgresStore) TrustServer(ctx context.Context, t, id string, e contracts.Event) error {
@@ -169,7 +170,7 @@ func (p *PostgresStore) App(ctx context.Context, t, id string) (contracts.App, e
 }
 
 func insertRelease(ctx context.Context, tx *sql.Tx, r contracts.Release) error {
-	_, err := tx.ExecContext(ctx, queries.InsertRelease, r.TenantID, r.ID, r.AppID, r.CommitSHA, r.Image, r.Reuse, r.HostPort, r.Status, r.Failure, r.CreatedAt)
+	_, err := tx.ExecContext(ctx, queries.InsertRelease, r.TenantID, r.ID, r.AppID, r.CommitSHA, r.Image, r.Reuse, r.HostPort, r.Status, r.Failure, r.CreatedAt, r.Source, r.RunID)
 	return err
 }
 
@@ -235,7 +236,76 @@ func (p *PostgresStore) Fail(ctx context.Context, r contracts.Release, e contrac
 
 func (p *PostgresStore) ExpireStale(ctx context.Context, t string, olderThan time.Duration) error {
 	return p.tx(ctx, t, "expire_stale", func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, queries.ExpireStale, t, olderThan.Seconds())
+		if _, err := tx.ExecContext(ctx, queries.ExpireStale, t, olderThan.Seconds()); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, queries.ExpireStaleSetups, t, olderThan.Seconds())
 		return err
 	})
+}
+
+func (p *PostgresStore) SetWebServer(ctx context.Context, t, id, web string, e contracts.Event) error {
+	return p.change(ctx, t, "set_web_server", e, queries.SetWebServer, t, id, web)
+}
+
+func scanSetupRun(row scanner) (r contracts.SetupRun, err error) {
+	err = row.Scan(&r.TenantID, &r.ID, &r.ServerID, &r.WebServer, &r.Status, &r.Failure, &r.CreatedAt, &r.Log)
+	return r, err
+}
+
+func (p *PostgresStore) SetupRuns(ctx context.Context, t, serverID string, limit int) ([]contracts.SetupRun, error) {
+	return list(ctx, p, t, "list_setup_runs", scanSetupRun, queries.SelectSetupRuns, t, serverID, limit)
+}
+
+func (p *PostgresStore) SetupRun(ctx context.Context, t, serverID, id string) (contracts.SetupRun, error) {
+	return one(ctx, p, t, "get_setup_run", scanSetupRun, queries.SelectSetupRun, t, serverID, id)
+}
+
+func (p *PostgresStore) InsertSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error {
+	return p.change(ctx, r.TenantID, "insert_setup_run", e, queries.InsertSetupRun, r.TenantID, r.ID, r.ServerID, r.WebServer, r.Status, r.Failure, r.CreatedAt)
+}
+
+func (p *PostgresStore) AppendSetupLog(ctx context.Context, t, runID, chunk string, maxBytes int) error {
+	return p.tx(ctx, t, "append_setup_log", func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.AppendSetupLog, t, runID, chunk, maxBytes)
+		return err
+	})
+}
+
+// FinishSetupRun records the outcome and, on success, the web server that now serves.
+func (p *PostgresStore) FinishSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error {
+	return p.tx(ctx, r.TenantID, "finish_setup_run", func(ctx context.Context, tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, queries.FinishSetupRun, r.TenantID, r.ID, r.Status, r.Failure); err != nil {
+			return err
+		}
+		if r.Status == contracts.SetupSucceeded {
+			if _, err := tx.ExecContext(ctx, queries.SetActiveWeb, r.TenantID, r.ServerID, r.WebServer); err != nil {
+				return err
+			}
+		}
+		return outbox(ctx, tx, r.TenantID, e)
+	})
+}
+
+func (p *PostgresStore) LiveSites(ctx context.Context, t, serverID string) ([]contracts.LiveSite, error) {
+	return list(ctx, p, t, "list_live_sites", func(row scanner) (l contracts.LiveSite, err error) {
+		err = row.Scan(&l.AppID, &l.Hostname, &l.HostPort, &l.HasCert)
+		return l, err
+	}, queries.SelectLiveSites, t, serverID)
+}
+
+func (p *PostgresStore) SetCertificate(ctx context.Context, t, appID string, expires *time.Time, lastError string) error {
+	return p.tx(ctx, t, "set_certificate", func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.SetCertificate, t, appID, expires, lastError)
+		return err
+	})
+}
+
+func (p *PostgresStore) SetDNS(ctx context.Context, t, appID string, r contracts.DNSRecord, e contracts.Event) error {
+	return p.change(ctx, t, "set_dns", e, queries.SetDNS, t, appID, r.Provider, r.Zone, r.ConnectionID, r.Type, r.Value)
+}
+
+// Audit records an intent before an effect on the server that changes no platform row.
+func (p *PostgresStore) Audit(ctx context.Context, t string, e contracts.Event) error {
+	return p.tx(ctx, t, "audit", func(ctx context.Context, tx *sql.Tx) error { return outbox(ctx, tx, t, e) })
 }

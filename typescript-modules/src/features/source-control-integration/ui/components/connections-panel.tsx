@@ -125,6 +125,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
             <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
               <AppTextInput
                 label="Host address"
+                type="url"
                 required
                 error={err("baseUrl")}
                 description={provider?.selfHosted ? "Your own server, for example https://git.example.com." : undefined}

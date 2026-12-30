@@ -39,6 +39,8 @@ export const FIELD_UX_DEFAULTS = {
   dropdownMaxHeight: 260,
   emptyMessage: "No matching options",
   requiredMessage: "This field is required",
+  belowMinimumMessage: (min: number) => `Enter ${min} or more`,
+  aboveMaximumMessage: (max: number) => `Enter ${max} or less`,
   fullWidth: true,
   searchable: true,
   showStepper: true

@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,6 +57,7 @@ type DeploymentOrchestratorService struct {
 	appAudit        ports.AppAuditPort
 	appCfg          config.DeploymentOrchestratorConfig
 	allowImageTags  bool
+	ownClusters     []string
 	execRepo        ports.AppExecutionRepositoryPort
 	network         ports.AppNetworkPort
 	workloads       ports.AppWorkloadPort
@@ -198,6 +200,19 @@ func (s *DeploymentOrchestratorService) WithImageTags(allowed bool) *DeploymentO
 	return s
 }
 
+func (s *DeploymentOrchestratorService) WithOwnClusters(ids []string) *DeploymentOrchestratorService {
+	s.ownClusters = ids
+	return s
+}
+
+// Every cluster call goes to the platform's own cluster, so another id is refused rather than silently deployed here.
+func (s *DeploymentOrchestratorService) requireOwnCluster(clusterID, pointer string) error {
+	if clusterID == "" || slices.Contains(s.ownClusters, clusterID) {
+		return nil
+	}
+	return sharedErrors.NewValidationError(contracts.MsgClusterNotOwn, sharedErrors.ProblemFieldError{Pointer: pointer, Detail: contracts.MsgClusterNotOwn, Rule: contracts.RuleForeignCluster})
+}
+
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	return s.startDeployment(ctx, rawReq, s.allowImageTags)
 }
@@ -228,6 +243,9 @@ func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, raw
 }
 
 func (s *DeploymentOrchestratorService) validateRequest(ctx context.Context, raw contracts.DeployRequest, tagAllowed bool) (contracts.DeployRequest, error) {
+	if err := s.requireOwnCluster(strings.TrimSpace(raw.ClusterID), contracts.PointerClusterID); err != nil {
+		return contracts.DeployRequest{}, err
+	}
 	mode := strings.ToLower(strings.TrimSpace(raw.BuildMode))
 	policy := s.buildPolicy(ctx, strings.TrimSpace(raw.TenantID), mode)
 	allowed, err := s.tagPermitted(ctx, raw, tagAllowed)

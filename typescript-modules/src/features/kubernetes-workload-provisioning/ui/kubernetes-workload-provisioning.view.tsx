@@ -175,7 +175,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
                 <RefInput label="Service ID" description="Catalog service identifier mapped to this workload" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
                 <RefInput label="Namespace" description="Kubernetes namespace isolating the deployment" required {...FIELD_RULES.dnsLabel} value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
                 <RefInput label="Workload name" description="Kubernetes Deployment name for the workload" required {...FIELD_RULES.dnsLabel} value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
-                <AppTextInput clearable label="Container image" description="Digest-pinned container image reference" required {...FIELD_RULES.imageRef} value={image} onChange={(e) => setImage(e.currentTarget.value)} />
+                <AppTextInput clearable label="Container image" description="Digest-pinned container image reference" required {...FIELD_RULES.stableImageRef} value={image} onChange={(e) => setImage(e.currentTarget.value)} />
                 <AppNumberInput showStepper label="Replicas" description="Desired pod replica count for the workload" min={1} max={100} value={replicas} onChange={(v) => setReplicas(Number(v) || 1)} />
                 <AppSelect
                   searchable

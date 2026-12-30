@@ -42,6 +42,30 @@ func (m *RoutingModule) appResource(ctx context.Context, query ports.ResourceQue
 	return nil, nil
 }
 
+// A stored gateway whose last change never reached Git is written again; one still on its way is reported.
+func (m *RoutingModule) pendingChange(ctx context.Context, scope contracts.Scope, current contracts.Resource) (string, error) {
+	changes, err := m.service.Changes(ctx, scope, ports.ChangeFilter{ResourceID: current.Base().ID})
+	if err != nil || len(changes) == 0 || changes[0].State == contracts.ChangeStateSucceeded {
+		return "", err
+	}
+	if !rules.ChangeNeverApplied(changes[0].State) {
+		return changes[0].ID, nil
+	}
+	accepted, err := m.service.Mutate(ctx, scope, current, func(contracts.Resource) error { return nil })
+	return accepted.ChangeID, err
+}
+
+// ApplyApproved starts a change that needs no approval; one awaiting approval or already applying is left alone.
+func (m *RoutingModule) ApplyApproved(ctx context.Context, tenantID, actorID, changeID string) error {
+	scope := contracts.Scope{TenantID: tenantID, ActorID: actorID}
+	change, err := m.service.Change(ctx, scope, changeID)
+	if err != nil || change.State != contracts.ChangeStateApproved {
+		return err
+	}
+	_, err = m.service.Apply(ctx, scope, change, change.PlanHash)
+	return err
+}
+
 func gatewayServes(gateway *contracts.Gateway, host string) bool {
 	return slices.ContainsFunc(gateway.Servers, func(s contracts.GatewayServer) bool { return slices.Contains(s.Hosts, host) })
 }
@@ -56,7 +80,8 @@ func (m *RoutingModule) EnsureAppGateway(ctx context.Context, tenantID, actorID 
 		if !gatewayServes(found.(*contracts.Gateway), in.Host) {
 			return "", "", sharedErrors.NewConflictError("gateway " + in.Name + " does not serve " + in.Host + "; edit it in the mesh page")
 		}
-		return found.Base().ID, "", nil
+		changeID, err := m.pendingChange(ctx, scope, found)
+		return found.Base().ID, changeID, err
 	}
 	body, err := json.Marshal(contracts.Gateway{
 		Head:    contracts.Head{Environment: in.Environment, Namespace: in.Namespace, Name: in.Name},

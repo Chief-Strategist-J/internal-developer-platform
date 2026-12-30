@@ -132,7 +132,11 @@ func (p *pipeline) deploy() (err error) {
 	}
 	defer func() { _ = p.conn.Close() }()
 	if !p.rel.Reuse {
-		if err = p.build(); err != nil {
+		obtain := p.build
+		if p.rel.Source == contracts.SourceImage {
+			obtain = p.send
+		}
+		if err = obtain(); err != nil {
 			return err
 		}
 	}
@@ -162,7 +166,7 @@ func (p *pipeline) deploy() (err error) {
 	if hasPrevious {
 		_ = p.run(nil, "docker", "rm", "-f", containerName(previous))
 	}
-	p.step("Live at " + rules.URL(p.app.Hostname, p.s.cfg.NginxListenPort))
+	p.step("Live at " + p.s.url(p.app))
 	return nil
 }
 
@@ -214,15 +218,41 @@ func (p *pipeline) runContainer(name string) error {
 	return err
 }
 
+// send streams the image the platform built and checks the server holds the same one.
+func (p *pipeline) send() error {
+	tag, err := p.s.builtImage(p.ctx, p.rel.TenantID, p.rel.RunID)
+	if err != nil {
+		return err
+	}
+	want, err := p.s.images.Digest(p.ctx, tag)
+	if err != nil {
+		return errors.New("the built image is no longer on the build host")
+	}
+	p.step("Sending image " + tag)
+	stream, err := p.s.images.Save(p.ctx, tag)
+	if err != nil {
+		return errors.New("the built image could not be read")
+	}
+	loadErr := p.run(stream, "docker", "load")
+	saveErr := stream.Close()
+	if loadErr != nil || saveErr != nil {
+		return errors.New("the image could not be sent to the server, see the log")
+	}
+	got, err := p.output("docker", "image", "inspect", "-f", "{{.Id}}", tag)
+	if err != nil || got != want {
+		return errors.New("the digest on the server differs from the local build")
+	}
+	p.step("Digest verified " + got)
+	if err = p.run(nil, "docker", "tag", tag, p.rel.Image); err != nil {
+		return errors.New("the image could not be tagged on the server")
+	}
+	_ = p.run(nil, "docker", "rmi", tag)
+	return nil
+}
+
 func (p *pipeline) writeSite(port int) error {
-	site := rules.NginxSite(p.app.Hostname, p.s.cfg.NginxListenPort, port)
-	if err := p.conn.Run(p.ctx, rules.Privileged(p.srv.User, "tee", p.s.confPath(p.app.ID)), strings.NewReader(site), io.Discard); err != nil {
-		return err
-	}
-	if err := p.run(nil, "nginx", "-t"); err != nil {
-		return err
-	}
-	return p.run(nil, "nginx", "-s", "reload")
+	defer p.log.drain()
+	return p.s.writeSite(p.ctx, p.conn, p.srv, p.srv.ActiveWeb, rules.Site{AppID: p.app.ID, Hostname: p.app.Hostname, Upstream: port, TLS: p.app.CertExpiresAt != nil}, p.log)
 }
 
 func (p *pipeline) restoreSite(previous contracts.Release, hasPrevious bool) {
@@ -234,15 +264,14 @@ func (p *pipeline) restoreSite(previous contracts.Release, hasPrevious bool) {
 		_ = restore.writeSite(previous.HostPort)
 		return
 	}
-	_ = restore.run(nil, "rm", "-f", p.s.confPath(p.app.ID))
-	_ = restore.run(nil, "nginx", "-s", "reload")
+	_ = p.s.removeSite(ctx, p.conn, p.srv, p.app.ID, p.log)
 }
 
 func (p *pipeline) publish(previous contracts.Release, hasPrevious bool) error {
-	p.step("Configuring nginx")
+	p.step("Configuring " + p.srv.ActiveWeb)
 	if err := p.writeSite(p.rel.HostPort); err != nil {
 		p.restoreSite(previous, hasPrevious)
-		return errors.New("nginx rejected the site, see the log")
+		return errors.New(p.srv.ActiveWeb + " rejected the site, see the log")
 	}
 	return nil
 }

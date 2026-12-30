@@ -155,7 +155,7 @@ export function usePortal(): Portal {
   portal.confirmIfAsked = async () => {
     const dialog = portal.page.getByRole("dialog");
     if (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) {
-      await dialog.getByRole("button", { name: /^(Confirm|Yes|Revoke|Delete|Remove|Disable|Retire)/ }).last().click();
+      await dialog.getByRole("button", { name: /^(Confirm|Yes|Revoke|Delete|Remove|Disable|Retire|Restore)/ }).last().click();
     }
   };
   return portal;

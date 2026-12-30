@@ -42,6 +42,15 @@ function severityColor(severity: PolicySeverity): string {
   return THEME_STATUS_COLOR.neutral;
 }
 
+function isJson(text: string): boolean {
+  try {
+    JSON.parse(text);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanReport }>) {
   const hasFindings = report.findings.length > 0;
   return (
@@ -166,6 +175,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
   const [workloadId, setWorkloadId] = useState("");
   const [callerRole, setCallerRole] = useState("Developer");
   const [resourceJson, setResourceJson] = useState('{"privileged":true}');
+  const manifestError = resourceJson.trim() && !isJson(resourceJson) ? "Enter valid JSON." : undefined;
   const [verdict, setVerdict] = useState<AdmissionVerdict | null>(null);
   const [scanReport, setScanReport] = useState<AuditScanReport | null>(null);
 
@@ -241,13 +251,13 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
 
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (manifestError) return;
     setBusy(true);
     const res = await api.evaluateAdmission(token, {
       Namespace: namespace,
       WorkloadID: workloadId,
       CallerRole: callerRole,
-      ResourceJSON: resourceJson,
-      Policies: policies
+      ResourceJSON: resourceJson
     });
     setBusy(false);
     if (!res.success) {
@@ -506,7 +516,7 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
                 <RefInput label="Workload name" description="Workload identifier tested against active policies" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
                 <AppTextInput clearable label="Caller role" description="Role identity submitting the admission request" required value={callerRole} onChange={(e) => setCallerRole(e.currentTarget.value)} />
               </SimpleGrid>
-              <AppTextarea clearable copyable label="Resource manifest JSON" description="Workload configuration payload in JavaScript Object Notation" required autosize minRows={2} value={resourceJson} onChange={(e) => setResourceJson(e.currentTarget.value)} />
+              <AppTextarea clearable copyable label="Resource manifest JSON" description="Workload configuration payload in JavaScript Object Notation" required error={manifestError} autosize minRows={2} value={resourceJson} onChange={(e) => setResourceJson(e.currentTarget.value)} />
               <Group justify="flex-end" gap={8}>
                 <AppButton type="submit" loading={busy}>Evaluate admission</AppButton>
               </Group>

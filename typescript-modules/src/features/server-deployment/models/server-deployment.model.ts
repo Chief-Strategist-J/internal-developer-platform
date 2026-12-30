@@ -1,12 +1,26 @@
-export interface Server { id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean }
+export interface Server { id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean; webServer?: WebServer; activeWebServer?: WebServer }
 export interface Check { name: string; ok: boolean; detail: string }
 export interface TestResult { server: Server; ready: boolean; checks: Check[] }
-export interface App { id: string; serverId: string; name: string; repositoryId: string; containerPort: number; hostname: string; url: string; status: string; liveCommit?: string }
-export interface Release { id: string; appId: string; commitSha: string; rollback: boolean; status: string; failure?: string; log?: string; createdAt: string }
+export interface App { id: string; serverId: string; name: string; repositoryId: string; containerPort: number; hostname: string; url: string; status: string; liveCommit?: string; certExpiresAt?: string }
+export interface Release { id: string; appId: string; commitSha: string; source?: DeploySource; runId?: string; rollback: boolean; status: string; failure?: string; log?: string; createdAt: string }
 export interface Repository { repositoryId: string; owner: string; name: string; defaultBranch?: string }
 export interface Commit { sha: string; message: string }
 
+export const WEB_SERVERS = ["nginx", "apache", "traefik"] as const;
+export type WebServer = (typeof WEB_SERVERS)[number];
+export type DeploySource = "commit" | "image";
+export const DEPLOY_SOURCES: { value: DeploySource; label: string }[] = [{ value: "commit", label: "Build on server" }, { value: "image", label: "Send my built image" }];
+export const DNS_PROVIDERS = [{ value: "ROUTE53", label: "Amazon Route 53" }, { value: "CLOUD_DNS", label: "Google Cloud DNS" }];
+
+export interface SetupRun { id: string; serverId: string; webServer: WebServer; status: "RUNNING" | "SUCCEEDED" | "FAILED"; failure?: string; log?: string; createdAt: string }
+export interface Certificate { appId: string; state: "NONE" | "ACTIVE" | "EXPIRING" | "EXPIRED" | "FAILED"; expiresAt?: string; error?: string }
+export interface DnsState { appId: string; hostname: string; state: "NOT_CONFIGURED" | "ACTIVE" | "PENDING" | "MISSING" | "CONFLICT"; provider?: string; zoneRef?: string; cloudConnectionId?: string; type?: string; value?: string; detail?: string }
+export interface CloudConnection { connectionId: string; name: string; provider: string }
+
+export const POLL_MS = 2000;
+
 export const PATHS = {
+  connections: "/api/v1/cloud-connections",
   servers: "/api/v1/server-deployment/servers",
   apps: "/api/v1/server-deployment/apps",
   releases: "/api/v1/server-deployment/releases",

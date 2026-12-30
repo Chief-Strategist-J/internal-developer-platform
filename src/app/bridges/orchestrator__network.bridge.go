@@ -2,6 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATOR TO DOMAINS AND ROUTING BRIDGE (X-03)
 
   - Runs as the deployment requester so each change keeps its author, Git commit and approval rule.
+  - The deployed service's own address is applied at once when no approval is required.
 */
 package bridges
 
@@ -46,7 +47,16 @@ func (b orchestratorNetwork) PublishServiceHost(ctx context.Context, p orchestra
 		return "", err
 	}
 	routeChange, err := b.routes.PublishAppRoute(ctx, p.TenantID, p.ActorID, appRouteOf(p, gatewayID))
-	return strings.TrimSpace(gatewayChange + " " + routeChange), err
+	if err != nil {
+		return "", err
+	}
+	pending := strings.Fields(gatewayChange + " " + routeChange)
+	for _, changeID := range pending {
+		if err := b.routes.ApplyApproved(ctx, p.TenantID, p.ActorID, changeID); err != nil {
+			return "", err
+		}
+	}
+	return strings.Join(pending, " "), nil
 }
 
 func (b orchestratorNetwork) UnpublishServiceHost(ctx context.Context, p orchestrator.ServicePublication) error {

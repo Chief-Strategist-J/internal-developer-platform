@@ -8,6 +8,12 @@ export const FIELD_RULES = {
   cpu: { pattern: "[0-9]+m?", title: "Enter cores or millicores, such as 2 or 500m." },
   memory: { pattern: "[0-9]+(Mi|Gi|Ki|M|G|K)?", title: "Enter a size such as 512Mi or 1Gi." },
   imageRef: { pattern: "[a-zA-Z0-9_.\\-\\/]+(:[a-zA-Z0-9_.\\-]+)?(@sha256:[a-f0-9]{64})?", title: "Enter a valid container image reference." },
+  // workload image: a mutable :latest tag is refused (workload rule IMG-001)
+  stableImageRef: { pattern: "(?!.*:latest$)[a-zA-Z0-9_.\\-\\/]+(:[a-zA-Z0-9_.\\-]+)?(@sha256:[a-f0-9]{64})?", title: "Enter an image with a version tag or digest, not :latest." },
+  // service-catalog domainHostRe
+  hostname: { pattern: "(\\*\\.)?([a-zA-Z0-9]([a-zA-Z0-9\\-]{0,61}[a-zA-Z0-9])?\\.)+[a-zA-Z]{2,63}", title: "Enter a DNS hostname, such as api.example.com." },
+  // environment application reference: an app ID or name, never free text
+  appRef: { pattern: "[A-Za-z0-9]([A-Za-z0-9._\\-]*[A-Za-z0-9])?", title: "Use letters, digits, dot, underscore or hyphen, starting and ending with a letter or digit." },
   // image-security digestFilterRe
   imageDigest: { pattern: "sha256:[0-9a-f]{64}", title: "Enter sha256: followed by 64 lowercase hexadecimal characters." },
   // slo periodMonthPattern
@@ -24,6 +30,8 @@ export const FIELD_RULES = {
   gcpProjectId: { pattern: "[a-z][a-z0-9\\-]{4,28}[a-z0-9]", title: "Enter a Google Cloud project ID." },
   gcpServiceAccount: { pattern: "[a-z][a-z0-9\\-]{4,28}[a-z0-9]@[a-z][a-z0-9\\-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com", title: "Enter a service account email ending in .iam.gserviceaccount.com." },
   host: { pattern: "[A-Za-z0-9.\\-]+(:[0-9]{1,5})?", title: "Enter a host or host:port, without https:// or a path." },
+  // mesh window choices: whole minutes above zero
+  positiveIntList: { pattern: "\\s*[1-9][0-9]*(\\s*,\\s*[1-9][0-9]*)*\\s*", title: "Enter whole numbers above zero, separated by commas." },
   // cost allocation currencyPattern and minor-unit amounts
   currency: { pattern: "[A-Z]{3}", title: "Enter a three letter currency code, such as USD." },
   minorAmount: { pattern: "[0-9]+", title: "Enter a whole number of minor units, zero or more." },

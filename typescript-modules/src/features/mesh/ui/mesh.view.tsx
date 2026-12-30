@@ -71,11 +71,13 @@ export function MeshViewComponent({ state, controller, token, only }: Props) {
     <Stack gap={UI_SPACE.lg} w="100%">
       <SectionHeader title={only ? "Mesh observability" : "Mesh"} subtitle="Istio status, namespaces, services and telemetry of the cluster" />
       <Paper withBorder p={UI_SPACE.lg} radius="lg" bg="var(--bg-surface)">
+        <form onSubmit={(e) => { e.preventDefault(); choose({ ...target, clusterId: draft }); }}>
         <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-          <RefInput label="Cluster ID" value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
+          <RefInput label="Cluster ID" required value={draft} onChange={(e) => setDraft(e.currentTarget.value.trim())} />
           <AppSelect label="Time window (minutes)" data={choices} value={body.target.minutes || null} onChange={(minutes) => minutes && choose({ ...target, minutes })} />
-          <AppButton onClick={() => choose({ ...target, clusterId: draft })}>Load cluster</AppButton>
+          <AppButton type="submit">Load cluster</AppButton>
         </Group>
+        </form>
       </Paper>
       {!only && (
         <Paper withBorder p={0} px={UI_SPACE.lg} radius="lg" bg="var(--bg-surface)">

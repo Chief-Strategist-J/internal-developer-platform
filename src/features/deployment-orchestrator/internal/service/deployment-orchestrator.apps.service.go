@@ -268,6 +268,11 @@ func (s *DeploymentOrchestratorService) CreateAppEnvironment(ctx context.Context
 		if err := rules.ValidateCreateAppEnv(req); err != nil {
 			return contracts.AppEnvironment{}, err
 		}
+		if req.Target.Type == "KUBERNETES" {
+			if err := s.requireOwnCluster(req.Target.ClusterID, contracts.PointerTargetCluster); err != nil {
+				return contracts.AppEnvironment{}, err
+			}
+		}
 		if req.Target.Type == "DOCKER" && s.dockerRuntime != nil {
 			ok, err := s.dockerRuntime.HostExists(ctx, tenantID, req.Target.HostID)
 			if err != nil {
@@ -373,6 +378,11 @@ func (s *DeploymentOrchestratorService) CreateAppDeployment(ctx context.Context,
 		}
 		if err := rules.ValidateCreateAppDeployment(req, env); err != nil {
 			return contracts.AsyncOperation{}, err
+		}
+		if env.Target.Type == "KUBERNETES" {
+			if err := s.requireOwnCluster(env.Target.ClusterID, contracts.PointerTargetCluster); err != nil {
+				return contracts.AsyncOperation{}, err
+			}
 		}
 		dep := s.buildNewAppDeployment(tenantID, appID, actorID, env, req)
 		if prev, ok, _ := s.appRepo.GetLatestReadyAppDeployment(ctx, tenantID, appID, req.Environment); ok {

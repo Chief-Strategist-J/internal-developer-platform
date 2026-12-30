@@ -97,7 +97,7 @@ func newAppExecEnv(t *testing.T) appExecEnv {
 
 func (e appExecEnv) environment(t *testing.T, name, namespace string, approval bool) {
 	t.Helper()
-	body := contracts.CreateAppEnvironmentRequest{Name: name, Target: contracts.DeploymentTarget{Type: "KUBERNETES", ClusterID: "kind", Namespace: namespace}, RequiresApproval: approval}
+	body := contracts.CreateAppEnvironmentRequest{Name: name, Target: contracts.DeploymentTarget{Type: "KUBERNETES", ClusterID: "local", Namespace: namespace}, RequiresApproval: approval}
 	rec := sendAppsReq(t, e.mux, appsReqSpec{tenant: e.tenant, method: http.MethodPost, path: "/api/v1/apps/" + e.appID + "/environments", body: body})
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create environment: %d %s", rec.Code, rec.Body.String())

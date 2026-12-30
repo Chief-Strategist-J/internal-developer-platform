@@ -26,6 +26,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
   const [saveLifecycle, setSaveLifecycle] = useState<ActionLifecycle>("idle");
   const master = useMasterData();
   const dirty = Object.keys(changedSettings(specs, draft)).length;
+  const negative = specs.some((s) => s.kind === "number" && Number(draft[s.key]) < 0);
   const shown = specs.filter((s) => `${s.label} ${s.help} ${s.group} ${s.key}`.toLowerCase().includes(filter.toLowerCase()));
   const groups = [...new Set(shown.map((s) => s.group))];
   const edit = (key: string, value: string) => {
@@ -158,7 +159,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
             <Group gap={8}>
               <AppButton intent="secondary" leftSection={<IconRotate size={14} />} onClick={() => { setDraft({}); setSaveLifecycle("idle"); }}>Discard</AppButton>
               <AppButton
-                disabled={!live}
+                disabled={!live || negative}
                 lifecycle={saveLifecycle}
                 loadingText="Saving…"
                 successText="Saved"

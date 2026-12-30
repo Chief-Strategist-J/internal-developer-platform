@@ -136,7 +136,8 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     ]);
     if (mRes.success) {
       setModules(mRes.data);
-      const firstMod = mRes.data[0];
+      // Chosen for the person only when it is the only possible answer.
+      const firstMod = mRes.data.length === 1 ? mRes.data[0] : undefined;
       if (firstMod) setModuleKey((current) => current || `${firstMod.name}@${firstMod.version}`);
     }
     if (rRes.success) setRuns(rRes.data);
@@ -190,7 +191,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const selected = modules.find((m) => `${m.name}@${m.version}` === moduleKey);
   const specs = selected?.inputs ?? [];
   const clouds = selected?.clouds ?? [];
-  const cloudValue = clouds.includes(cloud) ? cloud : clouds[0] ?? "";
+  const cloudValue = clouds.includes(cloud) ? cloud : clouds.length === 1 ? clouds[0]! : "";
   const { byPointer, unmatched } = placeFieldErrors(fieldErrors, ["/cloud", "/env", "/module", ...specs.map((i) => `/inputs/${i.Name}`)]);
   const optional = specs.filter((i) => !i.Required);
   const optionalOpen = showOptional || optional.some((i) => byPointer[`/inputs/${i.Name}`]);

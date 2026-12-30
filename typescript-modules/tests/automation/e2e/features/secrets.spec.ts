@@ -22,7 +22,7 @@ test("secrets: save, rotate and revoke an own secret; value never returned", asy
 
   await row.getByRole("button", { name: "New value" }).click();
   const dialog = portal.page.getByRole("dialog");
-  const scope = (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) ? dialog : portal.form("Save");
+  const scope = (await dialog.isVisible({ timeout: 2000 }).catch(() => false)) ? dialog : portal.form("Save version");
   await scope.getByRole("textbox", { name: "Value" }).fill(stamp());
   await scope.locator("button[type=submit]").click();
   await expect(row.getByRole("cell").nth(1)).toHaveText("2");

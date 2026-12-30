@@ -22,10 +22,11 @@ import {
   ReadinessCheckResultModel
 } from "../adapter/disaster-recovery.adapter";
 
+// The person's address or name, never the identity provider's internal subject.
 function subjectOf(token: string): string {
   try {
-    const claims = JSON.parse(atob((token.split(".")[1] ?? "").replaceAll("-", "+").replaceAll("_", "/"))) as { sub?: string };
-    return claims.sub ?? "";
+    const claims = JSON.parse(atob((token.split(".")[1] ?? "").replaceAll("-", "+").replaceAll("_", "/"))) as { email?: string; preferred_username?: string; name?: string };
+    return claims.email ?? claims.preferred_username ?? claims.name ?? "";
   } catch {
     return "";
   }
@@ -61,6 +62,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
   const [opPlanId, setOpPlanId] = useState("");
   const [incidentScope, setIncidentScope] = useState<DisasterScope>("REGION");
   const [declarer, setDeclarer] = useState("");
+  const sameCluster = drClusterId.trim() && drClusterId.trim() === primaryClusterId.trim() ? "Choose a cluster other than the primary" : undefined;
   const [evidenceLink, setEvidenceLink] = useState("");
   const [incidentId, setIncidentId] = useState("");
   const [failoverMode, setFailoverMode] = useState<FailoverMode>("SWITCHOVER");
@@ -94,6 +96,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
 
   const handleCreatePlan = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (sameCluster) return;
     setBusy(true);
     const res = await api.createPlan(token, {
       planName: planName.trim(),
@@ -219,7 +222,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
                   <RegionInput label="Primary region" description="Region serving normal production traffic" required value={primaryRegion} onChange={(e) => setPrimaryRegion(e.currentTarget.value)} />
                   <RegionInput label="Disaster Recovery region" description="Standby region receiving traffic during failover" required value={drRegion} onChange={(e) => setDrRegion(e.currentTarget.value)} />
                   <RefInput label="Primary cluster" description="Active Kubernetes cluster in the primary region" required value={primaryClusterId} onChange={(e) => setPrimaryClusterId(e.currentTarget.value)} />
-                  <RefInput label="DR cluster" description="Standby Kubernetes cluster in the recovery region" required value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
+                  <RefInput label="DR cluster" description="Standby Kubernetes cluster in the recovery region" required error={sameCluster} value={drClusterId} onChange={(e) => setDrClusterId(e.currentTarget.value)} />
                 </SimpleGrid>
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
                   <AppSelect searchable label="Topology" description="Replication and standby capacity model" value={topology} onChange={(v) => setTopology((v as DRTopology) || "WARM_STANDBY")} data={["ACTIVE_ACTIVE", "WARM_STANDBY", "PILOT_LIGHT", "RESTORE_TO_NEW"]} />
@@ -246,7 +249,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
                   <AppSelect label="Plan" description="Disaster Recovery plan invoked for this incident" required searchable clearable data={plans.map((p) => ({ value: p.id || p.publicId, label: `${p.planName} (${p.primaryRegion} → ${p.drRegion})` }))} emptyMessage="Create a Disaster Recovery plan first" value={opPlanId || null} onChange={(v) => setOpPlanId(v ?? "")} />
                   <AppSelect searchable label="Scope" description="Blast radius of the service disruption" value={incidentScope} onChange={(v) => setIncidentScope((v as DisasterScope) || "REGION")} data={["ZONE", "REGION", "PROVIDER_GLOBAL", "DATA_CORRUPTION", "SECURITY_COMPROMISE"]} />
                   <AppTextInput clearable label="Declarer" description="Operator authorizing the incident declaration" required value={declarer} onChange={(e) => setDeclarer(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Evidence link" description="Dashboard or runbook link documenting the outage" required value={evidenceLink} onChange={(e) => setEvidenceLink(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Evidence link" type="url" description="Dashboard or runbook link documenting the outage" required value={evidenceLink} onChange={(e) => setEvidenceLink(e.currentTarget.value)} />
                 </SimpleGrid>
                 <Group justify="flex-end" gap={8}>
                   <AppButton type="submit" intent="secondary" loading={busy}>Declare incident</AppButton>

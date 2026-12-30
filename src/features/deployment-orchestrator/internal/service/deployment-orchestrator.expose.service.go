@@ -105,7 +105,12 @@ func (s *DeploymentOrchestratorService) publishService(ctx context.Context, req 
 	publication := s.servicePublication(req, actorID)
 	pending, err := s.network.PublishServiceHost(ctx, publication)
 	if err != nil {
-		return "", exposureStage(contracts.StagePublish, contracts.StageStatusFailed, "not published: "+err.Error())
+		failed := exposureStage(contracts.StagePublish, contracts.StageStatusFailed, "not published: "+err.Error())
+		failed.Reasons = []contracts.FailureReason{{
+			Code: contracts.ReasonCodePublish, Severity: contracts.ReasonSeverityHigh,
+			Title: contracts.MsgPublishFailed, Detail: err.Error(), Fix: contracts.FixPublishFailed,
+		}}
+		return "", failed
 	}
 	authority := publication.Hostname
 	if s.exposure.PublicPort > 0 {

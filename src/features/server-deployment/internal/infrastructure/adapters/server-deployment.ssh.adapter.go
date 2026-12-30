@@ -107,6 +107,13 @@ func (a *SSHAdapter) Dial(ctx context.Context, s contracts.Server, privateKey []
 	return &remote{client: client}, nil
 }
 
+// Resolve looks a name up on the platform host; an IP address resolves to itself.
+func (a *SSHAdapter) Resolve(ctx context.Context, host string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, a.dialTimeout)
+	defer cancel()
+	return net.DefaultResolver.LookupHost(ctx, host)
+}
+
 func errorText(err error) string {
 	if err == nil {
 		return ""

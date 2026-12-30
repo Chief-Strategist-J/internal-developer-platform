@@ -154,10 +154,12 @@ export function AppRolloutsPanel(props: Props) {
     <SectionCard title="Application rollouts" subtitle="Canary releases of one application on a mesh cluster." icon={<IconRoute size={14} aria-hidden="true" />}>
       <Stack gap={UI_SPACE.lg}>
         {model.state.notice && <NoticeAlert notice={model.state.notice} onClose={() => model.controller.dismiss()} />}
+        <form onSubmit={(e) => { e.preventDefault(); void model.controller.load(props.token); }}>
         <Group gap={UI_SPACE.sm} align="flex-end" wrap="wrap">
-          <RefInput label="Application ID" placeholder="app_..." value={model.state.appId} onChange={(e) => model.controller.chooseApp(e.currentTarget.value)} />
-          <AppButton compact intent="secondary" disabled={!model.state.appId.trim()} onClick={() => void model.controller.load(props.token)}>Load rollouts</AppButton>
+          <RefInput required label="Application ID" placeholder="app_..." value={model.state.appId} onChange={(e) => model.controller.chooseApp(e.currentTarget.value)} />
+          <AppButton type="submit" compact intent="secondary">Load rollouts</AppButton>
         </Group>
+        </form>
         <StartForm {...props} model={model} />
         {model.state.items?.length === 0 && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No rollouts for this application.</Alert>}
         {!!model.state.items?.length && (

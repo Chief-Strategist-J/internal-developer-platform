@@ -1,25 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Anchor, Badge, Code, Group, Paper, ScrollArea, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { RefInput } from "../../../shared/ui/ref-input";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { ServerDeploymentHttpAdapter } from "../adapter/server-deployment.adapter";
-import { EMPTY_APP, PATHS, appErrors, type App, type AppForm, type Commit, type Release, type Repository, type Server } from "../models/server-deployment.model";
+import { DEPLOY_SOURCES, EMPTY_APP, PATHS, POLL_MS, appErrors, type App, type AppForm, type Commit, type DeploySource, type Release, type Repository, type Server } from "../models/server-deployment.model";
+import { AppDomain } from "./app-domain";
 import { ServerConnections } from "./server-connections";
+import { LogBox, statusColor } from "./status";
 
-const POLL_MS = 2000;
-const color = (status: string) => (status === "LIVE" ? "green" : status === "FAILED" ? "red" : status === "DEPLOYING" ? "yellow" : "gray");
 const enc = encodeURIComponent;
 const commitOptions = (commits: Commit[]) => commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]}` }));
-
-function LogBox({ text }: Readonly<{ text: string }>) {
-  return <ScrollArea.Autosize mah={320}><Code block aria-live="polite">{text || "No output yet."}</Code></ScrollArea.Autosize>;
-}
 
 function AppCard({ api, app, onChanged }: Readonly<{ api: ServerDeploymentHttpAdapter; app: App; onChanged: () => void }>) {
   const [open, setOpen] = useState(false);
@@ -27,6 +24,8 @@ function AppCard({ api, app, onChanged }: Readonly<{ api: ServerDeploymentHttpAd
   const [release, setRelease] = useState<Release | null>(null);
   const [commits, setCommits] = useState<Commit[]>([]);
   const [commit, setCommit] = useState("");
+  const [source, setSource] = useState<DeploySource>("commit");
+  const [runId, setRunId] = useState("");
   const [runtime, setRuntime] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -60,6 +59,7 @@ function AppCard({ api, app, onChanged }: Readonly<{ api: ServerDeploymentHttpAd
     return () => clearTimeout(timer);
   }, [open, deploying, release, load, onChanged]);
 
+  const chosen = source === "image" ? runId.trim() : commit;
   const start = (path: "deploy" | "rollback", body: object) => void act(async () => {
     const next = await api.post<Release>(`${root}/${path}`, body);
     setRuntime(null);
@@ -73,33 +73,38 @@ function AppCard({ api, app, onChanged }: Readonly<{ api: ServerDeploymentHttpAd
         <Group justify="space-between" wrap="wrap" gap={UI_SPACE.sm}>
           <Group gap={UI_SPACE.sm} wrap="wrap">
             <Text fw={600}>{app.name}</Text>
-            <Badge color={color(app.status)}>{app.status}</Badge>
+            <Badge color={statusColor(app.status)}>{app.status}</Badge>
             {app.liveCommit && <Anchor size="sm" href={app.url} target="_blank" rel="noopener noreferrer">{app.url}</Anchor>}
+            {app.certExpiresAt && <Text size="sm" c="dimmed">Certificate expires {new Date(app.certExpiresAt).toLocaleDateString()}</Text>}
           </Group>
           <Group gap={UI_SPACE.sm} wrap="wrap">
             <AppButton compact intent="secondary" onClick={() => setOpen(!open)}>{open ? "Hide" : "Manage"}</AppButton>
-            <AppButton compact intent="danger" disabled={app.status === "DEPLOYING"} loading={busy} confirmTitle="Remove application" confirmLabel="Remove" confirmMessage={`Stop ${app.name}, delete its containers, images and nginx site from the server?`} onClick={() => void act(async () => { await api.remove(root); onChanged(); })}>Remove</AppButton>
+            <AppButton compact intent="danger" disabled={app.status === "DEPLOYING"} loading={busy} confirmTitle="Remove application" confirmLabel="Remove" confirmMessage={`Stop ${app.name}, delete its containers, images and web server site from the server?`} onClick={() => void act(async () => { await api.remove(root); onChanged(); })}>Remove</AppButton>
           </Group>
         </Group>
         {error && <NoticeAlert notice={{ ok: false, text: error }} />}
         {open && (
           <Stack gap={UI_SPACE.sm}>
             <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-              <AppSelect label="Commit" searchable data={commitOptions(commits)} value={commit || null} onChange={(v) => setCommit(v ?? "")} />
-              <AppButton disabled={!commit || deploying} loading={busy} confirmTitle="Deploy commit" confirmLabel="Deploy" confirmMessage={`Deploy ${commit.slice(0, 8)} to ${app.name}?`} onClick={() => start("deploy", { commitSha: commit })}>Deploy</AppButton>
+              <AppSelect label="What to deploy" allowDeselect={false} data={DEPLOY_SOURCES} value={source} onChange={(v) => setSource((v ?? "commit") as DeploySource)} />
+              {source === "commit"
+                ? <AppSelect label="Commit" required searchable data={commitOptions(commits)} value={commit || null} onChange={(v) => setCommit(v ?? "")} />
+                : <RefInput label="Deployment ID of the built image" required value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />}
+              <AppButton disabled={!chosen || deploying} loading={busy} confirmTitle="Deploy" confirmLabel="Deploy" confirmMessage={`Deploy ${source === "image" ? `the image of ${chosen}` : chosen.slice(0, 8)} to ${app.name}?`} onClick={() => start("deploy", source === "image" ? { source, runId: chosen } : { source, commitSha: chosen })}>Deploy</AppButton>
               <AppButton intent="secondary" disabled={!app.liveCommit} loading={busy} onClick={() => void act(async () => setRuntime((await api.read<{ log: string }>(`${root}/logs`)).log))}>{runtime === null ? "Show application logs" : "Refresh application logs"}</AppButton>
             </Group>
             {runtime !== null && <LogBox text={runtime} />}
             {releases.map((r) => (
               <Group key={r.id} gap={UI_SPACE.sm} wrap="wrap">
-                <Badge color={color(r.status)}>{r.status}</Badge>
-                <Text size="sm">{r.commitSha.slice(0, 8)}{r.rollback ? " (rollback)" : ""} {new Date(r.createdAt).toLocaleString()}</Text>
+                <Badge color={statusColor(r.status)}>{r.status}</Badge>
+                <Text size="sm">{r.commitSha.slice(0, 8)}{r.source === "image" ? " (built image)" : ""}{r.rollback ? " (rollback)" : ""} {new Date(r.createdAt).toLocaleString()}</Text>
                 <AppButton compact intent="subtle" onClick={() => void act(() => load(r.id))}>Deploy log</AppButton>
                 {r.status === "SUPERSEDED" && <AppButton compact intent="secondary" disabled={deploying} confirmTitle="Roll back" confirmLabel="Roll back" confirmMessage={`Switch ${app.name} back to ${r.commitSha.slice(0, 8)}?`} onClick={() => start("rollback", { releaseId: r.id })}>Roll back</AppButton>}
               </Group>
             ))}
             {release?.failure && <NoticeAlert notice={{ ok: false, text: release.failure }} />}
             {release && <LogBox text={release.log ?? ""} />}
+            {app.hostname && <AppDomain api={api} appId={app.id} onChanged={onChanged} />}
           </Stack>
         )}
       </Stack>
@@ -162,7 +167,7 @@ export function ServerDeploymentsView({ token, baseUrl, onSignIn }: Readonly<{ t
   return (
     <Stack gap={16}>
       <ServerConnections token={token} baseUrl={baseUrl} onChanged={refreshChoices} />
-      <SectionHeader title="Deploy to a server" subtitle="The repository is built with docker on your server and published through nginx over HTTP." actions={<AppButton intent="secondary" onClick={() => { refreshChoices(); reload(); }}>Refresh</AppButton>} />
+      <SectionHeader title="Deploy to a server" subtitle="The repository is built with docker on your server and published through the web server of that server." actions={<AppButton intent="secondary" onClick={() => { refreshChoices(); reload(); }}>Refresh</AppButton>} />
       {error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
         <AppSelect label="Server" required emptyMessage="Add a server and confirm its fingerprint first" data={servers.filter((s) => s.trusted).map((s) => ({ value: s.id, label: `${s.name} (${s.host})` }))} value={form.serverId || null} onChange={(v) => edit({ serverId: v ?? "" })} />

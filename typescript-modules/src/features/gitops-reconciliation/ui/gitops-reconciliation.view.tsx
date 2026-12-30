@@ -49,7 +49,8 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
   const [appName, setAppName] = useState("");
   const [targetRevision, setTargetRevision] = useState("main");
   const [prune, setPrune] = useState(false);
-  const [dryRun, setDryRun] = useState(false);
+  // Starts as a simulation: changing the cluster is an explicit choice.
+  const [dryRun, setDryRun] = useState(true);
 
   const [fleetApp, setFleetApp] = useState("");
   const [fleetRevision, setFleetRevision] = useState("");

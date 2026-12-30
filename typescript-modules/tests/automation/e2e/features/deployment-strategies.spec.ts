@@ -5,10 +5,15 @@ test.use({ launchOptions: { executablePath: "/usr/bin/brave-browser" }, actionTi
 
 const open = (page: Page) => FeatureJourney.open(page, "deployment-strategies", "Deployment strategies");
 
+const PLAN_NUMBERS = [["Initial traffic weight (%)", "10"], ["Pause between steps (seconds)", "30"], ["Failure threshold", "0.1"], ["Minimum samples", "1"], ["Replicas", "1"]] as const;
+
 test("create a rollout plan and see it in the list and the API", async ({ page }) => {
   const j = await open(page);
   const name = unique("e2e-plan");
   await j.field("Plan name").fill(name);
+  for (const [label, value] of PLAN_NUMBERS) await j.field(label).fill(value);
+  await j.field("Metrics").fill("error_rate");
+  await page.keyboard.press("Enter");
   await j.submit(j.button("Create plan"), /deployment-strategies\/plans$/);
   await expect(j.main.getByText(name).first()).toBeVisible();
   expect(JSON.stringify(await j.api("/api/v1/deployment-strategies/plans"))).toContain(name);

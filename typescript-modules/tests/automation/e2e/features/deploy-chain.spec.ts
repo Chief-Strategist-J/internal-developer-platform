@@ -109,10 +109,12 @@ async function quickDeploy(page: Page): Promise<void> {
   await record(page, "deploy-finished");
 }
 
+const historyTab = (page: Page) => page.getByRole("tab", { name: /Run History/ });
+
 /** Proof the deployment works for a person: history says Ready, its details open, and the app's address answers. */
 async function openDeployedApp(page: Page): Promise<void> {
   await page.reload();
-  await page.getByRole("tab", { name: "History", exact: true }).first().click();
+  await historyTab(page).click();
   const newest = page.getByRole("row").filter({ hasText: "demo-service" }).filter({ has: page.getByRole("button", { name: "Details" }) }).first();
   await expect(newest).toContainText("Ready", { timeout: 120_000 });
   await newest.getByRole("button", { name: "Details" }).click();
@@ -131,7 +133,7 @@ async function openDeployedApp(page: Page): Promise<void> {
 /** Run History: "again" releases the newest ready run with two replicas, "rollback" returns it to the release before. */
 async function fromHistory(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
-  await page.getByRole("tab", { name: /Run History/ }).click();
+  await historyTab(page).click();
   const newest = page.getByRole("row").filter({ hasText: "demo-service" }).filter({ hasText: "Ready" }).filter({ has: page.getByRole("button", { name: "Start / restart" }) }).first();
   await expect(newest).toBeVisible({ timeout: 120_000 });
   await record(page, `${PHASE}-history`);

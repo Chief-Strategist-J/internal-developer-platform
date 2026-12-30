@@ -109,7 +109,40 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 			return s.RegisterServer(ctx, a, req)
 		}),
 	})
-	rt.handle(mux, contracts.PathServerByID, map[string]http.HandlerFunc{http.MethodDelete: remove(s.DeleteServer)})
+	rt.handle(mux, contracts.PathServerByID, map[string]http.HandlerFunc{
+		http.MethodDelete: remove(s.DeleteServer),
+		http.MethodPatch:  body(http.StatusOK, s.UpdateServer),
+	})
+	rt.handle(mux, contracts.PathServerSetup, map[string]http.HandlerFunc{http.MethodPost: reply(http.StatusAccepted, s.Setup)})
+	rt.handle(mux, contracts.PathSetupRuns, map[string]http.HandlerFunc{
+		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Page[contracts.SetupRun], error) {
+			return s.SetupRuns(ctx, a.TenantID, id)
+		}),
+	})
+	rt.handle(mux, contracts.PathSetupRun, map[string]http.HandlerFunc{
+		http.MethodGet: func(w http.ResponseWriter, r *http.Request) {
+			reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.SetupRun, error) {
+				return s.SetupRun(ctx, a.TenantID, id, r.PathValue(contracts.PathRunID))
+			})(w, r)
+		},
+	})
+	rt.handle(mux, contracts.PathServerStat, map[string]http.HandlerFunc{
+		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.TestResult, error) {
+			return s.Status(ctx, a.TenantID, id)
+		}),
+	})
+	rt.handle(mux, contracts.PathAppCert, map[string]http.HandlerFunc{
+		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Certificate, error) {
+			return s.Certificate(ctx, a.TenantID, id)
+		}),
+		http.MethodPost: reply(http.StatusOK, s.IssueCertificate),
+	})
+	rt.handle(mux, contracts.PathAppDNS, map[string]http.HandlerFunc{
+		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.DNSState, error) {
+			return s.DNS(ctx, a.TenantID, id)
+		}),
+		http.MethodPost: body(http.StatusOK, s.SaveDNS),
+	})
 	rt.handle(mux, contracts.PathServerTrust, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusOK, s.TrustServer)})
 	rt.handle(mux, contracts.PathServerTest, map[string]http.HandlerFunc{http.MethodPost: reply(http.StatusOK, s.TestServer)})
 	rt.handle(mux, contracts.PathApps, map[string]http.HandlerFunc{

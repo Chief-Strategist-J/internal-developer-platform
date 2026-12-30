@@ -162,6 +162,7 @@ type DeployRequest struct {
 	BuildTarget       string       `json:"build_target,omitempty"`
 	StrategyID        string       `json:"strategy_id,omitempty"`
 	RunID             string       `json:"run_id,omitempty"`
+	ClusterID         string       `json:"cluster_id,omitempty"`
 	TriggeredBy       string       `json:"-"`
 
 	RolledBackFromRunID string `json:"-"`

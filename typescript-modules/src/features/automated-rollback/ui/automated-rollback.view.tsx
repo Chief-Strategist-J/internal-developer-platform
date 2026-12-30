@@ -175,6 +175,8 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
             }
           >
             <AppSelect
+              required={!manual}
+              required={!manual}
               searchable
               clearable
               label={<LabelWithHint label={ROLLBACK_RUN.runLabel} hint={ROLLBACK_RUN.runHint} />}

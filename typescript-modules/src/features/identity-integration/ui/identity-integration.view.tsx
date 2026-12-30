@@ -166,7 +166,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                   <SectionHeader title="Register OpenID Connect issuer" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
                   <form onSubmit={(e) => void handleRegisterIssuer(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
                     <Stack gap={16} style={{ flex: 1 }}>
-                      <AppTextInput clearable label="Issuer URL" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
+                      <AppTextInput clearable label="Issuer URL" type="url" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
                       <AppTextInput clearable label="Client ID" description="OAuth client identifier registered with the provider" required value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
                       <AppTextInput clearable label="JSON Web Key Set URI" description="Optional key set endpoint used to verify token signatures" value={jwksUri} onChange={(e) => setJwksUri(e.currentTarget.value)} />
                       <Group justify="space-between" wrap="wrap" gap={8}>

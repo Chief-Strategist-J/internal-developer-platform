@@ -26,6 +26,8 @@ type ModuleDeps struct {
 	Config                Config
 	Keys                  Keys
 	Source                Source
+	Runs                  Runs
+	DNS                   DNS
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	Broker                *messaging.Publisher
@@ -54,7 +56,10 @@ func (d deployments) Stop(ctx context.Context) error {
 func (d deployments) Ready() bool { return true }
 
 func BuildModule(deps ModuleDeps) *ServerDeploymentModule {
-	svc := service.New(deps.Config, adapters.NewPostgresStore(deps.DB), adapters.NewSSHAdapter(deps.Config), deps.Keys, deps.Source)
+	svc := service.New(deps.Config, service.Deps{
+		Store: adapters.NewPostgresStore(deps.DB), SSH: adapters.NewSSHAdapter(deps.Config), Images: adapters.DockerImages{},
+		Keys: deps.Keys, Source: deps.Source, Runs: deps.Runs, DNS: deps.DNS,
+	})
 	lifecycles := []kernel.Lifecycle{deployments{svc: svc}}
 	if deps.Broker != nil {
 		lifecycles = append(lifecycles, messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{

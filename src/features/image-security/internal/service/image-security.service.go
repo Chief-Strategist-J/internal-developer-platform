@@ -181,7 +181,7 @@ func (s *ImageSecurityService) checkDigestQuarantined(ctx context.Context, tenan
 func (s *ImageSecurityService) enrichCommandForAdmission(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageScanCommand, contracts.ImageAdmissionVerdict, error) {
 	var err error
 	if cmd, err = s.scanCommandIfEmpty(ctx, cmd); err != nil {
-		return cmd, contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "scanner unavailable (fail-closed): " + err.Error()}, err
+		return cmd, contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "image NOT scanned, scanner unavailable (fail-closed): " + err.Error()}, err
 	}
 	if v, ok := s.verifyAttestationForCommand(ctx, cmd); !ok {
 		return cmd, v, nil

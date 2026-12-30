@@ -41,3 +41,17 @@ func TestDialScreenAndPublishedPort(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 49153, port)
 }
+
+func TestSitesAndRecordOwnership(t *testing.T) {
+	cfg := contracts.Config{NginxListenPort: 80, HTTPSListenPort: 443, CertDir: "/etc/letsencrypt"}
+	for _, web := range []string{contracts.WebNginx, contracts.WebApache, contracts.WebTraefik} {
+		site := rules.Site{AppID: "app_1", Hostname: "a.example.com", Upstream: 49153}
+		require.NotContains(t, rules.RenderSite(cfg, web, site), "fullchain.pem")
+		site.TLS = true
+		require.Contains(t, rules.RenderSite(cfg, web, site), "/etc/letsencrypt/live/idp-app_1/fullchain.pem")
+	}
+	owned := contracts.DNSRecord{Type: "A", Value: "10.0.0.5"}
+	require.True(t, rules.SameRecord([]contracts.DNSEntry{{Type: "A", Values: []string{"10.0.0.5"}}}, owned))
+	require.False(t, rules.SameRecord([]contracts.DNSEntry{{Type: "A", Values: []string{"10.0.0.5", "10.0.0.6"}}}, owned))
+	require.False(t, rules.SameRecord(nil, owned))
+}

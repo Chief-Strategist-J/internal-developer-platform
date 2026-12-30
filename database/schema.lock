@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261229120000",
+    "last_migration": "20261230120000",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -839,6 +839,10 @@
         "server-deployment/20261229120000_create_server_deployment.down.sql": "4abbcb2fea95f6a3ff0b00638a3e1d3f7e77e383cd3fe960b5137dfd5aa88fdf",
         "server-deployment/20261229120000_create_server_deployment.meta.yaml": "97cff90076a22c118f30ce56e44cd2baeb10898738b882c90ccee3774d04a2f3",
         "server-deployment/20261229120000_create_server_deployment.up.sql": "37ef9258b8fcf49791bf46505e2f8ac0039ed59fd50485f475980571adb03d18",
+        "server-deployment/20261230120000_add_server_setup_https_dns.check.sql": "ab229e72467989f5830dd9146239f3b5f79859432a02af8ad0e87c5695fd1178",
+        "server-deployment/20261230120000_add_server_setup_https_dns.down.sql": "32e797c7581bf158b6ba862a272714b4f2c321210e9eec1eaee8d684287fad68",
+        "server-deployment/20261230120000_add_server_setup_https_dns.meta.yaml": "e1558aba7978ee27c95f4c76db519d2df053ef535270b1bb6e4ea677ca44ddd7",
+        "server-deployment/20261230120000_add_server_setup_https_dns.up.sql": "6c3c96e31b3a269f248d7f0daeb3e683a70d74399d2f2696e3694bb6a7fe8113",
         "service-catalog/20261101000001_create-service-catalog.down.sql": "a08c014fce46dc6d4c9d72c0145856cbf6135a14d14c9d98e26809f9efd96e17",
         "service-catalog/20261101000001_create-service-catalog.up.sql": "f02be81688e7a74971da9bbf6b49468f4bbb610e0df129a7af225dd6065ca149",
         "service-catalog/20261127120001_create-service-catalog-schema.down.sql": "1ee2d1fe2ddd92834ce16eb55737e30bf49a505496e07ca2b757f55d58d2d449",

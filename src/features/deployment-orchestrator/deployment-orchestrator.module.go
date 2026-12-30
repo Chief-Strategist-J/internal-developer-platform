@@ -96,6 +96,9 @@ func wireService(svc *service.DeploymentOrchestratorService, repo ports.Orchestr
 		svc.WithInventory(inventory)
 	}
 	wireBuild(svc, deps)
+	if deps.Config != nil {
+		svc.WithOwnClusters(deps.Config.Mesh.ClusterIDs)
+	}
 	autoscaler, _ := rollout.(ports.AutoscalerPort)
 	svc.WithExposure(exposureSettings(deps.Config), autoscaler)
 	wireStrategyPlans(svc, deps)

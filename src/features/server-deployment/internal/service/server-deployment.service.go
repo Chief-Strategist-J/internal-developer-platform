@@ -11,6 +11,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"io"
 	"path"
 	"strconv"
 	"strings"
@@ -29,15 +30,28 @@ type Service struct {
 	ssh    ports.SSH
 	keys   ports.Keys
 	source ports.Source
+	images ports.Images
+	runs   ports.Runs
+	dns    ports.DNS
 
 	stop   context.Context
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 }
 
-func New(cfg contracts.Config, store ports.Store, ssh ports.SSH, keys ports.Keys, source ports.Source) *Service {
+type Deps struct {
+	Store  ports.Store
+	SSH    ports.SSH
+	Keys   ports.Keys
+	Source ports.Source
+	Images ports.Images
+	Runs   ports.Runs
+	DNS    ports.DNS
+}
+
+func New(cfg contracts.Config, d Deps) *Service {
 	stop, cancel := context.WithCancel(context.Background())
-	return &Service{cfg: cfg, store: store, ssh: ssh, keys: keys, source: source, stop: stop, cancel: cancel}
+	return &Service{cfg: cfg, store: d.Store, ssh: d.SSH, keys: d.Keys, source: d.Source, images: d.Images, runs: d.Runs, dns: d.DNS, stop: stop, cancel: cancel}
 }
 
 // Cancel stops running deployments; Wait returns once they have recorded their failure.
@@ -80,7 +94,7 @@ func (s *Service) RegisterServer(ctx context.Context, a contracts.Actor, req con
 	if err != nil {
 		return contracts.Server{}, err
 	}
-	srv := contracts.Server{TenantID: a.TenantID, ID: id, Name: req.Name, Host: req.Host, Port: req.Port, User: req.User, CreatedAt: time.Now().UTC()}
+	srv := contracts.Server{TenantID: a.TenantID, ID: id, Name: req.Name, Host: req.Host, Port: req.Port, User: req.User, WebServer: contracts.WebNginx, ActiveWeb: contracts.WebNginx, CreatedAt: time.Now().UTC()}
 	if srv.HostKey, srv.Fingerprint, err = s.ssh.HostKey(ctx, srv); err != nil {
 		return contracts.Server{}, err
 	}
@@ -132,22 +146,36 @@ func (s *Service) TestServer(ctx context.Context, a contracts.Actor, id string) 
 		return contracts.TestResult{}, err
 	}
 	defer func() { _ = conn.Close() }()
+	return s.check(ctx, conn, srv), nil
+}
+
+func (s *Service) check(ctx context.Context, conn ports.Remote, srv contracts.Server) contracts.TestResult {
 	res := contracts.TestResult{Server: srv, Ready: true}
-	for _, c := range []struct {
+	web := srv.ActiveWeb
+	checks := []struct {
 		name string
 		argv []string
 	}{
 		{"docker", rules.Privileged(srv.User, "docker", "version", "--format", "{{.Server.Version}}")},
-		{"nginx", rules.Privileged(srv.User, "nginx", "-t")},
+		{"docker service", []string{"systemctl", "is-active", "docker"}},
+		{web, rules.Privileged(srv.User, rules.VersionCommand(web)...)},
+		{web + " service", rules.Privileged(srv.User, rules.HealthCommand(web)...)},
 		{"tar", []string{"tar", "--version"}},
-	} {
+	}
+	if argv := rules.ValidateCommand(web); argv != nil {
+		checks = append(checks, struct {
+			name string
+			argv []string
+		}{web + " configuration", rules.Privileged(srv.User, argv...)})
+	}
+	for _, c := range checks {
 		var out bytes.Buffer
 		runErr := conn.Run(ctx, c.argv, nil, &out)
 		detail, _, _ := strings.Cut(strings.TrimSpace(out.String()), "\n")
 		res.Checks = append(res.Checks, contracts.Check{Name: c.name, OK: runErr == nil, Detail: detail})
 		res.Ready = res.Ready && runErr == nil
 	}
-	return res, nil
+	return res
 }
 
 func (s *Service) DeleteServer(ctx context.Context, a contracts.Actor, id string) error {
@@ -167,7 +195,7 @@ func (s *Service) Apps(ctx context.Context, tenantID string) (contracts.Page[con
 	}
 	items, err := s.store.Apps(ctx, tenantID, s.cfg.MaxListLimit+1)
 	for i := range items {
-		items[i].URL = rules.URL(items[i].Hostname, s.cfg.NginxListenPort)
+		items[i].URL = s.url(items[i])
 	}
 	return page(items, s.cfg.MaxListLimit), err
 }
@@ -177,7 +205,7 @@ func (s *Service) App(ctx context.Context, tenantID, id string) (contracts.App, 
 		return contracts.App{}, err
 	}
 	app, err := s.store.App(ctx, tenantID, id)
-	app.URL = rules.URL(app.Hostname, s.cfg.NginxListenPort)
+	app.URL = s.url(app)
 	return app, err
 }
 
@@ -200,7 +228,7 @@ func (s *Service) newRelease(tenantID, appID, commit string) (contracts.Release,
 	id, err := contracts.NewID("rel_")
 	return contracts.Release{
 		TenantID: tenantID, ID: id, AppID: appID, CommitSHA: commit, Image: s.cfg.ImagePrefix + "/" + appID + ":" + id,
-		Status: contracts.StatusDeploying, CreatedAt: time.Now().UTC(),
+		Status: contracts.StatusDeploying, Source: contracts.SourceCommit, CreatedAt: time.Now().UTC(),
 	}, err
 }
 
@@ -211,6 +239,9 @@ func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contract
 	}
 	if !srv.Trusted {
 		return contracts.Release{}, sharedErrors.NewConflictError("confirm the server fingerprint first")
+	}
+	if err = s.notInSetup(ctx, a.TenantID, srv.ID); err != nil {
+		return contracts.Release{}, err
 	}
 	req.Name, req.Hostname, req.Dockerfile = strings.TrimSpace(req.Name), strings.ToLower(strings.TrimSpace(req.Hostname)), strings.TrimSpace(req.Dockerfile)
 	if req.Hostname == "" {
@@ -253,6 +284,9 @@ func (s *Service) launch(ctx context.Context, a contracts.Actor, appID string, s
 	if err != nil {
 		return contracts.Release{}, err
 	}
+	if err = s.notInSetup(ctx, a.TenantID, srv.ID); err != nil {
+		return contracts.Release{}, err
+	}
 	rel, err := s.newRelease(a.TenantID, appID, commit)
 	if err != nil {
 		return contracts.Release{}, err
@@ -268,10 +302,59 @@ func (s *Service) launch(ctx context.Context, a contracts.Actor, appID string, s
 }
 
 func (s *Service) Deploy(ctx context.Context, a contracts.Actor, appID string, req contracts.DeployRequest) (contracts.Release, error) {
-	if err := rules.Commit(req.CommitSHA); err != nil {
-		return contracts.Release{}, err
+	switch req.Source {
+	case "", contracts.SourceCommit:
+		if err := rules.Commit(req.CommitSHA); err != nil {
+			return contracts.Release{}, err
+		}
+		return s.launch(ctx, a, appID, func(*contracts.Release) error { return nil }, req.CommitSHA)
+	case contracts.SourceImage:
+		run, err := s.passedRun(ctx, a.TenantID, req.RunID)
+		if err != nil {
+			return contracts.Release{}, err
+		}
+		if req.CommitSHA != "" && req.CommitSHA != run.CommitSHA {
+			return contracts.Release{}, sharedErrors.NewValidationError("commitSha does not match the run")
+		}
+		if _, err = s.builtImage(ctx, a.TenantID, req.RunID); err != nil {
+			return contracts.Release{}, err
+		}
+		return s.launch(ctx, a, appID, func(r *contracts.Release) error {
+			r.Source, r.RunID = contracts.SourceImage, run.RunID
+			return nil
+		}, run.CommitSHA)
 	}
-	return s.launch(ctx, a, appID, func(*contracts.Release) error { return nil }, req.CommitSHA)
+	return contracts.Release{}, sharedErrors.NewValidationError("source must be commit or image")
+}
+
+// passedRun refuses a run whose image did not pass every gate of the platform.
+func (s *Service) passedRun(ctx context.Context, tenantID, runID string) (contracts.BuildRun, error) {
+	if runID == "" {
+		return contracts.BuildRun{}, sharedErrors.NewValidationError("runId is required when source is image")
+	}
+	run, err := s.runs.Run(ctx, tenantID, runID)
+	if err != nil {
+		return run, err
+	}
+	if run.Status != contracts.RunReady || run.ImageRepository == "" {
+		return run, sharedErrors.NewRuleViolationError("IMAGE_NOT_PASSED", "only the image of a run that passed its gates and is READY can be sent")
+	}
+	if rules.Commit(run.CommitSHA) != nil {
+		return run, sharedErrors.NewRuleViolationError("IMAGE_HAS_NO_COMMIT", "the run has no commit SHA")
+	}
+	return run, nil
+}
+
+func (s *Service) builtImage(ctx context.Context, tenantID, runID string) (string, error) {
+	run, err := s.passedRun(ctx, tenantID, runID)
+	if err != nil {
+		return "", err
+	}
+	tag := rules.ImageTag(run.ImageRepository, run.RunID)
+	if _, err = s.images.Digest(ctx, tag); err != nil {
+		return "", sharedErrors.NewRuleViolationError("IMAGE_NOT_ON_BUILD_HOST", "the built image is not on the build host; enable build keep_images and rebuild")
+	}
+	return tag, nil
 }
 
 func (s *Service) Rollback(ctx context.Context, a contracts.Actor, appID string, req contracts.RollbackRequest) (contracts.Release, error) {
@@ -283,7 +366,7 @@ func (s *Service) Rollback(ctx context.Context, a contracts.Actor, appID string,
 		return contracts.Release{}, sharedErrors.NewConflictError("only a release that was live before can be restored")
 	}
 	return s.launch(ctx, a, appID, func(r *contracts.Release) error {
-		r.Image, r.Reuse = target.Image, true
+		r.Image, r.Reuse, r.Source, r.RunID = target.Image, true, target.Source, target.RunID
 		return nil
 	}, target.CommitSHA)
 }
@@ -303,8 +386,44 @@ func containerName(r contracts.Release) string { return r.AppID + "-" + r.ID }
 
 func appLabel(appID string) string { return "idp.app=" + appID }
 
-func (s *Service) confPath(appID string) string {
-	return path.Join(s.cfg.NginxConfDir, "idp-"+appID+".conf")
+func (s *Service) url(app contracts.App) string {
+	return rules.URL(app.Hostname, s.cfg.NginxListenPort, s.cfg.HTTPSListenPort, app.CertExpiresAt != nil)
+}
+
+// writeSite writes, validates and reloads one site of the given web server.
+func (s *Service) writeSite(ctx context.Context, conn ports.Remote, srv contracts.Server, web string, site rules.Site, out io.Writer) error {
+	content := strings.NewReader(rules.RenderSite(s.cfg, web, site))
+	if err := conn.Run(ctx, rules.Privileged(srv.User, "tee", rules.SitePath(s.cfg, web, site.AppID)), content, io.Discard); err != nil {
+		return err
+	}
+	for _, argv := range [][]string{rules.ValidateCommand(web), rules.ReloadCommand(web)} {
+		if argv == nil {
+			continue
+		}
+		if err := conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out); err != nil {
+			return err
+		}
+	}
+	if web != contracts.WebTraefik {
+		return nil
+	}
+	// traefik has no reload command; give its file watcher time before the old container goes.
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(seconds(s.cfg.StartupCheckSeconds)):
+		return nil
+	}
+}
+
+func (s *Service) removeSite(ctx context.Context, conn ports.Remote, srv contracts.Server, appID string, out io.Writer) error {
+	if err := conn.Run(ctx, rules.Privileged(srv.User, "rm", "-f", rules.SitePath(s.cfg, srv.ActiveWeb, appID)), nil, out); err != nil {
+		return err
+	}
+	if argv := rules.ReloadCommand(srv.ActiveWeb); argv != nil {
+		return conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out)
+	}
+	return nil
 }
 
 func (s *Service) RuntimeLog(ctx context.Context, tenantID, appID string) (contracts.RuntimeLog, error) {
@@ -357,9 +476,7 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 	defer func() { _ = conn.Close() }()
 	out := &logSink{max: s.cfg.MaxLogBytes}
 	run := func(argv ...string) error { return conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out) }
-	if err = run("rm", "-f", s.confPath(appID)); err == nil {
-		err = run("nginx", "-s", "reload")
-	}
+	err = s.removeSite(ctx, conn, srv, appID, out)
 	var ids bytes.Buffer
 	if err == nil {
 		err = conn.Run(ctx, rules.Privileged(srv.User, "docker", "ps", "-aq", "--filter", "label="+appLabel(appID)), nil, &ids)
@@ -377,5 +494,9 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 	for _, r := range releases {
 		_ = run("docker", "rmi", r.Image)
 	}
+	if app.CertExpiresAt != nil {
+		_ = run("certbot", "delete", "--non-interactive", "--cert-name", rules.CertName(appID))
+	}
+	s.dropDNS(ctx, a.TenantID, app)
 	return s.store.DeleteApp(ctx, a.TenantID, appID, event(a, contracts.EventAppRemoved, contracts.AggregateApp, appID))
 }

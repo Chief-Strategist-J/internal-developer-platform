@@ -256,7 +256,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
                 <AppTextInput clearable label="Invoice net minor" description="Total net invoice amount in minor currency units" required {...FIELD_RULES.minorAmount} value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
                 <AppAutocomplete label="Currency" description="Three-letter currency code for the invoice amounts" required {...FIELD_RULES.currency} data={[...new Set(lines.map((l) => l.currency).filter(Boolean))]} value={currency} onChange={setCurrency} />
               </SimpleGrid>
-              <AppTextarea clearable copyable label="Billing lines JSON" error={linesJson.trim() !== "" && !isJsonArray(linesJson) ? "Enter a JSON array." : undefined} description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
+              <AppTextarea clearable copyable label="Billing lines JSON" required error={linesJson.trim() !== "" && !isJsonArray(linesJson) ? "Enter a JSON array." : undefined} description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
               <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Run allocation</AppButton></Group>
             </Stack>
           </form>

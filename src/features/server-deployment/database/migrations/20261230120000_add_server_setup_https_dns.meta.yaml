@@ -1,0 +1,31 @@
+format: idp-migration-meta/1
+migration: "20261230120000"
+feature: server-deployment
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: server_deployment.servers
+    mode: ACCESS_EXCLUSIVE
+    note: constant default columns
+  - object: server_deployment.apps
+    mode: ACCESS_EXCLUSIVE
+    note: constant default columns
+  - object: server_deployment.releases
+    mode: ACCESS_EXCLUSIVE
+    note: constant default columns
+  - object: server_deployment.setup_runs
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Setup runs, web server choice, certificate and DNS record state, releases from a built image."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -1112,3 +1112,19 @@ server_deployment: # decision: placeholder limits and paths, to be confirmed by 
   remote_work_dir: "/tmp"
   image_prefix: "idp"
   allow_loopback_hosts: false
+  https_listen_port: 443 # decision: standard HTTPS port
+  apache_conf_dir: "/etc/apache2/sites-enabled" # decision: Debian apache2 site directory
+  traefik_conf_dir: "/etc/idp-traefik" # decision: placeholder path, to be confirmed by the owner
+  traefik_image: "" # required to use traefik: pinned image reference, no default
+  cert_dir: "/etc/letsencrypt" # decision: certbot's directory
+  acme_directory_url: "" # required for certificates: ACME directory endpoint, no default
+  acme_email: "" # required for certificates: ACME account e-mail, no default
+  acme_http_port: 0 # required for certificates: free loopback port on servers for the ACME challenge, no default
+  cert_alert_window_days: 30 # decision: same as service_catalog.cert_renewal_window_days
+  os_families: # decision: only these packages are installed
+    debian:
+      ids: ["ubuntu", "debian"]
+      base: ["docker.io", "certbot", "openssl", "tar"]
+      nginx: ["nginx"]
+      apache: ["apache2"]
+      traefik: []

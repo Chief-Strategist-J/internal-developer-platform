@@ -1,8 +1,8 @@
 "use client";
 
 /**
- * Cluster field of the deploy forms: every cluster the platform lists, with only the one it can deploy to selectable
- * (marked `platform` in the response) and preselected. The register form is supplied by the app shell and drawn at
+ * Cluster field of the deploy forms: every cluster the platform lists, offering only the one it can deploy to
+ * (marked `platform` in the response), preselected. The register form is supplied by the app shell and drawn at
  * provider level, so its submit never reaches a surrounding form.
  */
 import React, { createContext, useContext, useEffect, useState } from "react";
@@ -64,7 +64,7 @@ export function ClusterSelect({ value, onChange, required, disabled }: Readonly<
         required={required}
         disabled={disabled}
         nothingFoundMessage={CLUSTER_SELECT.empty}
-        data={rows.map((r) => ({ value: r.id, label: r.platform ? r.name : `${r.name} (${CLUSTER_SELECT.unusable})`, disabled: !r.platform }))}
+        data={rows.filter((r) => r.platform).map((r) => ({ value: r.id, label: r.name }))}
         value={value || null}
         onChange={(v) => onChange(v ?? "")}
       />

@@ -202,19 +202,24 @@ export function useFieldCheck<E extends FieldElement>(
   const [message, setMessage] = useState<string>();
   const text = value === undefined ? undefined : String(value ?? "");
   useEffect(() => setMessage(undefined), [text]);
+  const describe = (field: E) => {
+    const { valueMissing, patternMismatch } = field.validity;
+    return valueMissing || (patternMismatch && !field.value.trim()) ? FIELD_UX_DEFAULTS.requiredMessage : (patternMismatch && field.title) || field.validationMessage;
+  };
   return {
     message,
     handlers: {
       onBlur: (event: React.FocusEvent<E>) => {
         props.onBlur?.(event);
+        const field = event.currentTarget;
         if (props.required && text !== undefined && text.trim() === "") setMessage(FIELD_UX_DEFAULTS.requiredMessage);
+        else if (field.value && field.willValidate && !field.validity.valid) setMessage(describe(field));
       },
       onInvalid: (event: React.FormEvent<E>) => {
         props.onInvalid?.(event);
         event.preventDefault();
         const field = event.currentTarget;
-        const { valueMissing, patternMismatch } = field.validity;
-        setMessage(valueMissing || (patternMismatch && !field.value.trim()) ? FIELD_UX_DEFAULTS.requiredMessage : (patternMismatch && field.title) || field.validationMessage);
+        setMessage(describe(field));
         if (field.form?.querySelector("input:invalid, textarea:invalid") === field) field.focus();
       }
     }

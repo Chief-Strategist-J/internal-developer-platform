@@ -1057,6 +1057,9 @@ func applyCoreStringEnvOverrides(cfg *AppConfig) {
 		{"GOOGLE_OAUTH_ACCESS_TOKEN", &cfg.GCP.OAuthAccessToken},
 		{"CLOUD_DNS_MANAGED_ZONE", &cfg.GCP.CloudDNSZone},
 		{"CLOUD_DNS_RECORD_NAME", &cfg.GCP.CloudDNSRecordName},
+		{"SERVER_DEPLOYMENT_ACME_EMAIL", &cfg.ServerDeployment.ACMEEmail},
+		{"SERVER_DEPLOYMENT_ACME_DIRECTORY_URL", &cfg.ServerDeployment.ACMEDirectoryURL},
+		{"SERVER_DEPLOYMENT_TRAEFIK_IMAGE", &cfg.ServerDeployment.TraefikImage},
 		{"STANDBY_LOAD_BALANCER_IP", &cfg.GCP.StandbyLBIP},
 		{"PRIMARY_LOAD_BALANCER_IP", &cfg.GCP.PrimaryLBIP},
 	} {

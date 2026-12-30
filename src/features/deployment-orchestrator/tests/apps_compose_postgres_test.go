@@ -41,6 +41,7 @@ func newAppsComposeTestMux(t *testing.T) (*http.ServeMux, string) {
 	t.Helper()
 	db := openDatabase(t)
 	cfg := &config.AppConfig{
+		Mesh: config.MeshConfig{ClusterIDs: []string{"cls-1"}},
 		DeploymentOrchestrator: config.DeploymentOrchestratorConfig{
 			MaxAppEnvironments:       50,
 			MaxBuildArgs:             32,

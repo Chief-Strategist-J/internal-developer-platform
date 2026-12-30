@@ -31,6 +31,16 @@ type Store interface {
 	Promote(ctx context.Context, r contracts.Release, e contracts.Event) error
 	Fail(ctx context.Context, r contracts.Release, e contracts.Event) error
 	ExpireStale(ctx context.Context, tenantID string, olderThan time.Duration) error
+	SetWebServer(ctx context.Context, tenantID, id, web string, e contracts.Event) error
+	SetupRuns(ctx context.Context, tenantID, serverID string, limit int) ([]contracts.SetupRun, error)
+	SetupRun(ctx context.Context, tenantID, serverID, id string) (contracts.SetupRun, error)
+	InsertSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error
+	AppendSetupLog(ctx context.Context, tenantID, runID, chunk string, maxBytes int) error
+	FinishSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error
+	LiveSites(ctx context.Context, tenantID, serverID string) ([]contracts.LiveSite, error)
+	SetCertificate(ctx context.Context, tenantID, appID string, expires *time.Time, lastError string) error
+	SetDNS(ctx context.Context, tenantID, appID string, r contracts.DNSRecord, e contracts.Event) error
+	Audit(ctx context.Context, tenantID string, e contracts.Event) error
 }
 
 type Remote interface {
@@ -42,6 +52,7 @@ type SSH interface {
 	ValidateKey(privateKey []byte) error
 	HostKey(ctx context.Context, s contracts.Server) (hostKey, fingerprint string, err error)
 	Dial(ctx context.Context, s contracts.Server, privateKey []byte) (Remote, error)
+	Resolve(ctx context.Context, host string) ([]string, error)
 }
 
 type Keys interface {
@@ -52,4 +63,21 @@ type Keys interface {
 
 type Source interface {
 	Archive(ctx context.Context, tenantID, repositoryID, commitSHA string, maxBytes int) ([]byte, error)
+}
+
+// Images reads built images from the platform's own docker daemon.
+type Images interface {
+	Digest(ctx context.Context, tag string) (string, error)
+	Save(ctx context.Context, tag string) (io.ReadCloser, error)
+}
+
+type Runs interface {
+	Run(ctx context.Context, tenantID, runID string) (contracts.BuildRun, error)
+}
+
+// DNS reads and writes records through the tenant's saved provider settings.
+type DNS interface {
+	List(ctx context.Context, tenantID string, target contracts.DNSRecord, name string) ([]contracts.DNSEntry, error)
+	Upsert(ctx context.Context, tenantID string, target contracts.DNSRecord, name string, ttl int) error
+	Delete(ctx context.Context, tenantID string, target contracts.DNSRecord, name string, ttl int) error
 }

@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppAutocomplete, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
 import { listRows } from "../../../shared/backend-lists";
@@ -290,7 +291,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
-                  <RefInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
+                  <RefInput clearable label="Application reference" description="Application identifier deployed into this environment" required {...FIELD_RULES.appRef} value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
                   <AppSelect
                     searchable
                     clearable={false}

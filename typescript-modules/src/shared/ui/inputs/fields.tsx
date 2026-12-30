@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useEffect, useRef } from "react";
 import {
   ActionIcon,
   Autocomplete,
@@ -396,6 +396,7 @@ export function AppNumberInput(props: Readonly<AppNumberInputProps>) {
     min,
     max,
     allowDecimal,
+    clampBehavior = "none",
     leftSection,
     rightSection,
     rightSectionWidth,
@@ -410,7 +411,17 @@ export function AppNumberInput(props: Readonly<AppNumberInputProps>) {
   const numericValue = typeof value === "number" ? value : value === "" || value === undefined ? undefined : Number(value);
   const hasNumericValue = numericValue !== undefined && !Number.isNaN(numericValue);
   const check = useFieldCheck(value, rest);
-  const shownError = hasFieldError(error) ? error : check.message;
+  // Out-of-range input stays on screen and is refused, instead of being silently clamped.
+  const rangeMessage = !hasNumericValue
+    ? undefined
+    : min !== undefined && numericValue < min
+      ? FIELD_UX_DEFAULTS.belowMinimumMessage(min)
+      : max !== undefined && numericValue > max
+        ? FIELD_UX_DEFAULTS.aboveMaximumMessage(max)
+        : undefined;
+  const inputRef = useRef<HTMLInputElement>(null);
+  useEffect(() => inputRef.current?.setCustomValidity(rangeMessage ?? ""), [rangeMessage]);
+  const shownError = hasFieldError(error) ? error : (rangeMessage ?? check.message);
   const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
   const hasRenderedError = Boolean(hasError || (status === "error" && statusMessage));
@@ -528,6 +539,8 @@ export function AppNumberInput(props: Readonly<AppNumberInputProps>) {
       <NumberInput
         {...rest}
         {...check.handlers}
+        ref={inputRef}
+        clampBehavior={clampBehavior}
         w="100%"
         size={effectiveSize}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}
@@ -619,6 +632,9 @@ export function AppTagsInput(props: Readonly<AppTagsInputProps>) {
       <TagsInput
         {...rest}
         {...check.handlers}
+        // The text box is empty once a tag is chosen, so it is required only while there is none.
+        required={rest.required && !hasTags}
+        withAsterisk={rest.withAsterisk ?? rest.required}
         w="100%"
         size={rest.size ?? resolveFieldSize(compact)}
         label={renderFieldLabel(label, { required: rest.required, showOptional, tooltip })}

@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppCheckbox, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
@@ -72,7 +73,7 @@ function CreateDomain({ state, controller, token }: Props) {
     <form onSubmit={submit}>
       <Stack gap={8}>
         <SimpleGrid cols={COLUMNS} spacing={8}>
-          <AppTextInput label="Hostname" description="For example api.example.com" required value={hostname} onChange={(e) => setHostname(e.currentTarget.value)} />
+          <AppTextInput label="Hostname" description="For example api.example.com" required {...FIELD_RULES.hostname} value={hostname} onChange={(e) => setHostname(e.currentTarget.value)} />
           <RefInput label="Environment" required value={environment} onChange={(e) => setEnvironment(e.currentTarget.value)} />
           <RefInput label="Application ID" description="Optional" value={appId} onChange={(e) => setAppId(e.currentTarget.value)} />
           <BindingFields value={binding} set={setBinding} state={state} />

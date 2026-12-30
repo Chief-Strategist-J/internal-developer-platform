@@ -34,7 +34,9 @@ test("preview a plan and create a run", async ({ page }) => {
 
 test("Plan and repository forms: empty input is blocked", async ({ page }) => {
   const j = await open(page);
-  await j.expectBlocked("Register IaC repository", j.button("Register IaC repository"), { "GitHub / GitLab connection": j.field("GitHub / GitLab connection"), "Owner or group": j.field("Owner or group") });
+  // The only active connection is chosen for the person, so it is not an empty field.
+  await expect(j.field("GitHub / GitLab connection")).toHaveValue(/\S/);
+  await j.expectBlocked("Register IaC repository", j.button("Register IaC repository"), { "Owner or group": j.field("Owner or group") });
   await j.expectBlocked("Create run", j.button("Create run"), { Module: j.field("Module"), Cloud: j.field("Cloud"), Environment: j.field("Environment") });
   j.done();
 });

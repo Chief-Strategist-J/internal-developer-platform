@@ -17,4 +17,15 @@ type ServerDeploymentConfig struct {
 	RemoteWorkDir         string `yaml:"remote_work_dir"`
 	ImagePrefix           string `yaml:"image_prefix"`
 	AllowLoopbackHosts    bool   `yaml:"allow_loopback_hosts"`
+	HTTPSListenPort       int    `yaml:"https_listen_port"`
+	ApacheConfDir         string `yaml:"apache_conf_dir"`
+	TraefikConfDir        string `yaml:"traefik_conf_dir"`
+	TraefikImage          string `yaml:"traefik_image"`
+	CertDir               string `yaml:"cert_dir"`
+	ACMEDirectoryURL      string `yaml:"acme_directory_url"`
+	ACMEEmail             string `yaml:"acme_email"`
+	ACMEHTTPPort          int    `yaml:"acme_http_port"`
+	CertAlertWindowDays   int    `yaml:"cert_alert_window_days"`
+
+	OSFamilies map[string]map[string][]string `yaml:"os_families"`
 }

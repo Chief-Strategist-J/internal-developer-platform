@@ -6,6 +6,7 @@
 #        scripts/run/dev.sh replay-dead-letters
 #        scripts/run/dev.sh mesh-install|mesh-status|mesh-uninstall   (Istio; settings in .env.example)
 #        scripts/run/dev.sh keycloak-install|keycloak-uninstall       (local sign-in; settings in .env.keycloak.local)
+#        scripts/run/dev.sh seed                                   (settings a fresh database needs; values in .env.seed.local, keys in .env.example)
 #        scripts/run/dev.sh sign-in                                (dev cluster: apply manifests and set up sign-in; builds nothing)
 set -Eeuo pipefail
 
@@ -228,6 +229,16 @@ portal_sign_in() {
   rm -f "${jar}" "${headers}"
 }
 
+# call METHOD URL TOKEN [JSON] [header...]
+call() {
+  local method="$1" url="$2" token="$3" body="${4:-}" header
+  shift "$(( $# < 4 ? $# : 4 ))"
+  local args=(-sS --fail-with-body -X "${method}" -H 'Content-Type: application/json')
+  for header in "$@"; do args+=(-H "${header}"); done
+  [[ -z "${body}" ]] || args+=(--data-binary @-)
+  printf '%s' "${body}" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "${token}") "${url}"
+}
+
 # A real Keycloak and SMTP catcher for local sign-in; the platform API must be running (dev.sh backend).
 keycloak_install() (
 for tool in docker curl jq openssl; do
@@ -304,15 +315,6 @@ admin_token="$(printf '%s' "${KEYCLOAK_ADMIN_PASSWORD}" | curl -fsS "${KEYCLOAK_
 }
 admin_sign_in
 
-# call METHOD URL TOKEN [JSON] [header...]
-call() {
-  local method="$1" url="$2" token="$3" body="${4:-}" header
-  shift "$(( $# < 4 ? $# : 4 ))"
-  local args=(-sS --fail-with-body -X "${method}" -H 'Content-Type: application/json')
-  for header in "$@"; do args+=(-H "${header}"); done
-  [[ -z "${body}" ]] || args+=(--data-binary @-)
-  printf '%s' "${body}" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "${token}") "${url}"
-}
 
 admin="${KEYCLOAK_URL}/admin/realms"
 realm_json="$(jq -n --arg realm "${KEYCLOAK_REALM}" --arg alg "${KEYCLOAK_ID_TOKEN_ALG}" --arg group "${KEYCLOAK_GROUP}" \
@@ -508,7 +510,7 @@ case "${MODE}" in
   frontend) MODE=portal ;;
 esac
 case "${MODE}" in
-  all|backend|portal|deps|cluster|sign-in) ;;
+  all|backend|portal|deps|cluster|sign-in|seed) ;;
   *)
     echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards) or 5 (update the cluster)." >&2
     exit 2
@@ -643,11 +645,20 @@ local_dependency() {
   return 0
 }
 
+# The browser reaches the gateway through the port Docker maps to its node port, not through the node port itself.
+gateway_host_port() {
+  local node_port
+  node_port="$(kubectl -n istio-system get svc istio-ingressgateway -o jsonpath='{.spec.ports[?(@.name=="http2")].nodePort}' 2>/dev/null || true)"
+  [[ -n "$1" && -n "${node_port}" ]] || return 0
+  docker port "$1" "${node_port}/tcp" 2>/dev/null | head -n 1 | sed 's/.*://' || true
+}
+
 local_build_settings() {
   local node
   node="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
   export DEPLOY_EXPOSE_HOST_PATTERN="${DEPLOY_EXPOSE_HOST_PATTERN:-{service\}.localhost}"
-  export DEPLOY_EXPOSE_PUBLIC_PORT="${DEPLOY_EXPOSE_PUBLIC_PORT:-$(kubectl -n istio-system get svc istio-ingressgateway -o jsonpath='{.spec.ports[?(@.name=="http2")].nodePort}' 2>/dev/null || true)}"
+  export DEPLOY_EXPOSE_PUBLIC_PORT="${DEPLOY_EXPOSE_PUBLIC_PORT:-$(gateway_host_port "${node}")}"
+  [[ -n "${DEPLOY_EXPOSE_PUBLIC_PORT}" ]] || echo "[WARN] The Istio gateway's node port is not mapped to this machine, so deployed addresses will not open. Recreate the cluster with 'idp install', or set DEPLOY_EXPOSE_PUBLIC_PORT." >&2
   export BUILD_SERVER_ENABLED="${BUILD_SERVER_ENABLED:-true}"
   export BUILD_SERVER_EXECUTOR="${BUILD_SERVER_EXECUTOR:-host}"
   export BUILD_HOST_ALLOWED_ENVIRONMENTS="${BUILD_HOST_ALLOWED_ENVIRONMENTS:-development}"
@@ -1104,6 +1115,8 @@ prepare_backend() {
     [[ -s "${signing}" ]] || (umask 077 && mkdir -p "${REPO_ROOT}/bin" && openssl rand -hex 32 >"${signing}")
     export SERVICE_TEMPLATES_SCM_SIGNING_SECRET="$(cat "${signing}")"
   fi
+  # The GitOps token must be set before the server starts.
+  [[ "${DEPS}" != "local" ]] || load_seed_settings
   load_runtime_config
   export IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS="${IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS:-127.0.0.1/32}"
   run_migrate
@@ -1146,16 +1159,28 @@ ship_logs() {
   done
 }
 
-# Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
-ensure_tenant_key() {
-  local api="http://127.0.0.1:${PORT}" tenant="${DEV_TENANT_ID:-tenant-fintech}" token status i
+dev_tenant() {
+  local tenant="${OIDC_TENANT_ID:-$(cluster_setting OIDC_TENANT_ID 2>/dev/null || true)}"
+  echo "${tenant:-${DEV_TENANT_ID:-tenant-fintech}}"
+}
+
+# Waits for the local backend and prints a short-lived administrator token.
+dev_token() {
+  local api="http://127.0.0.1:${PORT}" i
   for ((i = 0; i < 60; i++)); do
     curl -sf -m 2 -o /dev/null "${api}/healthz" && break
     sleep 1
   done
-  token="$(curl -sS -m 15 -H 'Content-Type: application/json' -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
-    -d "{\"subjectId\":\"dev-script\",\"tenantId\":\"${tenant}\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":60}" \
-    "${api}/api/v1/auth/token" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p')"
+  curl -sS -m 15 -H 'Content-Type: application/json' -H @<(printf 'X-Bootstrap-Secret: %s\n' "${RBAC_BOOTSTRAP_SECRET}") \
+    -d "{\"subjectId\":\"dev-script\",\"tenantId\":\"$1\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":60}" \
+    "${api}/api/v1/auth/token" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p'
+}
+
+# Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
+ensure_tenant_key() {
+  local api="http://127.0.0.1:${PORT}" tenant token status
+  tenant="$(dev_tenant)"
+  token="$(dev_token "${tenant}")"
   status="$(curl -sS -m 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: dev-tenant-key-$(date +%s%N)" -d "{\"keyUri\":\"${SECRETS_KEY_URI:-dev://${tenant}}\"}" "${api}/api/v1/secrets/tenant-key")"
   case "${status}" in
@@ -1163,6 +1188,61 @@ ensure_tenant_key() {
     *) echo "[WARN] Could not register the encryption key for ${tenant} (HTTP ${status}); saving secrets will fail." >&2 ;;
   esac
 }
+
+load_seed_settings() {
+  local env_file="${SEED_ENV_FILE:-${REPO_ROOT}/.env.seed.local}"
+  [[ -f "${env_file}" ]] || return 0
+  set -a
+  # shellcheck disable=SC1090
+  . "${env_file}"
+  set +a
+}
+
+# Saves what a fresh database lacks before anything can be published, through the same APIs the portal uses.
+# What already exists is left as it is, so it is safe on every start.
+seed_platform() (
+  local name missing=() api="http://127.0.0.1:${PORT}" token cluster host settings version
+  [[ "${DEPS:-local}" == "local" ]] || return 0
+  load_seed_settings
+  while read -r name; do
+    [[ -n "${!name:-}" ]] || missing+=("${name}")
+  done < <(tool_setting_names seed)
+  if (( ${#missing[@]} )); then
+    log_error "Seed skipped, deployments cannot publish. Set in .env.seed.local: ${missing[*]}"
+    return 1
+  fi
+  cluster="$(sed -n '/^  expose:/,/cluster_id:/ s/.*cluster_id: "\([^"]*\)".*/\1/p' "${REPO_ROOT}/config/default.yaml")"
+  token="$(dev_token "$(dev_tenant)")"
+  [[ -n "${token}" && -n "${cluster}" ]] || die "Seed: no administrator token or platform cluster id"
+
+  # versioned PATH JSON JQ-TEST: writes only when the test says the setting is still unset.
+  versioned() {
+    settings="$(call GET "${api}$1" "${token}")" || return 1
+    if jq -e "$3" <<<"${settings}" >/dev/null; then
+      version="$(jq -r '.data.version' <<<"${settings}")"
+      call PUT "${api}$1" "${token}" "$2" "If-Match: \"${version}\"" >/dev/null || return 1
+      log_info "Seed: saved $1."
+    fi
+  }
+  versioned /api/v1/routing/platform-settings \
+    "$(jq -n --argjson lease "${SEED_APPLY_LEASE_SECONDS}" '{applyLeaseSeconds: $lease, egressGatewaySelector: null}')" \
+    '.data.applyLeaseSeconds == null' || return 1
+
+  host="$(sed -E 's#^[a-z+]+://##; s#^[^/@]*@##; s#[/:].*##' <<<"${SEED_GITOPS_REPOSITORY_URL}")"
+  settings="$(call GET "${api}/api/v1/routing/git-hosts" "${token}")" || return 1
+  if ! jq -e --arg host "${host}" 'any(.data[]; .host == $host)' <<<"${settings}" >/dev/null; then
+    call POST "${api}/api/v1/routing/git-hosts" "${token}" "$(jq -n --arg host "${host}" '{host: $host}')" "Idempotency-Key: dev-seed-$(date +%s%N)" >/dev/null || return 1
+    log_info "Seed: allowed the Git host ${host}."
+  fi
+
+  versioned "/api/v1/clusters/${cluster}/mesh/delivery-settings" "$(jq -n \
+    --arg url "${SEED_GITOPS_REPOSITORY_URL}" --arg ref "${SEED_GITOPS_REF}" --arg path "${SEED_GITOPS_MANIFEST_PATH}" --arg app "${SEED_ARGOCD_APPLICATION}" \
+    --argjson expiry "${SEED_MESH_CHANGE_EXPIRY_SECONDS}" --argjson sync "${SEED_MESH_SYNC_TIMEOUT_SECONDS}" --argjson verify "${SEED_MESH_VERIFY_TIMEOUT_SECONDS}" \
+    --argjson ratio "${SEED_MESH_MAX_ERROR_RATIO}" --argjson p99 "${SEED_MESH_MAX_P99_LATENCY_MS}" \
+    '{gitRepositoryUrl: $url, gitRef: $ref, manifestPath: $path, argoApplicationName: $app, changeExpirySeconds: $expiry,
+      syncTimeoutSeconds: $sync, verifyTimeoutSeconds: $verify, maxErrorRatio: $ratio, maxP99LatencyMs: $p99}')" \
+    '.data.version == 0' || return 1
+)
 
 # Sets up whatever sign-in still lacks, so starting the portal is the only step. Builds nothing.
 use_cluster_sign_in() {
@@ -1257,9 +1337,13 @@ elif [[ "${MODE}" == "deps" ]]; then
     )
   fi
   trap - EXIT INT TERM # leave the port forwards running for the caller
+elif [[ "${MODE}" == "seed" ]]; then
+  export PORT="${LOCAL_API_PORT:-8090}"
+  RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET)}"
+  seed_platform
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
-  ensure_tenant_key &
+  { ensure_tenant_key; seed_platform || true; } &
   exec "${BINARY}" > >(ship_logs)
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
@@ -1271,6 +1355,7 @@ else
   "${BINARY}" > >(ship_logs) &
   CHILD_PIDS+=("$!")
   ensure_tenant_key
+  seed_platform || true
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
   npm run dev

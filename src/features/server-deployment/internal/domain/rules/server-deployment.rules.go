@@ -10,7 +10,6 @@ package rules
 
 import (
 	"errors"
-	"fmt"
 	"net"
 	"path"
 	"regexp"
@@ -110,33 +109,19 @@ func PublishedPort(out string) (int, error) {
 	return p, nil
 }
 
-func NginxSite(hostname string, listenPort, upstreamPort int) string {
-	return fmt.Sprintf(`server {
-    listen %d;
-    server_name %s;
-    location / {
-        proxy_pass http://127.0.0.1:%d;
-        proxy_http_version 1.1;
-        proxy_set_header Host $host;
-        proxy_set_header X-Real-IP $remote_addr;
-        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-        proxy_set_header X-Forwarded-Proto $scheme;
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "upgrade";
-    }
-}
-`, listenPort, hostname, upstreamPort)
-}
-
-func URL(hostname string, listenPort int) string {
+func URL(hostname string, listenPort, tlsPort int, tls bool) string {
 	host := hostname
 	if ip := net.ParseIP(hostname); ip != nil && ip.To4() == nil {
 		host = "[" + hostname + "]"
 	}
-	if listenPort == 80 {
-		return "http://" + host
+	scheme, port, standard := "http://", listenPort, 80
+	if tls {
+		scheme, port, standard = "https://", tlsPort, 443
 	}
-	return "http://" + host + ":" + strconv.Itoa(listenPort)
+	if port == standard {
+		return scheme + host
+	}
+	return scheme + host + ":" + strconv.Itoa(port)
 }
 
 // DialAllowed rejects addresses that would let a tenant reach the platform host or cloud metadata.

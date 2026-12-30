@@ -59,6 +59,9 @@ func (s *DeploymentOrchestratorService) assessImage(ctx context.Context, tenantI
 	if !assessment.Admitted {
 		return assessment.Status, &contracts.ReasonsError{Message: contracts.RuleBuildGate + ": " + contracts.MsgBuildGate, Reasons: contracts.GateFailureReasons(assessment)}
 	}
+	if assessment.BlockReason != "" {
+		return assessment.BlockReason, nil
+	}
 	return assessment.Status, nil
 }
 

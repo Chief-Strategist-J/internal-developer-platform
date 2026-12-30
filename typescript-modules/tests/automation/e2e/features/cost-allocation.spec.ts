@@ -13,6 +13,7 @@ test("cost: run an allocation, then fetch and replay it", async () => {
   await portal.field(form, "Run ID").fill(id);
   await portal.field(form, "Platform cost center").fill("e2e-platform");
   await portal.field(form, "Invoice net minor").fill("0");
+  await portal.field(form, "Billing lines JSON").fill("[]");
   await portal.submit("Run allocation", /^\/api\/v1\/cost-allocation\/runs/);
   await portal.field(portal.page, "Run ID").first().fill(id);
   await portal.page.getByRole("button", { name: "Fetch run" }).click();
