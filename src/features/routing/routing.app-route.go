@@ -89,7 +89,6 @@ func (m *RoutingModule) removeAppGateway(ctx context.Context, scope contracts.Sc
 		return err
 	}
 	if gateway, ok := found.(*contracts.Gateway); ok && gatewayServes(gateway, in.Hostname) {
-		// ponytail: a route removal still pending keeps the gateway in use; it stays and the next deploy reuses it.
 		if _, err = m.service.Delete(ctx, scope, gateway); sharedErrors.IsConflictError(err) {
 			return nil
 		}

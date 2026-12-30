@@ -907,6 +907,8 @@ BEGIN
           AND c.relkind IN ('r', 'p')
           AND c.relispartition = false
           AND c.relname <> 'tenant_ref'
+          -- unallocated statement lines belong to no tenant
+          AND NOT (n.nspname = 'cost_allocation' AND c.relname = 'statement_lines')
         ORDER BY n.nspname, c.relname
     LOOP
         IF rec.tcol IS NULL THEN
