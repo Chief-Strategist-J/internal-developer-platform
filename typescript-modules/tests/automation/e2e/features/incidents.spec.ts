@@ -1,5 +1,5 @@
-import { expect, test } from "@playwright/test";
-import { screenBasics, stamp, usePortal } from "../support/feature_fixture";
+import { test } from "@playwright/test";
+import { screenBasics, usePortal } from "../support/feature_fixture";
 
 const portal = usePortal();
 screenBasics(portal, "incident-management", "Incidents");

@@ -68,6 +68,7 @@ export const MANAGE_TEXT = {
   logsTruncated: "The log was cut at the server limit; narrow it with Last lines or Since.",
   registered: "Registered clusters",
   registerCluster: "Register cluster",
+  incomplete: "Fill in or correct the marked fields.",
   manage: "Manage",
   fieldClusterId: "Cluster id",
   fieldProjectId: "Project id",

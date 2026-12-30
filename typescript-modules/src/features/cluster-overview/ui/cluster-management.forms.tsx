@@ -1,5 +1,6 @@
 "use client";
 
+import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Code, Group, type MantineSize, Modal, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
@@ -191,8 +192,9 @@ export function SaveDialog({ opened, title, hint, size = "lg", complete, submit,
 }) {
   const [problem, setProblem] = useState<NoticeLike | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
   const key = useRef<string | null>(null);
-  useEffect(() => { if (opened) { setProblem(null); key.current = null; } }, [opened]);
+  useEffect(() => { if (opened) { setTried(false); setProblem(null); key.current = null; } }, [opened]);
   const run = async () => {
     setBusy(true);
     key.current ??= newIdempotencyKey();
@@ -203,13 +205,14 @@ export function SaveDialog({ opened, title, hint, size = "lg", complete, submit,
   };
   return (
     <Modal opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void run(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(); }}>
         <Stack gap={UI_SPACE.lg}>
           {children}
+          {tried && !complete && <Text size="sm" c="var(--color-danger)" role="alert">{T.incomplete}</Text>}
           {problem && <NoticeAlert notice={problem} />}
           <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <AppButton intent="secondary" onClick={onClose}>{T.cancel}</AppButton>
-            <AppButton type="submit" loading={busy} disabled={!complete}>{submitLabel ?? T.save}</AppButton>
+            <AppButton type="submit" loading={busy}>{submitLabel ?? T.save}</AppButton>
           </Group>
         </Stack>
       </form>
@@ -275,7 +278,7 @@ export function CreateNamespaceDialog({ api, opened, onClose, onDone }: Base) {
       onClose={onClose} onCreated={() => { onDone(); setName(""); setLabels(""); setAnnotations(""); setQuotaPreset(""); }}>
       <FormSection title="Identity" first>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-          <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required {...FIELD_RULES.dnsLabel} data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
           <AppTextInput label={T.fieldQuotaPreset} value={quotaPreset} onChange={(e) => setQuotaPreset(e.currentTarget.value)} />
         </SimpleGrid>
       </FormSection>
@@ -464,7 +467,7 @@ export function CreateServiceDialog({ api, opened, onClose, onDone, namespaces, 
       <FormSection title="Identity" first>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
           <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
-          <AppTextInput label={T.fieldName} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldName} required {...FIELD_RULES.dnsLabel} value={name} onChange={(e) => setName(e.currentTarget.value)} />
         </SimpleGrid>
       </FormSection>
       <FormSection title="Routing & Labels">
@@ -510,14 +513,14 @@ export function CreateClaimDialog({ api, opened, onClose, onDone, namespaces, de
       <FormSection title="Target" first>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
           <NamespacePick namespaces={namespaces} value={namespace} onChange={setNamespace} />
-          <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+          <AppTextInput label={<LabelWithHint label={T.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required {...FIELD_RULES.dnsLabel} value={name} onChange={(e) => setName(e.currentTarget.value)} />
         </SimpleGrid>
       </FormSection>
       <FormSection title="Storage Specification">
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
           <AppSelect label={<LabelWithHint label={T.fieldStorageClass} hint={DESCRIPTIONS.fieldStorageClass} />} required data={classes ?? []} value={storageClass} onChange={setStorageClass} nothingFoundMessage={TEXT.noStorageClasses} />
           <AppSelect label={<LabelWithHint label={T.fieldAccessMode} hint={DESCRIPTIONS.fieldAccessMode} />} required data={[...ACCESS_MODES]} value={accessMode} onChange={setAccessMode} />
-          <AppTextInput label={<LabelWithHint label={T.fieldSize} hint={DESCRIPTIONS.fieldSize} />} required value={size} onChange={(e) => setSize(e.currentTarget.value)} />
+          <AppTextInput label={<LabelWithHint label={T.fieldSize} hint={DESCRIPTIONS.fieldSize} />} required {...FIELD_RULES.memory} value={size} onChange={(e) => setSize(e.currentTarget.value)} />
         </SimpleGrid>
       </FormSection>
       {classProblem && <NoticeAlert notice={classProblem} />}
@@ -703,14 +706,14 @@ export function RegisterClusterDialog({ ssp, token, opened, onClose, onDone }: {
       }}>
       <FormSection title="Cluster Identity" first>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-          <PlainTextInput label={T.fieldClusterId} required data-autofocus value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
-          <AppTextInput label={T.fieldProjectId} required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
+          <PlainTextInput label={T.fieldClusterId} required {...FIELD_RULES.clusterId} data-autofocus value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
+          <AppTextInput label={T.fieldProjectId} required {...FIELD_RULES.cloudToken} value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
           <RegionInput cloud="gcp" label={T.fieldLocation} required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
           <AppSelect label={T.fieldReleaseChannel} required data={[...RELEASE_CHANNELS]} value={releaseChannel} onChange={setReleaseChannel} />
         </SimpleGrid>
       </FormSection>
       <FormSection title="Security & Protection">
-        <AppTextInput label={T.fieldKmsKey} required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
+        <AppTextInput label={T.fieldKmsKey} required {...FIELD_RULES.kmsKeyName} value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.sm}>
           <AppSwitch label={T.fieldPrivate} checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
           <AppSwitch label={T.fieldBackup} checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
@@ -727,7 +730,8 @@ function ResultDialog<D>({ opened, title, hint, complete, label, submit, onClose
   const [problem, setProblem] = useState<NoticeLike | null>(null);
   const [result, setResult] = useState<D | null>(null);
   const [busy, setBusy] = useState(false);
-  useEffect(() => { if (opened) { setProblem(null); setResult(null); } }, [opened]);
+  const [tried, setTried] = useState(false);
+  useEffect(() => { if (opened) { setTried(false); setProblem(null); setResult(null); } }, [opened]);
   const run = async () => {
     setBusy(true);
     const res = await submit(newIdempotencyKey());
@@ -737,14 +741,15 @@ function ResultDialog<D>({ opened, title, hint, complete, label, submit, onClose
   };
   return (
     <Modal opened={opened} onClose={onClose} centered size="lg" title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void run(); }}>
+      <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(); }}>
         <Stack gap={UI_SPACE.lg}>
           {children}
+          {tried && !complete && <Text size="sm" c="var(--color-danger)" role="alert">{T.incomplete}</Text>}
           {problem && <NoticeAlert notice={problem} />}
           {result !== null && <StructuredDataView data={result} />}
           <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
-            <AppButton type="submit" loading={busy} disabled={!complete}>{label}</AppButton>
+            <AppButton type="submit" loading={busy}>{label}</AppButton>
           </Group>
         </Stack>
       </form>

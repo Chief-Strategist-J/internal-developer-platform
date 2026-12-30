@@ -1,3 +1,4 @@
+import { FIELD_RULES } from "../../../shared/field-rules";
 import type { IaCFieldError, IaCInputSpec } from "../adapter/infrastructure-as-code.adapter";
 export type CloudProvider = "AWS" | "GCP" | "AZURE" | "HTTP";
 
@@ -70,6 +71,8 @@ export interface ConnectionDraft {
 }
 
 export interface ConnectionField {
+  readonly pattern?: string;
+  readonly title?: string;
   readonly key: keyof CloudConnectionModel & string;
   readonly label: string;
   readonly help: string;
@@ -89,14 +92,14 @@ export const CONNECTOR_PROVIDERS: readonly ProviderModel[] = [
   {
     provider: "AWS", label: "Amazon Web Services", authType: "WEB_IDENTITY_FEDERATION", usesRegions: true, usesToken: false,
     grant: "In IAM, add the issuer as an OpenID Connect provider and create a role that trusts this audience and subject. Grant only the permissions you need, never AdministratorAccess or wildcards.",
-    fields: [{ key: "accountId", label: "Account ID (12 digits)", help: "The AWS account the role belongs to. Cannot be changed later." }, { key: "roleArn", label: "Role ARN", help: "The IAM role you created to trust the values above." }]
+    fields: [{ key: "accountId", ...FIELD_RULES.awsAccountId, label: "Account ID (12 digits)", help: "The AWS account the role belongs to. Cannot be changed later." }, { key: "roleArn", ...FIELD_RULES.awsRoleArn, label: "Role ARN", help: "The IAM role you created to trust the values above." }]
   },
   {
     provider: "GCP", label: "Google Cloud", authType: "WORKLOAD_IDENTITY_FEDERATION", usesRegions: true, usesToken: false,
     grant: "Create a workload identity pool provider for the issuer, allow this audience, and let this subject impersonate the service account. Do not grant Owner or Editor.",
     fields: [
-      { key: "projectId", label: "Project ID", help: "The Google Cloud project to connect. Cannot be changed later." },
-      { key: "serviceAccount", label: "Service account email", help: "The service account the platform impersonates." },
+      { key: "projectId", ...FIELD_RULES.gcpProjectId, label: "Project ID", help: "The Google Cloud project to connect. Cannot be changed later." },
+      { key: "serviceAccount", ...FIELD_RULES.gcpServiceAccount, label: "Service account email", help: "The service account the platform impersonates." },
       { key: "credentialReference", label: "Provider resource name (projects/NUMBER/locations/global/workloadIdentityPools/POOL/providers/PROVIDER)", help: "The workload identity provider you created. In it, add the audience shown above as an allowed audience." }
     ]
   },

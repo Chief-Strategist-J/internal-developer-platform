@@ -106,7 +106,7 @@ const VALUE_KEYS: Partial<Record<RefKind, readonly string[]>> = {
 export function rowsToRefs(kind: RefKind, body: unknown): RefRow[] {
   const keys = VALUE_KEYS[kind] ?? ID_KEYS;
   return listRows(body).flatMap((row) => {
-    const text = (names: string[]) => names.map((n) => row[n]).find((v): v is string => typeof v === "string" && v !== "");
+    const text = (names: readonly string[]) => names.map((n) => row[n]).find((v): v is string => typeof v === "string" && v !== "");
     const value = text(keys);
     return value ? [{ value, label: text(["name", "displayName", "email", "title"]) ?? value }] : [];
   });

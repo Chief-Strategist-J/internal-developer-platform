@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FeatureJourney, unique } from "../page-objects/portal/feature_journey_page";
+import { FeatureJourney } from "../page-objects/portal/feature_journey_page";
 
 test.use({ launchOptions: { executablePath: "/usr/bin/brave-browser" }, actionTimeout: 45_000 });
 

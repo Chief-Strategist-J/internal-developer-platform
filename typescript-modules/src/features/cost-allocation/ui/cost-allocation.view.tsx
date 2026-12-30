@@ -1,5 +1,6 @@
 "use client";
 
+import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
@@ -68,6 +69,14 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
   useEffect(() => {
     void load();
   }, [load]);
+
+  const isJsonArray = (text: string): boolean => {
+    try {
+      return Array.isArray(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  };
 
   const handleCreateRun = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -237,17 +246,17 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
             <Stack gap={8}>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Run ID (optional)" description="Custom identifier for the run; leave blank to auto-generate" placeholder="auto-generated" value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
-                <AppTextInput clearable label="Invoice month" description="Billing period in year-month format for reconciliation" required value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
+                <AppTextInput clearable label="Invoice month" description="Billing period in year-month format for reconciliation" required {...FIELD_RULES.month} value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
                 <AppSelect searchable label="Source" description="Whether input billing lines come from cloud exports or estimates" data={["EXPORT", "ESTIMATE"]} value={source} onChange={(v) => setSource((v as SourceKind) ?? "EXPORT")} />
                 <AppAutocomplete label="Platform cost center" description="Fallback cost center receiving unallocated shared costs" required data={[...new Set(lines.map((l) => l.costCenter).filter(Boolean))]} value={platformCostCenter} onChange={setPlatformCostCenter} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Rule version" description="Allocation rule set version applied to this run" required value={ruleVersion} onChange={(e) => setRuleVersion(e.currentTarget.value)} />
                 <AppSelect searchable label="Idle spread" description="Method used to distribute idle cluster capacity costs" data={["BY_REQUEST_SHARE", "PLATFORM"]} value={idleSpread} onChange={(v) => setIdleSpread((v as IdleSpread) ?? "BY_REQUEST_SHARE")} />
-                <AppTextInput clearable label="Invoice net minor" description="Total net invoice amount in minor currency units" required value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
-                <AppAutocomplete label="Currency" description="Three-letter currency code for the invoice amounts" required data={[...new Set(lines.map((l) => l.currency).filter(Boolean))]} value={currency} onChange={setCurrency} />
+                <AppTextInput clearable label="Invoice net minor" description="Total net invoice amount in minor currency units" required {...FIELD_RULES.minorAmount} value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
+                <AppAutocomplete label="Currency" description="Three-letter currency code for the invoice amounts" required {...FIELD_RULES.currency} data={[...new Set(lines.map((l) => l.currency).filter(Boolean))]} value={currency} onChange={setCurrency} />
               </SimpleGrid>
-              <AppTextarea clearable copyable label="Billing lines JSON" description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
+              <AppTextarea clearable copyable label="Billing lines JSON" error={linesJson.trim() !== "" && !isJsonArray(linesJson) ? "Enter a JSON array." : undefined} description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
               <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Run allocation</AppButton></Group>
             </Stack>
           </form>

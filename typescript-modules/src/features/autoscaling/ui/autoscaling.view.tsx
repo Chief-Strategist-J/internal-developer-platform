@@ -146,6 +146,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
 
   const handleEvaluate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (maxReplicas < minReplicas) return;
     setBusy(true);
     const res = await api.evaluatePlan(token, buildInput());
     setBusy(false);
@@ -200,7 +201,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
                 <AppSelect label="Tier" description="Criticality tier controlling disruption and redundancy rules" required allowDeselect={false} data={["TIER_0", "TIER_1", "TIER_2", "TIER_3"]} value={tier} onChange={(v) => setTier(v ?? "TIER_1")} />
                 <AppSelect searchable label="Replica writer" description="Controller authorized to adjust replica counts" value={writer} onChange={(v) => setWriter((v as ReplicaWriter) || "HPA")} data={["HPA", "KEDA", "NONE"]} />
                 <AppNumberInput showStepper label="Minimum replicas" description="Lower bound of running pods maintained at all times" min={0} value={minReplicas} onChange={(v) => setMinReplicas(Number(v) || 0)} />
-                <AppNumberInput showStepper label="Maximum replicas" description="Upper bound of pods allowed during peak scaling" min={1} value={maxReplicas} onChange={(v) => setMaxReplicas(Number(v) || 1)} />
+                <AppNumberInput showStepper label="Maximum replicas" description="Upper bound of pods allowed during peak scaling" error={maxReplicas < minReplicas ? "Must be at least the minimum." : undefined} min={1} value={maxReplicas} onChange={(v) => setMaxReplicas(Number(v) || 1)} />
                 <AppNumberInput showStepper label="Zones" description="Number of availability zones across which pods are spread" min={1} value={zones} onChange={(v) => setZones(Number(v) || 1)} />
                 <AppSelect searchable label="Signal state" description="Whether autoscaling telemetry metrics are currently healthy" value={signalState} onChange={(v) => setSignalState((v as SignalState) || "AVAILABLE")} data={["AVAILABLE", "UNAVAILABLE"]} />
                 <AppSelect searchable label="Vertical Pod Autoscaler mode" description="Controls automated CPU and memory request adjustments" value={vpaMode} onChange={(v) => setVpaMode((v as VPAMode) || "OFF")} data={["OFF", "RECOMMEND_ONLY", "IN_PLACE_OR_RECREATE"]} />

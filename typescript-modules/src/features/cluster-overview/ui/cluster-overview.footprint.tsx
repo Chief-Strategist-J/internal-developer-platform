@@ -18,6 +18,7 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
   const [namespace, setNamespace] = useState(focus?.namespace ?? "");
   const [query, setQuery] = useState<FootprintQuery | null>(focus && !footprintQueryError(focus) ? focus : null);
   const [auto, setAuto] = useState(false);
+  const [tried, setTried] = useState(false);
   useEffect(() => {
     if (!focus) return;
     setRunId(focus.runId ?? ""); setService(focus.service ?? ""); setNamespace(focus.namespace ?? "");
@@ -30,14 +31,14 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
   const invalid = footprintQueryError({ runId, service, namespace });
   return (
     <Stack gap={16}>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); if (!invalid) setQuery({ runId, service, namespace }); }}>
+      <form noValidate onSubmit={(e) => { e.preventDefault(); setTried(true); if (!invalid) setQuery({ runId, service, namespace }); }}>
         <Stack gap={8}>
           <Group gap={4}><Text fw={600}>{TEXT.footprintSearchTitle}</Text><Hint id="footprint" subject={TEXT.footprintSearchTitle} /></Group>
           <Group align="flex-end" gap={8} wrap="wrap">
-            <AppTextInput label={<LabelWithHint label={TEXT.footprintRunId} hint={DESCRIPTIONS.footprintRun} />} value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
-            <AppTextInput label={<LabelWithHint label={TEXT.footprintService} hint={DESCRIPTIONS.footprintService} />} value={service} onChange={(e) => setService(e.currentTarget.value)} />
+            <AppTextInput label={<LabelWithHint label={TEXT.footprintRunId} hint={DESCRIPTIONS.footprintRun} />} error={tried && invalid} value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
+            <AppTextInput label={<LabelWithHint label={TEXT.footprintService} hint={DESCRIPTIONS.footprintService} />} error={tried && invalid} value={service} onChange={(e) => setService(e.currentTarget.value)} />
             <AppTextInput label={TEXT.footprintNamespace} value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-            <AppButton compact type="submit" disabled={invalid}>{TEXT.footprintFind}</AppButton>
+            <AppButton compact type="submit">{TEXT.footprintFind}</AppButton>
           </Group>
           {invalid && <Text size="xs" c="dimmed">{TEXT.footprintNeedInput}</Text>}
         </Stack>

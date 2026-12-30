@@ -1,5 +1,6 @@
 "use client";
 
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
@@ -67,13 +68,13 @@ function ConnectionForm({ state, controller, token, onSaved }: PartProps & { rea
   const { draft, editing } = state;
   const model = providerModel(draft.provider);
   return (
-      <form onSubmit={(e) => { e.preventDefault(); void controller.save(token).then((saved) => { if (saved) onSaved(); }); }}>
+      <form onSubmit={(e) => { e.preventDefault(); if (!editing && signInUnavailable(state)) return; void controller.save(token).then((saved) => { if (saved) onSaved(); }); }}>
         <Stack gap={8}>
           <AppSelect label="Provider" description="The sign-in method follows the provider and is shown below. Cannot be changed later." disabled={Boolean(editing)} allowDeselect={false} value={draft.provider} data={CONNECTOR_PROVIDERS.map((p) => ({ value: p.provider, label: p.label }))} onChange={(v) => v && controller.choose(v as CloudProvider)} />
           <TrustSetup state={state} />
           <AppTextInput label="Name" description="3 to 64 characters, shown in the list." required value={draft.name} onChange={(e) => controller.change({ name: e.currentTarget.value })} />
           {model.fields.map((f) => (
-            <AppTextInput key={f.key} label={f.label} description={f.help} required disabled={Boolean(editing) && (f.key === "accountId" || f.key === "projectId")} value={draft.fields[f.key] ?? ""} onChange={(e) => controller.change({ fields: { ...draft.fields, [f.key]: e.currentTarget.value } })} />
+            <AppTextInput key={f.key} label={f.label} description={f.help} required pattern={f.pattern} title={f.title} disabled={Boolean(editing) && (f.key === "accountId" || f.key === "projectId")} value={draft.fields[f.key] ?? ""} onChange={(e) => controller.change({ fields: { ...draft.fields, [f.key]: e.currentTarget.value } })} />
           ))}
           {model.usesRegions && (
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -95,7 +96,7 @@ function ConnectionForm({ state, controller, token, onSaved }: PartProps & { rea
             </Disclosure>
           )}
           <Group gap={8}>
-            <AppButton type="submit" loading={state.isLoading} disabled={!editing && signInUnavailable(state)}>{editing ? "Save changes" : "Add connection"}</AppButton>
+            <AppButton type="submit" loading={state.isLoading}>{editing ? "Save changes" : "Add connection"}</AppButton>
           </Group>
         </Stack>
       </form>
@@ -193,7 +194,7 @@ function AdminPanel({ state, controller, token }: PartProps) {
         {state.isAdmin && (
           <form onSubmit={(e) => { e.preventDefault(); void controller.addHost(token); }}>
             <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-              <AppTextInput label="Host" description="Host or host:port, without https:// or a path." required value={state.hostDraft} onChange={(e) => controller.changeHost(e.currentTarget.value)} />
+              <AppTextInput label="Host" description="Host or host:port, without https:// or a path." required {...FIELD_RULES.host} value={state.hostDraft} onChange={(e) => controller.changeHost(e.currentTarget.value)} />
               <AppButton type="submit" loading={state.isLoading}>Allow host</AppButton>
             </Group>
           </form>

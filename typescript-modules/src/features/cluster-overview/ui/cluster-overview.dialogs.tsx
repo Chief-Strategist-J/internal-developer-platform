@@ -1,5 +1,6 @@
 "use client";
 
+import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Group, type MantineSize, Modal, Stack, Text } from "@mantine/core";
@@ -27,6 +28,7 @@ export function DryRunDialog<V>({ opened, title, hint, size, values, complete, c
   const [result, setResult] = useState<CreateResultWire | null>(null);
   const [problem, setProblem] = useState<NoticeLike | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
   const createKey = useRef<string | null>(null);
   const signature = JSON.stringify(values);
   useEffect(() => { setResult(null); setProblem(null); createKey.current = null; }, [signature]);
@@ -41,9 +43,10 @@ export function DryRunDialog<V>({ opened, title, hint, size, values, complete, c
   };
   return (
     <Modal opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void run(false); }}>
+      <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(false); }}>
         <Stack gap={UI_SPACE.lg}>
           {children}
+          {tried && !complete && <Text size="sm" c="var(--color-danger)" role="alert">{TEXT.incomplete}</Text>}
           {problem && <NoticeAlert notice={problem} />}
           {result && (
             <Alert color={THEME_STATUS_COLOR.ok} role="status">
@@ -53,7 +56,7 @@ export function DryRunDialog<V>({ opened, title, hint, size, values, complete, c
           )}
           <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <AppButton intent="secondary" onClick={onClose}>{TEXT.cancel}</AppButton>
-            <AppButton intent="secondary" type="submit" loading={busy} disabled={!complete}>{TEXT.check}</AppButton>
+            <AppButton intent="secondary" type="submit" loading={busy}>{TEXT.check}</AppButton>
             <AppButton loading={busy} disabled={!complete || !result} onClick={() => void run(true)}>{TEXT.create}</AppButton>
           </Group>
         </Stack>
@@ -72,7 +75,7 @@ export function CreateNamespaceDialog({ api, opened, onClose, onCreated }: { api
       check={(v, key) => api.checkNamespace(v, key)} create={(v, key) => api.createNamespace(v, key)} onClose={onClose}
       onCreated={() => { onCreated(values.name); setName(""); }}
     >
-      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required {...FIELD_RULES.dnsLabel} data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
     </DryRunDialog>
   );
 }
@@ -98,7 +101,7 @@ export function CreateClaimDialog({ api, namespaces, defaultNamespace, opened, o
       check={(v, key) => api.checkClaim(v, key)} create={(v, key) => api.createClaim(v, key)} onClose={onClose} onCreated={onCreated}
     >
       <AppSelect label={<LabelWithHint label={TEXT.fieldClaimNamespace} hint={DESCRIPTIONS.fieldClaimNamespace} />} required searchable data={[...namespaces]} value={namespace} onChange={setNamespace} nothingFoundMessage={TEXT.noNamespaces} />
-      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required {...FIELD_RULES.dnsLabel} value={name} onChange={(e) => setName(e.currentTarget.value)} />
       <AppSelect label={<LabelWithHint label={TEXT.fieldStorageClass} hint={DESCRIPTIONS.fieldStorageClass} />} required data={(classes ?? []).map((c) => c.name)} value={storageClass} onChange={setStorageClass} nothingFoundMessage={TEXT.noStorageClasses} />
       {classProblem && <NoticeAlert notice={{ ok: false, text: classProblem }} />}
       {classes && classes.length === 0 && <Alert color={THEME_STATUS_COLOR.pending} role="status">{TEXT.noStorageClasses}</Alert>}

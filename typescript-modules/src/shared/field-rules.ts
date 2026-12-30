@@ -14,6 +14,19 @@ export const FIELD_RULES = {
   month: { pattern: "[0-9]{4}-(0[1-9]|1[0-2])", title: "Enter the month as YYYY-MM." },
   // secrets pathPattern
   secretPath: { pattern: "[a-z0-9]([a-z0-9._\\/\\-]*[a-z0-9])?", title: "Use lowercase letters, digits, dot, underscore, hyphen or slash, starting and ending with a letter or digit." },
+  // cluster provisioning sspClusterName, sspIDTokenRe
+  clusterId: { pattern: "[a-z0-9]([a-z0-9\\-]{0,98}[a-z0-9])?", title: "Use lowercase letters, digits or hyphens, starting and ending with a letter or digit." },
+  cloudToken: { pattern: "[A-Za-z0-9._:\\-]{1,128}", title: "Use letters, digits, dot, underscore, colon or hyphen." },
+  kmsKeyName: { pattern: "projects\\/[^\\/ ]+\\/locations\\/[^\\/ ]+\\/keyRings\\/[^\\/ ]+\\/cryptoKeys\\/[^\\/ ]+", title: "Enter projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY." },
+  // cloud connector rules (iac.connector.rules.go)
+  awsAccountId: { pattern: "[0-9]{12}", title: "Enter the 12 digit account ID." },
+  awsRoleArn: { pattern: "arn:aws:iam::[0-9]{12}:role\\/[\\w+=,.@\\/\\-]{1,512}", title: "Enter arn:aws:iam::ACCOUNT:role/NAME." },
+  gcpProjectId: { pattern: "[a-z][a-z0-9\\-]{4,28}[a-z0-9]", title: "Enter a Google Cloud project ID." },
+  gcpServiceAccount: { pattern: "[a-z][a-z0-9\\-]{4,28}[a-z0-9]@[a-z][a-z0-9\\-]{4,28}[a-z0-9]\\.iam\\.gserviceaccount\\.com", title: "Enter a service account email ending in .iam.gserviceaccount.com." },
+  host: { pattern: "[A-Za-z0-9.\\-]+(:[0-9]{1,5})?", title: "Enter a host or host:port, without https:// or a path." },
+  // cost allocation currencyPattern and minor-unit amounts
+  currency: { pattern: "[A-Z]{3}", title: "Enter a three letter currency code, such as USD." },
+  minorAmount: { pattern: "[0-9]+", title: "Enter a whole number of minor units, zero or more." },
   // policy-as-code limits
   policyName: { maxLength: 256 },
   policyExternalId: { maxLength: 128 },
