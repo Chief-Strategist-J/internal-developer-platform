@@ -68,8 +68,10 @@ AS $$
     )
 $$;
 
+-- SECURITY DEFINER: writers have no grant on tenant_ref; this only records the tenant of the row being written, which RLS still checks.
 CREATE OR REPLACE FUNCTION idp_shared.ensure_active_tenant_ref() RETURNS trigger
 LANGUAGE plpgsql
+SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
@@ -263,52 +265,6 @@ BEGIN
         WHERE n.nspname = 'image_security' AND r.relname = 'tenant_ref' AND c.conname = 'tenant_ref_status_ck'
     ) THEN
         ALTER TABLE image_security.tenant_ref ADD CONSTRAINT tenant_ref_status_ck CHECK (status IN ('ACTIVE', 'SUSPENDED', 'OFFBOARDED'));
-    END IF;
-END $$;
-DO $$
-DECLARE
-    v_con name;
-BEGIN
-    FOR v_con IN
-        SELECT c.conname
-        FROM pg_constraint c
-        JOIN pg_class r ON r.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = r.relnamespace
-        WHERE n.nspname = 'service_templates' AND r.relname = 'tenant_ref' AND c.contype = 'c'
-          AND pg_get_constraintdef(c.oid) ILIKE '%status%'
-    LOOP
-        EXECUTE format('ALTER TABLE service_templates.tenant_ref DROP CONSTRAINT IF EXISTS %I', v_con);
-    END LOOP;
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint c
-        JOIN pg_class r ON r.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = r.relnamespace
-        WHERE n.nspname = 'service_templates' AND r.relname = 'tenant_ref' AND c.conname = 'tenant_ref_status_ck'
-    ) THEN
-        ALTER TABLE service_templates.tenant_ref ADD CONSTRAINT tenant_ref_status_ck CHECK (status IN ('ACTIVE', 'SUSPENDED', 'OFFBOARDED'));
-    END IF;
-END $$;
-DO $$
-DECLARE
-    v_con name;
-BEGIN
-    FOR v_con IN
-        SELECT c.conname
-        FROM pg_constraint c
-        JOIN pg_class r ON r.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = r.relnamespace
-        WHERE n.nspname = 'slo_management' AND r.relname = 'tenant_ref' AND c.contype = 'c'
-          AND pg_get_constraintdef(c.oid) ILIKE '%status%'
-    LOOP
-        EXECUTE format('ALTER TABLE slo_management.tenant_ref DROP CONSTRAINT IF EXISTS %I', v_con);
-    END LOOP;
-    IF NOT EXISTS (
-        SELECT 1 FROM pg_constraint c
-        JOIN pg_class r ON r.oid = c.conrelid
-        JOIN pg_namespace n ON n.oid = r.relnamespace
-        WHERE n.nspname = 'slo_management' AND r.relname = 'tenant_ref' AND c.conname = 'tenant_ref_status_ck'
-    ) THEN
-        ALTER TABLE slo_management.tenant_ref ADD CONSTRAINT tenant_ref_status_ck CHECK (status IN ('ACTIVE', 'SUSPENDED', 'OFFBOARDED'));
     END IF;
 END $$;
 DO $$
