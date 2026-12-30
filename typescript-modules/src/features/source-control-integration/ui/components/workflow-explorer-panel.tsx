@@ -207,7 +207,6 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             }
           />
           <form
-            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               setShown(true);
@@ -693,7 +692,6 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             />
             <Fieldset legend="Bind external CI pipeline">
               <form
-                noValidate
                 onSubmit={(e) => {
                   e.preventDefault();
                   setBindShown(true);
@@ -772,7 +770,6 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
               <Stack gap={8}>
                 <Fieldset legend={`Trigger ${p.selectedBinding.pipelineRef}`}>
                   <form
-                    noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
                       setTrigShown(true);

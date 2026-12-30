@@ -212,7 +212,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
                     </Stack>
                   </Alert>
                 )}
-                <form noValidate onSubmit={(e) => void handleSaveGcp(e)}>
+                <form onSubmit={(e) => void handleSaveGcp(e)}>
                   <Stack gap={8}>
                     <AppTextInput
                       compact

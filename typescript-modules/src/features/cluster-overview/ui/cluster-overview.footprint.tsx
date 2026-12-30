@@ -31,7 +31,7 @@ export function FootprintTab({ api, focus }: TabProps & { focus: ClusterFocus | 
   const invalid = footprintQueryError({ runId, service, namespace });
   return (
     <Stack gap={16}>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); setTried(true); if (!invalid) setQuery({ runId, service, namespace }); }}>
+      <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (!invalid) setQuery({ runId, service, namespace }); }}>
         <Stack gap={8}>
           <Group gap={4}><Text fw={600}>{TEXT.footprintSearchTitle}</Text><Hint id="footprint" subject={TEXT.footprintSearchTitle} /></Group>
           <Group align="flex-end" gap={8} wrap="wrap">

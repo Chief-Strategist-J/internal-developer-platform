@@ -230,7 +230,7 @@ export function IaCSourceControlPanel({
             </Table>
           </Table.ScrollContainer>
         )}
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <Stack gap={8}>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
               <AppSelect

@@ -53,7 +53,6 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
   return (
     <Fieldset legend="Register connection">
       <form
-        noValidate
         onSubmit={(e) => {
           e.preventDefault();
           setShown(true);
@@ -276,7 +275,6 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
         ) : (
           <Fieldset legend="GitHub OAuth code exchange">
             <form
-              noValidate
               onSubmit={(e) => {
                 e.preventDefault();
                 setOauthShown(true);
@@ -488,7 +486,6 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
             </Group>
             <Fieldset legend="Update connection (If-Match)">
               <form
-                noValidate
                 onSubmit={(e) => {
                   e.preventDefault();
                   setEditShown(true);

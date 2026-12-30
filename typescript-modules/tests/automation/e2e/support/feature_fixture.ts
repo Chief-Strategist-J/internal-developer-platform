@@ -118,6 +118,8 @@ export function usePortal(): Portal {
         if (!required) continue;
         await input.fill("");
         await input.blur();
+        // A field with only one possible answer fills itself again, so it is not an empty field.
+        if ((await input.inputValue()) !== "") continue;
         const label = await input.evaluate((el) => (el as HTMLInputElement).labels?.[0]?.innerText ?? el.getAttribute("aria-label") ?? "?");
         targets.push({ label: label.replace(/\s*\*\s*$/, "").trim(), input });
       }

@@ -132,7 +132,7 @@ export function GcpConnectionPanel({ connection, busy, onRefresh, onSave }: Read
             Save a tenant Google Cloud Platform connection before provisioning Google Kubernetes Engine clusters.
           </Alert>
         )}
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <Stack gap={8}>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
               <AppTextInput

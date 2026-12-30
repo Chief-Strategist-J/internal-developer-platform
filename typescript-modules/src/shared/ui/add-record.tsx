@@ -610,7 +610,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
           </Alert>
         )}
         {token && (
-          <form onSubmit={submit} noValidate>
+          <form onSubmit={submit}>
             <Stack gap={16}>
               {requiredInputs.length > 0 && (
                 <SimpleGrid cols={gridCols(requiredInputs.length)} spacing={16} verticalSpacing={16}>

@@ -119,7 +119,6 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
           />
           <Fieldset legend="Job parameters">
             <form
-              noValidate
               onSubmit={(e) => {
                 e.preventDefault();
                 setShown(true);

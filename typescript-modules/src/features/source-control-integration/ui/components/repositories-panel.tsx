@@ -387,7 +387,6 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                     icon={<IconGitCompare size={15} aria-hidden="true" />}
                   />
                   <form
-                    noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
                       setCmpShown(true);
@@ -463,7 +462,6 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         closeOnEscape
       >
         <form
-          noValidate
           onSubmit={(ev) => {
             ev.preventDefault();
             setRegShown(true);

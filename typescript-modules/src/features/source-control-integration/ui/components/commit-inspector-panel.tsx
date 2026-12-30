@@ -523,7 +523,6 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
             icon={<IconGitBranch size={15} aria-hidden="true" />}
           />
           <form
-            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               setCmpShown(true);

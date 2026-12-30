@@ -96,7 +96,7 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
   );
   return (
     <Modal opened={opened} onClose={close} title={title} trapFocus closeOnEscape>
-      <form onSubmit={(e) => void submit(e)} noValidate>
+      <form onSubmit={(e) => void submit(e)}>
         <Stack gap={16}>
           {field("code", labels.code, "Unique machine identifier code for this rollback reason.", true)}
           {field("label", labels.label, "Human-readable name displayed in rollback pickers.")}

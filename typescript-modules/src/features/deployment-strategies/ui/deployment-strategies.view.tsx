@@ -251,7 +251,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
       </SimpleGrid>
 
       <Modal opened={creatingPlan} onClose={() => setCreatingPlan(false)} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
-        <form onSubmit={(e) => void handleCreatePlan(e)} noValidate>
+        <form onSubmit={(e) => void handleCreatePlan(e)}>
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={planForm} onChange={(patch) => setPlanForm((f) => ({ ...f, ...patch }))} />
             {notice && !notice.ok && <NoticeAlert notice={notice} />}

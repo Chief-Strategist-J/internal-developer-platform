@@ -78,7 +78,7 @@ export function StrategyPicker({ token, baseUrl, value, onChange }: { token: str
         }}
       />
       <Modal opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} size="lg" trapFocus closeOnEscape>
-        <form onSubmit={(e) => void create(e)} noValidate>
+        <form onSubmit={(e) => void create(e)}>
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
             {error && <NoticeAlert notice={{ ok: false, severity: "error", text: error }} />}
