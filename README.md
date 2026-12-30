@@ -2,7 +2,7 @@
 
 A self-hosted platform that takes a service from **application code + `Dockerfile`** to a **scanned, policy-checked, observable Kubernetes workload** with one command, one API call or one click in the portal. Developers don't write Kubernetes YAML, Terraform, policy rules or rollback scripts.
 
-> **Status (module, migration, and stack counts checked on 2026-12-30):** **28 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `213` feature `.up.sql` migrations and `59` shared ones (`272` total). The [Known gaps](#known-gaps) were not all re-checked on this date, and the platform is still being hardened before production use; see also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
+> **Status (module, migration, and stack counts checked on 2026-12-30):** **28 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `218` feature `.up.sql` migrations and `59` shared ones (`277` total). The [Known gaps](#known-gaps) were not all re-checked on this date, and the platform is still being hardened before production use; see also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
 
 ---
 

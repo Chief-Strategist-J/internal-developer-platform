@@ -205,7 +205,6 @@ func (s *DeploymentOrchestratorService) WithOwnClusters(ids []string) *Deploymen
 	return s
 }
 
-// Every cluster call goes to the platform's own cluster, so another id is refused rather than silently deployed here.
 func (s *DeploymentOrchestratorService) requireOwnCluster(clusterID, pointer string) error {
 	if clusterID == "" || slices.Contains(s.ownClusters, clusterID) {
 		return nil
@@ -416,7 +415,6 @@ func (s *DeploymentOrchestratorService) awaitRollout(ctx context.Context, req co
 	return s.workloads.AwaitRollout(ctx, req, s.build.settings.RolloutPollInterval)
 }
 
-// DescribeRun is GetRun plus the run's application and live pods; a failed lookup never fails the read.
 func (s *DeploymentOrchestratorService) DescribeRun(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
 	run, err := s.GetRun(ctx, tenantID, runID)
 	if err != nil {

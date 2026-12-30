@@ -54,7 +54,6 @@ func extractDigestFromImageRef(ref string) string {
 	return strings.TrimPrefix(ref[idx:], "@")
 }
 
-// The tag is dropped: the scanner would otherwise treat a tagged name as a local image id.
 func extractRepositoryFromImageRef(ref string) string {
 	repository, _, found := strings.Cut(ref, "@sha256:")
 	if !found {

@@ -2,7 +2,7 @@ import { BaseState } from "../../../shared/client-kernel/index";
 import type { LiveSettings } from "../../../shared/types/flow.types";
 import {
   EMPTY_APP, EMPTY_CARD, EMPTY_DOMAIN, EMPTY_SETUP_HISTORY,
-  type App, type AppCardModel, type AppForm, type Commit, type DomainModel, type Repository, type Server, type ServerForm, type SetupDraft, type SetupHistory, type SetupRun, type TestResult
+  type App, type AppCardModel, type AppForm, type Commit, type DomainModel, type Repository, type Server, type ServerForm, type SetupDraft, type SetupHistory, type TestResult
 } from "../models/server-deployment.model";
 
 /** The single state of the feature. Errors and busy flags are kept per screen block, keyed by scope. */
@@ -12,11 +12,9 @@ export class ServerDeploymentState extends BaseState {
 
   public servers: readonly Server[] = [];
   public serversTruncated = false;
-  /** Newest successful setup run of each server. */
-  public lastSetups: Record<string, SetupRun> = {};
   public serverForm: ServerForm | null = null;
   public results: Record<string, TestResult> = {};
-  public setupDrafts: Record<string, SetupDraft> = {};
+  public setupDrafts: Record<string, Partial<SetupDraft>> = {};
   public histories: Record<string, SetupHistory> = {};
   public settings: LiveSettings | null = null;
   public settingsResets = 0;
@@ -53,7 +51,6 @@ export class ServerDeploymentState extends BaseState {
     this.busy = {};
     this.servers = [];
     this.serversTruncated = false;
-    this.lastSetups = {};
     this.serverForm = null;
     this.results = {};
     this.setupDrafts = {};

@@ -48,7 +48,7 @@ Cross-feature interactions happen strictly through typed interfaces and bridges 
 
 | Concern | Implementation | Reference |
 |---|---|---|
-| Relational data & tenant isolation | PostgreSQL 16 with per-feature schemas, migrations (`272` `.up.sql` files: `213` feature + `59` shared), `schema.lock`, and row-level security | [`database/`](database/) |
+| Relational data & tenant isolation | PostgreSQL 16 with per-feature schemas, migrations (`277` `.up.sql` files: `218` feature + `59` shared), `schema.lock`, and row-level security | [`database/`](database/) |
 | Cache & HTTP idempotency | Redis + transactional idempotency middleware (`Idempotency-Key` enforcement and replay headers) | [`src/infra/middleware/`](src/infra/middleware/) |
 | Async messaging | NATS JetStream + transactional outbox + topic registry (`topics.lock`) + dead-letter replay | [`messaging/`](messaging/) |
 | Durable workflows | Temporal SDK (`go.temporal.io/sdk`) and step bindings | [`src/infra/orchestration/`](src/infra/orchestration/) |

@@ -44,12 +44,6 @@ export class ServerDeploymentController {
     const page = await this.api.page<Server>(PATHS.servers);
     this.state.servers = page.items;
     this.state.serversTruncated = page.truncated;
-    // A server whose runs cannot be read just shows no setup badge; its history button reports the error.
-    const runs = await Promise.allSettled(page.items.filter((s) => s.trusted).map((s) => this.api.page<SetupRun>(`${this.serverPath(s.id)}/setup-runs`)));
-    this.state.lastSetups = Object.fromEntries(runs.flatMap((r) => {
-      const run = r.status === "fulfilled" ? r.value.items.find((x) => x.status === "SUCCEEDED") : undefined;
-      return run ? [[run.serverId, run]] : [];
-    }));
   }
 
   public loadServers() {
@@ -208,9 +202,13 @@ export class ServerDeploymentController {
   }
 
   public createApp() {
-    const { branch: _branch, containerPort, ...rest } = this.state.appForm;
+    const { source, image, runId, serverId, name, repositoryId, commitSha, containerPort, hostname, dockerfile } = this.state.appForm;
+    const common = { serverId, name, containerPort: Number(containerPort), hostname };
+    const body = source === "image"
+      ? { ...common, source, ...(image.trim() ? { image: image.trim() } : { runId: runId.trim() }) }
+      : { ...common, repositoryId, commitSha, dockerfile };
     return this.act("create", async () => {
-      await this.api.post(PATHS.apps, { ...rest, containerPort: Number(containerPort) });
+      await this.api.post(PATHS.apps, body);
       this.state.appForm = EMPTY_APP;
       await this.loadApps();
     });
@@ -237,7 +235,7 @@ export class ServerDeploymentController {
   public openCard(app: App) {
     return this.act(app.id, async () => {
       await this.readReleases(app.id);
-      this.editCard(app.id, { commits: await this.api.list<Commit>(`${PATHS.repositories}/${enc(app.repositoryId)}/commits`) });
+      if (app.repositoryId) this.editCard(app.id, { commits: await this.api.list<Commit>(`${PATHS.repositories}/${enc(app.repositoryId)}/commits`) });
     });
   }
 

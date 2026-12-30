@@ -50,7 +50,6 @@ func collectExecutable(ctx context.Context, tx *sql.Tx, deadlineSeconds, limit i
 	return mapAppsDBError(rows.Err())
 }
 
-// maxEventMessage is the maxLength of DeploymentEvent.message in the API contract.
 const maxEventMessage = 2000
 
 func (r *PostgresOrchestratorRepository) SaveAppDeploymentProgress(ctx context.Context, dep contracts.ApplicationDeployment, evt ports.OutboxEvent) error {

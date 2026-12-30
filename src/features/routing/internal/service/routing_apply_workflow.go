@@ -179,7 +179,7 @@ func (s *RoutingService) verify(ctx context.Context, j *job) error {
 	}
 	ok, err := s.healthy(ctx, j)
 	if err != nil && step.ElapsedSeconds < j.settings.VerifyTimeoutSecs {
-		return err // no reading is unknown, not unhealthy: ask again until the verify timeout, then fail
+		return err
 	}
 	if !ok {
 		return errors.Join(err, s.move(ctx, j, contracts.ChangeStateFailed, failVerify))

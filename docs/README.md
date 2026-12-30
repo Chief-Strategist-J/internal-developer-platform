@@ -12,7 +12,7 @@ flowchart LR
   User --> CLI["idp CLI / REST"]
   Portal --> API["Platform API (Go 1.27.0)<br/>28 feature modules"]
   CLI --> API
-  API --> PG["PostgreSQL (RLS)<br/>272 .up.sql migrations"]
+  API --> PG["PostgreSQL (RLS)<br/>277 .up.sql migrations"]
   API --> Redis["Redis (idempotency/state)"]
   API --> NATS["NATS JetStream (outbox/DLQ)"]
   API --> Temp["Temporal (durable workflows)"]

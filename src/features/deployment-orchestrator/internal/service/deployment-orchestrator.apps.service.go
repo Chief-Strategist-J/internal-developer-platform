@@ -206,7 +206,6 @@ func (s *DeploymentOrchestratorService) GetApplicationOverview(ctx context.Conte
 	})
 }
 
-// addCurrentDeployments fills what each environment runs now; bounded by the environment limit of the list above.
 func (s *DeploymentOrchestratorService) addCurrentDeployments(ctx context.Context, tenantID string, envs []contracts.AppEnvironmentSummary) {
 	for i := range envs {
 		if envs[i].CurrentDeploymentID == "" {
@@ -383,22 +382,27 @@ func (s *DeploymentOrchestratorService) ListBuildArtifacts(ctx context.Context, 
 	})
 }
 
+func (s *DeploymentOrchestratorService) deployableEnvironment(ctx context.Context, tenantID, appID string, req contracts.CreateDeploymentRequest) (env contracts.AppEnvironment, err error) {
+	if _, err = s.GetApplication(ctx, tenantID, appID); err != nil {
+		return env, err
+	}
+	if env, err = s.appRepo.GetAppEnvironment(ctx, tenantID, appID, req.Environment); err != nil {
+		return env, err
+	}
+	if err = rules.ValidateCreateAppDeployment(req, env); err != nil {
+		return env, err
+	}
+	if env.Target.Type == "KUBERNETES" {
+		err = s.requireOwnCluster(env.Target.ClusterID, contracts.PointerTargetCluster)
+	}
+	return env, err
+}
+
 func (s *DeploymentOrchestratorService) CreateAppDeployment(ctx context.Context, tenantID, appID, actorID string, req contracts.CreateDeploymentRequest) (contracts.AsyncOperation, error) {
 	return instrument.SpanResult(ctx, "deployment-orchestrator.create_app_deployment.service", func(ctx context.Context) (contracts.AsyncOperation, error) {
-		if _, err := s.GetApplication(ctx, tenantID, appID); err != nil {
-			return contracts.AsyncOperation{}, err
-		}
-		env, err := s.appRepo.GetAppEnvironment(ctx, tenantID, appID, req.Environment)
+		env, err := s.deployableEnvironment(ctx, tenantID, appID, req)
 		if err != nil {
 			return contracts.AsyncOperation{}, err
-		}
-		if err := rules.ValidateCreateAppDeployment(req, env); err != nil {
-			return contracts.AsyncOperation{}, err
-		}
-		if env.Target.Type == "KUBERNETES" {
-			if err := s.requireOwnCluster(env.Target.ClusterID, contracts.PointerTargetCluster); err != nil {
-				return contracts.AsyncOperation{}, err
-			}
 		}
 		dep := s.buildNewAppDeployment(tenantID, appID, actorID, env, req)
 		if prev, ok, _ := s.appRepo.GetLatestReadyAppDeployment(ctx, tenantID, appID, req.Environment); ok {
@@ -466,7 +470,6 @@ func (s *DeploymentOrchestratorService) GetDeploymentStatus(ctx context.Context,
 	})
 }
 
-// addPods reads the live pods; a cluster that cannot be read is reported, it never fails the status itself.
 func (s *DeploymentOrchestratorService) addPods(ctx context.Context, dep contracts.ApplicationDeployment, view *contracts.DeploymentStatusView) {
 	if dep.Target.Type != "KUBERNETES" || s.workloads == nil {
 		return

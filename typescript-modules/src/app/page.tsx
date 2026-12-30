@@ -351,7 +351,7 @@ export default function DeveloperPortalPage() {
     ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
     ...buildSecurityOpsConsoles(consoleProps)
   };
-  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions });
+  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions, privateServers: <ServerDeploymentsView token={token} baseUrl={backendUrl} onSignIn={handleSignIn} /> });
   const paletteItems = useMemo(
     () => NAV.map((f) => ({ ...f, icon: <CategoryIcon category={f.category} /> })),
     []
@@ -532,7 +532,7 @@ export default function DeveloperPortalPage() {
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
             <Box key={epoch} w="100%">
-              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} servers={<ServerConnections token={token} baseUrl={backendUrl} />} /> : selected === "server-deployment" ? <ServerDeploymentsView {...consoleProps} /> : def
+              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} servers={<ServerConnections token={token} baseUrl={backendUrl} />} /> : def
                 ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
                 : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
             </Box>

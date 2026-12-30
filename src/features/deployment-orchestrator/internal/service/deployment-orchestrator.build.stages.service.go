@@ -18,17 +18,20 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 )
 
+func (s *DeploymentOrchestratorService) cleanupBuild(ctx context.Context, tenantID, dir string, img contracts.BuiltImage, failed bool) {
+	cleanup := context.WithoutCancel(ctx)
+	tenant, _ := s.tenantBuildSettings(cleanup, tenantID)
+	img.Keep = tenant.KeepImages
+	s.build.builder.Cleanup(cleanup, dir, img, failed)
+}
+
 func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *contracts.DeploymentRun) (err error) {
 	in := buildInput(*run)
 	var dir string
-	var img contracts.BuiltImage
+	var img, deployed contracts.BuiltImage
 	defer func() {
-		cleanup := context.WithoutCancel(ctx)
-		tenant, _ := s.tenantBuildSettings(cleanup, run.TenantID)
-		img.Keep = tenant.KeepImages
-		s.build.builder.Cleanup(cleanup, dir, img, err != nil)
+		s.cleanupBuild(ctx, run.TenantID, dir, img, err != nil)
 	}()
-	var deployed contracts.BuiltImage
 	steps := []struct {
 		name string
 		fn   func(context.Context) (string, error)

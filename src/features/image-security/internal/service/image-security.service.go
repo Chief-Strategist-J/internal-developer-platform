@@ -514,7 +514,6 @@ func (s *ImageSecurityService) validateRescanArgs(tenantID string) error {
 	return nil
 }
 
-// RescanRuntimeEntry scans a running image and records when that happened.
 func (s *ImageSecurityService) RescanRuntimeEntry(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
 	if _, err := s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
 		ImageDigest: entry.ImageDigest, ImageRepository: entry.ImageRepository, TenantID: entry.TenantID, Namespace: entry.Namespace,

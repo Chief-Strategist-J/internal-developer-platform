@@ -1,16 +1,18 @@
 import type { SettingSpec } from "../../../shared/types/flow.types";
 
-export interface Server { id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean; webServer?: WebServer; activeWebServer?: WebServer }
+export interface Server { id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean; webServer?: WebServer; activeWebServer?: WebServer; kubernetes?: boolean }
 export interface Check { name: string; ok: boolean; detail: string }
 export interface TestResult { server: Server; ready: boolean; checks: Check[] }
-export interface App { id: string; serverId: string; name: string; repositoryId: string; containerPort: number; hostname: string; url: string; status: string; liveCommit?: string; certExpiresAt?: string }
-export interface Release { id: string; appId: string; commitSha: string; source?: DeploySource; runId?: string; rollback: boolean; status: string; failure?: string; log?: string; createdAt: string }
+export interface App { id: string; serverId: string; name: string; repositoryId: string; containerPort: number; hostname: string; url: string; status: string; liveCommit?: string; runtime?: Runtime; certExpiresAt?: string }
+export interface Release { id: string; appId: string; commitSha: string; source?: DeploySource; runId?: string; image?: string; runtime?: Runtime; rollback: boolean; status: string; failure?: string; log?: string; createdAt: string }
 export interface Repository { repositoryId: string; owner: string; name: string; defaultBranch?: string }
 export interface Commit { sha: string; message: string }
 
 export const WEB_SERVERS = ["none", "apache", "nginx", "traefik", "caddy", "haproxy", "envoy", "lighttpd"] as const;
 export type WebServer = (typeof WEB_SERVERS)[number];
 export type DeploySource = "commit" | "image";
+export type Runtime = "docker" | "kubernetes";
+export const RUNTIME_LABELS: Record<Runtime, string> = { docker: "Docker", kubernetes: "Kubernetes (k3s)" };
 export const DEPLOY_SOURCES: { value: DeploySource; label: string }[] = [{ value: "commit", label: "Build on server" }, { value: "image", label: "Send my built image" }];
 export const DNS_PROVIDERS = [{ value: "ROUTE53", label: "Amazon Route 53" }, { value: "CLOUD_DNS", label: "Google Cloud DNS" }];
 
@@ -34,8 +36,8 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
 export interface SetupDraft { webServer?: WebServer; installKubernetes: boolean }
 export interface SetupHistory { open: boolean; runs: readonly SetupRun[]; truncated: boolean; run: SetupRun | null }
 export const EMPTY_SETUP_HISTORY: SetupHistory = { open: false, runs: [], truncated: false, run: null };
-export interface AppCardModel { open: boolean; releases: readonly Release[]; truncated: boolean; release: Release | null; commits: readonly Commit[]; commit: string; source: DeploySource; runId: string; runtime: string | null }
-export const EMPTY_CARD: AppCardModel = { open: false, releases: [], truncated: false, release: null, commits: [], commit: "", source: "commit", runId: "", runtime: null };
+export interface AppCardModel { open: boolean; releases: readonly Release[]; truncated: boolean; release: Release | null; commits: readonly Commit[]; commit: string; source: DeploySource; runId: string; image: string; runtime: string | null }
+export const EMPTY_CARD: AppCardModel = { open: false, releases: [], truncated: false, release: null, commits: [], commit: "", source: "commit", runId: "", image: "", runtime: null };
 export interface DnsForm { provider: string; zoneRef: string; cloudConnectionId: string; ttl: number | string }
 export interface DomainModel { certificate: Certificate | null; dns: DnsState | null; connections: readonly CloudConnection[]; form: DnsForm }
 export const EMPTY_DOMAIN: DomainModel = { certificate: null, dns: null, connections: [], form: { provider: "", zoneRef: "", cloudConnectionId: "", ttl: "" } };
@@ -57,8 +59,8 @@ export const DEFAULT_SSH_PORT = "22";
 export interface ServerForm { name: string; host: string; port: string; user: string; privateKey: string }
 export const EMPTY_SERVER: ServerForm = { name: "", host: "", port: DEFAULT_SSH_PORT, user: "", privateKey: "" };
 
-export interface AppForm { serverId: string; name: string; repositoryId: string; branch: string; commitSha: string; containerPort: string; hostname: string; dockerfile: string }
-export const EMPTY_APP: AppForm = { serverId: "", name: "", repositoryId: "", branch: "", commitSha: "", containerPort: "", hostname: "", dockerfile: "" };
+export interface AppForm { source: DeploySource; image: string; runId: string; serverId: string; name: string; repositoryId: string; branch: string; commitSha: string; containerPort: string; hostname: string; dockerfile: string }
+export const EMPTY_APP: AppForm = { source: "commit", image: "", runId: "", serverId: "", name: "", repositoryId: "", branch: "", commitSha: "", containerPort: "", hostname: "", dockerfile: "" };
 
 const NAME = /^[a-z][a-z0-9-]{1,62}$/;
 const NAME_HINT = "2-63 lowercase letters, digits or hyphens, starting with a letter";
@@ -80,11 +82,16 @@ export function serverErrors(f: ServerForm): Errors<ServerForm> {
   });
 }
 
+/** An image deploy names exactly one of an image reference or a built deployment. */
+export const oneImage = (image: string, runId: string) => Boolean(image.trim()) !== Boolean(runId.trim());
+
 export function appErrors(f: AppForm): Errors<AppForm> {
+  const built = f.source === "commit";
   return only<AppForm>({
+    image: built || oneImage(f.image, f.runId) ? "" : "Give either an image reference or the deployment that built the image",
     serverId: f.serverId ? "" : "Choose a server",
-    repositoryId: f.repositoryId ? "" : "Choose a repository",
-    commitSha: f.commitSha ? "" : "Choose a commit",
+    repositoryId: !built || f.repositoryId ? "" : "Choose a repository",
+    commitSha: !built || f.commitSha ? "" : "Choose a commit",
     name: NAME.test(f.name) ? "" : NAME_HINT,
     containerPort: port(f.containerPort),
     hostname: !f.hostname || HOST.test(f.hostname.trim()) ? "" : "An IP address or hostname"

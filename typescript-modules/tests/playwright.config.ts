@@ -50,7 +50,7 @@ export default defineConfig({
     baseURL: PORTAL_BASE_URL,
     trace: "retain-on-failure",
     screenshot: "only-on-failure",
-    launchOptions: CHROMIUM_EXECUTABLE ? { executablePath: CHROMIUM_EXECUTABLE, headless: true } : { headless: true }
+    launchOptions: { headless: true, slowMo: Number(process.env["E2E_SLOWMO_MS"] ?? "0"), ...(CHROMIUM_EXECUTABLE ? { executablePath: CHROMIUM_EXECUTABLE } : {}) }
   },
   projects: [
     {

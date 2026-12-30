@@ -26,7 +26,6 @@ const (
 			tenant_id, id, name, display_name, description, status, source_json, owner_team, labels_json, version, created_at, updated_at
 		) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11,$12)`
 
-	// Application names are unique per tenant.
 	SelectApplicationIDByName = `SELECT id FROM deployment_orchestrator.applications WHERE tenant_id = $1 AND name = $2`
 
 	SelectApplicationByID = `
@@ -199,7 +198,6 @@ const (
 		SET status = 'CANCELLED', completed_at = $3, updated_at = $3, version = version + 1
 		WHERE tenant_id = $1 AND id = $2`
 
-	// One row per change of the current phase; the caller holds the deployment row lock, so sequences do not race.
 	InsertDeploymentEvent = `
 		INSERT INTO deployment_orchestrator.deployment_events (tenant_id, deployment_id, sequence, id, phase, severity, message)
 		SELECT $1::varchar, $2::varchar, COALESCE(MAX(sequence), 0) + 1, $2::varchar || '-' || (COALESCE(MAX(sequence), 0) + 1), $3::varchar, $4::varchar, $5::text

@@ -1,7 +1,7 @@
 # Pending Work — Internal Developer Platform (Updated 2026-12-22)
 
 > **Snapshot notice (2026-12-30):** This file reflects a 2026-12-22 snapshot on `fix/contract-remediation-verification`. Several statements below are now **outdated** compared to the codebase:
-> - Migrations on disk total **272** `.up.sql` files (`213` feature + `59` shared), not `151`.
+> - Migrations on disk total **277** `.up.sql` files (`218` feature + `59` shared), not `151`.
 > - `service-templates` **is** composed in `src/app/compose.go`.
 > - `platform-audit-trail` **does** have a NATS JetStream consumer wired (`*.audit.*.*` in `src/app/compose_messaging.go`).
 > - `src/features/` now has **28** modules (including `mesh`, `routing`, and `server-deployment`), and the portal includes `cluster-overview`, `quick-deploy`, `server-deployment`, `mesh`, and `routing`.

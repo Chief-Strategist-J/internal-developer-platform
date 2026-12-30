@@ -97,7 +97,6 @@ func (a *LiveKubernetesRolloutAdapter) withPodReason(ctx context.Context, req co
 	return failure
 }
 
-// ListWorkloadPods returns the pods of this run that belong to the tenant.
 func (a *LiveKubernetesRolloutAdapter) ListWorkloadPods(ctx context.Context, req contracts.DeployRequest) (out []contracts.DeploymentPod, err error) {
 	if a.client == nil {
 		return nil, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")

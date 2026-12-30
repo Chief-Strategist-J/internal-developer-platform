@@ -235,7 +235,7 @@ type BuildInput struct {
 type BuiltImage struct {
 	Repository string
 	Digest     string
-	Keep       *bool // tenant choice; nil keeps the platform default
+	Keep       *bool
 }
 
 type CIRunRef struct {
@@ -279,7 +279,6 @@ type DeploymentRun struct {
 	BuildClaimedAt  time.Time `json:"-"`
 	StrategyID      string    `json:"strategy_id,omitempty"`
 
-	// Read-time links, filled for one run and never stored.
 	AppID           string          `json:"app_id,omitempty"`
 	Pods            []DeploymentPod `json:"pods,omitempty"`
 	PodsUnavailable bool            `json:"pods_unavailable,omitempty"`

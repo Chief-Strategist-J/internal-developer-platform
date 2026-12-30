@@ -10,7 +10,7 @@ import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { ServerDeploymentHttpAdapter } from "../adapter/server-deployment.adapter";
 import { ServerDeploymentController } from "../controller/server-deployment.controller";
-import { EMPTY_SERVER, TRUNCATED, WEB_SERVERS, serverErrors, setupRuntime, type WebServer } from "../models/server-deployment.model";
+import { EMPTY_SERVER, TRUNCATED, RUNTIME_LABELS, WEB_SERVERS, serverErrors, type WebServer } from "../models/server-deployment.model";
 import { ServerDeploymentState } from "../state/server-deployment.state";
 import { ServerSettings } from "./server-settings";
 import { SetupRuns } from "./setup-runs";
@@ -53,7 +53,6 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
         const result = state.results[s.id];
         const draft = state.setupDraft(s);
         const history = state.history(s.id);
-        const lastSetup = state.lastSetups[s.id];
         return (
           <Paper key={s.id} withBorder p={UI_SPACE.lg}>
             <Stack gap={UI_SPACE.sm}>
@@ -64,7 +63,7 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
                   <Badge color={s.trusted ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.pending}>{s.trusted ? "Fingerprint confirmed" : "Confirm fingerprint"}</Badge>
                   {s.activeWebServer && <Badge color={THEME_STATUS_COLOR.neutral}>Serving: {s.activeWebServer}</Badge>}
                   {s.webServer && s.webServer !== s.activeWebServer && <Badge color={THEME_STATUS_COLOR.warn}>{s.webServer} chosen: run setup</Badge>}
-                  {lastSetup && <Badge color={THEME_STATUS_COLOR.info}>Last setup {setupRuntime(lastSetup)}</Badge>}
+                  {s.kubernetes !== undefined && <Badge color={THEME_STATUS_COLOR.info}>{RUNTIME_LABELS[s.kubernetes ? "kubernetes" : "docker"]}</Badge>}
                   {result && <Badge color={result.ready ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{result.ready ? "Ready" : "Not ready"}</Badge>}
                 </Group>
                 <Group gap={UI_SPACE.sm} wrap="wrap">

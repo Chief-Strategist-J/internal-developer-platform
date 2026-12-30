@@ -195,16 +195,15 @@ type StoredScanRecord struct {
 }
 
 type RuntimeDigestInventoryEntry struct {
-	ID           string           `json:"id"`
-	TenantID     string           `json:"tenantId"`
-	ClusterID    string           `json:"clusterId"`
-	Namespace    string           `json:"namespace"`
-	WorkloadName string           `json:"workloadName"`
-	Slot         PodContainerSlot `json:"slot"`
-	ImageDigest  string           `json:"imageDigest"`
-	// Empty when unknown; such an entry cannot be rescanned.
-	ImageRepository string    `json:"imageRepository,omitempty"`
-	LastScannedAt   time.Time `json:"lastScannedAt"`
+	ID              string           `json:"id"`
+	TenantID        string           `json:"tenantId"`
+	ClusterID       string           `json:"clusterId"`
+	Namespace       string           `json:"namespace"`
+	WorkloadName    string           `json:"workloadName"`
+	Slot            PodContainerSlot `json:"slot"`
+	ImageDigest     string           `json:"imageDigest"`
+	ImageRepository string           `json:"imageRepository,omitempty"`
+	LastScannedAt   time.Time        `json:"lastScannedAt"`
 }
 
 type AttestationVerifyResult struct {
