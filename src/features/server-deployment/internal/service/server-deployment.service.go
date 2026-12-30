@@ -40,18 +40,10 @@ func New(cfg contracts.Config, store ports.Store, ssh ports.SSH, keys ports.Keys
 	return &Service{cfg: cfg, store: store, ssh: ssh, keys: keys, source: source, stop: stop, cancel: cancel}
 }
 
-// Shutdown cancels running deployments and waits for them to record their failure.
-func (s *Service) Shutdown(ctx context.Context) error {
-	s.cancel()
-	done := make(chan struct{})
-	go func() { s.wg.Wait(); close(done) }()
-	select {
-	case <-done:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
-}
+// Cancel stops running deployments; Wait returns once they have recorded their failure.
+func (s *Service) Cancel() { s.cancel() }
+
+func (s *Service) Wait() { s.wg.Wait() }
 
 func seconds(n int) time.Duration { return time.Duration(n) * time.Second }
 

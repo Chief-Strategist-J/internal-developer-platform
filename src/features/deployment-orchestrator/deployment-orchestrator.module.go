@@ -82,6 +82,26 @@ type DeploymentOrchestratorModule struct {
 	chainErr   error
 }
 
+func bindFinishSteps(steps *stepsv1.StepHandlerDeps, svc **service.DeploymentOrchestratorService) {
+	steps.Finish = func(ctx context.Context, req contracts.DeployRequest, actorID, internalURL string) (string, []contracts.StageResult, error) {
+		return (*svc).FinishRollout(ctx, req, actorID, internalURL)
+	}
+	steps.Retract = func(ctx context.Context, req contracts.DeployRequest, actorID string) error {
+		return (*svc).RetractRollout(ctx, req, actorID)
+	}
+}
+
+func wireService(svc *service.DeploymentOrchestratorService, repo ports.OrchestratorRepositoryPort, rollout ports.RolloutExecutorPort, deps ModuleDeps) {
+	if inventory := resolveInventory(deps); inventory != nil {
+		svc.WithInventory(inventory)
+	}
+	wireBuild(svc, deps)
+	autoscaler, _ := rollout.(ports.AutoscalerPort)
+	svc.WithExposure(exposureSettings(deps.Config), autoscaler)
+	wireStrategyPlans(svc, deps)
+	wireAppCatalog(svc, repo, deps)
+}
+
 func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	tcfg := resolveTemporalConfig(deps.Config)
 	repo := resolveOrchestratorRepo(deps, tcfg)
@@ -94,26 +114,14 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	idBridge := buildIdentityBridge(deps.IdentityGate, gateRunner)
 	stepDeps := buildStepDeps(stepDepsInput{repo: repo, sec: secBridge, pol: polBridge, id: idBridge, eco: ecoAdapter, rollout: rollout})
 	var svc *service.DeploymentOrchestratorService
-	stepDeps.Finish = func(ctx context.Context, req contracts.DeployRequest, actorID, internalURL string) (string, []contracts.StageResult, error) {
-		return svc.FinishRollout(ctx, req, actorID, internalURL)
-	}
-	stepDeps.Retract = func(ctx context.Context, req contracts.DeployRequest, actorID string) error {
-		return svc.RetractRollout(ctx, req, actorID)
-	}
+	bindFinishSteps(&stepDeps, &svc)
 	rt := buildOrchestrationRuntime(deps, stepDeps)
 	svc = service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
 		WithActivityPolicy(buildActivityPolicy(tcfg, deps.ResilienceCfg)).
 		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
 		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize).
 		WithImageTags(deps.AllowImageTags)
-	if inventory := resolveInventory(deps); inventory != nil {
-		svc.WithInventory(inventory)
-	}
-	wireBuild(svc, deps)
-	autoscaler, _ := rollout.(ports.AutoscalerPort)
-	svc.WithExposure(exposureSettings(deps.Config), autoscaler)
-	wireStrategyPlans(svc, deps)
-	wireAppCatalog(svc, repo, deps)
+	wireService(svc, repo, rollout, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &DeploymentOrchestratorModule{svc: svc, router: router, steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, outcomeReaper(svc, deps, tcfg)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }

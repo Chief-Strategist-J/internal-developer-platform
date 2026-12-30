@@ -153,7 +153,7 @@ test("OB-80: redaction removes secrets, JWTs, bearers, cookies, URL secrets, per
   assert.equal(redacted.value.includes("alice:secret"), false);
   assert.equal(redacted.value.includes("api_key=xyz"), false);
   assert.equal(redacted.value.includes("#frag"), false);
-  assert.ok(redacted.value.split(/\s+/).includes("https://example.com/items"));
+  assert.equal(redacted.value.split(/\s+/).some((part) => part === "https://example.com/items"), true);
 
   assert.equal(
     redactUrls("failed calling https://u:p@backend.internal:8080/api/v1/x?token=secret#hash"),

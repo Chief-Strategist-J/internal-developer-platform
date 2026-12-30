@@ -150,7 +150,6 @@ type ReservationSpec struct {
 	IPBlocks       int
 }
 
-// ClusterListItem is one row of GET /api/v1/clusters; id and name are what cluster pickers read.
 type ClusterListItem struct {
 	ClusterRecord
 	ID   string `json:"id"`

@@ -391,30 +391,11 @@ func (s *DeploymentOrchestratorService) compensateRollout(ctx context.Context, r
 	run.Stages = append(run.Stages, stage)
 }
 
-// awaitRollout returns only when the new pods are available. ctx bounds the wait.
 func (s *DeploymentOrchestratorService) awaitRollout(ctx context.Context, req contracts.DeployRequest) error {
 	if s.workloads == nil || s.build.settings.RolloutPollInterval <= 0 {
 		return nil
 	}
-	tick := time.NewTicker(s.build.settings.RolloutPollInterval)
-	defer tick.Stop()
-	for {
-		done, failure, err := s.workloads.ObserveRollout(ctx, req)
-		if err != nil {
-			return err
-		}
-		if done && failure == "" {
-			return nil
-		}
-		if done {
-			return fmt.Errorf("rollout failed: %s", failure)
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("the new pods did not become ready: %s", failure)
-		case <-tick.C:
-		}
-	}
+	return s.workloads.AwaitRollout(ctx, req, s.build.settings.RolloutPollInterval)
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {

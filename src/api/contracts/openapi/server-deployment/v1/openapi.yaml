@@ -35,12 +35,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/servers/{id}:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     delete:
       operationId: serverDeployment_deleteServer
       summary: Remove a server that has no applications
       description: Remove a server that has no applications. Requires infrastructure write permission.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Id'}}}}}}
         '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
@@ -50,13 +50,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/servers/{id}/trust:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     post:
       operationId: serverDeployment_trustServer
       summary: Confirm the host key fingerprint and test the server
       description: Confirm the host key fingerprint and test the server. Requires infrastructure write permission.
       parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/TrustServer'}}}}
       responses:
@@ -68,13 +67,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/servers/{id}/test:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     post:
       operationId: serverDeployment_testServer
       summary: Test docker, nginx and tar over SSH
       description: Test docker, nginx and tar over SSH. Requires infrastructure write permission.
       parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/TestResult'}}}}}}
@@ -113,12 +111,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/apps/{id}:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     get:
       operationId: serverDeployment_getApp
       summary: Read an application
       description: Read an application. Requires infrastructure read permission.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/App'}}}}}}
         '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
@@ -131,6 +129,8 @@ paths:
       operationId: serverDeployment_deleteApp
       summary: Remove the application from the server
       description: Remove the application from the server. Requires infrastructure write permission.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Id'}}}}}}
         '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
@@ -140,13 +140,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/apps/{id}/deploy:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     post:
       operationId: serverDeployment_deployApp
       summary: Deploy a commit
       description: Deploy a commit. Requires infrastructure write permission.
       parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Deploy'}}}}
       responses:
@@ -158,13 +157,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/apps/{id}/rollback:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     post:
       operationId: serverDeployment_rollbackApp
       summary: Restore a previously live release
       description: Restore a previously live release. Requires infrastructure write permission.
       parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
         - {name: Idempotency-Key, in: header, required: true, schema: {type: string}}
       requestBody: {required: true, content: {application/json: {schema: {$ref: '#/components/schemas/Rollback'}}}}
       responses:
@@ -176,12 +174,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/apps/{id}/releases:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     get:
       operationId: serverDeployment_listReleases
       summary: List releases
       description: List releases. Requires infrastructure read permission.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/ReleasePage'}}}}}}
         '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
@@ -191,12 +189,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/apps/{id}/logs:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     get:
       operationId: serverDeployment_getRuntimeLog
       summary: Read container logs
       description: Read container logs. Requires infrastructure read permission.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/RuntimeLog'}}}}}}
         '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
@@ -206,12 +204,12 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/releases/{id}:
-    parameters:
-      - {name: id, in: path, required: true, schema: {type: string}}
     get:
       operationId: serverDeployment_getRelease
       summary: Read a release with its deployment log
       description: Read a release with its deployment log. Requires infrastructure read permission.
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/Release'}}}}}}
         '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}

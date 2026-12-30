@@ -1394,6 +1394,50 @@ func (s *IdentityService) RefreshSession(ctx context.Context, tenantID, sessionI
 	return session, user, token, err
 }
 
+func (s *IdentityService) refreshableSession(ctx context.Context, tenantID, sessionID string) (*contracts.IdentitySession, *contracts.IdentityIssuer, error) {
+	if s.oidc == nil || s.tokens == nil {
+		return nil, nil, errors.NewDownstreamUnavailableError("OIDC provider client or token issuer unavailable")
+	}
+	sess, err := s.repo.GetSession(ctx, tenantID, sessionID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
+		return nil, nil, errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
+	}
+	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, sess.Issuer)
+	if err != nil {
+		return nil, nil, err
+	}
+	if issuer == nil {
+		return nil, nil, errors.NewUnauthorizedError("ID-05 violation: unknown issuer")
+	}
+	return sess, issuer, nil
+}
+
+func (s *IdentityService) refreshedUser(ctx context.Context, tenantID string, sess *contracts.IdentitySession, issuer *contracts.IdentityIssuer, idToken string) (*contracts.IdentityUser, error) {
+	claims, err := s.verifyRawIDToken(ctx, *issuer, idToken)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkRule(ctx, contracts.SpanRulesOIDCClaims, func() error {
+		return rules.ValidateOIDCRefreshedClaims(claims, *issuer, time.Duration(s.cfg.ClockSkewSeconds)*time.Second, s.currentTime().UTC())
+	}); err != nil {
+		return nil, err
+	}
+	if claims.Issuer != sess.Issuer || claims.Subject != sess.Subject {
+		return nil, errors.NewUnauthorizedError("ID-06 violation: refresh token belongs to another session")
+	}
+	user, err := s.upsertOIDCUser(ctx, tenantID, claims)
+	if err != nil {
+		return nil, err
+	}
+	if user.Status != contracts.UserStatusActive {
+		return nil, errors.NewForbiddenError("ID-06 violation: user is not active")
+	}
+	return user, nil
+}
+
 func (s *IdentityService) refreshSession(ctx context.Context, tenantID, sessionID, refreshToken string) (contracts.IdentitySession, contracts.IdentityUser, string, error) {
 	fail := func(err error) (contracts.IdentitySession, contracts.IdentityUser, string, error) {
 		return contracts.IdentitySession{}, contracts.IdentityUser{}, "", err
@@ -1401,45 +1445,17 @@ func (s *IdentityService) refreshSession(ctx context.Context, tenantID, sessionI
 	if strings.TrimSpace(refreshToken) == "" {
 		return fail(errors.NewValidationError("session refresh requires a refresh token"))
 	}
-	if s.oidc == nil || s.tokens == nil {
-		return fail(errors.NewDownstreamUnavailableError("OIDC provider client or token issuer unavailable"))
-	}
-	sess, err := s.repo.GetSession(ctx, tenantID, sessionID)
+	sess, issuer, err := s.refreshableSession(ctx, tenantID, sessionID)
 	if err != nil {
 		return fail(err)
-	}
-	if sess == nil || sess.RevokedAt != nil || !sess.ExpiresAt.After(s.currentTime().UTC()) {
-		return fail(errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked"))
-	}
-	issuer, err := s.repo.GetIssuerByURL(ctx, tenantID, sess.Issuer)
-	if err != nil {
-		return fail(err)
-	}
-	if issuer == nil {
-		return fail(errors.NewUnauthorizedError("ID-05 violation: unknown issuer"))
 	}
 	tokens, err := s.oidc.RefreshTokens(ctx, contracts.OIDCRefreshRequest{IssuerURL: issuer.IssuerURL, ClientID: issuer.ClientID, RefreshToken: refreshToken})
 	if err != nil {
 		return fail(err)
 	}
-	claims, err := s.verifyRawIDToken(ctx, *issuer, tokens.IDToken)
+	user, err := s.refreshedUser(ctx, tenantID, sess, issuer, tokens.IDToken)
 	if err != nil {
 		return fail(err)
-	}
-	if err := checkRule(ctx, contracts.SpanRulesOIDCClaims, func() error {
-		return rules.ValidateOIDCRefreshedClaims(claims, *issuer, time.Duration(s.cfg.ClockSkewSeconds)*time.Second, s.currentTime().UTC())
-	}); err != nil {
-		return fail(err)
-	}
-	if claims.Issuer != sess.Issuer || claims.Subject != sess.Subject {
-		return fail(errors.NewUnauthorizedError("ID-06 violation: refresh token belongs to another session"))
-	}
-	user, err := s.upsertOIDCUser(ctx, tenantID, claims)
-	if err != nil {
-		return fail(err)
-	}
-	if user.Status != contracts.UserStatusActive {
-		return fail(errors.NewForbiddenError("ID-06 violation: user is not active"))
 	}
 	token, err := s.tokens.IssueSessionToken(ctx, user.TenantID, contracts.PrincipalID(user.Issuer, user.Subject), sess.ID, user.Roles, s.cfg.UserTokenTTLSeconds)
 	if err != nil {
@@ -1447,7 +1463,6 @@ func (s *IdentityService) refreshSession(ctx context.Context, tenantID, sessionI
 	}
 	s.audit(ctx, auditRecordInput{tenantID: tenantID, actor: user.Subject, evType: "token.issued", target: sess.ID, detail: user.Issuer})
 	sess.IDToken = tokens.IDToken
-	// WHY: a provider without rotation sends none back, and the held one stays valid.
 	sess.RefreshToken = cmp.Or(tokens.RefreshToken, refreshToken)
 	return *sess, *user, token, nil
 }

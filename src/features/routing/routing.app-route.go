@@ -29,8 +29,8 @@ type AppGateway struct {
 	Protocol    string
 }
 
-func (m *RoutingModule) appResource(ctx context.Context, scope contracts.Scope, clusterID, kind, namespace, name string) (contracts.Resource, error) {
-	all, err := m.service.List(ctx, ports.ResourceQuery{TenantID: scope.TenantID, ClusterID: clusterID, Kind: kind})
+func (m *RoutingModule) appResource(ctx context.Context, query ports.ResourceQuery, namespace, name string) (contracts.Resource, error) {
+	all, err := m.service.List(ctx, query)
 	if err != nil {
 		return nil, err
 	}
@@ -48,7 +48,7 @@ func gatewayServes(gateway *contracts.Gateway, host string) bool {
 
 func (m *RoutingModule) EnsureAppGateway(ctx context.Context, tenantID, actorID string, in AppGateway) (string, string, error) {
 	scope := contracts.Scope{TenantID: tenantID, ActorID: actorID}
-	found, err := m.appResource(ctx, scope, in.ClusterID, contracts.ResourceKindGateway, in.Namespace, in.Name)
+	found, err := m.appResource(ctx, ports.ResourceQuery{TenantID: scope.TenantID, ClusterID: in.ClusterID, Kind: contracts.ResourceKindGateway}, in.Namespace, in.Name)
 	if err != nil {
 		return "", "", err
 	}
@@ -71,7 +71,7 @@ func (m *RoutingModule) EnsureAppGateway(ctx context.Context, tenantID, actorID 
 
 func (m *RoutingModule) RemoveAppRoute(ctx context.Context, tenantID, actorID string, in AppRoute) error {
 	scope := contracts.Scope{TenantID: tenantID, ActorID: actorID}
-	found, err := m.appResource(ctx, scope, in.ClusterID, contracts.ResourceKindVirtualService, in.Namespace, in.Service)
+	found, err := m.appResource(ctx, ports.ResourceQuery{TenantID: scope.TenantID, ClusterID: in.ClusterID, Kind: contracts.ResourceKindVirtualService}, in.Namespace, in.Service)
 	if err != nil {
 		return err
 	}
@@ -80,7 +80,11 @@ func (m *RoutingModule) RemoveAppRoute(ctx context.Context, tenantID, actorID st
 			return err
 		}
 	}
-	found, err = m.appResource(ctx, scope, in.ClusterID, contracts.ResourceKindGateway, in.Namespace, in.Service)
+	return m.removeAppGateway(ctx, scope, in)
+}
+
+func (m *RoutingModule) removeAppGateway(ctx context.Context, scope contracts.Scope, in AppRoute) error {
+	found, err := m.appResource(ctx, ports.ResourceQuery{TenantID: scope.TenantID, ClusterID: in.ClusterID, Kind: contracts.ResourceKindGateway}, in.Namespace, in.Service)
 	if err != nil {
 		return err
 	}

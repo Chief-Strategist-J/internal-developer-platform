@@ -11,6 +11,8 @@ package adapters
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -125,4 +127,26 @@ func applyAppRuntime(spec *appsv1.DeploymentSpec, req contracts.DeployRequest) {
 	}
 	c.Resources = appResources(req.Runtime.Resources)
 	c.ReadinessProbe, c.LivenessProbe = appProbe(req.Runtime.HealthCheck, req.Port), nil
+}
+
+func (a *LiveKubernetesRolloutAdapter) AwaitRollout(ctx context.Context, req contracts.DeployRequest, interval time.Duration) error {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		done, failure, err := a.ObserveRollout(ctx, req)
+		if err != nil {
+			return err
+		}
+		if done && failure == "" {
+			return nil
+		}
+		if done {
+			return fmt.Errorf("rollout failed: %s", failure)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the new pods did not become ready: %s", failure)
+		case <-tick.C:
+		}
+	}
 }

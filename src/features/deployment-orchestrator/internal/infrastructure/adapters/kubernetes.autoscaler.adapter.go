@@ -30,7 +30,6 @@ func (a *LiveKubernetesRolloutAdapter) WithWorkloadSettings(settings contracts.W
 	return a
 }
 
-// ponytail: non-root and capability drop apply to direct deploys only; application images often need root.
 func applyWorkloadSettings(spec *appsv1.DeploymentSpec, req contracts.DeployRequest, settings contracts.WorkloadSettings) {
 	c := &spec.Template.Spec.Containers[0]
 	if len(c.Resources.Requests) == 0 {

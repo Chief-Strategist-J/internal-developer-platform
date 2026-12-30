@@ -36,7 +36,6 @@ func (s *EnvironmentManagementService) SetBillingPort(billing ports.TenantBillin
 	s.billing = billing
 }
 
-// Environment creation reads the tenant billing account, so the one entered at onboarding is recorded there.
 func (s *EnvironmentManagementService) recordBillingAccount(ctx context.Context, cmd contracts.InitializeProjectCommand) error {
 	if s.billing == nil || cmd.BillingAccountID == "" {
 		return nil

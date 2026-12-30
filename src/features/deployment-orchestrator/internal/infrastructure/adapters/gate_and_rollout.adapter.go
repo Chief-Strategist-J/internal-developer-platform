@@ -388,7 +388,6 @@ func buildSourceAnnotations(req contracts.DeployRequest) map[string]string {
 	return out
 }
 
-// RenderWorkloadManifest is the Deployment the rollout applies, as the policy gate evaluates it.
 func RenderWorkloadManifest(req contracts.DeployRequest, settings contracts.WorkloadSettings) (string, error) {
 	deployment := buildWorkloadDeployment(req, buildWorkloadLabels(req))
 	applyWorkloadSettings(&deployment.Spec, req, settings)

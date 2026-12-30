@@ -11,6 +11,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 )
@@ -86,6 +87,7 @@ type AppWorkloadPort interface {
 	ApplyAppWorkload(ctx context.Context, req contracts.DeployRequest) error
 	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
 	ObserveRollout(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+	AwaitRollout(ctx context.Context, req contracts.DeployRequest, interval time.Duration) error
 }
 
 type DockerContainerWorkload struct {

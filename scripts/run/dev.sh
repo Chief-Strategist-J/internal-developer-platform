@@ -814,13 +814,11 @@ prepare_local_dependencies() {
     local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 0 "${PROBE_HTTP}"
     export TEMPO_URL="http://127.0.0.1:${tempo_port}"
   fi
-  # Without these, SLO evaluation answers 503 and there is no workflow engine; both stay optional.
-  local prometheus_port="${LOCAL_PROMETHEUS_PORT:-9090}" temporal_port="${LOCAL_TEMPORAL_PORT:-7233}"
+  # Without it SLO evaluation answers 503; it stays optional.
+  # shortcut: Temporal is not wired because it listens on its pod address only, which a port-forward cannot reach.
+  local prometheus_port="${LOCAL_PROMETHEUS_PORT:-9090}"
   if [[ -z "${PROMETHEUS_URL:-}" ]] && local_dependency "Prometheus" "${NAMESPACE}" "prometheus" "${prometheus_port}" 9090 0 "${PROBE_HTTP}" && port_listening "${prometheus_port}"; then
     export PROMETHEUS_URL="http://127.0.0.1:${prometheus_port}"
-  fi
-  if [[ -z "${TEMPORAL_HOST_PORT:-}" ]] && local_dependency "Temporal" "${NAMESPACE}" "temporal" "${temporal_port}" 7233 0 "${PROBE_HTTP}" && port_listening "${temporal_port}"; then
-    export TEMPORAL_HOST_PORT="127.0.0.1:${temporal_port}"
   fi
   prepare_image_scanner
   prepare_argocd "${argocd_port}"

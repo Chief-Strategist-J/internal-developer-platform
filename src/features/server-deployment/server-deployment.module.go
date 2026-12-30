@@ -38,10 +38,20 @@ type ServerDeploymentModule struct {
 
 type deployments struct{ svc *service.Service }
 
-func (d deployments) Name() string                   { return contracts.FeatureName + ".deployments" }
-func (d deployments) Start(context.Context) error    { return nil }
-func (d deployments) Stop(ctx context.Context) error { return d.svc.Shutdown(ctx) }
-func (d deployments) Ready() bool                    { return true }
+func (d deployments) Name() string                { return contracts.FeatureName + ".deployments" }
+func (d deployments) Start(context.Context) error { return nil }
+func (d deployments) Stop(ctx context.Context) error {
+	d.svc.Cancel()
+	done := make(chan struct{})
+	go func() { d.svc.Wait(); close(done) }()
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (d deployments) Ready() bool { return true }
 
 func BuildModule(deps ModuleDeps) *ServerDeploymentModule {
 	svc := service.New(deps.Config, adapters.NewPostgresStore(deps.DB), adapters.NewSSHAdapter(deps.Config), deps.Keys, deps.Source)
