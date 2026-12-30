@@ -2732,3 +2732,20 @@ BEGIN
         GRANT EXECUTE ON FUNCTION platform.offboard_tenant(TEXT, INT) TO svc_platform_worker;
     END IF;
 END $$;
+
+-- Cost allocation saves and reads runs by id under the platform statement scope, as on main; only its own role may.
+DO $$
+DECLARE
+    spec record;
+BEGIN
+    FOR spec IN SELECT * FROM (VALUES
+        ('allocation_runs', 'allocation_runs_tenant_isolation'),
+        ('statement_lines', 'statement_lines_tenant_isolation')
+    ) AS s(tbl, pol)
+    LOOP
+        EXECUTE format('DROP POLICY IF EXISTS %I ON cost_allocation.%I', spec.pol, spec.tbl);
+        EXECUTE format(
+            'CREATE POLICY %I ON cost_allocation.%I USING (CASE WHEN idp_shared.is_platform_worker() OR (current_user = ''svc_cost_allocation'' AND current_setting(''app.statement_scope'', true) = ''platform'') THEN true ELSE tenant_id = idp_shared.current_tenant_text() END) WITH CHECK (CASE WHEN idp_shared.is_platform_worker() OR (current_user = ''svc_cost_allocation'' AND current_setting(''app.statement_scope'', true) = ''platform'') THEN true ELSE tenant_id = idp_shared.current_tenant_text() END)',
+            spec.pol, spec.tbl);
+    END LOOP;
+END $$;
