@@ -247,7 +247,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
                     <Table.Td><Code>{entry.clusterId}</Code></Table.Td>
                     <Table.Td><Badge size="xs" variant="outline">{entry.slot}</Badge></Table.Td>
                     <Table.Td><Code className="tabular-nums">{entry.imageDigest.slice(0, 20)}…</Code></Table.Td>
-                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(entry.lastScannedAt).toLocaleString()}</Table.Td>
+                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{Date.parse(entry.lastScannedAt) > 0 ? new Date(entry.lastScannedAt).toLocaleString() : "Not scanned yet"}</Table.Td>
                     <Table.Td ta="right">
                       <AppButton
                         compact

@@ -1,8 +1,9 @@
 "use client";
 
+import { FormPage } from "./form-page";
 import React, { useState } from "react";
 import { newIdempotencyKey } from "../utils.keys";
-import { Group, Modal, ScrollArea, Stack } from "@mantine/core";
+import { Group, ScrollArea, Stack } from "@mantine/core";
 import { BACKEND_CREATE_PATHS } from "../backend-lists";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { newValueError } from "../utils.create";
@@ -21,11 +22,11 @@ interface DialogBase {
 /** Create dialog for entities that have a real create endpoint: reuses the generic AddRecord form for that path. */
 export function CreateRecordDialog({ opened, onClose, title, path, token, onSignIn, onCreated }: DialogBase & { path: string; token: string; onSignIn?: () => void; onCreated: (values: Record<string, unknown>, response?: Record<string, unknown>) => void }) {
   return (
-    <Modal opened={opened} onClose={onClose} title={title} size="xl" trapFocus closeOnEscape>
+    <FormPage opened={opened} onClose={onClose} title={title} size="xl" trapFocus closeOnEscape>
       <ScrollArea.Autosize mah="70vh">
         <AddRecord path={path} token={token} open inDialog onSignIn={onSignIn} onCancel={onClose} onAdded={(values, response) => { onCreated(values ?? {}, response); onClose(); }} />
       </ScrollArea.Autosize>
-    </Modal>
+    </FormPage>
   );
 }
 
@@ -95,7 +96,7 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
     />
   );
   return (
-    <Modal opened={opened} onClose={close} title={title} trapFocus closeOnEscape>
+    <FormPage opened={opened} onClose={close} title={title} trapFocus closeOnEscape>
       <form onSubmit={(e) => void submit(e)}>
         <Stack gap={16}>
           {field("code", labels.code, "Unique machine identifier code for this rollback reason.", true)}
@@ -108,6 +109,6 @@ export function CreateReasonDialog({ opened, onClose, title, labels, token, base
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </FormPage>
   );
 }

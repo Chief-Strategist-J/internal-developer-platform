@@ -109,15 +109,15 @@ async function quickDeploy(page: Page): Promise<void> {
 async function fromHistory(page: Page): Promise<void> {
   await page.waitForLoadState("networkidle");
   await page.getByRole("tab", { name: /Run History/ }).click();
-  const newest = page.getByRole("row").filter({ hasText: "demo-service" }).filter({ has: page.getByRole("button", { name: "Deploy this version again" }) }).first();
+  const newest = page.getByRole("row").filter({ hasText: "demo-service" }).filter({ hasText: "Ready" }).filter({ has: page.getByRole("button", { name: "Start / restart" }) }).first();
   await expect(newest).toBeVisible({ timeout: 120_000 });
   await record(page, `${PHASE}-history`);
   const answered = page.waitForResponse((r) => r.request().method() === "POST" && /\/api\/v1\/deployments(\/|\?|$)/.test(r.url()), { timeout: 600_000 });
   if (PHASE === "again") {
-    await newest.getByRole("button", { name: "Deploy this version again" }).click();
+    await newest.getByRole("button", { name: "Start / restart" }).click();
     await page.getByRole("dialog").getByRole("textbox", { name: /Replicas/i }).fill("2");
     await record(page, "again-dialog");
-    await page.getByRole("dialog").getByRole("button", { name: "Deploy this version again" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Start / restart" }).click();
   } else {
     await newest.getByRole("button", { name: /^Roll back/ }).first().click();
     const dialog = page.getByRole("dialog");

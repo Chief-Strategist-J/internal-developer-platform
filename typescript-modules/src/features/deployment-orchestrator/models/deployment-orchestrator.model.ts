@@ -253,6 +253,50 @@ export function buildSourcePayload(source: Source, buildMode: BuildMode): Pick<D
   };
 }
 
+const imageName = (repository: string): string => repository.replace(/:[^/:]*$/, "");
+
+const hasBuildSource = (run: DeploymentRunModel): boolean =>
+  Boolean(run.build_mode && isPlatformBuild(run.build_mode) && run.repository_id && run.commit_sha && run.dockerfile_path);
+
+/**
+ * The run whose stored source rebuilds this run's image: the run itself when the platform built it,
+ * otherwise a platform-built run that produced the same image (a redeploy or rollback carries no source).
+ * shortcut: only the loaded runs are searched; an older build falls back to the stored image.
+ */
+export function rebuildSourceOf(run: DeploymentRunModel, runs: readonly DeploymentRunModel[]): DeploymentRunModel | undefined {
+  if (hasBuildSource(run)) return run;
+  return runs.find((other) => hasBuildSource(other) && other.service_name === run.service_name
+    && other.image_digest === run.image_digest && imageName(other.image_repository) === imageName(run.image_repository));
+}
+
+/**
+ * Start or restart a finished run. The image of a platform build may be gone from the node, so it is built
+ * again from the pinned commit; any other image is deployed again by digest. Null when neither is stored.
+ */
+export function restartRequest(run: DeploymentRunModel, runs: readonly DeploymentRunModel[], tenantId: string): DeployRunRequestModel | null {
+  const source = rebuildSourceOf(run, runs);
+  if (!source && !(run.image_repository && run.image_digest)) return null;
+  const target = {
+    tenant_id: tenantId, service_name: run.service_name, namespace: run.namespace, environment: run.environment,
+    port: run.port, replicas: run.replicas, strategy: run.strategy, ...(run.strategy_id ? { strategy_id: run.strategy_id } : {})
+  };
+  if (!source) return { ...target, image_repository: run.image_repository, image_digest: run.image_digest, wait: true };
+  const stored: Source = {
+    ...NO_SOURCE, repositoryId: source.repository_id ?? "", ref: source.ref ?? "", commitSha: source.commit_sha ?? "",
+    dockerfilePath: source.dockerfile_path ?? "", contextDir: source.context_dir ?? "", buildTarget: source.build_target ?? "",
+    composeFile: source.compose_file ?? "", composeService: source.compose_service ?? ""
+  };
+  return { ...target, ...buildSourcePayload(stored, source.build_mode as BuildMode), wait: false };
+}
+
+/** What a run is doing now, in the words shown above its pipeline. Empty once it is ready. */
+export function runPhaseNotice(run: DeploymentRunModel): { failed: boolean; text: string } | null {
+  if (run.status === "READY") return null;
+  if (isTerminalRunStatus(run.status)) return { failed: true, text: `Failed: ${run.failure_reason || "no reason was recorded"}` };
+  const building = run.build_mode && isPlatformBuild(run.build_mode) && !run.image_digest;
+  return { failed: false, text: building ? `Rebuilding the image from commit ${run.commit_sha?.slice(0, COMMIT_SHA_DISPLAY_LENGTH) ?? ""}.` : "Starting the app on the cluster." };
+}
+
 /** Structural shape of a Kubernetes focus request; the app shell maps it to the cluster view. */
 export interface KubernetesFocusRequest {
   runId?: string;

@@ -226,7 +226,7 @@ func scanLatestScanRow(ctx context.Context, tx *sql.Tx, tenantID, imageDigest st
 func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
 	return instrument.ClientSpan(ctx, "db.upsert runtime_digest_inventory", func(ctx context.Context) error {
 		if entry.LastScannedAt.IsZero() {
-			entry.LastScannedAt = time.Now().UTC()
+			entry.LastScannedAt = time.Unix(0, 0)
 		}
 		instrument.SetAttrs(ctx,
 			attribute.String("db.system", "postgresql"),
@@ -237,7 +237,7 @@ func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, 
 		return a.withTenantTx(ctx, entry.TenantID, func(tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, queries.UpsertRuntimeDigestInventory,
 				entry.ID, entry.TenantID, entry.ClusterID, entry.Namespace, entry.WorkloadName,
-				string(entry.Slot), entry.ImageDigest, entry.LastScannedAt.UTC())
+				string(entry.Slot), entry.ImageDigest, entry.LastScannedAt.UTC(), entry.ImageRepository)
 			if err != nil {
 				return instrument.FromExternal(mapPGError(err))
 			}
@@ -307,7 +307,7 @@ func scanInventoryRows(rows *sql.Rows, out *[]contracts.RuntimeDigestInventoryEn
 	for rows.Next() {
 		var e contracts.RuntimeDigestInventoryEntry
 		var slotStr string
-		if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt); scanErr != nil {
+		if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt, &e.ImageRepository); scanErr != nil {
 			return instrument.FromExternal(mapPGError(scanErr))
 		}
 		e.Slot = contracts.PodContainerSlot(slotStr)

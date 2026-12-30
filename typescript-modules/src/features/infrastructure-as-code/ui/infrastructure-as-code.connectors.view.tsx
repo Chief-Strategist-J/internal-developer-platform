@@ -1,8 +1,9 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import { FIELD_RULES } from "../../../shared/field-rules";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
@@ -227,12 +228,12 @@ export function ConnectorsViewComponent({ token, baseUrl, onSignIn }: { token: s
       <ConnectionList state={state} controller={controller} token={token} />
       <ConnectionDetails state={state} />
       <ServerConnections token={token} baseUrl={baseUrl} />
-      <Modal opened={adding || Boolean(state.editing)} onClose={() => { setAdding(false); controller.edit(null); }} centered size="lg" trapFocus closeOnEscape title={state.editing ? `Edit ${state.editing.name}` : "Add a connection"}>
+      <FormPage opened={adding || Boolean(state.editing)} onClose={() => { setAdding(false); controller.edit(null); }} centered size="lg" trapFocus closeOnEscape title={state.editing ? `Edit ${state.editing.name}` : "Add a connection"}>
         <Stack gap={UI_SPACE.lg}>
           {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
           <ConnectionForm state={state} controller={controller} token={token} onSaved={() => setAdding(false)} />
         </Stack>
-      </Modal>
+      </FormPage>
       <Disclosure label={state.approvals.length > 0 ? `Approvals and allowed hosts (${state.approvals.length} waiting)` : "Approvals and allowed hosts"} forceOpen={state.approvals.length > 0}>
         <AdminPanel state={state} controller={controller} token={token} />
       </Disclosure>

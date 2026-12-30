@@ -3,8 +3,9 @@
 /**
  * Mesh namespaces view: validate, enroll with an explicit confirmation, and unenroll.
  */
+import { FormPage } from "../../../shared/ui/form-page";
 import { useState } from "react";
-import { Alert, Badge, Group, Modal, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Group, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import type { Result } from "../../../shared/client-kernel/index";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
@@ -40,7 +41,7 @@ function EnrollDialog({ controller, target, token, onClose }: Props & { readonly
     onClose(res.success ? "" : res.error.message);
   };
   return (
-    <Modal opened centered trapFocus closeOnEscape title={`Enroll ${target.namespace}`} onClose={() => onClose("")}>
+    <FormPage opened centered trapFocus closeOnEscape title={`Enroll ${target.namespace}`} onClose={() => onClose("")}>
       <Stack gap={UI_SPACE.lg}>
         {result && !result.success && <NoticeAlert notice={{ ok: false, text: result.error.message }} />}
         {validation?.findings.map((finding) => {
@@ -69,7 +70,7 @@ function EnrollDialog({ controller, target, token, onClose }: Props & { readonly
           <AppButton disabled={!confirmed || !validation?.valid} onClick={() => void enroll()}>Enroll namespace</AppButton>
         </Group>
       </Stack>
-    </Modal>
+    </FormPage>
   );
 }
 

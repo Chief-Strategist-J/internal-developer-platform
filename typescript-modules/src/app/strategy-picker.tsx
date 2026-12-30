@@ -1,7 +1,8 @@
 "use client";
 
+import { FormPage } from "../shared/ui/form-page";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Group, Modal, Stack } from "@mantine/core";
+import { Group, Stack } from "@mantine/core";
 import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS } from "../features/deployment-orchestrator/models/deployment-orchestrator.descriptions";
 import type { StrategySelection } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import {
@@ -77,7 +78,7 @@ export function StrategyPicker({ token, baseUrl, value, onChange }: { token: str
           onChange({ id: v ?? "", ...(plan?.replicas !== undefined ? { replicas: plan.replicas } : {}) });
         }}
       />
-      <Modal opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} size="lg" trapFocus closeOnEscape>
+      <FormPage opened={creating} onClose={close} title={STRATEGY_CREATE_LABELS.planTitle} size="lg" trapFocus closeOnEscape>
         <form onSubmit={(e) => void create(e)}>
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={form} onChange={(patch) => setForm((f) => ({ ...f, ...patch }))} />
@@ -88,7 +89,7 @@ export function StrategyPicker({ token, baseUrl, value, onChange }: { token: str
             </Group>
           </Stack>
         </form>
-      </Modal>
+      </FormPage>
     </>
   );
 }

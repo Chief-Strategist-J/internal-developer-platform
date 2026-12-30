@@ -54,6 +54,18 @@ func extractDigestFromImageRef(ref string) string {
 	return strings.TrimPrefix(ref[idx:], "@")
 }
 
+// The tag is dropped: the scanner would otherwise treat a tagged name as a local image id.
+func extractRepositoryFromImageRef(ref string) string {
+	repository, _, found := strings.Cut(ref, "@sha256:")
+	if !found {
+		return ""
+	}
+	if tag := strings.LastIndex(repository, ":"); tag > strings.LastIndex(repository, "/") {
+		return repository[:tag]
+	}
+	return repository
+}
+
 func (a *K8sRuntimeInventoryAdapter) CollectRunningPodDigests(ctx context.Context) ([]contracts.RuntimeDigestInventoryEntry, error) {
 	return instrument.SpanResult(ctx, "image-security.adapter.k8s.collect_pods", a.collectRunningPodDigests)
 }
@@ -102,6 +114,7 @@ func (a *K8sRuntimeInventoryAdapter) collectPodEntries(pod corev1.Pod) []contrac
 		out = append(out, contracts.RuntimeDigestInventoryEntry{
 			TenantID: tenantID, ClusterID: a.clusterID, Namespace: pod.Namespace,
 			WorkloadName: pod.Name, Slot: slot, ImageDigest: extractDigestFromImageRef(image),
+			ImageRepository: extractRepositoryFromImageRef(image),
 		})
 	}
 	for _, c := range pod.Spec.Containers {

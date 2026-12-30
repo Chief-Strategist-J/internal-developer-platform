@@ -1,5 +1,6 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useEffect, useRef, useState } from "react";
 import { Alert, Badge, Code, Group, type MantineSize, Modal, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
@@ -204,7 +205,7 @@ export function SaveDialog({ opened, title, hint, size = "lg", complete, submit,
     key.current = null; onDone(); onClose();
   };
   return (
-    <Modal opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <FormPage opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(); }}>
         <Stack gap={UI_SPACE.lg}>
           {children}
@@ -216,7 +217,7 @@ export function SaveDialog({ opened, title, hint, size = "lg", complete, submit,
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </FormPage>
   );
 }
 
@@ -740,7 +741,7 @@ function ResultDialog<D>({ opened, title, hint, complete, label, submit, onClose
     setProblem(null); setResult(res.data); onDone();
   };
   return (
-    <Modal opened={opened} onClose={onClose} centered size="lg" title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <FormPage opened={opened} onClose={onClose} centered size="lg" title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(); }}>
         <Stack gap={UI_SPACE.lg}>
           {children}
@@ -753,7 +754,7 @@ function ResultDialog<D>({ opened, title, hint, complete, label, submit, onClose
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </FormPage>
   );
 }
 

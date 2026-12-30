@@ -67,6 +67,36 @@ New users register on the sign-in page, confirm their email in the test mailbox 
 
 ---
 
+## Using the portal
+
+Start it on your own machine, then open `http://localhost:7007` and sign in with a test account:
+
+```bash
+DEPS_MODE=local bash scripts/run/dev.sh portal   # needs the local cluster; compiles the backend
+```
+
+| I want to | Where |
+|---|---|
+| Connect a repository | **Source control** |
+| Connect a cloud account or a server | **Connectors** |
+| Deploy an app | **Deployments**: pick the repository and environment, press **Deploy** |
+| Start an app again after a stop or a machine restart | **Deployments** → run history → **Start / restart** (a platform-built image is rebuilt from the stored commit) |
+| See logs and what is running | **Clusters and Docker** |
+
+Add and edit forms open as full pages; the back arrow leaves without saving.
+
+### Production readiness: not ready yet
+
+As of 2026-12-30:
+
+- Browser tests of the portal still have failures in several screens, and the full deploy, rollback, autoscaling and routing path has not been re-run.
+- Some features stay off until an administrator supplies settings: preview environments (Cloud DNS project and zone), infrastructure runs (stack file name and source-control target) and access alerts (SIEM webhook).
+- Images built only on your machine can fail the image scan, because the scanner cannot download them.
+- Nothing restarts by itself after a machine restart.
+- See also [Known gaps](#known-gaps).
+
+---
+
 ## How a deploy works
 
 A developer brings a repo with application code that exposes `/health` and `/ready`, plus a `Dockerfile` or a pre-built image digest (see [`examples/demo-service/`](examples/demo-service/)). They then deploy from the portal, the CLI or the API:

@@ -1,9 +1,10 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
-import { Alert, Group, type MantineSize, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Group, type MantineSize, Stack, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -42,7 +43,7 @@ export function DryRunDialog<V>({ opened, title, hint, size, values, complete, c
     if (apply) { createKey.current = null; onCreated(); onClose(); } else setResult(res.data);
   };
   return (
-    <Modal opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+    <FormPage opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
       <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(false); }}>
         <Stack gap={UI_SPACE.lg}>
           {children}
@@ -61,7 +62,7 @@ export function DryRunDialog<V>({ opened, title, hint, size, values, complete, c
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </FormPage>
   );
 }
 

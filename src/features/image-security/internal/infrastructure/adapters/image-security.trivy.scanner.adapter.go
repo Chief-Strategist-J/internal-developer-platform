@@ -12,6 +12,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: TRIVY SCANNER ADAPTER (V.3 role 09)
 package adapters
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io"
@@ -23,11 +24,15 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/image-security/internal/contracts"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
 )
 
-const maxTrivyReportBytes = 64 << 20
+const (
+	maxTrivyReportBytes = 64 << 20
+	maxTrivyErrorBytes  = 2 << 10
+)
 
 type TrivyScannerAdapter struct {
 	binary    string
@@ -98,6 +103,8 @@ func (a *TrivyScannerAdapter) ScanImage(ctx context.Context, repository string, 
 func (a *TrivyScannerAdapter) run(ctx context.Context, target string) ([]byte, error) {
 	cmd := exec.CommandContext(ctx, a.binary, "image", "--server", a.serverURL, "--format", "json", "--scanners", "vuln,secret",
 		"--quiet", "--cache-dir", filepath.Join(os.TempDir(), "trivy"), target)
+	var stderr bytes.Buffer
+	cmd.Stderr = &stderr
 	out, err := cmd.StdoutPipe()
 	if err != nil {
 		return nil, err
@@ -108,6 +115,8 @@ func (a *TrivyScannerAdapter) run(ctx context.Context, target string) ([]byte, e
 	raw, readErr := io.ReadAll(io.LimitReader(out, maxTrivyReportBytes))
 	_, drainErr := io.Copy(io.Discard, out)
 	if err := cmd.Wait(); err != nil {
+		tail := stderr.Bytes()[max(0, stderr.Len()-maxTrivyErrorBytes):]
+		instrument.Log(ctx, observability.LogLevelWarn, "trivy client failed", observability.String("image.target", target), observability.String("error", string(tail)))
 		return nil, err
 	}
 	if readErr != nil {

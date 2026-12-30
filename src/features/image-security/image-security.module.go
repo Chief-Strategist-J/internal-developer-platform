@@ -212,10 +212,10 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 	for _, entry := range entries {
 		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
 			staleCount++
-			if _, err := l.svc.AssessImageAdmission(runCtx, contracts.ImageScanCommand{
-				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName,
-				TenantID: entry.TenantID, Namespace: entry.Namespace,
-			}); err != nil {
+			if entry.ImageRepository == "" {
+				continue
+			}
+			if err := l.svc.RescanRuntimeEntry(runCtx, entry); err != nil {
 				warnRescan(runCtx, "scan", entry.TenantID, err)
 			}
 		}

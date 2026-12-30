@@ -1,7 +1,8 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Anchor, Badge, Box, Code, Fieldset, Group, Input, Modal, Paper, SimpleGrid, Stack, Table, Tabs, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Code, Fieldset, Group, Input, Paper, SimpleGrid, Stack, Table, Tabs, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
 import { IconAlertTriangle, IconExternalLink, IconHistory, IconLock, IconRefresh, IconRocket, IconTimeline } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { useBackendList } from "../../../shared/use-backend-list";
@@ -19,7 +20,7 @@ import { safeHttpUrl } from "../../../shared/utils.url";
 import { RepositoryApproval } from "../../identity-integration/index";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
 import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_PIPELINE, DEPLOYMENT_POLLING, DEPLOYMENT_REQUEST_PROBLEMS, DEPLOYMENT_ROLLBACK, DEPLOYMENT_RUN_ACTIONS, DEPLOYMENT_TABS } from "../models/deployment-orchestrator.descriptions";
-import { BUILD_MODE_NOTES, BUILD_WORKFLOW_MISSING_CODE, COMMIT_SHA_DISPLAY_LENGTH, DEFAULT_BUILD_MODE, NO_SOURCE, NO_STRATEGY, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildModeChoices, buildModeUnavailableReason, buildRequestProblem, buildSourcePayload, canViewInKubernetes, initialBuildMode, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, pollDecision, prefillFromDockerfile, rollbackReasonError, runDetailEntries, runElapsedMs, formatDurationMs, strategyPayload, type BuildMode, type BuildOptionsWire, type BuildSettingsWire, type DeploymentRunModel, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, type Source, type StrategySelection } from "../models/deployment-orchestrator.model";
+import { BUILD_MODE_NOTES, BUILD_WORKFLOW_MISSING_CODE, COMMIT_SHA_DISPLAY_LENGTH, DEFAULT_BUILD_MODE, NO_SOURCE, NO_STRATEGY, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildModeChoices, buildModeUnavailableReason, buildRequestProblem, buildSourcePayload, canViewInKubernetes, initialBuildMode, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, pollDecision, prefillFromDockerfile, rebuildSourceOf, restartRequest, rollbackReasonError, runPhaseNotice, runDetailEntries, runElapsedMs, formatDurationMs, strategyPayload, type BuildMode, type BuildOptionsWire, type BuildSettingsWire, type DeploymentRunModel, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, type Source, type StrategySelection } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
 import { BuildProcessPipeline } from "./build-process-pipeline";
 import { OrchestratorSectionCard } from "./orchestrator-panel";
@@ -101,6 +102,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   };
   const tenant = authHeaders(token)["X-Tenant-ID"] ?? "default";
   const [again, setAgain] = useState<DeploymentRunModel | null>(null);
+  const [starting, setStarting] = useState(false);
   const [activeTab, setActiveTab] = useState<OrchestratorTab>("deploy");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [live, setLive] = useState<DeploymentRunModel | null>(null);
@@ -157,19 +159,19 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     if (liveTerminal) void controller.fetchRuns(tenant, token);
   }, [controller, liveTerminal, tenant, token]);
   const redeploy = async (run: DeploymentRunModel) => {
-    setAgain(null);
-    setLive(null);
+    const request = restartRequest(run, state.runs, tenant);
+    if (!request) return;
     const attempt = `redeploy:${run.id}`;
-    const started = await controller.triggerDeployment({
-      tenant_id: tenant, service_name: run.service_name, namespace: run.namespace, environment: run.environment,
-      image_repository: run.image_repository, image_digest: run.image_digest, port: run.port, replicas: run.replicas,
-      strategy: run.strategy, ...(run.strategy_id ? { strategy_id: run.strategy_id } : {}), wait: true
-    }, token, keyForAttempt(attemptKeys.current, attempt));
+    setStarting(true);
+    const started = await controller.triggerDeployment(request, token, keyForAttempt(attemptKeys.current, attempt));
+    setStarting(false);
     if (started) {
       attemptKeys.current.delete(attempt);
+      setAgain(null);
       watchRun(started);
     }
   };
+  const canRestart = (run: DeploymentRunModel) => isTerminalRunStatus(run.status) && restartRequest(run, state.runs, tenant) !== null;
 
   const askRollback = (run: DeploymentRunModel) => {
     setRolling(run);
@@ -236,6 +238,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   const inspectedSubtitle = inspectedRun
     ? `${inspectedRun.service_name} · ${word(inspectedRun.environment)} · ${word(inspectedRun.strategy)}${inspectedElapsed !== undefined ? ` · ${formatDurationMs(inspectedElapsed)} total` : ""}`
     : undefined;
+
+  const phase = inspectedRun ? runPhaseNotice(inspectedRun) : null;
 
   const refreshRunsButton = (
     <AppButton
@@ -452,6 +456,11 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                           {DEPLOYMENT_PIPELINE.showActiveRun}
                         </AppButton>
                       )}
+                      {canRestart(inspectedRun) && (
+                        <AppButton compact intent="primary" disabled={state.isLoading} onClick={() => setAgain(inspectedRun)}>
+                          {DEPLOYMENT_RUN_ACTIONS.deployAgain}
+                        </AppButton>
+                      )}
                       {inspectedRun.status === "READY" && (
                         <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => setAgain(inspectedRun)}>
                           {DEPLOYMENT_RUN_ACTIONS.edit}
@@ -472,6 +481,9 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                     </Group>
                   }
                 >
+                  {phase && (
+                    <Alert role="status" color={phase.failed ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.active}>{phase.text}</Alert>
+                  )}
                   <BuildProcessPipeline run={inspectedRun} />
                   <RunDetails run={inspectedRun} guides={settings?.guides} />
                   <RunRuntime key={inspectedRun.id} run={inspectedRun} controller={controller} token={token} />
@@ -575,7 +587,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                                 <InfoHint subject={DEPLOYMENT_ROLLBACK.action} text={DEPLOYMENT_ROLLBACK.hint} />
                               </Group>
                             )}
-                            {run.status === "READY" && (
+                            {canRestart(run) && (
                               <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => setAgain(run)}>
                                 {DEPLOYMENT_RUN_ACTIONS.deployAgain}
                               </AppButton>
@@ -620,7 +632,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
         }}
       />
 
-      <Modal opened={Boolean(rolling)} onClose={closeRollback} title={DEPLOYMENT_ROLLBACK.title} centered size="lg" trapFocus closeOnEscape>
+      <FormPage opened={Boolean(rolling)} onClose={closeRollback} title={DEPLOYMENT_ROLLBACK.title} centered size="lg" trapFocus closeOnEscape>
         {rolling && (
           <Stack gap={UI_SPACE.lg}>
             {rollTarget === null && <Text size="sm" c="dimmed" role="status">{DEPLOYMENT_ROLLBACK.noTarget}</Text>}
@@ -673,15 +685,16 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             </Group>
           </Stack>
         )}
-      </Modal>
+      </FormPage>
 
-      <Modal opened={Boolean(again)} onClose={() => setAgain(null)} title={DEPLOYMENT_RUN_ACTIONS.deployAgainTitle} centered trapFocus closeOnEscape>
+      <FormPage opened={Boolean(again)} onClose={() => setAgain(null)} title={DEPLOYMENT_RUN_ACTIONS.deployAgainTitle} centered trapFocus closeOnEscape>
         {again && (
           <Stack gap={UI_SPACE.lg}>
             <Paper withBorder radius="md" p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
               <Text size="sm">
-                Deploy <Text span fw={600}>{again.service_name}</Text> to <Text span fw={600}>{word(again.environment)}</Text> again with image{" "}
-                <Code className="tabular-nums">{again.image_digest.slice(0, DIGEST_PREVIEW_LENGTH)}</Code>? {DEPLOYMENT_RUN_ACTIONS.deployAgainConfirm}
+                Start <Text span fw={600}>{again.service_name}</Text> in <Text span fw={600}>{word(again.environment)}</Text>?{" "}
+                {rebuildSourceOf(again, state.runs) ? DEPLOYMENT_RUN_ACTIONS.rebuildConfirm : DEPLOYMENT_RUN_ACTIONS.deployAgainConfirm}
+                {!rebuildSourceOf(again, state.runs) && <> <Code className="tabular-nums">{again.image_digest.slice(0, DIGEST_PREVIEW_LENGTH)}</Code></>}
               </Text>
             </Paper>
             <SimpleGrid cols={{ base: 1, sm: 2 }}>
@@ -696,13 +709,14 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                 />
               ))}
             </SimpleGrid>
+            {state.hasError && state.errorMessage && <ProblemAlert problem={{ detail: state.errorMessage, ...(state.errorCode ? { code: state.errorCode } : {}) }} />}
             <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={() => setAgain(null)}>Cancel</AppButton>
-              <AppButton intent="primary" onClick={() => void redeploy(again)}>{DEPLOYMENT_RUN_ACTIONS.deployAgain}</AppButton>
+              <AppButton intent="primary" disabled={starting} loading={starting} onClick={() => void redeploy(again)}>{DEPLOYMENT_RUN_ACTIONS.deployAgain}</AppButton>
             </Group>
           </Stack>
         )}
-      </Modal>
+      </FormPage>
     </Stack>
   );
 }

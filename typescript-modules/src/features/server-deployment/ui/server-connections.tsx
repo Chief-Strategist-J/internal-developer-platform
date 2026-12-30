@@ -1,7 +1,8 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
+import { Badge, Code, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
@@ -77,7 +78,7 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
           </Stack>
         </Paper>
       ))}
-      <Modal opened={Boolean(form)} onClose={() => setForm(null)} centered trapFocus closeOnEscape size="lg" title="Add a server">
+      <FormPage opened={Boolean(form)} onClose={() => setForm(null)} centered trapFocus closeOnEscape size="lg" title="Add a server">
         {form && (
           <form onSubmit={(e) => { e.preventDefault(); void act("add", async () => { await api.post(PATHS.servers, { ...form, port: Number(form.port) }); setForm(null); }); }}>
             <Stack gap={UI_SPACE.lg}>
@@ -96,7 +97,7 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
             </Stack>
           </form>
         )}
-      </Modal>
+      </FormPage>
     </Stack>
   );
 }

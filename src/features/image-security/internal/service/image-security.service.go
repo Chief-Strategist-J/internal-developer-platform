@@ -514,13 +514,25 @@ func (s *ImageSecurityService) validateRescanArgs(tenantID string) error {
 	return nil
 }
 
+// RescanRuntimeEntry scans a running image and records when that happened.
+func (s *ImageSecurityService) RescanRuntimeEntry(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
+	if _, err := s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
+		ImageDigest: entry.ImageDigest, ImageRepository: entry.ImageRepository, TenantID: entry.TenantID, Namespace: entry.Namespace,
+	}); err != nil {
+		return err
+	}
+	entry.LastScannedAt = time.Now().UTC()
+	return s.RecordRuntimeInventory(ctx, entry)
+}
+
 func (s *ImageSecurityService) rescanExpiredEntries(ctx context.Context, entries []contracts.RuntimeDigestInventoryEntry, cutoff time.Time) int {
 	rescanned := 0
 	for _, entry := range entries {
 		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
-			if _, err := s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
-				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName, TenantID: entry.TenantID, Namespace: entry.Namespace,
-			}); err != nil {
+			if entry.ImageRepository == "" {
+				continue
+			}
+			if err := s.RescanRuntimeEntry(ctx, entry); err != nil {
 				RecordRecovered(ctx, "rescan", err)
 				instrument.Log(ctx, observability.LogLevelWarn, "image rescan failed", observability.String("error", err.Error()))
 			}

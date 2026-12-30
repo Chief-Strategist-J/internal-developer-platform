@@ -1,8 +1,9 @@
 "use client";
 
+import { FormPage } from "../../../../shared/ui/form-page";
 import { useEffect, useState } from "react";
 import {
-  Alert, Badge, Code, Drawer, Grid, Group, Modal, Paper, ScrollArea, Skeleton,
+  Alert, Badge, Code, Grid, Group, Modal, Paper, ScrollArea, Skeleton,
   Stack, Table, Text
 } from "@mantine/core";
 import {
@@ -452,7 +453,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         </Grid>
       )}
 
-      <Modal
+      <FormPage
         opened={registerOpen}
         onClose={() => setRegisterOpen(false)}
         title="Register repository"
@@ -558,13 +559,12 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             </Group>
           </Stack>
         </form>
-      </Modal>
+      </FormPage>
 
-      <Drawer
+      <FormPage
         opened={syncOpen}
         onClose={() => setSyncOpen(false)}
         title="Sync repositories from organization"
-        position="right"
         size="lg"
         trapFocus
         closeOnEscape
@@ -667,7 +667,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             </AppButton>
           </Group>
         </Stack>
-      </Drawer>
+      </FormPage>
 
       <Modal
         opened={confirmRotate !== null}

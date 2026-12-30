@@ -3,8 +3,9 @@
 /**
  * Routing form view: renders any field spec, including nested groups and repeated rows.
  */
+import { FormPage } from "../../../shared/ui/form-page";
 import { useState, type FormEvent } from "react";
-import { Fieldset, Group, Modal, Stack } from "@mantine/core";
+import { Fieldset, Group, Stack } from "@mantine/core";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -77,7 +78,7 @@ export function RoutingFormDialog({ request, onClose }: Readonly<{ request: Form
     else onClose();
   };
   return (
-    <Modal opened size="lg" title={request.title} onClose={onClose} centered trapFocus closeOnEscape>
+    <FormPage opened size="lg" title={request.title} onClose={onClose} centered trapFocus closeOnEscape>
       <form onSubmit={(event) => void send(event)}>
         <Stack gap={UI_SPACE.lg}>
           <Stack gap={UI_SPACE.sm}>
@@ -90,6 +91,6 @@ export function RoutingFormDialog({ request, onClose }: Readonly<{ request: Form
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </FormPage>
   );
 }

@@ -1,7 +1,8 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconAdjustments, IconListDetails, IconRefresh, IconRocket, IconX } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
@@ -250,7 +251,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
         </SectionCard>
       </SimpleGrid>
 
-      <Modal opened={creatingPlan} onClose={() => setCreatingPlan(false)} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
+      <FormPage opened={creatingPlan} onClose={() => setCreatingPlan(false)} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
         <form onSubmit={(e) => void handleCreatePlan(e)}>
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={planForm} onChange={(patch) => setPlanForm((f) => ({ ...f, ...patch }))} />
@@ -261,7 +262,7 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
             </Group>
           </Stack>
         </form>
-      </Modal>
+      </FormPage>
 
       <SectionCard
         title="Progressive rollouts"
