@@ -222,6 +222,8 @@ components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
   schemas:
+    ResponseMeta: {additionalProperties: false, properties: {apiVersion: {type: string}, causationId: {type: string}, correlationId: {type: string}, executionTimeMs: {type: integer}, next: {items: {type: string}, type: array}, page: {$ref: '#/components/schemas/PageMeta'}, requestId: {type: string}, timestamp: {format: date-time, type: string}, traceId: {type: string}}, required: [traceId, requestId, correlationId, timestamp, executionTimeMs, apiVersion], type: object}
+    PageMeta: {additionalProperties: false, properties: {hasMore: {type: boolean}, nextCursor: {type: string}}, required: [hasMore], type: object}
     ProblemDetails: {type: object, required: [type, title, status], properties: {type: {type: string}, title: {type: string}, status: {type: integer}, detail: {type: string}}}
     RegisterServer: {type: object, additionalProperties: false, required: [name, host, user, privateKey], properties: {name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, privateKey: {type: string, writeOnly: true}}}
     TrustServer: {type: object, additionalProperties: false, required: [fingerprint], properties: {fingerprint: {type: string}}}

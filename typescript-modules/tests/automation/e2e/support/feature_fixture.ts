@@ -81,7 +81,7 @@ export function usePortal(): Portal {
   portal.open = async (id, title) => {
     await portal.page.goto(`/#${id}`);
     await portal.page.reload();
-    if (title) await expect(portal.page.locator("main").getByRole("heading", { name: title, level: 2 })).toBeVisible();
+    if (title) await expect(portal.page.locator("main").getByRole("heading", { name: title, level: 1 })).toBeVisible();
     await portal.page.waitForLoadState("networkidle");
   };
   portal.tab = async (name) => {
