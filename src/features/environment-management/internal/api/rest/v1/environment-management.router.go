@@ -17,7 +17,6 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -159,59 +158,5 @@ func (r *EnvironmentManagementRouter) guardMethod(method string, next http.Handl
 			return
 		}
 		next(w, req)
-	}
-}
-
-func (r *EnvironmentManagementRouter) KernelRoutes() []kernel.Route {
-	routes := []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointProjectsInitialize, Handler: http.HandlerFunc(traced(r.handler.HandleInitializeProject))},
-		{Method: http.MethodGet, Pattern: constants.EndpointProjects, Handler: http.HandlerFunc(traced(r.handler.HandleListProjects))},
-	}
-	if r.regHandler == nil {
-		return routes
-	}
-	return append(routes, r.registryKernelRoutes()...)
-}
-
-func (r *EnvironmentManagementRouter) registryKernelRoutes() []kernel.Route {
-	edge := r.platformAdmin(r.scoped(r.regHandler.HandlePreviewEdgeSettings))
-	out := []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointPreviewEdgeSettings, Handler: edge},
-		{Method: http.MethodPut, Pattern: constants.EndpointPreviewEdgeSettings, Handler: edge},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvClasses))},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvClasses))},
-		{Method: http.MethodPatch, Pattern: constants.EndpointEnvClasses, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvClasses))},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvTypes))},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvTypes))},
-		{Method: http.MethodPatch, Pattern: constants.EndpointEnvTypes, Handler: http.HandlerFunc(traced(r.regHandler.HandleEnvTypes))},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPlan, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePlanEnvironment))},
-		{Method: http.MethodPost, Pattern: r.routePath("environments_bootstrap_gcp", constants.EndpointEnvironmentsBootstrapGCP), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleBootstrapGCP))},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironments))},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvironments, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironments))},
-		{Method: http.MethodGet, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironmentByID))},
-		{Method: http.MethodPatch, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironmentByID))},
-		{Method: http.MethodPost, Pattern: constants.EndpointEnvironmentsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleEnvironmentByID))},
-	}
-	return append(out, r.previewFlowAppKernelRoutes()...)
-}
-
-func (r *EnvironmentManagementRouter) previewFlowAppKernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: r.routePath("previews", constants.EndpointPreviews), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviews))},
-		{Method: http.MethodGet, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviewByID))},
-		{Method: http.MethodPost, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviewByID))},
-		{Method: http.MethodDelete, Pattern: r.routePath("previews_prefix", constants.EndpointPreviewsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePreviewByID))},
-		{Method: http.MethodGet, Pattern: r.routePath("flows", constants.EndpointFlows), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlows))},
-		{Method: http.MethodPost, Pattern: r.routePath("flows", constants.EndpointFlows), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlows))},
-		{Method: http.MethodGet, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlowByID))},
-		{Method: http.MethodPost, Pattern: r.routePath("flows_prefix", constants.EndpointFlowsPrefix), Handler: http.HandlerFunc(r.scoped(r.regHandler.HandleFlowByID))},
-		{Method: http.MethodGet, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePromotionByID))},
-		{Method: http.MethodPost, Pattern: constants.EndpointPromotionsPrefix, Handler: http.HandlerFunc(r.scoped(r.regHandler.HandlePromotionByID))},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvVariables, Handler: http.HandlerFunc(traced(r.regHandler.HandleListAppEnvVariables))},
-		{Method: http.MethodPut, Pattern: constants.EndpointAppEnvVariables, Handler: http.HandlerFunc(traced(r.regHandler.HandlePutAppEnvVariables))},
-		{Method: http.MethodDelete, Pattern: constants.EndpointAppEnvVariableByKey, Handler: http.HandlerFunc(traced(r.regHandler.HandleDeleteAppEnvVariable))},
-		{Method: http.MethodPost, Pattern: constants.EndpointAppEnvVariablesRotate, Handler: http.HandlerFunc(traced(r.regHandler.HandleRotateAppEnvSecrets))},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppEnvConfig, Handler: http.HandlerFunc(traced(r.regHandler.HandleGetAppEnvConfig))},
-		{Method: http.MethodPatch, Pattern: constants.EndpointAppEnvConfig, Handler: http.HandlerFunc(traced(r.regHandler.HandlePatchAppEnvConfig))},
 	}
 }

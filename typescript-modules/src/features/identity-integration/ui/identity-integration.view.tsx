@@ -16,6 +16,7 @@ import {
   IdentitySession,
   IdentityUser
 } from "../adapter/identity-integration.adapter";
+import { CiTrustPanel } from "./ci-trust.panel";
 
 export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new IdentityIntegrationHttpAdapter(baseUrl), [baseUrl]);
@@ -152,6 +153,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
       <Tabs w="100%" defaultValue="issuers">
         <Tabs.List mb={16} className="portal-tabs-list">
           <Tabs.Tab value="issuers">Issuers &amp; Mappings</Tabs.Tab>
+          <Tabs.Tab value="ci-trust">Repository approvals</Tabs.Tab>
           <Tabs.Tab value="scim">SCIM &amp; WIF</Tabs.Tab>
           <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
         </Tabs.List>
@@ -164,7 +166,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                   <SectionHeader title="Register OpenID Connect issuer" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
                   <form onSubmit={(e) => void handleRegisterIssuer(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
                     <Stack gap={16} style={{ flex: 1 }}>
-                      <AppTextInput clearable label="Issuer URL" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
+                      <AppTextInput clearable label="Issuer URL" type="url" description="Base OpenID Connect discovery address of the identity provider" required value={issuerUrl} onChange={(e) => setIssuerUrl(e.currentTarget.value)} />
                       <AppTextInput clearable label="Client ID" description="OAuth client identifier registered with the provider" required value={clientId} onChange={(e) => setClientId(e.currentTarget.value)} />
                       <AppTextInput clearable label="JSON Web Key Set URI" description="Optional key set endpoint used to verify token signatures" value={jwksUri} onChange={(e) => setJwksUri(e.currentTarget.value)} />
                       <Group justify="space-between" wrap="wrap" gap={8}>
@@ -198,7 +200,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               <Stack gap={16}>
                 <SectionHeader title="OpenID Connect issuers" count={issuers.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>Issuer URL</Table.Th><Table.Th>Client ID</Table.Th><Table.Th>Algorithms</Table.Th><Table.Th>Production Multi-Factor Authentication</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {issuers.map((iss) => (
@@ -212,7 +214,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!issuers.length && <Alert p={8} variant="light" color="gray">No OIDC issuers configured yet.</Alert>}
+                {!issuers.length && <Alert variant="light" color="gray">No OIDC issuers configured yet.</Alert>}
               </Stack>
             </Paper>
 
@@ -220,7 +222,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               <Stack gap={16}>
                 <SectionHeader title="Group role mappings" count={mappings.length} icon={<IconUsers size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>Group</Table.Th><Table.Th>Role</Table.Th><Table.Th>Scope</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {mappings.map((m) => (
@@ -250,10 +252,14 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!mappings.length && <Alert p={8} variant="light" color="gray">No group mappings yet.</Alert>}
+                {!mappings.length && <Alert variant="light" color="gray">No group mappings yet.</Alert>}
               </Stack>
             </Paper>
           </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="ci-trust">
+          <CiTrustPanel api={api} token={token} baseUrl={baseUrl} />
         </Tabs.Panel>
 
         <Tabs.Panel value="scim">
@@ -262,7 +268,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
               <Stack gap={16}>
                 <SectionHeader title="System for Cross-domain Identity Management users & active sessions" count={users.length} icon={<IconUsers size={15} aria-hidden="true" />} />
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>User</Table.Th><Table.Th>Email</Table.Th><Table.Th>Status</Table.Th><Table.Th>Roles</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {users.map((u) => (
@@ -281,10 +287,10 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!users.length && <Alert p={8} variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
+                {!users.length && <Alert variant="light" color="gray">No SCIM users provisioned yet.</Alert>}
 
                 <Table.ScrollContainer minWidth={640}>
-                  <Table striped highlightOnHover fz="sm">
+                  <Table>
                     <Table.Thead><Table.Tr><Table.Th>Session ID</Table.Th><Table.Th>Subject</Table.Th><Table.Th>Authentication Context</Table.Th><Table.Th>Expires</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                     <Table.Tbody>
                       {sessions.map((s) => (
@@ -316,7 +322,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                     </Table.Tbody>
                   </Table>
                 </Table.ScrollContainer>
-                {!sessions.length && <Alert p={8} variant="light" color="gray">No active identity sessions.</Alert>}
+                {!sessions.length && <Alert variant="light" color="gray">No active identity sessions.</Alert>}
               </Stack>
             </Paper>
 
@@ -345,7 +351,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
             <Stack gap={16}>
               <SectionHeader title="Recent identity audit events" count={auditLogs.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
               <Table.ScrollContainer minWidth={680}>
-                <Table striped highlightOnHover fz="sm">
+                <Table>
                   <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {auditLogs.slice(0, 10).map((ev) => (
@@ -360,7 +366,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                   </Table.Tbody>
                 </Table>
               </Table.ScrollContainer>
-              {!auditLogs.length && <Alert p={8} variant="light" color="gray">No identity audit events recorded yet.</Alert>}
+              {!auditLogs.length && <Alert variant="light" color="gray">No identity audit events recorded yet.</Alert>}
             </Stack>
           </Paper>
         </Tabs.Panel>

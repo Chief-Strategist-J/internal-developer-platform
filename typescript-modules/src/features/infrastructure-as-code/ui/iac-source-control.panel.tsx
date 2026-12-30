@@ -145,6 +145,10 @@ export function IaCSourceControlPanel({
   const gitlabAny = availability.supportedConnections.find((c) => c.providerType === "gitlab");
   const remoteOwners = [...new Set(remoteRepos.map((r) => r.owner))];
   const remoteNames = remoteRepos.filter((r) => r.owner === owner.trim()).map((r) => r.name);
+  const onlyOwner = remoteOwners.length === 1 ? remoteOwners[0]! : "";
+  useEffect(() => {
+    if (onlyOwner) setOwner((current) => current || onlyOwner);
+  }, [onlyOwner]);
   const problems = validateIaCRepositoryInput({ connectionId, owner, name, branchPolicy }, connections);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -180,18 +184,18 @@ export function IaCSourceControlPanel({
           </Badge>
         </Group>
         {loadError && (
-          <Alert p={8} color="orange" variant="light" role="status">
+          <Alert color="orange" variant="light" role="status">
             {loadError}
           </Alert>
         )}
         {!availability.activeConnections.length && (
-          <Alert p={8} color="orange" variant="light">
+          <Alert color="orange" variant="light">
             No active GitHub or GitLab connection found. Connect GitHub or GitLab in Source control integration before registering an IaC repository.
           </Alert>
         )}
         {availability.iacRepositories.length > 0 && (
           <Table.ScrollContainer minWidth={640}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Repository</Table.Th>
@@ -226,7 +230,7 @@ export function IaCSourceControlPanel({
             </Table>
           </Table.ScrollContainer>
         )}
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <Stack gap={8}>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
               <AppSelect

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -73,9 +74,8 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
       setTimeline([]);
       return;
     }
-    const listed = await api.listWorkloads(token);
+    const [listed, res] = await Promise.all([api.listWorkloads(token), api.listTimelineEvents(token)]);
     if (listed.success) setWorkloads(listed.data);
-    const res = await api.listTimelineEvents(token);
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
       return;
@@ -173,9 +173,9 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
               <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
                 <RefInput label="Tenant ID" description="Tenant identifier owning this workload" required value={tenantId} onChange={(e) => setTenantId(e.currentTarget.value)} />
                 <RefInput label="Service ID" description="Catalog service identifier mapped to this workload" required value={serviceId} onChange={(e) => setServiceId(e.currentTarget.value)} />
-                <RefInput label="Namespace" description="Kubernetes namespace isolating the deployment" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
-                <RefInput label="Workload name" description="Kubernetes Deployment name for the workload" required value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
-                <AppTextInput clearable label="Container image" description="Digest-pinned container image reference" required value={image} onChange={(e) => setImage(e.currentTarget.value)} />
+                <RefInput label="Namespace" description="Kubernetes namespace isolating the deployment" required {...FIELD_RULES.dnsLabel} value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <RefInput label="Workload name" description="Kubernetes Deployment name for the workload" required {...FIELD_RULES.dnsLabel} value={workloadName} onChange={(e) => setWorkloadName(e.currentTarget.value)} />
+                <AppTextInput clearable label="Container image" description="Digest-pinned container image reference" required {...FIELD_RULES.stableImageRef} value={image} onChange={(e) => setImage(e.currentTarget.value)} />
                 <AppNumberInput showStepper label="Replicas" description="Desired pod replica count for the workload" min={1} max={100} value={replicas} onChange={(v) => setReplicas(Number(v) || 1)} />
                 <AppSelect
                   searchable
@@ -193,10 +193,10 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
                   onChange={(v) => setIncidentTier((v as IncidentTier) || "TIER_2")}
                   data={["TIER_0", "TIER_1", "TIER_2", "TIER_3"]}
                 />
-                <AppTextInput clearable label="CPU request" description="Guaranteed processor allocation per pod" required value={cpuRequest} onChange={(e) => setCpuRequest(e.currentTarget.value)} />
-                <AppTextInput clearable label="CPU limit" description="Maximum processor ceiling per pod" required value={cpuLimit} onChange={(e) => setCpuLimit(e.currentTarget.value)} />
-                <AppTextInput clearable label="Memory request" description="Guaranteed memory reservation per pod" required value={memoryRequest} onChange={(e) => setMemoryRequest(e.currentTarget.value)} />
-                <AppTextInput clearable label="Memory limit" description="Maximum memory ceiling per pod" required value={memoryLimit} onChange={(e) => setMemoryLimit(e.currentTarget.value)} />
+                <AppTextInput clearable label="CPU request" description="Guaranteed processor allocation per pod" required {...FIELD_RULES.cpu} value={cpuRequest} onChange={(e) => setCpuRequest(e.currentTarget.value)} />
+                <AppTextInput clearable label="CPU limit" description="Maximum processor ceiling per pod" required {...FIELD_RULES.cpu} value={cpuLimit} onChange={(e) => setCpuLimit(e.currentTarget.value)} />
+                <AppTextInput clearable label="Memory request" description="Guaranteed memory reservation per pod" required {...FIELD_RULES.memory} value={memoryRequest} onChange={(e) => setMemoryRequest(e.currentTarget.value)} />
+                <AppTextInput clearable label="Memory limit" description="Maximum memory ceiling per pod" required {...FIELD_RULES.memory} value={memoryLimit} onChange={(e) => setMemoryLimit(e.currentTarget.value)} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="On-call pager (required for Tier 0 and Tier 1)" description="Escalation target notified for high-tier workload alerts" value={onCallPager} onChange={(e) => setOnCallPager(e.currentTarget.value)} />
@@ -248,7 +248,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
         </Paper>
       </SimpleGrid>
       {inspected && (
-        <Alert p={8} color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
+        <Alert color="olive" title={`Workload ${inspected.workloadName} (${inspected.id})`}>
           <Group wrap="wrap" gap={8}>
             <Badge size="xs" variant="dot" color={STATUS_COLORS[inspected.status]}>{inspected.status}</Badge>
             <Text size="sm" className="tabular-nums">Namespace: {inspected.namespace} · Strategy: {inspected.strategy} · Replicas: {inspected.replicas}</Text>
@@ -273,7 +273,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void loadTimeline()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={680}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Workload</Table.Th>
@@ -296,7 +296,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!timeline.length && <Alert p={8} variant="light" color="gray">No timeline events recorded yet.</Alert>}
+          {!timeline.length && <Alert variant="light" color="gray">No timeline events recorded yet.</Alert>}
         </Stack>
       </Paper>
     </Stack>

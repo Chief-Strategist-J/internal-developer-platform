@@ -15,7 +15,6 @@ import (
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -87,102 +86,4 @@ func (r *InfrastructureAsCodeRouter) registerPlanRunDriftAndTargetRoutes(mux *ht
 	mux.HandleFunc(constants.EndpointTerraformDriftReconcile, verbs{http.MethodPost: r.mutate(constants.EndpointTerraformDriftReconcile, authz.ActionWrite, r.h.ReconcileDriftReport())}.serve)
 	mux.HandleFunc(constants.EndpointAppInfrastructureTargets, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.ListAppInfrastructureTargets()), http.MethodPost: r.mutate(constants.EndpointAppInfrastructureTargets, authz.ActionWrite, r.h.CreateAppInfrastructureTarget())}.serve)
 	mux.HandleFunc(constants.EndpointAppInfrastructureTargetByID, verbs{http.MethodGet: r.guard(authz.ActionRead, r.h.GetAppInfrastructureTarget()), http.MethodDelete: r.mutate(constants.EndpointAppInfrastructureTargetByID, authz.ActionDelete, r.h.DeleteAppInfrastructureTarget())}.serve)
-}
-
-func (r *InfrastructureAsCodeRouter) programKernelRoutes() []kernel.Route {
-	out := r.programCatalogKernelRoutes()
-	return append(out, r.programExecKernelRoutes()...)
-}
-
-func (r *InfrastructureAsCodeRouter) programCatalogKernelRoutes() []kernel.Route {
-	out := []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointIaCRegions, Handler: r.h.ListIacRegions()},
-		{Method: http.MethodPost, Pattern: constants.EndpointCloudConnections, Handler: r.h.CreateCloudConnection()},
-		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnections, Handler: r.h.ListCloudConnections()},
-		{Method: http.MethodGet, Pattern: contracts.PathCloudConnectionTrustSetup, Handler: r.h.CloudConnectionTrustSetup()},
-		{Method: http.MethodGet, Pattern: contracts.PathConnectionApprovals, Handler: r.h.ListConnectionApprovals()},
-		{Method: http.MethodPost, Pattern: contracts.PathCloudConnectionApprove, Handler: r.h.ApproveCloudConnection()},
-		{Method: http.MethodGet, Pattern: contracts.PathCloudConnectorHosts, Handler: r.h.ListConnectorHosts()},
-		{Method: http.MethodPost, Pattern: contracts.PathCloudConnectorHosts, Handler: r.h.AddConnectorHost()},
-		{Method: http.MethodDelete, Pattern: contracts.PathCloudConnectorHostByName, Handler: r.h.DeleteConnectorHost()},
-		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnectionByID, Handler: r.h.GetCloudConnection()},
-		{Method: http.MethodPatch, Pattern: constants.EndpointCloudConnectionByID, Handler: r.h.UpdateCloudConnection()},
-		{Method: http.MethodDelete, Pattern: constants.EndpointCloudConnectionByID, Handler: r.h.DisconnectCloudConnection()},
-		{Method: http.MethodPost, Pattern: constants.EndpointCloudConnectionValidate, Handler: r.h.ValidateCloudConnection()},
-		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnectionIdentity, Handler: r.h.GetCloudConnectionIdentity()},
-		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnectionRegions, Handler: r.h.ListCloudConnectionRegions()},
-		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnectionQuotas, Handler: r.h.ListCloudConnectionQuotas()},
-		{Method: http.MethodGet, Pattern: constants.EndpointCloudConnectionServices, Handler: r.h.ListCloudConnectionServices()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformModules, Handler: r.h.ListProgramModules()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformModuleByID, Handler: r.h.GetProgramModule()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformModuleVersions, Handler: r.h.ListProgramModuleVersions()},
-	}
-	return append(out, r.programTemplateProjectKernelRoutes()...)
-}
-
-func (r *InfrastructureAsCodeRouter) programTemplateProjectKernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraTemplates, Handler: r.h.ListInfraTemplates()},
-		{Method: http.MethodPost, Pattern: constants.EndpointInfraTemplates, Handler: r.h.CreateInfraTemplate()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraTemplateByID, Handler: r.h.GetInfraTemplate()},
-		{Method: http.MethodPatch, Pattern: constants.EndpointInfraTemplateByID, Handler: r.h.UpdateInfraTemplate()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraTemplateVersions, Handler: r.h.ListInfraTemplateVersions()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraTemplateSchema, Handler: r.h.GetInfraTemplateSchema()},
-		{Method: http.MethodPost, Pattern: constants.EndpointInfraTemplateValidate, Handler: r.h.ValidateInfraTemplateInputs()},
-		{Method: http.MethodPost, Pattern: constants.EndpointInfraProjects, Handler: r.h.CreateInfraProject()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraProjects, Handler: r.h.ListInfraProjects()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraProjectByID, Handler: r.h.GetInfraProject()},
-		{Method: http.MethodPatch, Pattern: constants.EndpointInfraProjectByID, Handler: r.h.UpdateInfraProject()},
-		{Method: http.MethodDelete, Pattern: constants.EndpointInfraProjectByID, Handler: r.h.ArchiveInfraProject()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraProjectEnvironments, Handler: r.h.ListInfraProjectEnvironments()},
-		{Method: http.MethodPost, Pattern: constants.EndpointInfraProjectEnvironments, Handler: r.h.CreateInfraProjectEnvironment()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraProjectResources, Handler: r.h.ListInfraProjectResources()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraProjectOutputs, Handler: r.h.ListInfraProjectOutputs()},
-		{Method: http.MethodGet, Pattern: constants.EndpointInfraProjectHistory, Handler: r.h.ListInfraProjectHistory()},
-	}
-}
-
-func (r *InfrastructureAsCodeRouter) programExecKernelRoutes() []kernel.Route {
-	out := []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspaces, Handler: r.h.CreateTerraformWorkspace()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformWorkspaces, Handler: r.h.ListTerraformWorkspaces()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformWorkspaceByID, Handler: r.h.GetTerraformWorkspace()},
-		{Method: http.MethodPatch, Pattern: constants.EndpointTerraformWorkspaceByID, Handler: r.h.UpdateTerraformWorkspace()},
-		{Method: http.MethodDelete, Pattern: constants.EndpointTerraformWorkspaceByID, Handler: r.h.ArchiveTerraformWorkspace()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformWorkspaceVars, Handler: r.h.ListWorkspaceVariables()},
-		{Method: http.MethodPut, Pattern: constants.EndpointTerraformWorkspaceVars, Handler: r.h.PutWorkspaceVariables()},
-		{Method: http.MethodDelete, Pattern: constants.EndpointTerraformWorkspaceVarByKey, Handler: r.h.DeleteWorkspaceVariable()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformWorkspaceState, Handler: r.h.GetWorkspaceStateMetadata()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformWorkspaceStateVers, Handler: r.h.ListWorkspaceStateVersions()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspaceRefresh, Handler: r.h.TriggerWorkspaceAction("REFRESH")},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspaceInit, Handler: r.h.TriggerWorkspaceAction("INIT")},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspaceValidate, Handler: r.h.TriggerWorkspaceAction("VALIDATE")},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspaceDrift, Handler: r.h.TriggerWorkspaceAction("DRIFT_DETECTION")},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspacePlan, Handler: r.h.CreateTerraformPlan(false)},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformWorkspaceDestroyPln, Handler: r.h.CreateTerraformPlan(true)},
-	}
-	return append(out, r.programPlanRunKernelRoutes()...)
-}
-
-func (r *InfrastructureAsCodeRouter) programPlanRunKernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformPlanByID, Handler: r.h.GetTerraformPlan()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformPlanChanges, Handler: r.h.ListTerraformPlanChanges()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformPlanApprove, Handler: r.h.ApproveTerraformPlan()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformPlanReject, Handler: r.h.RejectTerraformPlan()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformPlanApply, Handler: r.h.ApplyTerraformPlan(false)},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformPlanDestroyApply, Handler: r.h.ApplyTerraformPlan(true)},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformRunByID, Handler: r.h.GetTerraformRun()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformRunLogs, Handler: r.h.ListTerraformRunLogs()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformRunEvents, Handler: r.h.ListTerraformRunEvents()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformRunCancel, Handler: r.h.CancelTerraformRun()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformRunRetry, Handler: r.h.RetryTerraformRun()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformDriftReports, Handler: r.h.ListDriftReports()},
-		{Method: http.MethodGet, Pattern: constants.EndpointTerraformDriftReportByID, Handler: r.h.GetDriftReport()},
-		{Method: http.MethodPost, Pattern: constants.EndpointTerraformDriftReconcile, Handler: r.h.ReconcileDriftReport()},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppInfrastructureTargets, Handler: r.h.ListAppInfrastructureTargets()},
-		{Method: http.MethodPost, Pattern: constants.EndpointAppInfrastructureTargets, Handler: r.h.CreateAppInfrastructureTarget()},
-		{Method: http.MethodGet, Pattern: constants.EndpointAppInfrastructureTargetByID, Handler: r.h.GetAppInfrastructureTarget()},
-		{Method: http.MethodDelete, Pattern: constants.EndpointAppInfrastructureTargetByID, Handler: r.h.DeleteAppInfrastructureTarget()},
-	}
 }

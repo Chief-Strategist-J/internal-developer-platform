@@ -11,6 +11,7 @@ package ports
 
 import (
 	"context"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 )
@@ -55,6 +56,7 @@ type AppCatalogRepositoryPort interface {
 	RecordComposeOperation(ctx context.Context, proj contracts.ComposeProject, op contracts.AsyncOperation, evt OutboxEvent) (contracts.AsyncOperation, error)
 	ListComposeLogs(ctx context.Context, tenantID, projectID, serviceName string, tail int) ([]contracts.LogLine, error)
 	ResolveAppName(ctx context.Context, tenantID, appID string) (string, bool, error)
+	FindAppIDByName(ctx context.Context, tenantID, name string) (string, bool, error)
 }
 
 type ExecutableDeployment struct {
@@ -73,12 +75,21 @@ type AppExecutionRepositoryPort interface {
 
 type AppNetworkPort interface {
 	PublishAppNetwork(ctx context.Context, publication contracts.AppNetworkPublication) (string, error)
+	PublishServiceHost(ctx context.Context, publication contracts.ServicePublication) (string, error)
+	UnpublishServiceHost(ctx context.Context, publication contracts.ServicePublication) error
+}
+
+type AutoscalerPort interface {
+	ApplyAutoscaler(ctx context.Context, req contracts.DeployRequest, spec contracts.AutoscalerSpec) error
+	WorkloadExists(ctx context.Context, req contracts.DeployRequest) (bool, error)
 }
 
 type AppWorkloadPort interface {
 	ApplyAppWorkload(ctx context.Context, req contracts.DeployRequest) error
 	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
 	ObserveRollout(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+	ListWorkloadPods(ctx context.Context, req contracts.DeployRequest) ([]contracts.DeploymentPod, error)
+	AwaitRollout(ctx context.Context, req contracts.DeployRequest, interval time.Duration) error
 }
 
 type DockerContainerWorkload struct {

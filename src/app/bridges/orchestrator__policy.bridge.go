@@ -47,11 +47,20 @@ func (b *OrchestratorPolicyBridge) CheckWorkloadPolicy(ctx context.Context, req 
 		attrs: []attribute.KeyValue{attribute.String("tenant.id", req.TenantID), attribute.String("workload.name", req.WorkloadName)},
 	}
 	return runBridgeCall(ctx, spec, fallback, func(callCtx context.Context) (deploymentorchestrator.PolicyGateResult, error) {
+		verdict, callErr := b.provider.EvaluateWorkloadAdmission(callCtx, policyascode.WorkloadAdmissionInput{
+			TenantID: req.TenantID, Namespace: req.Namespace, WorkloadName: req.WorkloadName, ResourceJSON: req.ResourceJSON,
+		})
+		if callErr != nil {
+			return fallback, callErr
+		}
+		out := deploymentorchestrator.PolicyGateResult{Allowed: verdict.Allowed, BlockReason: verdict.DenialReason}
+		if !verdict.ExceptionApplied {
+			return out, nil
+		}
 		exc, callErr := b.provider.GetActiveExceptionForWorkload(callCtx, req.TenantID, req.Namespace, req.WorkloadName)
 		if callErr != nil {
 			return fallback, callErr
 		}
-		out := deploymentorchestrator.PolicyGateResult{Allowed: true}
 		if exc != nil {
 			out.ExceptionID = exc.PublicID
 		}

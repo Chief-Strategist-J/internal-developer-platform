@@ -3,7 +3,7 @@
 This repository is the control plane for provisioning and operating Kubernetes, Docker, and cloud infrastructure workloads. Changes here can affect deployment pipelines, cluster state, secrets, and multi-tenant isolation, so contributions follow strict contract, security, and verification standards.
 
 - **Security vulnerabilities:** Do **not** open a public issue or PR. Follow [`SECURITY.md`](SECURITY.md) or GitHub Private Vulnerability Reporting.
-- **Architecture & design intent:** Read [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/desison/platform-decision-register.md`](docs/desison/platform-decision-register.md), [`docs/decisions/`](docs/decisions/), and the relevant feature directory under [`docs/features/`](docs/features/) before changing behavior.
+- **Architecture & design intent:** Read [`ARCHITECTURE.md`](ARCHITECTURE.md), [`docs/decisions/platform-decision-register.md`](docs/decisions/platform-decision-register.md), [`docs/decisions/`](docs/decisions/), and the relevant feature directory under [`docs/features/`](docs/features/) before changing behavior.
 - **Governance & conduct:** All contributors agree to abide by [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) and [`GOVERNANCE.md`](GOVERNANCE.md).
 
 ---
@@ -14,7 +14,7 @@ This repository is the control plane for provisioning and operating Kubernetes, 
 |---|---|
 | [`src/main.go`](src/main.go), [`src/cmd/`](src/cmd/) | Platform binaries: `platform-api` (`src/main.go`), `idp` CLI (`src/cmd/idp`), `migrate`, `local-git-worker`, `orchestration-worker`, and `replay-dead-letters`. |
 | [`src/app/`](src/app/) | Modular-monolith wiring (`compose*.go`, `modules.go`, `capability_bindings.go`, `step_bindings.go`), cross-feature [`bridges/`](src/app/bridges/), and [`contract_parity_test.go`](src/app/contract_parity_test.go). |
-| [`src/features/<feature>/`](src/features/) | 25 bounded-context feature modules (see Section 2). |
+| [`src/features/<feature>/`](src/features/) | 28 bounded-context feature modules (see Section 2). |
 | [`src/infra/`](src/infra/) | Shared chassis: config, PostgreSQL, Redis, NATS/messaging, Temporal orchestration, HTTP middleware, resilience clients, and OpenTelemetry observability. |
 | [`src/shared/`](src/shared/) | Small shared types, constants, errors, and domain helpers. |
 | [`src/api/contracts/`](src/api/contracts/), [`contracts/`](contracts/) | OpenAPI, AsyncAPI, problem definitions, and per-contract changelogs. |
@@ -24,7 +24,7 @@ This repository is the control plane for provisioning and operating Kubernetes, 
 | [`typescript-modules/`](typescript-modules/) | Next.js developer portal UI and Playwright E2E/visual suites. |
 | [`deploy/`](deploy/) | Deployment definitions: `k8s` (Kustomize), `helm`, `argocd`, `docker`, `terraform`, `topology`, `release`. |
 | [`scripts/`](scripts/) | Local dev (`run/dev.sh`), schema migrations (`migrate/`), and verification suites (`test/`). |
-| [`docs/`](docs/) | Decision registers (`decisions/`, `desison/`), per-feature docs, process records, runbooks, and local setup guides. |
+| [`docs/`](docs/) | Decision register and ADRs (`decisions/`, with redirect stubs in `desison/`), per-feature docs, process records, runbooks, and local setup guides. |
 
 ---
 
@@ -47,7 +47,7 @@ src/features/<feature>/
   tests/                      # architecture, rule, guardrail, and DB integration tests
 ```
 
-All 25 feature modules are currently wired into the platform composition in [`src/app/compose.go`](src/app/compose.go).
+All 28 feature modules are currently wired into the platform composition in [`src/app/compose.go`](src/app/compose.go) (`src/features/server-deployment/` does not yet have a `context.yml`).
 
 ---
 
@@ -55,7 +55,7 @@ All 25 feature modules are currently wired into the platform composition in [`sr
 
 | Tool | Version / Role |
 |---|---|
-| Go | Version declared in [`go.mod`](go.mod) (`go 1.26.0`) |
+| Go | Version declared in [`go.mod`](go.mod) (`go 1.27.0`) |
 | Node.js & npm | Portal build, typecheck, `tsx` unit tests, and Playwright (`typescript-modules/`) |
 | PostgreSQL 16 (`psql`) | Schema migrations and real-database integration tests |
 | Redis | Idempotency store, caching, and API integration tests |

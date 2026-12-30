@@ -20,6 +20,7 @@ package workflows
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -103,6 +104,10 @@ func evaluatePolicyForAdmission(verdict *AdmissionVerdict, policy contracts.Poli
 		verdict.AppliedExceptions = append(verdict.AppliedExceptions, policy.ExternalID)
 		return
 	}
+	if policy.LifecycleState == contracts.LifecycleDeny && !isSupportedRuleExpression(policy.RuleExpression) {
+		applyAdmissionViolation(verdict, policy)
+		return
+	}
 	if !evaluateManifestViolation(policy.RuleExpression, input.ResourceJSON) {
 		return
 	}
@@ -136,6 +141,17 @@ func applyAdmissionViolation(verdict *AdmissionVerdict, policy contracts.PolicyR
 		verdict.Violations = append(verdict.Violations, violation)
 		verdict.AuditViolations = append(verdict.AuditViolations, violation)
 	}
+}
+
+// The markers the evaluators below understand; a DENY rule with none of them cannot be checked, so it blocks.
+var supportedRuleMarkers = []string{
+	"privileged == false", "runAsNonRoot == true", "allowPrivilegeEscalation == false", "readOnlyRootFilesystem == true",
+	"hostNetwork == false", "hostPath == false", "capabilities.drop", "seccompProfile", "imagePullPolicy",
+	"approved_registries", "labels.owner", "mTLS == STRICT", "cluster_scoped == false",
+}
+
+func isSupportedRuleExpression(expr string) bool {
+	return slices.ContainsFunc(supportedRuleMarkers, func(marker string) bool { return strings.Contains(expr, marker) })
 }
 
 func evaluateManifestViolation(ruleExpression, resourceJSON string) bool {

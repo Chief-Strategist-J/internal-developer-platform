@@ -52,7 +52,7 @@ func NewPostgresIdempotencyStore(db *sql.DB) *PostgresIdempotencyStore {
 }
 
 func (s *PostgresIdempotencyStore) inPlatformRole(ctx context.Context, fn func(*sql.Tx) error) error {
-	tx, err := BeginFeatureTx(ctx, s.db, FeatureTxScope{Schema: PlatformFeature, Role: "svc_" + PlatformFeature})
+	tx, err := BeginFeatureTx(ctx, s.db, FeatureTxScope{Schema: PlatformFeature, Role: "svc_" + PlatformFeature, Platform: true})
 	if err != nil {
 		return err
 	}

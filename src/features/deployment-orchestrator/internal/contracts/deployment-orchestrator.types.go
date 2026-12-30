@@ -62,6 +62,7 @@ const (
 	CIStateSucceeded  = "succeeded"
 	CIStateFailed     = "failed"
 	MsgBuildDeadline  = "build did not finish within the build deadline"
+	MsgBuildStalled   = "the build deadline passed while no worker was building this run"
 	MsgBuildRequest   = "stored build request is unreadable"
 	MsgBuildArtifact  = "ci image artifact is missing, malformed or from a registry that is not allowed"
 	MsgBuildCIFailed  = "ci workflow run did not succeed"
@@ -161,6 +162,7 @@ type DeployRequest struct {
 	BuildTarget       string       `json:"build_target,omitempty"`
 	StrategyID        string       `json:"strategy_id,omitempty"`
 	RunID             string       `json:"run_id,omitempty"`
+	ClusterID         string       `json:"cluster_id,omitempty"`
 	TriggeredBy       string       `json:"-"`
 
 	RolledBackFromRunID string `json:"-"`
@@ -233,6 +235,7 @@ type BuildInput struct {
 type BuiltImage struct {
 	Repository string
 	Digest     string
+	Keep       *bool
 }
 
 type CIRunRef struct {
@@ -275,6 +278,10 @@ type DeploymentRun struct {
 	BuildRequest    string    `json:"-"`
 	BuildClaimedAt  time.Time `json:"-"`
 	StrategyID      string    `json:"strategy_id,omitempty"`
+
+	AppID           string          `json:"app_id,omitempty"`
+	Pods            []DeploymentPod `json:"pods,omitempty"`
+	PodsUnavailable bool            `json:"pods_unavailable,omitempty"`
 
 	RolledBackFromRunID string `json:"rolled_back_from_run_id,omitempty"`
 	RollbackReason      string `json:"rollback_reason,omitempty"`

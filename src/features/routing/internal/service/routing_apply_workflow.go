@@ -34,15 +34,17 @@ func (s *RoutingService) Tick(ctx context.Context, owner string) error {
 	if err != nil || platform.ApplyLeaseSeconds == nil {
 		return err
 	}
-	claims, err := s.ports.Repository.ClaimChanges(ctx, owner, *platform.ApplyLeaseSeconds)
-	if err != nil {
-		return err
-	}
 	var failures []error
-	for _, claim := range claims {
-		failures = append(failures, s.advance(ctx, claim))
+	var handled []string
+	for ctx.Err() == nil {
+		claims, err := s.ports.Repository.ClaimChanges(ctx, owner, *platform.ApplyLeaseSeconds, handled)
+		if err != nil || len(claims) == 0 {
+			return errors.Join(append(failures, err)...)
+		}
+		handled = append(handled, claims[0].ID)
+		failures = append(failures, s.advance(ctx, claims[0]))
 	}
-	return errors.Join(failures...)
+	return errors.Join(append(failures, ctx.Err())...)
 }
 
 func (s *RoutingService) advance(ctx context.Context, claim ports.ClaimedChange) error {
@@ -97,7 +99,8 @@ func manifestOf(j *job, diff contracts.NetworkChangeDiff) (ports.Manifest, error
 }
 
 func (s *RoutingService) commit(ctx context.Context, j *job) error {
-	if _, err := s.ports.Repository.BeginStep(ctx, j.scope.TenantID, j.change.ID, contracts.LedgerCommit); err != nil {
+	step, err := s.ports.Repository.BeginStep(ctx, j.scope.TenantID, j.change.ID, contracts.LedgerCommit)
+	if err != nil {
 		return err
 	}
 	diff, err := s.Diff(ctx, j.scope, j.change.ID)
@@ -106,6 +109,9 @@ func (s *RoutingService) commit(ctx context.Context, j *job) error {
 	}
 	j.change.GitCommit, err = s.publish(ctx, j, diff)
 	if err != nil && j.change.State == contracts.ChangeStatePendingConfirmation {
+		if step.ElapsedSeconds >= j.settings.SyncTimeoutSeconds {
+			return errors.Join(err, s.move(ctx, j, contracts.ChangeStateFailed, failCommit))
+		}
 		return err
 	}
 	var app *sharedErrors.ApplicationError
@@ -172,6 +178,9 @@ func (s *RoutingService) verify(ctx context.Context, j *job) error {
 		return err
 	}
 	ok, err := s.healthy(ctx, j)
+	if err != nil && step.ElapsedSeconds < j.settings.VerifyTimeoutSecs {
+		return err
+	}
 	if !ok {
 		return errors.Join(err, s.move(ctx, j, contracts.ChangeStateFailed, failVerify))
 	}

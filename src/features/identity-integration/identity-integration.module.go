@@ -13,6 +13,7 @@ package identityintegration
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -58,7 +59,6 @@ type ModuleDeps struct {
 type IdentityModule struct {
 	svc        *service.IdentityService
 	router     *restv1.IdentityRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -76,11 +76,12 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 		interval:   interval,
 		configured: deps.Directory != nil || strings.TrimSpace(deps.DirectoryBaseURL) != "",
 	}
+	lc.exclusive = db.NewExclusive(deps.DB, lc.Name())
 	lifecycles := append([]kernel.Lifecycle{lc}, identityRelayLifecycles(deps.DB, deps.Broker)...)
 	return &IdentityModule{
-		svc:        svc,
-		router:     router,
-		routes:     router.KernelRoutes(),
+		svc:    svc,
+		router: router,
+
 		lifecycles: lifecycles,
 	}
 }
@@ -133,7 +134,8 @@ func resolveIdentityHTTPClients(
 		timeout = time.Duration(cfg.ClientTimeoutSeconds) * time.Second
 	}
 	hc := adapters.NewHTTPIdentityClientsAdapter(deps.DirectoryBaseURL, deps.WIFBaseURL, deps.BearerToken, timeout).
-		WithGitHostBaseURL(deps.GitHostBaseURL)
+		WithGitHostBaseURL(deps.GitHostBaseURL).
+		WithIssuerPrivateCIDRs(cfg.HTTPAllowedPrivateCIDRs)
 	oidc, dir, wif, jwks, gitHost := deps.OIDC, deps.Directory, deps.WIF, deps.JWKS, deps.GitHost
 	if oidc == nil {
 		oidc = hc
@@ -154,7 +156,6 @@ func resolveIdentityHTTPClients(
 }
 
 func (m *IdentityModule) Name() string                         { return "identity-integration" }
-func (m *IdentityModule) Routes() []kernel.Route               { return m.routes }
 func (m *IdentityModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *IdentityModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *IdentityModule) Provides() []string                   { return []string{"identity-integration"} }
@@ -170,6 +171,7 @@ func (m *IdentityModule) BridgeProvider() IdentityBridgeProvider {
 }
 
 type directoryReconciliationLifecycle struct {
+	exclusive  db.Exclusive
 	svc        *service.IdentityService
 	interval   time.Duration
 	configured bool
@@ -204,7 +206,7 @@ func (l *directoryReconciliationLifecycle) runReconcileLoop(loopCtx context.Cont
 		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			l.runReconcileTick(loopCtx)
+			l.exclusive.Run(loopCtx, l.runReconcileTick)
 		}
 	}
 }

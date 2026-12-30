@@ -43,11 +43,18 @@ export function ContextHeader(p: ContextHeaderProps) {
     <Paper
       withBorder
       w="100%"
-      p={8}
-      bg="var(--bg-surface-elevated)"
+      px={12}
+      py={8}
+      radius="md"
+      bg="var(--bg-header-glass)"
       pos={{ base: "static", md: "sticky" }}
-      top={56}
-      style={{ zIndex: 10 }}
+      top={52}
+      style={{
+        zIndex: 10,
+        backdropFilter: "blur(10px) saturate(140%)",
+        WebkitBackdropFilter: "blur(10px) saturate(140%)",
+        borderColor: "var(--border-subtle)"
+      }}
     >
       <Grid gutter={8} align="flex-end">
         <Grid.Col span={{ base: 12, sm: 4, md: 3 }}>
@@ -88,9 +95,22 @@ export function ContextHeader(p: ContextHeaderProps) {
           />
         </Grid.Col>
         <Grid.Col span={{ base: 12, md: 2 }}>
-          <Group gap={8} mih={40} justify="flex-end" align="center" wrap="nowrap">
+          <Group
+            gap={6}
+            mih={36}
+            justify="flex-end"
+            align="center"
+            wrap="nowrap"
+            style={{ paddingLeft: 4 }}
+          >
             {activeBranch?.protected && (
-              <Badge size="xs" variant="light" color="orange" leftSection={<IconLock size={10} aria-hidden="true" />}>
+              <Badge
+                size="xs"
+                radius="sm"
+                variant="light"
+                color="orange"
+                leftSection={<IconLock size={10} aria-hidden="true" />}
+              >
                 Protected
               </Badge>
             )}

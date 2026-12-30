@@ -25,6 +25,7 @@ import (
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	appErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 	"internal-developer-platform/src/shared/utils"
 )
 
@@ -293,13 +294,30 @@ func (h *PolicyAsCodeHandler) decodeExceptionInput(w http.ResponseWriter, r *htt
 	return exc, nil
 }
 
+// EvaluateAdmissionRequest carries the workload only: policies, exceptions, role and clock are the server's.
+// CallerRole and Timestamp are still accepted from older clients and ignored.
+type EvaluateAdmissionRequest struct {
+	TenantID     string
+	Namespace    string
+	WorkloadID   string
+	ResourceJSON string
+	CallerRole   json.RawMessage
+	Timestamp    json.RawMessage
+}
+
 func (h *PolicyAsCodeHandler) EvaluateAdmission(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "policy.handler.evaluate_admission", func(ctx context.Context) error {
 		meta := middleware.ExtractIngressMetadata(r)
-		var input workflows.AdmissionEvaluationInput
-		if status, code, err := middleware.DecodeStrictJSON(r, &input); err != nil {
+		var req EvaluateAdmissionRequest
+		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			middleware.WriteProblem(w, r, status, code, err.Error())
 			return err
+		}
+		input := workflows.AdmissionEvaluationInput{
+			TenantID: req.TenantID, Namespace: req.Namespace, WorkloadID: req.WorkloadID, ResourceJSON: req.ResourceJSON,
+		}
+		if middleware.IsPlatformPrincipal(r) {
+			input.CallerRole = authz.RolePlatformAdmin
 		}
 		if (input.TenantID == "") && (meta.TenantID != "") {
 			input.TenantID = meta.TenantID

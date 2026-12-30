@@ -98,7 +98,6 @@ func settings(app *config.AppConfig) service.Settings {
 }
 
 func (m *MeshModule) Name() string                         { return "mesh" }
-func (m *MeshModule) Routes() []kernel.Route               { return nil }
 func (m *MeshModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *MeshModule) Lifecycles() []kernel.Lifecycle       { return nil }
 func (m *MeshModule) Provides() []string                   { return nil }

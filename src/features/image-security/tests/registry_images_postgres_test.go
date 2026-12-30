@@ -3,7 +3,6 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IMAGE SECURITY REGISTRY & CATALOG POSTGRES T
 
  1. Role:
     - Exercises real PostgreSQL persistence, cursor pagination, optimistic ETag If-Match,
-    OCI /v2/ HTTP probing against httptest.NewServer, cataloged image queries, delete
     conflicts, and strict tenant isolation via BuildModule + middlewaretest.
  2. Invariants:
     - Zero fakes/mocks/stubs; every function <= 28 lines, <= 5 params, zero comments below package.

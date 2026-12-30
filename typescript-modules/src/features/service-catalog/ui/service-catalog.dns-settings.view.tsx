@@ -3,10 +3,11 @@
 import React, { useState } from "react";
 import { Alert, Group, SimpleGrid, Stack } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppNumberInput, AppTextInput } from "../../../shared/ui/inputs";
+import { AppNumberInput } from "../../../shared/ui/inputs";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { ServiceCatalogController } from "../controller/service-catalog.controller";
 import { DnsSettingsModel } from "../models/service-catalog.domains.model";
+import { RegionInput } from "../../../shared/ui/inputs/region-input";
 
 interface Props {
   settings: DnsSettingsModel | null;
@@ -29,10 +30,10 @@ export function DnsSettingsForm({ settings, busy, controller, token }: Props) {
     <form onSubmit={submit}>
       <Stack gap={8}>
         <SectionHeader title="DNS settings" subtitle="Changed by a platform administrator" />
-        {!settings && <Alert p={8} color="yellow">No DNS settings yet. DNS records cannot be changed until they are saved.</Alert>}
+        {!settings && <Alert role="status" color="yellow">No DNS settings yet. DNS records cannot be changed until they are saved.</Alert>}
         <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8}>
           <AppNumberInput label="Provider requests per second" required min={1} value={rate} onChange={setRate} />
-          <AppTextInput label="Route 53 signing region" description="AWS region used to sign requests" required value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
+          <RegionInput cloud="aws" label="Route 53 signing region" description="AWS region used to sign requests" required value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
           <AppNumberInput label="Recheck after (seconds)" description="Age of an unconfirmed change before it is checked" required min={1} value={after} onChange={setAfter} />
           <AppNumberInput label="Records per check" required min={1} value={batch} onChange={setBatch} />
         </SimpleGrid>

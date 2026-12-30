@@ -1,5 +1,15 @@
 # Security Policy
 
+## Quick Navigation
+
+- **Policy & Reporting:** [1. Overview](#1-overview) · [2. Supported Versions](#2-supported-versions) · [3. Reporting a Vulnerability](#3-reporting-a-vulnerability)
+- **Scope & Severity:** [4. Security Scope](#4-security-scope) · [5. Vulnerability Severity Classification](#5-vulnerability-severity-classification) · [11. Out-of-Scope Issues](#11-out-of-scope-issues)
+- **Response & Disclosure:** [6. Vulnerability Response and Remediation Process](#6-vulnerability-response-and-remediation-process) · [7. Response Timelines](#7-response-timelines) · [8. Responsible Disclosure](#8-responsible-disclosure) · [9. Security Researcher Recognition](#9-security-researcher-recognition)
+- **Prevention & Operations:** [10. Security Maintenance and Prevention](#10-security-maintenance-and-prevention) · [12. Infrastructure Deployment Responsibilities](#12-infrastructure-deployment-responsibilities)
+- **Governance & Contact:** [13. Security Policy Updates](#13-security-policy-updates) · [14. Contact Information](#14-contact-information) · [15. Final Security Commitment](#15-final-security-commitment)
+
+---
+
 ## 1. Overview
 
 Security is a fundamental requirement of this infrastructure project. We take infrastructure security, operational reliability, configuration integrity, and protection of sensitive resources seriously.

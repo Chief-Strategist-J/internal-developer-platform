@@ -32,7 +32,7 @@ function StageStatusIcon({ status }: { status: PipelineStageStatus }) {
 function StageMetaRow({ label, value }: { label: string; value: string }) {
   return (
     <Group gap={UI_SPACE.sm} wrap="nowrap" align="baseline">
-      <Text size="xs" c="dimmed" w={STAGE_LABEL_WIDTH} style={{ flexShrink: 0 }}>{label}</Text>
+      <Text size="xs" c="dimmed" miw={STAGE_LABEL_WIDTH} style={{ flexShrink: 0 }}>{label}</Text>
       <Text size="xs" fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{value}</Text>
     </Group>
   );
@@ -48,22 +48,23 @@ function StageCard({ stage, run }: { stage: PipelineStageView; run: DeploymentRu
     <Paper
       withBorder
       p={0}
-      radius="lg"
-      bg={stage.status === "RUNNING" ? "var(--bg-surface-elevated)" : "var(--bg-surface)"}
+      radius="md"
+      bg="var(--bg-surface)"
       component="section"
       aria-label={stage.title}
       style={{
         overflow: "hidden",
         display: "flex",
         flexDirection: "column",
-        height: "100%"
+        height: "100%",
+        borderColor: stage.status === "RUNNING" ? "var(--color-primary)" : undefined
       }}
     >
-      <Box h={3} bg={`var(--mantine-color-${color}-6)`} style={{ flexShrink: 0 }} />
+      <Box h={2} bg={`var(--mantine-color-${color}-6)`} style={{ flexShrink: 0 }} />
       <Stack gap={UI_SPACE.sm} p={UI_SPACE.lg} style={{ flex: 1 }}>
         <Group justify="space-between" align="flex-start" gap={UI_SPACE.sm} wrap="nowrap" mih={STAGE_HEADER_MIN_HEIGHT}>
           <Group gap={UI_SPACE.sm} align="flex-start" wrap="nowrap" miw={0}>
-            <ThemeIcon size={24} radius="xl" variant="light" color={color} style={{ flexShrink: 0, marginTop: 1 }}>
+            <ThemeIcon size={22} radius="sm" variant="light" color={color} style={{ flexShrink: 0, marginTop: 1 }}>
               <StageStatusIcon status={stage.status} />
             </ThemeIcon>
             <Text fw={600} size="sm" lh={1.35} style={{ overflowWrap: "anywhere" }}>{stage.title}</Text>
@@ -76,7 +77,7 @@ function StageCard({ stage, run }: { stage: PipelineStageView; run: DeploymentRu
         {stage.commandOrDispatch && (
           <Box p={UI_SPACE.sm} bg="var(--bg-surface-elevated)" style={{ borderRadius: "var(--mantine-radius-sm)", border: "1px solid var(--border-subtle)" }}>
             <Stack gap={4}>
-              <Text fz={11} fw={600} tt="uppercase" lts="0.04em" c="dimmed">{commandLabel}</Text>
+              <Text fz="11px" fw={500} tt="uppercase" lts="0.04em" c="var(--text-muted)">{commandLabel}</Text>
               {ciHref ? (
                 <Anchor size="xs" href={ciHref} target="_blank" rel="noreferrer" style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
                   {stage.commandOrDispatch}
@@ -84,7 +85,7 @@ function StageCard({ stage, run }: { stage: PipelineStageView; run: DeploymentRu
                   <VisuallyHidden> (opens in a new tab)</VisuallyHidden>
                 </Anchor>
               ) : (
-                <Code style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap", padding: 0, background: "transparent" }}>{stage.commandOrDispatch}</Code>
+                <Code style={{ overflowWrap: "anywhere", whiteSpace: "pre-wrap", padding: 0, background: "transparent", fontSize: 12 }}>{stage.commandOrDispatch}</Code>
               )}
             </Stack>
           </Box>
@@ -136,8 +137,8 @@ export function BuildProcessPipeline({ run }: { run: DeploymentRunModel }) {
         </>
       }
     >
-      <Progress value={progressValue} color={progressColor} size="sm" radius="xl" aria-label="Pipeline stage progress" />
-      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+      <Progress value={progressValue} color={progressColor} size="xs" radius="xl" aria-label="Pipeline stage progress" />
+      <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
         {stages.map((stage) => (
           <StageCard key={stage.id} stage={stage} run={run} />
         ))}

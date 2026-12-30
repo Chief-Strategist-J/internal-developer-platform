@@ -63,6 +63,17 @@ func validateOIDCAlgorithm(claims contracts.OIDCTokenClaims, issuer contracts.Id
 }
 
 func ValidateOIDCTokenClaims(claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer, expectedNonce string, skew time.Duration, now time.Time) error {
+	if err := ValidateOIDCRefreshedClaims(claims, issuer, skew, now); err != nil {
+		return err
+	}
+	if expectedNonce == "" || claims.Nonce != expectedNonce {
+		return errors.NewUnauthorizedError("ID-05 violation: nonce mismatch")
+	}
+	return nil
+}
+
+// ValidateOIDCRefreshedClaims skips the nonce: a refreshed ID token answers no authorize request.
+func ValidateOIDCRefreshedClaims(claims contracts.OIDCTokenClaims, issuer contracts.IdentityIssuer, skew time.Duration, now time.Time) error {
 	if err := validateOIDCIssuerAndAudience(claims, issuer); err != nil {
 		return err
 	}
@@ -74,9 +85,6 @@ func ValidateOIDCTokenClaims(claims contracts.OIDCTokenClaims, issuer contracts.
 	}
 	if !claims.NotBefore.IsZero() && claims.NotBefore.After(now.Add(skew)) {
 		return errors.NewUnauthorizedError("ID-05 violation: token not yet valid")
-	}
-	if expectedNonce == "" || claims.Nonce != expectedNonce {
-		return errors.NewUnauthorizedError("ID-05 violation: nonce mismatch")
 	}
 	return nil
 }

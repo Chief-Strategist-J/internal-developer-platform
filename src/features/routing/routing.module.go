@@ -54,7 +54,7 @@ func BuildModule(deps ModuleDeps) *RoutingModule {
 	cfg := deps.Config.Routing
 	svc := service.NewRoutingService(buildPorts(deps), service.Settings{
 		ApprovalEnvironments: cfg.ApprovalRequiredEnvironments, PlatformEnvironment: deps.Config.Environment,
-		IngressSelector: deps.Config.Mesh.GatewaySelector,
+		IngressSelector: deps.Config.Mesh.GatewaySelector, OwnClusterIDs: deps.Config.Mesh.ClusterIDs,
 	})
 	router := restv1.NewRoutingRouter(restv1.NewRoutingHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	return &RoutingModule{service: svc, router: router, lifecycle: newChangeApplyLifecycle(svc, cfg.RequestTimeoutSeconds)}
@@ -102,7 +102,6 @@ func (m *RoutingModule) setHost(ctx context.Context, tenantID string, in service
 }
 
 func (m *RoutingModule) Name() string                         { return "routing" }
-func (m *RoutingModule) Routes() []kernel.Route               { return nil }
 func (m *RoutingModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *RoutingModule) Lifecycles() []kernel.Lifecycle       { return []kernel.Lifecycle{m.lifecycle} }
 func (m *RoutingModule) Provides() []string                   { return nil }

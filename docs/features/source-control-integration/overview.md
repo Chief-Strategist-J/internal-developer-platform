@@ -1,6 +1,6 @@
 # Source Control & CI Integration — Overview & Decision Trees
 
-Status: PROPOSED (written before code). Every numeric value is `provisional` until the owner confirms it; each lives in `config/default.yaml` under `source_control_integration:` and is never hardcoded.
+Status: ACTIVE (implemented and wired in `src/app/compose.go` / `src/app/compose_source_control.go`; 5 `.up.sql` migrations, 55 OpenAPI paths). Historical design note below originally drafted pre-code — numeric defaults live in `config/default.yaml` under `source_control_integration:` and are never hardcoded.
 
 ## 0. Why this feature exists
 

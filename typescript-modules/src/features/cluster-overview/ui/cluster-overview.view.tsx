@@ -3,8 +3,10 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Badge, Code, Collapse, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { toSnapshot, type ClusterApp, type ClusterSnapshot, type InventoryWire } from "../../../shared/cluster-inventory";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { TableSkeleton } from "../../../shared/ui/shimmer";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -56,7 +58,7 @@ export function partitionClusterApps(apps: ClusterApp[]): { deployed: ClusterApp
 export function ImageSummaryTable({ apps, repos }: { apps: ClusterApp[]; repos: Record<string, string> }) {
   return (
     <Table.ScrollContainer minWidth={900}>
-      <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+      <Table>
         <Table.Thead>
           <Table.Tr>
             <Table.Th>Application</Table.Th>
@@ -139,8 +141,8 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames, onSignIn }: Props)
   const apps = (snapshot?.apps ?? []).filter((a) => !namespace || a.namespace === namespace);
   const { deployed, system } = partitionClusterApps(apps);
   return (
-    <Paper withBorder p={16} w="100%">
-      <Stack gap={12}>
+    <Paper withBorder p={UI_SPACE.lg} w="100%">
+      <Stack gap={UI_SPACE.lg}>
         <SectionHeader
           title={snapshot ? `Applications on ${snapshot.cluster}` : "Cluster"}
           count={snapshot ? apps.length : undefined}
@@ -154,34 +156,34 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames, onSignIn }: Props)
             </Group>
           }
         />
-        {error && <Alert p={8} color="red">{error}</Alert>}
-        {snapshot?.truncated && <Alert p={8} color="yellow">The cluster has more applications than one page shows.</Alert>}
+        {error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
+        {snapshot?.truncated && <Alert color={THEME_STATUS_COLOR.pending} role="status">The cluster has more applications than one page shows.</Alert>}
         {busy && !snapshot ? (
           <TableSkeleton rows={4} columns={5} />
         ) : (
           <>
             {apps.length > 0 && (
-              <Stack gap={8}>
-                <Group gap={8} align="center">
+              <Stack gap={UI_SPACE.sm}>
+                <Group gap={UI_SPACE.sm} align="center" wrap="wrap">
                   <Text size="sm" fw={600}>Deployed images</Text>
-                  <Badge size="sm" variant="light" color="green" className="tabular-nums">{deployed.length}</Badge>
-                  <Badge size="xs" variant="light" color="green">Deployed by platform</Badge>
+                  <Badge size="sm" variant="light" color={THEME_STATUS_COLOR.ok} className="tabular-nums">{deployed.length}</Badge>
+                  <Badge size="xs" variant="light" color={THEME_STATUS_COLOR.ok}>Deployed by platform</Badge>
                 </Group>
                 {deployed.length > 0 ? (
                   <ImageSummaryTable apps={deployed} repos={repos} />
                 ) : (
-                  <Alert p={8} variant="light" color="gray">
+                  <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>
                     No platform-deployed applications{namespace ? " in this namespace" : " yet"}.
                   </Alert>
                 )}
               </Stack>
             )}
             {system.length > 0 && (
-              <Stack gap={8}>
-                <Group justify="space-between" align="center" wrap="wrap">
-                  <Group gap={8} align="center">
+              <Stack gap={UI_SPACE.sm}>
+                <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm}>
+                  <Group gap={UI_SPACE.sm} align="center" wrap="wrap">
                     <Text size="sm" fw={600} c="dimmed">System &amp; infrastructure images</Text>
-                    <Badge size="sm" variant="light" color="gray" className="tabular-nums">{system.length}</Badge>
+                    <Badge size="sm" variant="light" color={THEME_STATUS_COLOR.neutral} className="tabular-nums">{system.length}</Badge>
                   </Group>
                   <AppButton compact intent="subtle" onClick={() => setShowSystem((prev) => !prev)}>
                     {showSystem ? "Hide system images" : "Show system images"}
@@ -194,7 +196,7 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames, onSignIn }: Props)
             )}
           </>
         )}
-        {snapshot && apps.length === 0 && <Alert p={8} variant="light" color="gray">No applications match the selected namespace.</Alert>}
+        {snapshot && apps.length === 0 && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No applications match the selected namespace.</Alert>}
       </Stack>
     </Paper>
   );

@@ -10,7 +10,7 @@ import { CreateReasonDialog, CreateRecordDialog } from "../../../shared/ui/creat
 import { FeaturePage } from "../../../shared/ui/feature-page";
 import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppSegmentedControl, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
-import { SectionCard, TABLE_HEAD_CELL_STYLE } from "../../../shared/ui/section-card";
+import { SectionCard } from "../../../shared/ui/section-card";
 import { SettingsPanel } from "../../../shared/ui/settings-panel";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
 import { word } from "../../../shared/utils.plain";
@@ -19,6 +19,7 @@ import { ROLLBACK_CREATE_LABELS, ROLLBACK_HINTS, ROLLBACK_REASON_DIALOG, ROLLBAC
 import { EffectiveSettingsModel, RollbackEventModel, RollbackRunOption, RollbackTargetModel, TriggerRollbackModel, buildTriggerBody, canTriggerRollback } from "../models/automated-rollback.model";
 import { ROLLBACK_SETTINGS } from "../models/automated-rollback.settings";
 import { RollbackStatus } from "./automated-rollback.status";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 const EMPTY: TriggerRollbackModel = { serviceName: "", rolloutId: "", abortedSha: "", targetSha: "", mode: "CANARY_ABORT", reason: "", newWritesReadableByOldVersion: false };
 const COMMIT_PREVIEW_LENGTH = 7;
@@ -110,11 +111,11 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
         </Alert>
       ) : (
         <Table.ScrollContainer minWidth={720}>
-          <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
+          <Table>
             <Table.Thead>
               <Table.Tr>
                 {["Service", "Status", "Mode", "From → to", "Reason", "Started"].map((h) => (
-                  <Table.Th key={h} style={TABLE_HEAD_CELL_STYLE}>{h}</Table.Th>
+                  <Table.Th key={h}>{h}</Table.Th>
                 ))}
               </Table.Tr>
             </Table.Thead>
@@ -174,6 +175,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
             }
           >
             <AppSelect
+              required={!manual}
               searchable
               clearable
               label={<LabelWithHint label={ROLLBACK_RUN.runLabel} hint={ROLLBACK_RUN.runHint} />}
@@ -202,14 +204,15 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
                     {target.reason || ROLLBACK_RUN.noTarget}
                   </Alert>
                 )}
-                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
                   {([[ROLLBACK_RUN.currentLabel, target.current], [ROLLBACK_RUN.targetLabel, target.target]] as const).map(([title, r]) => r && (
-                    <SectionCard key={title} title={title} height="100%">
+                    <Paper key={title} withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface-elevated)" h="100%">
                       <Stack gap={4}>
+                        <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{title}</Text>
                         <Code className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{r.imageRepository}@{r.imageDigest}</Code>
                         <Text size="xs" ff="monospace" c="dimmed" className="tabular-nums">{r.commitSha.slice(0, COMMIT_PREVIEW_LENGTH)} · {r.ref}</Text>
                       </Stack>
-                    </SectionCard>
+                    </Paper>
                   ))}
                 </SimpleGrid>
               </Stack>
@@ -237,7 +240,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
                     value={form.serviceName || null}
                     onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("service") : set({ serviceName: v ?? "" }))}
                   />
-                  <AppTextInput
+                  <RefInput
                     required
                     clearable
                     label={<LabelWithHint label="Rollout ID" hint={ROLLBACK_HINTS.rollout} />}
@@ -327,7 +330,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
               onChange={(e) => { setNote(e.currentTarget.value); set({ reason: [category, e.currentTarget.value].filter(Boolean).join(": ") }); }}
             />
 
-            <Paper withBorder radius="md" p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
+            <Paper withBorder radius="md" p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
               <AppSwitch
                 label={<LabelWithHint label="The old version can read data written by the new one" hint={ROLLBACK_HINTS.oldReadsNew} />}
                 description="Required to roll back after a full release"
@@ -365,7 +368,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
 
       <Modal opened={confirmOpen} onClose={() => setConfirmOpen(false)} title="Confirm live traffic rollback" centered trapFocus closeOnEscape>
         <Stack gap={UI_SPACE.lg}>
-          <Paper withBorder radius="md" p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
+          <Paper withBorder radius="md" p={UI_SPACE.lg} bg="var(--bg-surface-elevated)">
             <Text size="sm">
               Roll back <Code>{runId && typeof target === "object" && target ? target.serviceName : form.serviceName}</Code> to target commit{" "}
               <Code className="tabular-nums">{runId && typeof target === "object" && target?.target ? target.target.commitSha.slice(0, COMMIT_PREVIEW_LENGTH) : form.targetSha}</Code>?

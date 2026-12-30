@@ -58,21 +58,26 @@ const (
 
 	UpsertRuntimeDigestInventory = `
 		INSERT INTO image_security.runtime_digest_inventory (
-			id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+			id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at, image_repository
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
 		ON CONFLICT (tenant_id, cluster_id, namespace, workload_name, slot)
 		DO UPDATE SET image_digest = EXCLUDED.image_digest,
-		              last_scanned_at = EXCLUDED.last_scanned_at,
+		              image_repository = COALESCE(NULLIF(EXCLUDED.image_repository, ''), runtime_digest_inventory.image_repository),
+		              last_scanned_at = CASE
+		                  WHEN EXCLUDED.last_scanned_at = to_timestamp(0) AND runtime_digest_inventory.image_digest = EXCLUDED.image_digest
+		                  THEN runtime_digest_inventory.last_scanned_at
+		                  ELSE EXCLUDED.last_scanned_at
+		              END,
 		              updated_at = NOW()`
 
 	ListRuntimeDigestInventory = `
-		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at, image_repository
 		FROM image_security.runtime_digest_inventory
 		WHERE tenant_id = $1
 		ORDER BY updated_at DESC, id`
 
 	PageRuntimeDigestInventory = `
-		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at, image_repository
 		FROM image_security.runtime_digest_inventory
 		WHERE tenant_id = $1
 		AND ($2 = '' OR (updated_at, id) < (SELECT updated_at, id FROM image_security.runtime_digest_inventory WHERE id::text = $2))
@@ -80,12 +85,12 @@ const (
 		LIMIT $3;`
 
 	ListAllRuntimeDigestInventory = `
-		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at, image_repository
 		FROM image_security.runtime_digest_inventory
 		ORDER BY updated_at DESC, id`
 
 	FindRuntimeDigestInventoryByDigest = `
-		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at
+		SELECT id, tenant_id, cluster_id, namespace, workload_name, slot, image_digest, last_scanned_at, image_repository
 		FROM image_security.runtime_digest_inventory
 		WHERE tenant_id = $1 AND image_digest = $2
 		ORDER BY updated_at DESC`

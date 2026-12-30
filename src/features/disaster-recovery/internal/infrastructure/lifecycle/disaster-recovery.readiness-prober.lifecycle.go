@@ -18,6 +18,7 @@ import (
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
 	"internal-developer-platform/src/features/disaster-recovery/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -25,11 +26,12 @@ import (
 const defaultProberInterval = 30 * time.Second
 
 type ReadinessProberLifecycle struct {
-	svc      *service.DisasterRecoveryService
-	interval time.Duration
-	ready    atomic.Bool
-	cancel   context.CancelFunc
-	done     chan struct{}
+	exclusive db.Exclusive
+	svc       *service.DisasterRecoveryService
+	interval  time.Duration
+	ready     atomic.Bool
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 func NewReadinessProberLifecycle(svc *service.DisasterRecoveryService, interval time.Duration) *ReadinessProberLifecycle {
@@ -42,6 +44,8 @@ func NewReadinessProberLifecycle(svc *service.DisasterRecoveryService, interval 
 		done:     make(chan struct{}),
 	}
 }
+
+func (l *ReadinessProberLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *ReadinessProberLifecycle) Name() string {
 	return "disaster-recovery.readiness-prober"
@@ -79,7 +83,7 @@ func (l *ReadinessProberLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-ticker.C:
-			l.probeOnce(ctx)
+			l.exclusive.Run(ctx, l.probeOnce)
 		}
 	}
 }

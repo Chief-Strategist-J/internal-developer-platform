@@ -1,13 +1,15 @@
 "use client";
 
-import { useState } from "react";
+import { FormPage } from "../../../../shared/ui/form-page";
+import { useEffect, useState } from "react";
 import {
-  Alert, Badge, Code, Drawer, Grid, Group, Modal, Paper, ScrollArea, Skeleton,
+  Alert, Badge, Code, Grid, Group, Modal, Paper, ScrollArea, Skeleton,
   Stack, Table, Text
 } from "@mantine/core";
 import {
   IconCloudDownload, IconGitBranch, IconGitCompare, IconKey, IconLock, IconPlus, IconRefresh, IconShieldCheck, IconTrash
 } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../../shared/theme/theme";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppAutocomplete, AppCheckbox, AppCheckboxGroup, AppSelect, AppTagsInput, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
@@ -86,6 +88,17 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
   const [headRef, setHeadRef] = useState("");
   const [cmpShown, setCmpShown] = useState(false);
 
+  // With one connection or one owner there is nothing to choose.
+  const onlyConnection = p.connections.length === 1 ? p.connections[0]!.publicId : "";
+  const onlyOwner = new Set(p.remoteRepos.map((r) => r.owner)).size === 1 ? p.remoteRepos[0]!.owner : "";
+  useEffect(() => {
+    if (registerOpen && onlyConnection && !regDraft.connectionId) pickRegConn(onlyConnection);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [registerOpen, onlyConnection]);
+  useEffect(() => {
+    if (registerOpen && onlyOwner) setRegDraft((d) => (d.owner ? d : { ...d, owner: onlyOwner }));
+  }, [registerOpen, onlyOwner]);
+
   const activeConn = p.connections.find((c) => c.publicId === regDraft.connectionId);
   const regProblems = validateRepository(regDraft, activeConn);
   const cmpProblems = validateCompare(baseRef, headRef);
@@ -109,7 +122,8 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
   const remoteNames = p.remoteRepos.filter((r) => r.owner === regDraft.owner).map((r) => r.name);
 
   const pickRegConn = (cid: string) => {
-    setRegDraft({ ...regDraft, connectionId: cid, owner: "", name: "", purposes: [] });
+    const scopes = p.connections.find((c) => c.publicId === cid)?.scopes ?? [];
+    setRegDraft({ ...regDraft, connectionId: cid, owner: "", name: "", purposes: scopes.filter((s) => syncDraft.purposes.includes(s)) });
     if (cid) p.onLoadRemote(cid, { hard: false });
   };
 
@@ -127,8 +141,8 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
 
   return (
     <Stack gap={16} w="100%">
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
-        <Stack gap={16}>
+      <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader
             title="Registered repositories"
             count={filteredRepos.length}
@@ -156,7 +170,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               </Group>
             }
           />
-          <Grid gutter={8} align="flex-end">
+          <Grid gutter={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 12, sm: 4, md: 6 }}>
               <AppTextInput
                 isSearch
@@ -188,19 +202,15 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               />
             </Grid.Col>
           </Grid>
-        </Stack>
-      </Paper>
 
-      <Paper withBorder w="100%" p={16}>
-        <Stack gap={16}>
           {p.loadingRepos && p.repos.length === 0 ? (
             <Stack gap={8}>
               <Skeleton height={34} />
               <Skeleton height={34} />
             </Stack>
           ) : (
-            <Table.ScrollContainer minWidth={920}>
-              <Table striped highlightOnHover fz="sm">
+            <Table.ScrollContainer minWidth={820}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Repository</Table.Th>
@@ -219,26 +229,28 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                     return (
                       <Table.Tr key={r.publicId}>
                         <Table.Td>
-                          <Text size="sm" fw={600}>{r.owner}/{r.name}</Text>
+                          <Text size="sm" fw={600} ff="var(--mantine-font-family-monospace)" style={{ letterSpacing: "-0.01em" }}>
+                            {r.owner}/{r.name}
+                          </Text>
                         </Table.Td>
                         <Table.Td>{r.serviceRef ? <Code className="tabular-nums">{r.serviceRef}</Code> : "—"}</Table.Td>
-                        <Table.Td><Badge size="xs" variant="light">{r.branchPolicy ?? "pr-only"}</Badge></Table.Td>
+                        <Table.Td><Badge size="xs" radius="sm" variant="light">{r.branchPolicy ?? "pr-only"}</Badge></Table.Td>
                         <Table.Td>
-                          <Group gap={8} wrap="wrap">
+                          <Group gap={6} wrap="wrap">
                             {r.capabilities.length ? r.capabilities.map((cap) => (
-                              <Badge key={cap} size="xs" variant="outline">{cap}</Badge>
+                              <Badge key={cap} size="xs" radius="sm" variant="outline">{cap}</Badge>
                             )) : <Text size="xs" c="dimmed">none</Text>}
                           </Group>
                         </Table.Td>
-                        <Table.Td>{r.webhookStatus || "active"}</Table.Td>
-                        <Table.Td><Badge size="xs" variant="dot" color={stateColor}>{stateLabel}</Badge></Table.Td>
+                        <Table.Td><Text size="xs" c="var(--text-secondary)">{r.webhookStatus || "active"}</Text></Table.Td>
+                        <Table.Td><Badge size="xs" radius="sm" variant="dot" color={stateColor}>{stateLabel}</Badge></Table.Td>
                         <Table.Td ta="right">
-                          <Group gap={8} justify="flex-end" wrap="nowrap">
+                          <Group gap={6} justify="flex-end" wrap="nowrap">
                             <AppButton compact intent="secondary" onClick={() => p.onOpenCommits(r)}>
-                              Open in Commits
+                              Commits
                             </AppButton>
                             <AppButton compact intent="secondary" onClick={() => p.onOpenActions(r)}>
-                              Open in Actions
+                              Actions
                             </AppButton>
                             <AppButton
                               compact
@@ -288,7 +300,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                   <Stack gap={8}><Skeleton height={28} /><Skeleton height={28} /></Stack>
                 ) : (
                   <Table.ScrollContainer minWidth={400}>
-                    <Table striped highlightOnHover fz="sm">
+                    <Table>
                       <Table.Thead>
                         <Table.Tr><Table.Th>Branch</Table.Th><Table.Th>HEAD SHA</Table.Th><Table.Th>Flags</Table.Th></Table.Tr>
                       </Table.Thead>
@@ -301,10 +313,12 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                                 compact
                                 onClick={() => p.onSelectBranch(b.name)}
                               >
-                                {b.name}
+                                <Text component="span" ff="var(--mantine-font-family-monospace)" size="xs" fw={500}>
+                                  {b.name}
+                                </Text>
                               </AppButton>
                             </Table.Td>
-                            <Table.Td><code className="tabular-nums">{(b.commitSha ?? b.headSha ?? "").slice(0, 10) || "—"}</code></Table.Td>
+                            <Table.Td><Code className="tabular-nums">{(b.commitSha ?? b.headSha ?? "").slice(0, 10) || "—"}</Code></Table.Td>
                             <Table.Td>
                               <Group gap={8}>
                                 {b.isDefault && <Badge size="xs" variant="light" color="olive">default</Badge>}
@@ -345,7 +359,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                   )}
                   {p.protection ? (
                     <Table.ScrollContainer minWidth={480}>
-                      <Table withTableBorder withColumnBorders fz="sm">
+                      <Table withColumnBorders>
                         <Table.Tbody>
                           <Table.Tr><Table.Td>Required approvals</Table.Td><Table.Td className="tabular-nums"><strong>{p.protection.requiredApprovals}</strong></Table.Td></Table.Tr>
                           <Table.Tr><Table.Td>Enforce admins</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.enforceAdmins ? "green" : "gray"}>{p.protection.enforceAdmins ? "Yes" : "No"}</Badge></Table.Td></Table.Tr>
@@ -360,7 +374,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                       </Table>
                     </Table.ScrollContainer>
                   ) : (
-                    <Alert p={8} role="status" variant="light" color="gray">
+                    <Alert role="status" variant="light" color={THEME_STATUS_COLOR.neutral}>
                       No protection rule configured for this branch.
                     </Alert>
                   )}
@@ -374,7 +388,6 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                     icon={<IconGitCompare size={15} aria-hidden="true" />}
                   />
                   <form
-                    noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
                       setCmpShown(true);
@@ -440,7 +453,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         </Grid>
       )}
 
-      <Modal
+      <FormPage
         opened={registerOpen}
         onClose={() => setRegisterOpen(false)}
         title="Register repository"
@@ -450,7 +463,6 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
         closeOnEscape
       >
         <form
-          noValidate
           onSubmit={(ev) => {
             ev.preventDefault();
             setRegShown(true);
@@ -531,7 +543,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             >
               <Group mt={8} gap={16}>{(activeConn?.scopes ?? []).map((c) => <AppCheckbox key={c} value={c} label={c} />)}</Group>
             </AppCheckboxGroup>
-            <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton
                 type="button"
                 intent="subtle"
@@ -542,17 +554,17 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               >
                 Rescan remote
               </AppButton>
+              <AppButton type="button" intent="secondary" onClick={() => setRegisterOpen(false)}>Cancel</AppButton>
               <AppButton type="submit" loading={p.busy}>Register</AppButton>
             </Group>
           </Stack>
         </form>
-      </Modal>
+      </FormPage>
 
-      <Drawer
+      <FormPage
         opened={syncOpen}
         onClose={() => setSyncOpen(false)}
         title="Sync repositories from organization"
-        position="right"
         size="lg"
         trapFocus
         closeOnEscape
@@ -613,7 +625,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
           ) : (
             <ScrollArea.Autosize mah={320} type="auto">
               <Table.ScrollContainer minWidth={380}>
-                <Table striped>
+                <Table>
                   <Table.Thead><Table.Tr><Table.Th>Repository</Table.Th><Table.Th>Default branch</Table.Th><Table.Th>Visibility</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {p.remoteRepos.map((rr) => (
@@ -655,7 +667,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
             </AppButton>
           </Group>
         </Stack>
-      </Drawer>
+      </FormPage>
 
       <Modal
         opened={confirmRotate !== null}

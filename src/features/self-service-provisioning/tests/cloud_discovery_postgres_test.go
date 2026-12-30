@@ -4,10 +4,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SSP CLOUD DISCOVERY & INFRA POSTGRES + REST 
  1. Purpose:
     - Verifies PostgreSQL RLS isolation and CRUD on cloud_resources, cloud_resource_history,
     cloud_operations, and cluster_infrastructure_links, plus all 43 SSP cloud HTTP endpoints
-    via selfserviceprovisioning.BuildModule + middlewaretest.As + httptest.NewServer.
  2. Invariants:
     - Zero Fake/Mock/Stub/InMemory types; every function <= 28 total lines and <= 5 parameters.
     - Zero inline comments below package declaration.
+
 */
 
 package tests

@@ -1,8 +1,9 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Alert, Anchor, Stack, Text, VisuallyHidden } from "@mantine/core";
+import { Anchor, Stack, Text, VisuallyHidden } from "@mantine/core";
 import { AppButton } from "../shared/ui/action-button";
+import { NoticeAlert } from "../shared/ui/problem-alert";
 import { SourceControlHttpAdapter, type BuildWorkflowProposal } from "../features/source-control-integration/index";
 
 export function BuildWorkflowProposalAction({ token, repositoryId, baseBranch }: { token: string; repositoryId: string; baseBranch: string }) {
@@ -27,7 +28,7 @@ export function BuildWorkflowProposalAction({ token, repositoryId, baseBranch }:
           Add build workflow
         </AppButton>
       )}
-      {error && <Alert p={8} color="red" role="alert">{error}</Alert>}
+      {error && <NoticeAlert notice={{ ok: false, severity: "error", text: error }} />}
       {proposal && (
         <Text size="sm" role="status">
           Pull request opened on branch {proposal.branch}:{" "}

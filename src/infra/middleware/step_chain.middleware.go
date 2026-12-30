@@ -155,6 +155,7 @@ func (c *StepChain) Execute(ctx context.Context, task orchestration.StepTask, ne
 
 func (c *StepChain) traceAndDispatch(ctx context.Context, task orchestration.StepTask, next orchestration.StepHandlerFunc) (orchestration.StepOutcome, error) {
 	return instrument.SpanResult(ctx, "middleware.step_chain."+task.StepID, func(spanCtx context.Context) (orchestration.StepOutcome, error) {
+		spanCtx = observability.WithTenantID(spanCtx, task.TenantID)
 		instrument.SetAttrs(spanCtx,
 			attribute.String("orchestration.step_id", task.StepID),
 			attribute.String("orchestration.step_contract", task.StepContract),

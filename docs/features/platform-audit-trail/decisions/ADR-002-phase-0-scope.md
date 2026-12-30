@@ -1,5 +1,7 @@
 # ADR-002: Phase 0 Scope Is the Feature's Own Schema and a Capability Contract; Other Features Follow Through the Outbox-Event Path
 
+> **Current Code Update:** The Phase 0 module (`src/features/platform-audit-trail/platform-audit-trail.module.go`), REST v1 query handler, hash-chain / `audit_chain_roots` schema (`20261212100300`), and the `H-85` event consumer + `processed_events` inbox (`20261214150000`, `auditEvents` filter `*.audit.*.*` in `src/app/compose_messaging.go:120-163`) now exist in the repository. Historical Phase 0 decision text follows unchanged.
+
 - **Status:** Accepted (`2026-12-11`), Option C of Q1, then Option A
 - **Register:** Q1 (blocking), Q2, Q11
 - **Reversibility:** Reversible

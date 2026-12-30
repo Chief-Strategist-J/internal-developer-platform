@@ -4,6 +4,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+MIGRATE_ROOT="${MIGRATE_ROOT:-${REPO_ROOT}}"
 DB_HOST="${DB_HOST:-127.0.0.1}"
 DB_PORT="${DB_PORT:-5432}"
 DB_USER="${DB_USER:-postgres}"
@@ -17,11 +18,11 @@ export PGCONNECT_TIMEOUT="${DB_CONNECT_TIMEOUT:-10}"
 DSN="postgres://${DB_USER}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=${DB_SSLMODE}"
 
 echo -e "\033[1;34m[INFO]\033[0m Verifying bundle integrity and database/schema.lock..."
-(cd "${REPO_ROOT}" && go run ./src/cmd/migrate verify -root "${REPO_ROOT}")
+(cd "${REPO_ROOT}" && go run ./src/cmd/migrate verify -root "${MIGRATE_ROOT}")
 
 echo -e "\033[1;34m[INFO]\033[0m Applying PostgreSQL roles and migrations on ${DB_HOST}:${DB_PORT}/${DB_NAME} (env=${DB_ENV})..."
 (cd "${REPO_ROOT}" && go run ./src/cmd/migrate up \
-  -root "${REPO_ROOT}" \
+  -root "${MIGRATE_ROOT}" \
   -dsn "${DSN}" \
   -env "${DB_ENV}" \
   -operator "${MIGRATE_OPERATOR}" \

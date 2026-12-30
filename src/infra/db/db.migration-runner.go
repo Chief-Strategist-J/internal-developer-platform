@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"database/sql"
+	"database/sql/driver"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -858,7 +859,9 @@ func sleepJitter(ctx context.Context, base time.Duration) error {
 }
 
 func resetSession(ctx context.Context, conn *sql.Conn) {
-	_, _ = conn.ExecContext(context.WithoutCancel(ctx), queries.ResetSessionSQL)
+	if _, err := conn.ExecContext(context.WithoutCancel(ctx), queries.ResetSessionSQL); err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+	}
 }
 
 func (r *Runner) attempt(ctx context.Context, conn *sql.Conn, m FeatureMigration) (int64, error) {
@@ -945,6 +948,11 @@ func (r *Runner) attemptNonTx(ctx context.Context, conn *sql.Conn, m FeatureMigr
 		if _, err := conn.ExecContext(ctx, "SET ROLE "+pq.QuoteIdentifier(role)); err != nil {
 			return 0, err
 		}
+		defer func() {
+			if _, err := conn.ExecContext(context.WithoutCancel(ctx), queries.ResetRoleSQL); err != nil {
+				_ = conn.Raw(func(any) error { return driver.ErrBadConn })
+			}
+		}()
 	}
 	for _, stmt := range SplitStatements(m.Up) {
 		if _, err := conn.ExecContext(ctx, stmt); err != nil {
@@ -955,6 +963,7 @@ func (r *Runner) attemptNonTx(ctx context.Context, conn *sql.Conn, m FeatureMigr
 		return 0, err
 	}
 	if _, err := conn.ExecContext(ctx, queries.ResetRoleSQL); err != nil {
+		_ = conn.Raw(func(any) error { return driver.ErrBadConn })
 		return 0, err
 	}
 	return 0, runCheck(ctx, conn, m)

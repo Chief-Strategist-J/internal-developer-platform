@@ -56,7 +56,7 @@ func setContractHeaders(w http.ResponseWriter, meta utils.IngressMetadata) {
 	if meta.TraceID != "" {
 		w.Header().Set(constants.HeaderXTraceID, meta.TraceID)
 	}
-	if meta.Traceparent != "" {
+	if meta.Traceparent != "" && w.Header().Get(constants.HeaderTraceparent) == "" {
 		w.Header().Set(constants.HeaderTraceparent, meta.Traceparent)
 	}
 	if meta.RequestID != "" {

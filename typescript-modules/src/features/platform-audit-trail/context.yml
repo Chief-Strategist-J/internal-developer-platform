@@ -1,0 +1,12 @@
+feature: platform-audit-trail
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/audit/events
+tiers: []
+deviations: []
+waivers: []

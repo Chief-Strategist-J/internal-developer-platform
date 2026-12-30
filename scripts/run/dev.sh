@@ -6,6 +6,8 @@
 #        scripts/run/dev.sh replay-dead-letters
 #        scripts/run/dev.sh mesh-install|mesh-status|mesh-uninstall   (Istio; settings in .env.example)
 #        scripts/run/dev.sh keycloak-install|keycloak-uninstall       (local sign-in; settings in .env.keycloak.local)
+#        scripts/run/dev.sh seed                                   (settings a fresh database needs; values in .env.seed.local, keys in .env.example)
+#        scripts/run/dev.sh sign-in                                (dev cluster: apply manifests and set up sign-in; builds nothing)
 set -Eeuo pipefail
 
 log_info() { echo -e "\033[1;34m[INFO]\033[0m $1"; }
@@ -205,12 +207,50 @@ load_keycloak_settings() {
   load_tool_defaults keycloak
 }
 
+# Signs in through the portal and Keycloak exactly as a browser would, and prints where it ends up.
+portal_sign_in() {
+  local jar headers page action cookies callback origin="${PORTAL_POST_LOGOUT_URI%/}"
+  jar="$(mktemp)" headers="$(mktemp)"
+  page="$(curl -sSL -D "${headers}" -c "${jar}" -b "${jar}" "${origin}/auth/start")"
+  action="$(printf '%s' "${page}" | grep -o 'action="[^"]*login-actions/authenticate[^"]*"' | head -1 | sed 's/^action="//; s/"$//; s/&amp;/\&/g')"
+  # Browsers keep Keycloak's secure cookies on *.localhost over http; curl drops them, so they are passed by hand.
+  cookies="$(sed -n 's/^[Ss]et-[Cc]ookie: \([^;]*\).*/\1/p' "${headers}" | grep -v '^oidc_' | paste -sd';')"
+  callback=""
+  if [[ -n "${action}" ]]; then
+    callback="$(printf '%s' "$2" | curl -sS -o /dev/null -w '%{redirect_url}' -H "Cookie: ${cookies}" \
+      --data-urlencode "username=$1" --data-urlencode password@- "${action}")"
+  fi
+  if [[ "${callback}" == "${origin}/"* ]]; then
+    curl -sSL -o /dev/null -w '%{url_effective}' -c "${jar}" -b "${jar}" "${callback}"
+    echo
+  else
+    echo "sign-in refused"
+  fi
+  rm -f "${jar}" "${headers}"
+}
+
+# call METHOD URL TOKEN [JSON] [header...]
+call() {
+  local method="$1" url="$2" token="$3" body="${4:-}" header
+  shift "$(( $# < 4 ? $# : 4 ))"
+  local args=(-sS --fail-with-body -X "${method}" -H 'Content-Type: application/json')
+  for header in "$@"; do args+=(-H "${header}"); done
+  [[ -z "${body}" ]] || args+=(--data-binary @-)
+  printf '%s' "${body}" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "${token}") "${url}"
+}
+
 # A real Keycloak and SMTP catcher for local sign-in; the platform API must be running (dev.sh backend).
 keycloak_install() (
 for tool in docker curl jq openssl; do
   command -v "${tool}" >/dev/null || die "${tool} is required"
 done
 load_keycloak_settings
+# In the cluster Keycloak and the mail catcher are pods (deploy/k8s/overlays/dev/keycloak.yaml).
+if [[ -n "${KEYCLOAK_IN_CLUSTER:-}" ]]; then
+  KEYCLOAK_URL="${KEYCLOAK_IN_CLUSTER}" MAILPIT_CONTAINER=mailpit PLATFORM_API_URL="${CLUSTER_API_URL}"
+  # Browsers resolve *.localhost themselves; this curl needs to be told.
+  curl() { command curl --resolve "${KEYCLOAK_IN_CLUSTER#*://}:127.0.0.1" "$@"; }
+fi
 
 missing=()
 while read -r name; do
@@ -229,6 +269,7 @@ KEYCLOAK_PORT="${KEYCLOAK_URL##*:}"
 ISSUER="${KEYCLOAK_URL}/realms/${KEYCLOAK_REALM}"
 API="${PLATFORM_API_URL%/}"
 
+if [[ -z "${KEYCLOAK_IN_CLUSTER:-}" ]]; then
 running() { [[ "$(docker inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" == "true" ]]; }
 
 start_container() {
@@ -265,19 +306,15 @@ until curl -fsS -o /dev/null "${KEYCLOAK_URL}/realms/master/.well-known/openid-c
   sleep 2
 done
 
+fi
+
+admin_sign_in() {
 admin_token="$(printf '%s' "${KEYCLOAK_ADMIN_PASSWORD}" | curl -fsS "${KEYCLOAK_URL}/realms/master/protocol/openid-connect/token" \
   -d grant_type=password -d client_id=admin-cli --data-urlencode "username=${KEYCLOAK_ADMIN_USERNAME}" \
   --data-urlencode password@- | jq -er .access_token)" || die "Keycloak admin sign-in failed"
-
-# call METHOD URL TOKEN [JSON] [header...]
-call() {
-  local method="$1" url="$2" token="$3" body="${4:-}" header
-  shift "$(( $# < 4 ? $# : 4 ))"
-  local args=(-sS --fail-with-body -X "${method}" -H 'Content-Type: application/json')
-  for header in "$@"; do args+=(-H "${header}"); done
-  [[ -z "${body}" ]] || args+=(--data-binary @-)
-  printf '%s' "${body}" | curl "${args[@]}" -H @<(printf 'Authorization: Bearer %s\n' "${token}") "${url}"
 }
+admin_sign_in
+
 
 admin="${KEYCLOAK_URL}/admin/realms"
 realm_json="$(jq -n --arg realm "${KEYCLOAK_REALM}" --arg alg "${KEYCLOAK_ID_TOKEN_ALG}" --arg group "${KEYCLOAK_GROUP}" \
@@ -366,15 +403,52 @@ ensure_mapping() {
 ensure_mapping "${KEYCLOAK_GROUP}" "${IDP_GROUP_ROLE}"
 ensure_mapping "${KEYCLOAK_ADMIN_GROUP}" "${IDP_ADMIN_ROLE}"
 
+# seed_user EMAIL PASSWORD FIRSTNAME [extra group]
+seed_user() {
+  local id group_id
+  id="$(call GET "${admin}/${KEYCLOAK_REALM}/users?exact=true&email=$(jq -rn --arg v "$1" '$v|@uri')" "${admin_token}" | jq -r '.[0].id // empty')"
+  if [[ -z "${id}" ]]; then
+    call POST "${admin}/${KEYCLOAK_REALM}/users" "${admin_token}" "$(SEED_PASSWORD="$2" jq -n --arg email "$1" --arg first "$3" \
+      '{username: $email, email: $email, firstName: $first, lastName: "User", enabled: true, emailVerified: true,
+        credentials: [{type: "password", value: env.SEED_PASSWORD, temporary: false}]}')" >/dev/null
+    id="$(call GET "${admin}/${KEYCLOAK_REALM}/users?exact=true&email=$(jq -rn --arg v "$1" '$v|@uri')" "${admin_token}" | jq -er '.[0].id')"
+    log_info "Created user $1."
+  fi
+  if [[ -n "${4:-}" ]]; then
+    group_id="$(call GET "${admin}/${KEYCLOAK_REALM}/groups?search=$4" "${admin_token}" | jq -er --arg n "$4" 'first(.[] | select(.name == $n)) | .id')"
+    call PUT "${admin}/${KEYCLOAK_REALM}/users/${id}/groups/${group_id}" "${admin_token}" >/dev/null
+  fi
+}
+
+if [[ -n "${IDP_SEED_ADMIN_EMAIL:-}" && -n "${IDP_SEED_DEVELOPER_EMAIL:-}" ]]; then
+  admin_sign_in
+  seed_user "${IDP_SEED_ADMIN_EMAIL}" "${IDP_SEED_ADMIN_PASSWORD}" Admin "${KEYCLOAK_ADMIN_GROUP}"
+  seed_user "${IDP_SEED_DEVELOPER_EMAIL}" "${IDP_SEED_DEVELOPER_PASSWORD}" Developer
+  # The platform learns about an account at its first sign-in.
+  portal_sign_in "${IDP_SEED_ADMIN_EMAIL}" "${IDP_SEED_ADMIN_PASSWORD}" >/dev/null
+  portal_sign_in "${IDP_SEED_DEVELOPER_EMAIL}" "${IDP_SEED_DEVELOPER_PASSWORD}" >/dev/null
+fi
+
 # Nobody can approve the first administrator in the portal, so this does it for pending members of the admin group.
 # shortcut: first page of users only; follow the cursor if a local tenant ever has more.
 call GET "${API}/api/v1/identity/scim/v2/Users" "${creator}" |
-  jq -c --arg group "${KEYCLOAK_ADMIN_GROUP}" '.data[] | select(.status == "PENDING_APPROVAL" and (.groups // [] | index($group)))' |
+  jq -c --arg group "${KEYCLOAK_ADMIN_GROUP}" --arg seed "${IDP_SEED_DEVELOPER_EMAIL:-}" \
+    '.data[] | select(.status == "PENDING_APPROVAL" and ((.groups // [] | index($group)) or .email == $seed))' |
   while read -r user; do
     call POST "${API}/api/v1/identity/users:approve" "${creator}" \
       "$(jq -c --arg tenant "${OIDC_TENANT_ID}" '{tenantId: $tenant, id: .id, expectedVersion: .version}' <<<"${user}")" "$(idem)" >/dev/null
     log_info "Approved administrator $(jq -r .email <<<"${user}")."
   done
+
+if [[ -n "${IDP_SEED_ADMIN_EMAIL:-}" && -n "${IDP_SEED_DEVELOPER_EMAIL:-}" ]]; then
+  for role in ADMIN DEVELOPER; do
+    email="IDP_SEED_${role}_EMAIL" password="IDP_SEED_${role}_PASSWORD"
+    result="$(portal_sign_in "${!email}" "${!password}")"
+    log_info "Sign-in check, ${!email}: ${result}"
+    [[ "${result}" == *"auth=ok"* ]] || die "${!email} cannot sign in"
+  done
+fi
+[[ -z "${KEYCLOAK_IN_CLUSTER:-}" ]] || exit 0
 
 cat <<EOF
 
@@ -418,13 +492,14 @@ choose_mode() {
     echo "${1:-all}"
     return 0
   fi
-  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards  [5] update the cluster with my code: " answer
+  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards  [5] update the cluster with my code  [6] set up a private server and deploy to it: " answer
   case "${answer,,}" in
     1|backend) echo "backend" ;;
     2|portal) echo "portal" ;;
     ""|3|all|both) echo "all" ;;
     4|deps) echo "deps" ;;
     5|cluster) echo "cluster" ;;
+    6) echo "private-server" ;;
     *) echo "invalid" ;;
   esac
 }
@@ -436,9 +511,9 @@ case "${MODE}" in
   frontend) MODE=portal ;;
 esac
 case "${MODE}" in
-  all|backend|portal|deps|cluster) ;;
+  all|backend|portal|deps|cluster|sign-in|seed|private-server) ;;
   *)
-    echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards) or 5 (update the cluster)." >&2
+    echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards), 5 (update the cluster) or 6 (private server)." >&2
     exit 2
     ;;
 esac
@@ -571,9 +646,20 @@ local_dependency() {
   return 0
 }
 
+# The browser reaches the gateway through the port Docker maps to its node port, not through the node port itself.
+gateway_host_port() {
+  local node_port
+  node_port="$(kubectl -n istio-system get svc istio-ingressgateway -o jsonpath='{.spec.ports[?(@.name=="http2")].nodePort}' 2>/dev/null || true)"
+  [[ -n "$1" && -n "${node_port}" ]] || return 0
+  docker port "$1" "${node_port}/tcp" 2>/dev/null | head -n 1 | sed 's/.*://' || true
+}
+
 local_build_settings() {
   local node
   node="$(docker ps --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
+  export DEPLOY_EXPOSE_HOST_PATTERN="${DEPLOY_EXPOSE_HOST_PATTERN:-{service\}.localhost}"
+  export DEPLOY_EXPOSE_PUBLIC_PORT="${DEPLOY_EXPOSE_PUBLIC_PORT:-$(gateway_host_port "${node}")}"
+  [[ -n "${DEPLOY_EXPOSE_PUBLIC_PORT}" ]] || echo "[WARN] The Istio gateway's node port is not mapped to this machine, so deployed addresses will not open. Recreate the cluster with 'idp install', or set DEPLOY_EXPOSE_PUBLIC_PORT." >&2
   export BUILD_SERVER_ENABLED="${BUILD_SERVER_ENABLED:-true}"
   export BUILD_SERVER_EXECUTOR="${BUILD_SERVER_EXECUTOR:-host}"
   export BUILD_HOST_ALLOWED_ENVIRONMENTS="${BUILD_HOST_ALLOWED_ENVIRONMENTS:-development}"
@@ -740,6 +826,12 @@ prepare_local_dependencies() {
     local_dependency "Tempo" "${NAMESPACE}" "tempo" "${tempo_port}" 3200 0 "${PROBE_HTTP}"
     export TEMPO_URL="http://127.0.0.1:${tempo_port}"
   fi
+  # Without it SLO evaluation answers 503; it stays optional.
+  # shortcut: Temporal is not wired because it listens on its pod address only, which a port-forward cannot reach.
+  local prometheus_port="${LOCAL_PROMETHEUS_PORT:-9090}"
+  if [[ -z "${PROMETHEUS_URL:-}" ]] && local_dependency "Prometheus" "${NAMESPACE}" "prometheus" "${prometheus_port}" 9090 0 "${PROBE_HTTP}" && port_listening "${prometheus_port}"; then
+    export PROMETHEUS_URL="http://127.0.0.1:${prometheus_port}"
+  fi
   prepare_image_scanner
   prepare_argocd "${argocd_port}"
   if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
@@ -786,11 +878,161 @@ apply_cluster_argocd() {
   printf '%s' "${ARGOCD_TOKEN}" | kubectl -n "${NAMESPACE}" create secret generic argocd-api-token --from-file=ARGOCD_TOKEN=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - >/dev/null
 }
 
+# Pods log in with the secret's password; a database that drifted from it crash-loops every new pod.
+sync_gateway_password() {
+  local password
+  # A new cluster has no database yet.
+  kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
+  kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout="${ROLLOUT_TIMEOUT:-180s}" >/dev/null
+  password="$(credential GATEWAY_PASSWORD postgres-credentials)"
+  kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- psql -U postgres -q -v ON_ERROR_STOP=1 -v pw="${password}" >/dev/null <<'SQL'
+SELECT format('ALTER ROLE idp_gateway PASSWORD %L', :'pw') FROM pg_roles WHERE rolname = 'idp_gateway' \gexec
+SQL
+}
+
+# Keeps a port open on this machine across pod restarts, after the script has ended.
+keep_forward() {
+  port_listening "$2" && return 0
+  setsid nohup bash -c "while true; do kubectl port-forward -n ${NAMESPACE} svc/$1 $2:$2; sleep 3; done" >/dev/null 2>&1 &
+}
+
+# What must exist before the Keycloak pod and the apps start.
+prepare_cluster_sign_in() (
+  load_keycloak_settings
+  [[ -n "${KEYCLOAK_ADMIN_USERNAME:-}" && -n "${KEYCLOAK_ADMIN_PASSWORD:-}" ]] || die "set the Keycloak admin sign-in in ${ENV_FILE}"
+  kubectl -n "${NAMESPACE}" exec statefulset/postgres -- psql -U postgres -Atc "SELECT 1 FROM pg_database WHERE datname='keycloak'" | grep -q 1 ||
+    kubectl -n "${NAMESPACE}" exec statefulset/postgres -- createdb -U postgres keycloak
+  kubectl -n "${NAMESPACE}" create secret generic keycloak-admin --dry-run=client -o yaml \
+    --from-env-file=<(printf 'username=%s\npassword=%s\n' "${KEYCLOAK_ADMIN_USERNAME}" "${KEYCLOAK_ADMIN_PASSWORD}") | kubectl apply -f - >/dev/null
+  local corefile rule="rewrite name keycloak.localhost keycloak.${NAMESPACE}.svc.cluster.local"
+  corefile="$(kubectl -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')"
+  if [[ "${corefile}" != *"${rule}"* ]]; then
+    kubectl -n kube-system patch configmap coredns --type merge \
+      -p "$(jq -n --arg c "${corefile/$'\n    ready'/$'\n    '"${rule}"$'\n    ready'}" '{data: {Corefile: $c}}')" >/dev/null
+  fi
+)
+
+# Realm, roles, users, and a real sign-in through the portal.
+setup_cluster_sign_in() {
+  local api_port="${LOCAL_CLUSTER_API_PORT:-18080}" issuer d
+  for d in keycloak mailpit platform-api developer-portal; do
+    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-300s}"
+  done
+  issuer="$(kubectl -n "${NAMESPACE}" get configmap internal-developer-platform-config -o jsonpath='{.data.OIDC_ISSUER_URL}')"
+  keep_forward keycloak 8081
+  keep_forward mailpit 8025
+  keep_forward developer-portal 7007
+  kubectl -n "${NAMESPACE}" port-forward svc/platform-api "${api_port}:8080" >/dev/null 2>&1 &
+  local forward=$!
+  curl -sf -o /dev/null --retry 30 --retry-delay 2 --retry-all-errors "http://127.0.0.1:${api_port}/healthz"
+  KEYCLOAK_IN_CLUSTER="${issuer%/realms/*}" CLUSTER_API_URL="http://127.0.0.1:${api_port}" DEV_NAMESPACE="${NAMESPACE}" keycloak_install
+  kill "${forward}" 2>/dev/null || true
+  # Written last, so an interrupted setup runs again next time.
+  kubectl -n "${NAMESPACE}" create configmap sign-in-ready --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+}
+
+# Argo CD would put back what is in Git and undo this checkout's settings.
+stop_argocd_sync() {
+  local app="internal-developer-platform-dev"
+  kubectl -n "${ARGOCD_NAMESPACE}" get application "${app}" >/dev/null 2>&1 || return 0
+  kubectl -n "${ARGOCD_NAMESPACE}" patch application "${app}" --type merge -p '{"spec":{"syncPolicy":{"automated":null}}}' >/dev/null
+}
+
+# Versions in the skip file are unfinished. The runner gets a copy of the bundles without them, so the files stay put.
+# The runner still refuses a skipped version once a newer one is applied: finish it or renumber it first.
+run_migrate() (
+  local versions root
+  versions="$(sed -n '/^[0-9]\{14\}$/p' "${REPO_ROOT}/database/config/migrations.skip" 2>/dev/null | paste -sd'|')"
+  if [[ -z "${versions}" ]]; then
+    "${REPO_ROOT}/scripts/migrate/migrate.sh"
+    return
+  fi
+  log_info "Skipping unfinished migrations: ${versions//|/, }"
+  root="$(mktemp -d)"
+  trap 'rm -rf "${root}"' EXIT
+  cd "${REPO_ROOT}"
+  cp -r --parents database src/features/*/database/migrations "${root}"
+  find "${root}" -type f | grep -E "/(${versions})_[^/]*$" | xargs -r rm -f
+  jq --arg skip "/(${versions})_" '.checksums |= with_entries(select(.key | test($skip) | not))' \
+    database/schema.lock >"${root}/database/schema.lock"
+  MIGRATE_ROOT="${root}" "${REPO_ROOT}/scripts/migrate/migrate.sh"
+)
+
+migrate_cluster_db() {
+  local port="${LOCAL_CLUSTER_DB_PORT:-15432}" forward status=0
+  kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
+  kubectl -n "${NAMESPACE}" port-forward statefulset/postgres "${port}:5432" >/dev/null 2>&1 &
+  forward=$!
+  sleep 3
+  DB_PORT="${port}" DB_PASSWORD="$(credential POSTGRES_PASSWORD postgres-credentials)" \
+    IDP_DEV_GATEWAY_PASSWORD="$(credential GATEWAY_PASSWORD postgres-credentials)" \
+    run_migrate || status=$?
+  kill "${forward}" 2>/dev/null || true
+  return "${status}"
+}
+
+# PgBouncer reads the app login's password and a certificate from secrets.
+prepare_pgbouncer() {
+  local password dir
+  password="$(credential GATEWAY_PASSWORD postgres-credentials)"
+  printf '"idp_gateway" "%s"\n' "${password}" |
+    kubectl -n "${NAMESPACE}" create secret generic pgbouncer-users --from-file=userlist.txt=/dev/stdin --dry-run=client -o yaml |
+    kubectl apply -f - >/dev/null
+  kubectl -n "${NAMESPACE}" get secret pgbouncer-tls >/dev/null 2>&1 && return 0
+  dir="$(mktemp -d)"
+  openssl req -x509 -newkey rsa:2048 -nodes -days 365 -subj "/CN=pgbouncer" -keyout "${dir}/tls.key" -out "${dir}/tls.crt" 2>/dev/null
+  kubectl -n "${NAMESPACE}" create secret tls pgbouncer-tls --cert="${dir}/tls.crt" --key="${dir}/tls.key" >/dev/null
+  rm -rf "${dir}"
+}
+
+# Applies this checkout's manifests and sets up sign-in. Builds nothing.
+apply_dev_cluster() {
+  local deployments=(platform-api local-git-worker orchestration-worker developer-portal) d
+  cd "${REPO_ROOT}"
+  stop_argocd_sync
+  migrate_cluster_db
+  sync_gateway_password
+  prepare_cluster_sign_in
+  prepare_pgbouncer
+  # Old pods go first, so two copies never run side by side.
+  kubectl -n "${NAMESPACE}" delete "${deployments[@]/#/deployment/}" --ignore-not-found --cascade=foreground >/dev/null
+  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
+  kubectl apply -f deploy/k8s/overlays/dev/kms-rbac.yaml >/dev/null
+  # It reads its settings and password only at start.
+  kubectl -n "${NAMESPACE}" rollout restart deployment/pgbouncer >/dev/null
+  kubectl -n "${NAMESPACE}" rollout status deployment/pgbouncer --timeout="${ROLLOUT_TIMEOUT:-300s}"
+  apply_cluster_argocd
+  for d in "${deployments[@]}"; do
+    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-300s}"
+  done
+  setup_cluster_sign_in
+}
+
 # Builds both images from this checkout, loads them into the local cluster, applies the manifests and restarts.
+# Builds one cluster image only when its own inputs changed or it is missing.
+# BUILD_ONLY=api|portal limits the run to that image; DEV_BUILD=new rebuilds the selected ones, reuse builds only missing ones.
+build_if_stale() {
+  local name="$1" image="$2" dockerfile="$3"
+  shift 3
+  local stamp="${REPO_ROOT}/bin/cluster-${name}.stamp"
+  if docker image inspect "${image}" >/dev/null 2>&1; then
+    [[ -z "${BUILD_ONLY:-}" || "${BUILD_ONLY}" == "${name}" ]] || return 0
+    [[ "${DEV_BUILD:-}" != "reuse" ]] || return 0
+    if [[ "${DEV_BUILD:-}" != "new" && -f "${stamp}" && -z "$(find "$@" "${dockerfile}" -newer "${stamp}" -print -quit)" ]]; then
+      log_info "${name}: no changes, not built."
+      return 0
+    fi
+  fi
+  rm -f "${stamp}"
+  docker rmi "${image}" >/dev/null 2>&1 || true
+  docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f "${dockerfile}" -t "${image}" .
+  mkdir -p "${REPO_ROOT}/bin" && touch "${stamp}"
+}
+
 update_cluster() {
-  local stamp="${REPO_ROOT}/bin/cluster-images.stamp" node image d
+  local node image
+  [[ "${BUILD_ONLY:-api}" == "api" || "${BUILD_ONLY}" == "portal" ]] || die "BUILD_ONLY must be api or portal"
   local api="ghcr.io/scaibu/platform-api:latest" portal="ghcr.io/scaibu/developer-portal:latest"
-  local deployments=(platform-api local-git-worker orchestration-worker developer-portal)
   cd "${REPO_ROOT}"
   start_cluster_if_stopped
   node="$(docker ps --format '{{.Names}}' | grep -m1 -- '-control-plane$' || true)"
@@ -799,25 +1041,13 @@ update_cluster() {
     return 1
   fi
   mesh_install
-  if BINARY="${stamp}" want_new_build typescript-modules/src; then
-    rm -f "${stamp}"
-    docker rmi "${api}" "${portal}" >/dev/null 2>&1 || true
-    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile -t "${api}" .
-    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile.typescript -t "${portal}" .
-    mkdir -p "${REPO_ROOT}/bin" && touch "${stamp}" && chmod +x "${stamp}"
-  fi
+  build_if_stale api "${api}" deploy/docker/service/Dockerfile src go.mod go.sum
+  build_if_stale portal "${portal}" deploy/docker/service/Dockerfile.typescript typescript-modules/src typescript-modules/package.json typescript-modules/package-lock.json typescript-modules/next.config.ts
   for image in "${api}" "${portal}"; do
     log_info "Loading ${image} into ${node}..."
     docker save "${image}" | docker exec -i "${node}" ctr -n k8s.io images import - >/dev/null
   done
-  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
-  apply_cluster_argocd
-  for d in "${deployments[@]}"; do
-    kubectl -n "${NAMESPACE}" rollout restart "deployment/${d}" >/dev/null
-  done
-  for d in "${deployments[@]}"; do
-    kubectl -n "${NAMESPACE}" rollout status "deployment/${d}" --timeout="${ROLLOUT_TIMEOUT:-180s}"
-  done
+  apply_dev_cluster
   log_info "The cluster now runs this checkout."
 }
 
@@ -896,8 +1126,25 @@ prepare_backend() {
     fi
   done
 
+  # A local commit-signing secret, kept in an ignored file so it is the same on the next run.
+  if [[ "${DEPS}" == "local" && -z "${SERVICE_TEMPLATES_SCM_SIGNING_SECRET:-}" ]]; then
+    local signing="${REPO_ROOT}/bin/service-templates-signing.key"
+    [[ -s "${signing}" ]] || (umask 077 && mkdir -p "${REPO_ROOT}/bin" && openssl rand -hex 32 >"${signing}")
+    export SERVICE_TEMPLATES_SCM_SIGNING_SECRET="$(cat "${signing}")"
+  fi
+  # The GitOps token must be set before the server starts.
+  [[ "${DEPS}" != "local" ]] || load_seed_settings
   load_runtime_config
-  "${REPO_ROOT}/scripts/migrate/migrate.sh"
+  export IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS="${IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS:-127.0.0.1/32}"
+  run_migrate
+  # The backend on this machine replaces the cluster's; both together exhaust the database's connections.
+  if [[ "${DEPS}" == "local" ]]; then
+    kubectl -n "${NAMESPACE}" scale deployment/platform-api --replicas=0 >/dev/null 2>&1 || true
+    # Its workers share the task queues, so the cluster's code would run some of this backend's workflow steps.
+    if [[ -n "${TEMPORAL_HOST_PORT:-}" ]]; then
+      kubectl -n "${NAMESPACE}" scale deployment/orchestration-worker --replicas=0 >/dev/null 2>&1 || true
+    fi
+  fi
   export APP_ENV=development
   export PORT="${LOCAL_API_PORT:-8090}"
   export ADMIN_PORT="${LOCAL_ADMIN_PORT:-8091}"
@@ -910,16 +1157,47 @@ prepare_backend() {
   fi
 }
 
-# Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
-ensure_tenant_key() {
-  local api="http://127.0.0.1:${PORT}" tenant="${DEV_TENANT_ID:-tenant-fintech}" token status i
+# A backend on this machine writes no container file for the node agent to read, so its lines go to Loki from here.
+# The tenant label is the one the server put on the line from the verified principal.
+# shortcut: one request per line, batch them if a chatty local backend slows down.
+ship_logs() {
+  local line payload
+  while IFS= read -r line; do
+    printf '%s\n' "${line}"
+    [[ "${DEPS}" == "local" && "${line}" == "{"* ]] || continue
+    payload="$(jq -cR 'fromjson? | select(.timestamp and .service and .level)
+      | (.timestamp | capture("^(?<s>[^.Z]+)([.](?<f>[0-9]+))?Z$")) as $t
+      | {streams: [{
+          stream: ({service_name: .service, level: .level} + (if .tenant_id then {tenant_id: .tenant_id} else {} end)),
+          values: [[((($t.s + "Z") | fromdateiso8601 | tostring) + ((($t.f // "") + "000000000")[0:9])),
+            ({body: ., traceid: (.trace_id // ""), spanid: (.span_id // "")} | tojson)]]
+        }]}' <<<"${line}")"
+    [[ -z "${payload}" ]] || curl -sS -m 2 -o /dev/null -H 'Content-Type: application/json' -d "${payload}" "${LOKI_URL}/loki/api/v1/push" || true
+  done
+}
+
+dev_tenant() {
+  local tenant="${OIDC_TENANT_ID:-$(cluster_setting OIDC_TENANT_ID 2>/dev/null || true)}"
+  echo "${tenant:-${DEV_TENANT_ID:-tenant-fintech}}"
+}
+
+# Waits for the local backend and prints a short-lived administrator token.
+dev_token() {
+  local api="http://127.0.0.1:${PORT}" i
   for ((i = 0; i < 60; i++)); do
     curl -sf -m 2 -o /dev/null "${api}/healthz" && break
     sleep 1
   done
-  token="$(curl -sS -m 15 -H 'Content-Type: application/json' -H "X-Bootstrap-Secret: ${RBAC_BOOTSTRAP_SECRET}" \
-    -d "{\"subjectId\":\"dev-script\",\"tenantId\":\"${tenant}\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":60}" \
-    "${api}/api/v1/auth/token" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p')"
+  curl -sS -m 15 -H 'Content-Type: application/json' -H @<(printf 'X-Bootstrap-Secret: %s\n' "${RBAC_BOOTSTRAP_SECRET}") \
+    -d "{\"subjectId\":\"dev-script\",\"tenantId\":\"$1\",\"roles\":[\"PlatformAdmin\"],\"ttlSeconds\":60}" \
+    "${api}/api/v1/auth/token" | sed -n 's/.*"\(accessToken\|token\)":"\([^"]*\)".*/\2/p'
+}
+
+# Secrets (such as the GitHub token) cannot be saved until the tenant has an encryption key.
+ensure_tenant_key() {
+  local api="http://127.0.0.1:${PORT}" tenant token status
+  tenant="$(dev_tenant)"
+  token="$(dev_token "${tenant}")"
   status="$(curl -sS -m 15 -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${token}" -H 'Content-Type: application/json' \
     -H "Idempotency-Key: dev-tenant-key-$(date +%s%N)" -d "{\"keyUri\":\"${SECRETS_KEY_URI:-dev://${tenant}}\"}" "${api}/api/v1/secrets/tenant-key")"
   case "${status}" in
@@ -928,10 +1206,251 @@ ensure_tenant_key() {
   esac
 }
 
+load_seed_settings() {
+  local env_file="${SEED_ENV_FILE:-${REPO_ROOT}/.env.seed.local}"
+  [[ -f "${env_file}" ]] || return 0
+  set -a
+  # shellcheck disable=SC1090
+  . "${env_file}"
+  set +a
+}
+
+# Saves what a fresh database lacks before anything can be published, through the same APIs the portal uses.
+# What already exists is left as it is, so it is safe on every start.
+seed_platform() (
+  local name missing=() api="http://127.0.0.1:${PORT}" token cluster host settings version
+  [[ "${DEPS:-local}" == "local" ]] || return 0
+  load_seed_settings
+  load_tool_defaults seed
+  while read -r name; do
+    [[ -n "${!name:-}" ]] || missing+=("${name}")
+  done < <(tool_setting_names seed)
+  if (( ${#missing[@]} )); then
+    log_error "Seed skipped, deployments cannot publish. Set in .env.seed.local: ${missing[*]}"
+    return 1
+  fi
+  cluster="$(sed -n '/^  expose:/,/cluster_id:/ s/.*cluster_id: "\([^"]*\)".*/\1/p' "${REPO_ROOT}/config/default.yaml")"
+  token="$(dev_token "$(dev_tenant)")"
+  [[ -n "${token}" && -n "${cluster}" ]] || die "Seed: no administrator token or platform cluster id"
+
+  # versioned PATH JSON JQ-TEST: writes only when the test says the setting is still unset.
+  versioned() {
+    settings="$(call GET "${api}$1" "${token}")" || return 1
+    if jq -e "$3" <<<"${settings}" >/dev/null; then
+      version="$(jq -r '.data.version' <<<"${settings}")"
+      call PUT "${api}$1" "${token}" "$2" "If-Match: \"${version}\"" >/dev/null || return 1
+      log_info "Seed: saved $1."
+    fi
+  }
+  versioned /api/v1/routing/platform-settings \
+    "$(jq -n --argjson lease "${SEED_APPLY_LEASE_SECONDS}" '{applyLeaseSeconds: $lease, egressGatewaySelector: null}')" \
+    '.data.applyLeaseSeconds == null' || return 1
+
+  host="$(sed -E 's#^[a-z+]+://##; s#^[^/@]*@##; s#[/:].*##' <<<"${SEED_GITOPS_REPOSITORY_URL}")"
+  settings="$(call GET "${api}/api/v1/routing/git-hosts" "${token}")" || return 1
+  if ! jq -e --arg host "${host}" 'any(.data[]; .host == $host)' <<<"${settings}" >/dev/null; then
+    call POST "${api}/api/v1/routing/git-hosts" "${token}" "$(jq -n --arg host "${host}" '{host: $host}')" "Idempotency-Key: dev-seed-$(date +%s%N)" >/dev/null || return 1
+    log_info "Seed: allowed the Git host ${host}."
+  fi
+
+  versioned "/api/v1/clusters/${cluster}/mesh/delivery-settings" "$(jq -n \
+    --arg url "${SEED_GITOPS_REPOSITORY_URL}" --arg ref "${SEED_GITOPS_REF}" --arg path "${SEED_GITOPS_MANIFEST_PATH}" --arg app "${SEED_ARGOCD_APPLICATION}" \
+    --argjson expiry "${SEED_MESH_CHANGE_EXPIRY_SECONDS}" --argjson sync "${SEED_MESH_SYNC_TIMEOUT_SECONDS}" --argjson verify "${SEED_MESH_VERIFY_TIMEOUT_SECONDS}" \
+    --argjson ratio "${SEED_MESH_MAX_ERROR_RATIO}" --argjson p99 "${SEED_MESH_MAX_P99_LATENCY_MS}" \
+    '{gitRepositoryUrl: $url, gitRef: $ref, manifestPath: $path, argoApplicationName: $app, changeExpirySeconds: $expiry,
+      syncTimeoutSeconds: $sync, verifyTimeoutSeconds: $verify, maxErrorRatio: $ratio, maxP99LatencyMs: $p99}')" \
+    '.data.version == 0' || return 1
+)
+
+# Sets up whatever sign-in still lacks, so starting the portal is the only step. Builds nothing.
+require_settings() {
+  local name missing=()
+  for name in "$@"; do
+    [[ -n "${!name:-}" ]] || missing+=("${name}")
+  done
+  (( ${#missing[@]} == 0 )) || die "Not given (answer the question or set it in .env.server.local): ${missing[*]}"
+}
+
+# Asks for one value; Enter keeps the one in brackets. Without a terminal the env file values are used as they are.
+ask() {
+  local answer=""
+  [[ -t 0 ]] || return 0
+  read -r -p "$2${!1:+ [${!1}]}: " answer
+  [[ -z "${answer}" ]] || export "$1=${answer}"
+}
+
+# Polls one setup run or release until it leaves the busy status, then prints its JSON. The platform ends stuck runs.
+server_wait() {
+  local url="$1" token="$2" busy="$3" out
+  while true; do
+    out="$(call GET "${url}" "${token}")" || return 1
+    [[ "$(jq -r .data.status <<<"${out}")" == "${busy}" ]] || break
+    sleep "${SERVER_POLL_SECONDS}"
+  done
+  printf '%s' "${out}"
+}
+
+# Registers a private server, sets it up and deploys to it through the same API the portal uses; SSH stays in the platform.
+# Nothing is built unless SERVER_DEPLOY_SOURCE=commit; "image" sends an image that was already built.
+server_deploy() (
+  local env_file="${SERVER_ENV_FILE:-${REPO_ROOT}/.env.server.local}"
+  local api="http://127.0.0.1:${PORT}/api/v1/server-deployment" tool token body server id fingerprint run app release
+  for tool in curl jq; do
+    command -v "${tool}" >/dev/null || die "${tool} is required"
+  done
+  if [[ -f "${env_file}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "${env_file}"
+    set +a
+  fi
+  load_tool_defaults server
+  port_listening "${PORT}" || die "the platform is not running on port ${PORT}: run this again in another terminal, choose 1 or 3, then choose 6 here"
+  ask SERVER_NAME "Server name"
+  ask SERVER_HOST "Server address"
+  ask SERVER_PORT "SSH port (Enter for the default)"
+  ask SERVER_USER "SSH user"
+  ask SERVER_KEY_FILE "Path to the SSH private key"
+  ask SERVER_WEB_SERVER "Web server: none, apache, nginx, traefik, caddy, haproxy, envoy or lighttpd"
+  ask SERVER_INSTALL_KUBERNETES "Install Kubernetes (k3s)? yes/no"
+  ask SERVER_DEPLOY_SOURCE "Deploy: none, image (already built) or commit (builds it)"
+  ask SERVER_POLL_SECONDS "Seconds between status checks"
+  case "${SERVER_DEPLOY_SOURCE:-}" in
+    image|commit)
+      ask SERVER_APP_NAME "App name"
+      if [[ "${SERVER_DEPLOY_SOURCE}" == "image" ]]; then
+        ask SERVER_APP_IMAGE "Image with tag or digest (Enter to give a run id instead)"
+        [[ -n "${SERVER_APP_IMAGE:-}" ]] || ask SERVER_IMAGE_RUN_ID "Run id whose image to send"
+      else
+        ask SERVER_APP_COMMIT_SHA "Commit to build"
+        ask SERVER_APP_REPOSITORY_ID "Repository id (needed for a new app)"
+        ask SERVER_APP_DOCKERFILE "Dockerfile (Enter for Dockerfile)"
+      fi
+      ask SERVER_APP_CONTAINER_PORT "Port the app listens on (needed for a new app)"
+      ask SERVER_APP_HOSTNAME "Domain (Enter to use the server address; applies to a new app)"
+      ;;
+  esac
+  SERVER_KEY_FILE="${SERVER_KEY_FILE:-}"
+  SERVER_KEY_FILE="${SERVER_KEY_FILE/#\~/${HOME}}"
+  SERVER_INSTALL_KUBERNETES="${SERVER_INSTALL_KUBERNETES:-}"
+  case "${SERVER_INSTALL_KUBERNETES,,}" in
+    y|yes) SERVER_INSTALL_KUBERNETES=true ;;
+    n|no) SERVER_INSTALL_KUBERNETES=false ;;
+  esac
+  require_settings SERVER_NAME SERVER_HOST SERVER_USER SERVER_KEY_FILE SERVER_WEB_SERVER SERVER_INSTALL_KUBERNETES SERVER_DEPLOY_SOURCE SERVER_POLL_SECONDS
+  [[ -r "${SERVER_KEY_FILE}" ]] || die "cannot read SERVER_KEY_FILE ${SERVER_KEY_FILE}"
+  [[ "${SERVER_INSTALL_KUBERNETES}" =~ ^(true|false)$ ]] || die "SERVER_INSTALL_KUBERNETES must be true or false"
+  # Everything the chosen source needs is checked before anything is changed on the server.
+  case "${SERVER_DEPLOY_SOURCE}" in
+    none) ;;
+    image)
+      require_settings SERVER_APP_NAME
+      [[ -n "${SERVER_APP_IMAGE:-}${SERVER_IMAGE_RUN_ID:-}" ]] || die "Give SERVER_APP_IMAGE or SERVER_IMAGE_RUN_ID"
+      ;;
+    commit) require_settings SERVER_APP_NAME SERVER_APP_COMMIT_SHA ;;
+    *) die "SERVER_DEPLOY_SOURCE must be none, image or commit" ;;
+  esac
+  token="$(dev_token "$(dev_tenant)")" || die "cannot sign in to the local platform (start it with scripts/run/dev.sh backend)"
+
+  server="$(call GET "${api}/servers" "${token}" | jq -c --arg name "${SERVER_NAME}" 'first(.data.items[] | select(.name == $name)) // empty')"
+  if [[ -z "${server}" ]]; then
+    body="$(jq -n --arg name "${SERVER_NAME}" --arg host "${SERVER_HOST}" --arg user "${SERVER_USER}" --arg port "${SERVER_PORT:-}" --rawfile key "${SERVER_KEY_FILE}" \
+      '{name: $name, host: $host, user: $user, privateKey: $key} + (if $port == "" then {} else {port: ($port | tonumber)} end)')"
+    server="$(call POST "${api}/servers" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)" | jq -c .data)"
+    log_info "Registered ${SERVER_NAME}."
+  else
+    log_info "Using the registered server ${SERVER_NAME} ($(jq -r .host <<<"${server}")); an address, user or key entered now is not applied."
+  fi
+  id="$(jq -r .id <<<"${server}")"
+
+  # The host key is never accepted on its own: the owner compares it on the server and puts it in the env file.
+  if [[ "$(jq -r .trusted <<<"${server}")" != "true" ]]; then
+    fingerprint="$(jq -r .fingerprint <<<"${server}")"
+    if [[ -z "${SERVER_FINGERPRINT:-}" && -t 0 ]]; then
+      local answer=""
+      read -r -p "Server fingerprint ${fingerprint}. Does it match the one on the server? [y/N]: " answer
+      [[ "${answer,,}" != "y" && "${answer,,}" != "yes" ]] || SERVER_FINGERPRINT="${fingerprint}"
+    fi
+    [[ -n "${SERVER_FINGERPRINT:-}" ]] || die "Check this fingerprint on the server, then set SERVER_FINGERPRINT=${fingerprint} in .env.server.local"
+    [[ "${SERVER_FINGERPRINT}" == "${fingerprint}" ]] || die "SERVER_FINGERPRINT does not match the server's ${fingerprint}; nothing was trusted"
+    call POST "${api}/servers/${id}/trust" "${token}" "$(jq -n --arg f "${fingerprint}" '{fingerprint: $f}')" "Idempotency-Key: dev-server-$(date +%s%N)" |
+      jq -r '.data.checks[]? | "  \(.name): \(if .ok then "ok" else "failed" end) \(.detail)"'
+  fi
+
+  log_info "Setting up ${SERVER_NAME}: web server ${SERVER_WEB_SERVER}, install Kubernetes ${SERVER_INSTALL_KUBERNETES}."
+  body="$(jq -n --arg web "${SERVER_WEB_SERVER}" --argjson k8s "${SERVER_INSTALL_KUBERNETES}" '{webServer: $web, installKubernetes: $k8s}')"
+  run="$(call POST "${api}/servers/${id}/setup" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)" | jq -r .data.id)"
+  run="$(server_wait "${api}/servers/${id}/setup-runs/${run}" "${token}" RUNNING)"
+  [[ "$(jq -r .data.status <<<"${run}")" == "SUCCEEDED" ]] || die "setup failed: $(jq -r '.data.failure // .data.status' <<<"${run}")"
+  [[ "${SERVER_DEPLOY_SOURCE}" != "none" ]] || { log_info "${SERVER_NAME} is set up. Nothing was deployed."; return 0; }
+
+  app="$(call GET "${api}/apps" "${token}" | jq -r --arg name "${SERVER_APP_NAME}" --arg server "${id}" 'first(.data.items[] | select(.name == $name and .serverId == $server) | .id) // empty')"
+  if [[ "${SERVER_DEPLOY_SOURCE}" == "image" ]]; then
+    body="$(jq -n --arg image "${SERVER_APP_IMAGE:-}" --arg run "${SERVER_IMAGE_RUN_ID:-}" \
+      '{source: "image"} + (if $image != "" then {image: $image} else {runId: $run} end)')"
+    if [[ -n "${app}" ]]; then
+      release="$(call POST "${api}/apps/${app}/deploy" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+    else
+      require_settings SERVER_APP_CONTAINER_PORT
+      body="$(jq -c --arg server "${id}" --arg name "${SERVER_APP_NAME}" --arg port "${SERVER_APP_CONTAINER_PORT}" --arg host "${SERVER_APP_HOSTNAME:-}" \
+        '. + {serverId: $server, name: $name, containerPort: ($port | tonumber)} + (if $host == "" then {} else {hostname: $host} end)' <<<"${body}")"
+      release="$(call POST "${api}/apps" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+    fi
+  elif [[ -n "${app}" ]]; then
+    body="$(jq -n --arg sha "${SERVER_APP_COMMIT_SHA}" '{source: "commit", commitSha: $sha}')"
+    release="$(call POST "${api}/apps/${app}/deploy" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+  else
+    require_settings SERVER_APP_REPOSITORY_ID SERVER_APP_CONTAINER_PORT
+    body="$(jq -n --arg server "${id}" --arg name "${SERVER_APP_NAME}" --arg repo "${SERVER_APP_REPOSITORY_ID}" --arg sha "${SERVER_APP_COMMIT_SHA}" \
+      --arg port "${SERVER_APP_CONTAINER_PORT}" --arg host "${SERVER_APP_HOSTNAME:-}" --arg file "${SERVER_APP_DOCKERFILE:-}" \
+      '{serverId: $server, name: $name, repositoryId: $repo, commitSha: $sha, containerPort: ($port | tonumber), hostname: $host, dockerfile: $file}')"
+    release="$(call POST "${api}/apps" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+  fi
+  release="$(server_wait "${api}/releases/$(jq -r .data.id <<<"${release}")" "${token}" DEPLOYING)"
+  [[ "$(jq -r .data.status <<<"${release}")" == "LIVE" ]] || die "deployment failed: $(jq -r '.data.failure // .data.status' <<<"${release}")"
+  log_info "${SERVER_APP_NAME} is live on ${SERVER_NAME}."
+)
+
+use_cluster_sign_in() {
+  [[ -z "${OIDC_ISSUER_URL:-}" ]] || return 0
+  kubectl -n "${NAMESPACE}" get deployment platform-api >/dev/null 2>&1 || return 0
+  if ! getent hosts keycloak.localhost >/dev/null; then
+    log_info "Adding keycloak.localhost to /etc/hosts (asks for your password once)."
+    echo "127.0.0.1 keycloak.localhost" | sudo tee -a /etc/hosts >/dev/null || log_error "Could not add it; sign-in stays off."
+  fi
+  getent hosts keycloak.localhost >/dev/null || return 0
+  if ! sign_in_ready; then
+    log_info "Sign-in is not set up yet; setting it up."
+    apply_dev_cluster
+  fi
+  OIDC_ISSUER_URL="$(cluster_setting OIDC_ISSUER_URL)"
+  OIDC_TENANT_ID="$(cluster_setting OIDC_TENANT_ID)"
+  export OIDC_ISSUER_URL OIDC_TENANT_ID
+}
+
+cluster_setting() {
+  kubectl -n "${NAMESPACE}" get configmap internal-developer-platform-config -o "jsonpath={.data.$1}"
+}
+
+sign_in_ready() {
+  local issuer
+  issuer="$(cluster_setting OIDC_ISSUER_URL)"
+  [[ -n "${issuer}" ]] && kubectl -n "${NAMESPACE}" get configmap sign-in-ready >/dev/null 2>&1 || return 1
+  keep_forward keycloak 8081
+  keep_forward mailpit 8025
+  curl -sf -o /dev/null --retry 10 --retry-delay 2 --retry-connrefused "${issuer}/.well-known/openid-configuration"
+}
+
 prepare_portal() {
+  use_cluster_sign_in
   [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
-  export DEV_BOOTSTRAP_SECRET="${DEV_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET 2>/dev/null || true)}"
+  # A cluster deploy leaves a forward to the built portal on this port; the live one takes over.
+  pkill -f "svc/developer-portal 7007:7007" 2>/dev/null || true
+  # Signing in without a password is for automated tests only; ask for it with DEV_AUTO_LOGIN=1.
+  if [[ "${DEV_AUTO_LOGIN:-}" == "1" ]]; then
+    export DEV_BOOTSTRAP_SECRET="${DEV_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET 2>/dev/null || true)}"
+  fi
   if [[ "${DEPS:-local}" == "local" ]]; then
     forward_observability
     if [[ -z "${OTEL_EXPORTER_OTLP_ENDPOINT:-}" ]] && local_dependency "OTel Collector" "${NAMESPACE}" "otel-collector" 4318 4318 0 "${PROBE_HTTP}" && port_listening 4318; then
@@ -963,8 +1482,15 @@ prepare_portal() {
   fi
 }
 
+# Only a backend on this machine can build (it needs Docker), so the portal gets one unless builds are turned off.
+if [[ "${MODE}" == "portal" && "${BUILD_SERVER_ENABLED:-true}" != "false" ]] && ! port_listening "${LOCAL_API_PORT:-8090}"; then
+  MODE=all
+fi
+
 if [[ "${MODE}" == "cluster" ]]; then
   update_cluster
+elif [[ "${MODE}" == "sign-in" ]]; then
+  apply_dev_cluster
 elif [[ "${MODE}" == "deps" ]]; then
   prepare_local_dependencies
   # A caller that starts its own server reads these from the file.
@@ -977,10 +1503,18 @@ elif [[ "${MODE}" == "deps" ]]; then
     )
   fi
   trap - EXIT INT TERM # leave the port forwards running for the caller
+elif [[ "${MODE}" == "private-server" ]]; then
+  export PORT="${LOCAL_API_PORT:-8090}"
+  RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET)}"
+  server_deploy
+elif [[ "${MODE}" == "seed" ]]; then
+  export PORT="${LOCAL_API_PORT:-8090}"
+  RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET)}"
+  seed_platform
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
-  ensure_tenant_key &
-  exec "${BINARY}"
+  { ensure_tenant_key; seed_platform || true; } &
+  exec "${BINARY}" > >(ship_logs)
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
@@ -988,9 +1522,10 @@ elif [[ "${MODE}" == "portal" ]]; then
 else
   export BACKEND_URL="http://127.0.0.1:${LOCAL_API_PORT:-8090}"
   prepare_backend
-  "${BINARY}" &
+  "${BINARY}" > >(ship_logs) &
   CHILD_PIDS+=("$!")
   ensure_tenant_key
+  seed_platform || true
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
   npm run dev

@@ -7,6 +7,16 @@ import type { CloudConnectionsState } from "../state/infrastructure-as-code.stat
 
 const splitRegions = (raw: string): string[] => raw.split(",").map((r) => r.trim()).filter(Boolean);
 
+/** Fills what the typed identifiers already say; a value the user entered is never replaced. */
+function withDerived(draft: ConnectionDraft): ConnectionDraft {
+  const fields = { ...draft.fields };
+  const accountId = /^arn:aws[\w-]*:iam::(\d{12}):role\//.exec(fields.roleArn ?? "")?.[1];
+  const projectId = /@([a-z0-9-]+)\.iam\.gserviceaccount\.com$/.exec(fields.serviceAccount ?? "")?.[1];
+  if (draft.provider === "AWS" && accountId && !fields.accountId) fields.accountId = accountId;
+  if (draft.provider === "GCP" && projectId && !fields.projectId) fields.projectId = projectId;
+  return { ...draft, fields };
+}
+
 export function draftOf(c: CloudConnectionModel): ConnectionDraft {
   const fields = Object.fromEntries(providerModel(c.provider).fields.map((f) => [f.key, String(c[f.key] ?? "")]));
   if (c.provider === "HTTP") fields.allowedPrivateCidr = c.allowedPrivateCidr ?? "";
@@ -58,7 +68,7 @@ export class CloudConnectionsController extends BaseController<CloudConnectionsS
   }
 
   public change(patch: Partial<ConnectionDraft>): void {
-    this.state.draft = { ...this.state.draft, ...patch };
+    this.state.draft = withDerived({ ...this.state.draft, ...patch });
     this.changed();
   }
 
@@ -68,12 +78,13 @@ export class CloudConnectionsController extends BaseController<CloudConnectionsS
     this.changed();
   }
 
-  public async save(token: string): Promise<void> {
+  public async save(token: string): Promise<boolean> {
     const { draft, editing } = this.state;
     const ok = await this.run(() => (editing ? this.update(token, editing, draft) : this.create(token, draft)));
-    if (!ok) return;
+    if (!ok) return false;
     this.edit(null);
     await this.load(token);
+    return true;
   }
 
   public async validate(token: string, c: CloudConnectionModel): Promise<void> {
@@ -81,6 +92,7 @@ export class CloudConnectionsController extends BaseController<CloudConnectionsS
   }
 
   public async disconnect(token: string, c: CloudConnectionModel): Promise<void> {
+    this.state.details = null;
     await this.thenReload(token, () => this.api.disconnect(token, c));
   }
 

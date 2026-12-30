@@ -269,3 +269,11 @@ If an existing stateful or legacy daemon requires temporary exemptions (e.g. run
 - Tenants edit the six overridable values through `GET|PUT|DELETE /api/v1/docker/settings` (portal: Docker hosts, Settings tab). An unset value follows the server default; `PUT` replaces all overrides and needs `If-Match` once a row exists.
 - The two allow-lists are the SSRF and root-on-host guard: a unix socket of the API host is root on that host, and a TCP host is an outbound connection of the API. They stay empty by default, so every `UNIX_SOCKET` and `TCP_TLS` registration answers 422 `DOCKER_ENDPOINT_NOT_ALLOWED` until the server administrator lists the socket path or host in `config/default.yaml` (or the deployment's config override). They are never returned by the settings endpoint.
 - Startup validation (`DockerHostConfig.Validate`) rejects defaults above their ceilings and a `max_log_tail` below `default_log_tail`.
+
+## Current Wired Bridges, Cluster Operations & Portal Constraints
+
+- **Cluster ops & per-tenant GKE**: `WorkloadModule` mounts the `cluster-info` router (`src/features/kubernetes-workload-provisioning/kubernetes-workload-provisioning.module.go`) alongside workload and Docker routes, consuming `ClusterCatalogBridge` backed by `self-service-provisioning`'s `TenantGKEClusterAdapter` (`self-service-provisioning.module.go:119`), which resolves the calling tenant's saved GCP connection and credential at call time.
+- **Docker secret resolution**: `WorkloadDockerSecretsBridge` (`src/app/bridges/workload__docker_secrets.bridge.go`) resolves secret references for Docker host credentials and container environment entries via `secrets-management` (fail-closed when nil or past hop deadline; tenant-scoped; `SecretValue.Zeroize()` called immediately after copy).
+- **Portal UI API constraints** (`typescript-modules/src/features/cluster-overview/ui/docker-host.forms.tsx`):
+  - `RegisterHostDialog` offers only `UNIX_SOCKET` and `TCP_TLS`; `TCP_TLS` requires the secret path of its client bundle.
+  - `CreateContainerDialog` cannot express privileged mode, host networking, or bind mounts, and omits `registryId` (the API answers `422`).

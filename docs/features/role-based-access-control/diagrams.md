@@ -121,7 +121,7 @@ flowchart LR
     Logic --> WriteEntity["Persist Entity (access_grants / rbac_user_bindings)"]
     WriteEntity --> WriteOutbox["EnqueueAuditEvent in Same txCtx (rbac_audit_outbox)"]
     WriteOutbox -->|"CommitTx"| Done["Return Typed Result"]
-    WriteOutbox -.->|"5s Background Relay in main.go"| Relay["ListPendingAuditEvents -> SIEM -> MarkAuditEventPublished"]
+    WriteOutbox -.->|"5s AuditOutboxRelayLifecycle (db.Exclusive)"| Relay["ListPendingAuditEvents -> SIEM -> MarkAuditEventPublished"]
 ```
 
 ---
@@ -144,13 +144,18 @@ All external endpoints and secrets are loaded via `src/infra/config/config.go` (
 | `SIEM_WEBHOOK_URL` | `rbac.siem_webhook_url` | SIEM HTTP collector URL for break-glass & outbox relay |
 | `SIEM_API_TOKEN` | `rbac.siem_api_token` | SIEM Bearer token |
 | `RBAC_FEDERATION_HMAC_SECRET` | `rbac.federation_hmac_secret` | Shared HMAC-SHA256 secret for cross-tenant federation handshakes |
+| `RBAC_TASK_LEASE_HMAC_SECRET` | `rbac.task_lease_hmac_secret` | HMAC-SHA256 secret for signed task execution leases |
+| `RBAC_BOOTSTRAP_SECRET` | env-only (`config.go:1107`) | Bootstrap secret accepted by `POST /api/v1/auth/token` |
+| `OIDC_INTROSPECT_ENDPOINT` / `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | `rbac.oidc_introspect_*` | OIDC introspection used by `POST /api/v1/rbac/jobs/evaluate-drift` |
 
-Additional static defaults in `config/default.yaml` under `rbac:`:
+Additional defaults in `config/default.yaml:173-192` under `rbac:`:
 - `abac_allowed_start_hour_utc: 0` and `abac_allowed_end_hour_utc: 24` (set e.g. `8` to `20` to enforce UTC business-hours access).
 - `dev_staging_max_quota: 100` (enforced when `targetEnvironment` is `DEV` or `STAGING`).
+- `sidecar_pdp_engine: "opa"`, `sidecar_pdp_endpoint: ""`, `sidecar_pdp_timeout_ms: 250` (optional OPA/Cedar sidecar PDP).
+- `change_freeze_active: false`, `require_step_up_mfa: false` (enforced on non-read production requests via `RBACMiddleware.WithServerPolicy`).
 
 ### 4.2 Database Migrations & RLS Setup
-Apply the RBAC migrations in order (`0002_create_rbac_tables.sql`, `0011_create_access_grants_table.sql`, `0020_create_rbac_audit_outbox.sql`, `0021_harden_rbac_schema.sql`), then apply `database/config/rls.sql`. Ensure your PostgreSQL transaction runner sets `app.current_tenant_id` per transaction so RLS policies on `rbac_user_bindings`, `access_grants`, and `rbac_audit_outbox` allow tenant-scoped queries.
+Apply the timestamped migrations under `src/features/role-based-access-control/database/migrations/` in order: `20261102000002_create-rbac-tables.up.sql`, `20261111000011_create-access-grants-table.up.sql`, `20261120000020_create-rbac-audit-outbox.up.sql`, `20261125171600_harden-rbac-schema.up.sql`, `20261127105200_validate-rbac-constraints.up.sql`, `20261127110800_rbac-five-role-identifiers.up.sql`, `20261127120001_create-role-based-access-control-schema.up.sql`, `20261127120002_move-role-based-access-control-tables-to-schema.up.sql`, `20261127120003_enable-rbac-rls.up.sql`, `20261207132100_replace_rbac_user_bindings_cascade.up.sql`, and `20261207132200_replace_rbac_role_hierarchy_cascade.up.sql`. Transactions run via `db.BeginFeatureTx` setting `app.current_tenant_id` so RLS policies on `rbac_user_bindings`, `access_grants`, and `rbac_audit_outbox` enforce tenant isolation.
 
 ### 4.3 API Usage Examples (`curl`)
 

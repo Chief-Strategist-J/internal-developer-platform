@@ -61,6 +61,7 @@ type IdentitySession struct {
 	RevokedAt      *time.Time `json:"revokedAt,omitempty"`
 	RevokeReason   string     `json:"revokeReason,omitempty"`
 	IDToken        string     `json:"-"`
+	RefreshToken   string     `json:"-"`
 	ExpiresAt      time.Time  `json:"expiresAt"`
 	Version        int64      `json:"version"`
 }
@@ -119,21 +120,22 @@ type IdentityAuditEvent struct {
 }
 
 type OIDCTokenClaims struct {
-	Issuer    string    `json:"iss"`
-	Subject   string    `json:"sub"`
-	Audiences []string  `json:"aud"`
-	AZP       string    `json:"azp"`
-	Alg       string    `json:"alg"`
-	Kid       string    `json:"kid"`
-	Nonce     string    `json:"nonce"`
-	ACR       string    `json:"acr"`
-	AMR       []string  `json:"amr"`
-	Email     string    `json:"email"`
-	Groups    []string  `json:"groups"`
-	ExpiresAt time.Time `json:"exp"`
-	IssuedAt  time.Time `json:"iat"`
-	NotBefore time.Time `json:"nbf"`
-	RawToken  string    `json:"-"`
+	RefreshToken string    `json:"-"`
+	Issuer       string    `json:"iss"`
+	Subject      string    `json:"sub"`
+	Audiences    []string  `json:"aud"`
+	AZP          string    `json:"azp"`
+	Alg          string    `json:"alg"`
+	Kid          string    `json:"kid"`
+	Nonce        string    `json:"nonce"`
+	ACR          string    `json:"acr"`
+	AMR          []string  `json:"amr"`
+	Email        string    `json:"email"`
+	Groups       []string  `json:"groups"`
+	ExpiresAt    time.Time `json:"exp"`
+	IssuedAt     time.Time `json:"iat"`
+	NotBefore    time.Time `json:"nbf"`
+	RawToken     string    `json:"-"`
 }
 
 type SignalEvent struct {
@@ -217,6 +219,17 @@ type OIDCCodeExchangeRequest struct {
 	Code         string
 	RedirectURI  string
 	PKCEVerifier string
+}
+
+type OIDCRefreshRequest struct {
+	IssuerURL    string
+	ClientID     string
+	RefreshToken string `json:"-"`
+}
+
+type OIDCTokens struct {
+	IDToken      string `json:"id_token"`
+	RefreshToken string `json:"refresh_token"`
 }
 
 type OIDCCallbackRequest struct {

@@ -11,7 +11,6 @@ package service
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"time"
 
@@ -432,9 +431,6 @@ func (s *InfrastructureAsCodeService) runPlanEngineIfConfigured(ctx context.Cont
 	}
 	res, err := s.deps.Engine.Plan(ctx, req)
 	if err != nil {
-		if errors.Is(err, contracts.ErrNotConfigured) {
-			return nil
-		}
 		return err
 	}
 	plan.Summary["add"] = len(res.Summary.Doc.Resources)

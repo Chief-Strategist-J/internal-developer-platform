@@ -11,8 +11,6 @@ import (
 	"encoding/json"
 	"errors"
 
-	"github.com/google/uuid"
-
 	"internal-developer-platform/src/features/routing/internal/contracts"
 	"internal-developer-platform/src/features/routing/internal/infrastructure/queries"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -28,7 +26,7 @@ const (
 
 func (a *PostgresRoutingRepositoryAdapter) Platform(ctx context.Context) (contracts.PlatformSettings, error) {
 	out := contracts.PlatformSettings{}
-	err := a.within(ctx, uuid.Nil.String(), func(tx *sql.Tx) error {
+	err := a.withinPlatform(ctx, func(tx *sql.Tx) error {
 		row := tx.QueryRowContext(ctx, queries.SelectPlatform)
 		err := row.Scan(&out.ApplyLeaseSeconds, &out.EgressGatewaySelector, &out.Version)
 		if errors.Is(err, sql.ErrNoRows) {
@@ -47,7 +45,7 @@ func (a *PostgresRoutingRepositoryAdapter) SavePlatform(ctx context.Context, sco
 
 func (a *PostgresRoutingRepositoryAdapter) Hosts(ctx context.Context) ([]contracts.GitHost, error) {
 	out := []contracts.GitHost{}
-	err := a.within(ctx, uuid.Nil.String(), func(tx *sql.Tx) error {
+	err := a.withinPlatform(ctx, func(tx *sql.Tx) error {
 		return each(ctx, tx, queries.SelectGitHosts, func(rows *sql.Rows) error {
 			host := contracts.GitHost{}
 			err := rows.Scan(&host.Host, &host.CreatedBy, &host.CreatedAt)

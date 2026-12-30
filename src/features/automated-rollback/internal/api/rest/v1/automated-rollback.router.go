@@ -16,7 +16,6 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -145,24 +144,6 @@ func (r *AutomatedRollbackRouter) breakerResetHandler() http.HandlerFunc {
 			return
 		}
 		middleware.WriteProblem(w, req, http.StatusNotFound, constants.ErrCodeNotFound, "unknown freeze subresource")
-	}
-}
-
-func (r *AutomatedRollbackRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
-		{Method: http.MethodPost, Pattern: constants.EndpointAutomatedRollbackPreflight, Handler: http.HandlerFunc(r.handler.HandlePreflight)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAutomatedRollbackSignals, Handler: http.HandlerFunc(r.handler.HandleSignals)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAutomatedRollbackRollbacks, Handler: http.HandlerFunc(r.handler.HandleListRollbacks)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAutomatedRollbackRollbacks, Handler: http.HandlerFunc(r.handler.HandleTriggerRollback)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAutomatedRollbackTargets, Handler: http.HandlerFunc(r.handler.HandlePreviewRollbackTarget)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAutomatedRollbackReasons, Handler: http.HandlerFunc(r.handler.HandleListReasons)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAutomatedRollbackReasons, Handler: http.HandlerFunc(r.handler.HandleCreateReason)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAutomatedRollbackPrefix, Handler: http.HandlerFunc(r.handler.HandleGetRollback)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAutomatedRollbackPrefix, Handler: http.HandlerFunc(r.handler.HandleReconcileGit)},
-		{Method: http.MethodPost, Pattern: constants.EndpointAutomatedRollbackFreezesPrefix, Handler: http.HandlerFunc(r.handler.HandleResetBreaker)},
-		{Method: http.MethodGet, Pattern: constants.EndpointAutomatedRollbackSettings, Handler: http.HandlerFunc(r.handler.HandleGetSettings)},
-		{Method: http.MethodPut, Pattern: constants.EndpointAutomatedRollbackSettings, Handler: http.HandlerFunc(r.handler.HandleUpdateSettings)},
-		{Method: http.MethodPatch, Pattern: constants.EndpointAutomatedRollbackSettings, Handler: http.HandlerFunc(r.handler.HandleUpdateSettings)},
 	}
 }
 

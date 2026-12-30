@@ -2,8 +2,13 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
+import { AppAutocomplete, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
+import { listRows } from "../../../shared/backend-lists";
+import { authHeaders } from "../../../shared/utils.live";
+import { fetchAllPages } from "../../../shared/utils.pages";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
@@ -37,6 +42,18 @@ const ENV_COLORS: Record<EnvironmentState, string> = {
   RETIRED: "gray"
 };
 
+const FLOW_STATE_COLOR: Readonly<Record<string, string>> = {
+  ACTIVE: THEME_STATUS_COLOR.ok,
+  APPROVED: THEME_STATUS_COLOR.ok,
+  REQUESTED: THEME_STATUS_COLOR.active,
+  PENDING_APPROVAL: THEME_STATUS_COLOR.pending,
+  REVOKED: THEME_STATUS_COLOR.neutral,
+  DENIED: THEME_STATUS_COLOR.danger,
+  REJECTED: THEME_STATUS_COLOR.danger,
+  FAILED: THEME_STATUS_COLOR.danger,
+  EXPIRED: THEME_STATUS_COLOR.warn
+};
+
 export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new EnvironmentManagementHttpAdapter(baseUrl), [baseUrl]);
   const [envs, setEnvs] = useState<readonly EnvironmentModel[]>([]);
@@ -61,12 +78,40 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   const [flowTtl, setFlowTtl] = useState(3600);
 
   const [gcpProjectId, setGcpProjectId] = useState("");
+  const [parentResource, setParentResource] = useState("");
+  const [billingAccountId, setBillingAccountId] = useState("");
+  const [cloudProjects, setCloudProjects] = useState<string[] | null>(null);
+  const [flowServices, setFlowServices] = useState<string[]>([]);
+  const [flowMethods, setFlowMethods] = useState<string[]>([]);
+  const [flowIdentities, setFlowIdentities] = useState<string[]>([]);
   const [onboardingMode, setOnboardingMode] = useState<OnboardingMode>("CREATE_NEW");
 
   useEffect(() => {
     const derived = extractTenantFromToken(token);
     if (derived) setTenantRef(derived);
   }, [token]);
+
+  // null until read: the missing-cloud notice must not flash, nor show when the list cannot be read.
+  useEffect(() => {
+    if (!token) return;
+    void fetchAllPages("/api/v1/cloud-connections", { headers: authHeaders(token), cache: "no-store" })
+      .then(({ response, body }) => {
+        if (!response.ok) return;
+        const rows = listRows(body).map((row) => row["identity"] as { projectId?: string } | undefined);
+        setCloudProjects([...new Set(rows.map((identity) => identity?.projectId ?? "").filter(Boolean))]);
+      })
+      .catch(() => setCloudProjects(null));
+  }, [token]);
+
+  // Prefill from what already exists: the last flow of this pair, else the two environments themselves.
+  useEffect(() => {
+    const previous = flows.find((f) => f.source_env === flowSource && f.target_env === flowTarget);
+    const source = envs.find((e) => e.env_uid === flowSource);
+    const target = envs.find((e) => e.env_uid === flowTarget);
+    setFlowServices(previous ? [...previous.services] : target ? [target.app_ref] : []);
+    setFlowMethods(previous ? [...previous.methods] : []);
+    setFlowIdentities(previous ? [...previous.identities] : Object.values(source?.identities ?? {}));
+  }, [flowSource, flowTarget, flows, envs]);
 
   const load = useCallback(async () => {
     if (!token) {
@@ -89,11 +134,11 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
     if (tRes.success) {
       setEnvTypes(tRes.data);
       const firstType = tRes.data[0];
-      if (firstType && !typeRef) {
-        setTypeRef(firstType.id);
+      if (firstType) {
+        setTypeRef((current) => current || firstType.id);
         const cls = cRes.success ? cRes.data.find((c) => c.id === firstType.class_ref) : undefined;
-        if (cls?.allowed_regions.length && selectedRegions.length === 0) {
-          setSelectedRegions([cls.allowed_regions[0]!]);
+        if (cls?.allowed_regions.length) {
+          setSelectedRegions((current) => (current.length ? current : [cls.allowed_regions[0]!]));
         }
       }
     }
@@ -103,7 +148,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
     if (failed && !failed.success) {
       setNotice({ ok: false, text: failed.error.message });
     }
-  }, [api, token, typeRef, selectedRegions.length]);
+  }, [api, token]);
 
   useEffect(() => {
     void load();
@@ -114,6 +159,8 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   const allowedRegions = activeEnvClass
     ? [...activeEnvClass.allowed_regions]
     : [...new Set(envClasses.flatMap((c) => c.allowed_regions))];
+
+  const envOptions = envs.map((env) => ({ value: env.env_uid, label: `${env.app_ref} · ${env.type_ref} (${env.env_uid})` }));
 
   const buildEnvInput = () => ({
     tenant_ref: tenantRef.trim(),
@@ -179,14 +226,18 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
 
   const handleCreateFlow = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!flowServices.length || !flowMethods.length || !flowIdentities.length) {
+      setNotice({ ok: false, text: "Name at least one service, method and identity for the flow." });
+      return;
+    }
     setBusy(true);
     const res = await api.createFlow(token, {
       source_env: flowSource.trim(),
       target_env: flowTarget.trim(),
       kind: flowKind,
-      services: ["*"],
-      methods: ["GET", "POST"],
-      identities: ["workload"],
+      services: flowServices,
+      methods: flowMethods,
+      identities: flowIdentities,
       direction: "egress",
       ttl_seconds: flowTtl
     });
@@ -205,6 +256,8 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
     const res = await api.initializeProject(token, {
       tenantId: tenantRef.trim(),
       gcpProjectId: gcpProjectId.trim(),
+      parentResource: parentResource.trim() || undefined,
+      billingAccountId: billingAccountId.trim() || undefined,
       mode: onboardingMode
     });
     setBusy(false);
@@ -224,6 +277,11 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
+      {cloudProjects?.length === 0 && (
+        <Alert color={THEME_STATUS_COLOR.pending} title="No Google Cloud connection">
+          Environments cannot be created or adopted without Google Cloud. Add a cloud connection under Infrastructure, then set the folder and perimeter on the environment category and the billing account in the onboarding form below. A local setup with no cloud stays in this state.
+        </Alert>
+      )}
       <PreviewEdgeSettingsForm api={api} token={token} />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
@@ -233,7 +291,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
                   <RefInput label="Tenant ref" description="Tenant owning the provisioned environment" required value={tenantRef} onChange={(e) => setTenantRef(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Application reference" description="Application identifier deployed into this environment" required value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
+                  <RefInput clearable label="Application reference" description="Application identifier deployed into this environment" required {...FIELD_RULES.appRef} value={appRef} onChange={(e) => setAppRef(e.currentTarget.value)} />
                   <AppSelect
                     searchable
                     clearable={false}
@@ -306,7 +364,9 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
             <form onSubmit={(e) => void handleInitProject(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
-                  <AppTextInput clearable label="Google Cloud project ID" description="Cloud project identifier bound to this tenant" required value={gcpProjectId} onChange={(e) => setGcpProjectId(e.currentTarget.value)} />
+                  <AppAutocomplete clearable label="Google Cloud project ID" description="Cloud project identifier bound to this tenant" required data={cloudProjects ?? []} value={gcpProjectId} onChange={setGcpProjectId} />
+                  <AppTextInput clearable label="Parent folder or organization" description="For a new project, such as folders/123456789" value={parentResource} onChange={(e) => setParentResource(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Billing account ID" description="Environments of this tenant are billed to it" required={onboardingMode === "CREATE_NEW"} value={billingAccountId} onChange={(e) => setBillingAccountId(e.currentTarget.value)} />
                   <AppSelect
                     searchable
                     label="Onboarding mode"
@@ -328,7 +388,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
         </Paper>
       </SimpleGrid>
       {planResult && (
-        <Alert p={8} color="olive" title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
+        <Alert color={THEME_STATUS_COLOR.active} title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
           <Text size="sm">Class: {planResult.class_ref} · Regions: {planResult.regions.join(", ")}</Text>
         </Alert>
       )}
@@ -340,7 +400,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Environment UID</Table.Th>
@@ -360,6 +420,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     <Table.Td>{env.regions.join(", ")}</Table.Td>
                     <Table.Td>
                       <Badge size="xs" variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
+                      {env.audit_findings?.length ? <Text size="xs" c="dimmed">{env.audit_findings.join(", ")}</Text> : null}
                     </Table.Td>
                     <Table.Td ta="right">
                       <Group gap={8} justify="flex-end" wrap="nowrap">
@@ -382,37 +443,48 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!envs.length && <Alert p={8} variant="light" color="gray">No environments registered yet.</Alert>}
+          {!envs.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No environments registered yet.</Alert>}
         </Stack>
       </Paper>
-      <Paper withBorder p={16} w="100%">
-        <Stack gap={8}>
+      <Paper withBorder p={UI_SPACE.lg} w="100%">
+        <Stack gap={UI_SPACE.lg}>
           <SectionHeader title="Request cross-environment flow" />
           <form onSubmit={(e) => void handleCreateFlow(e)}>
-            <Grid align="flex-end" gutter={8}>
-              <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                <RefInput label="Source environment" description="Environment initiating cross-environment traffic" required value={flowSource} onChange={(e) => setFlowSource(e.currentTarget.value)} />
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
-                <RefInput label="Target environment" description="Destination environment receiving traffic" required value={flowTarget} onChange={(e) => setFlowTarget(e.currentTarget.value)} />
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
-                <AppSelect
-                  searchable
-                  label="Kind"
-                  description="Relationship governing allowed access rules"
-                  value={flowKind}
-                  onChange={(v) => setFlowKind((v as FlowKind) || "promotion")}
-                  data={["promotion", "shared-service", "replication", "read-only-data"]}
-                />
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
-                <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the cross-environment grant expires" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} />
-              </Grid.Col>
-              <Grid.Col span={{ base: 12, sm: 4, md: 2 }}>
-                <AppButton type="submit" fullWidth loading={busy}>Request flow</AppButton>
-              </Grid.Col>
-            </Grid>
+            <Stack gap={UI_SPACE.lg}>
+              <Grid align="flex-end" gutter={UI_SPACE.lg}>
+                <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                  <AppSelect searchable label="Source environment" description="Environment initiating cross-environment traffic" required data={envOptions} emptyMessage="Create an environment above first" value={flowSource || null} onChange={(v) => setFlowSource(v ?? "")} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                  <AppSelect searchable label="Target environment" description="Destination environment receiving traffic" required data={envOptions} emptyMessage="Create an environment above first" value={flowTarget || null} onChange={(v) => setFlowTarget(v ?? "")} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                  <AppSelect
+                    searchable
+                    label="Kind"
+                    description="Relationship governing allowed access rules"
+                    value={flowKind}
+                    onChange={(v) => setFlowKind((v as FlowKind) || "promotion")}
+                    data={["promotion", "shared-service", "replication", "read-only-data"]}
+                  />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
+                  <AppNumberInput showStepper label="Time to Live (seconds)" description="Duration before the cross-environment grant expires" min={60} value={flowTtl} onChange={(v) => setFlowTtl(Number(v) || 3600)} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 4 }}>
+                  <AppTagsInput label="Services" description="Services the source may call" required value={flowServices} onChange={setFlowServices} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 4 }}>
+                  <AppTagsInput label="Methods" description="HTTP methods allowed" required data={["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE"]} value={flowMethods} onChange={setFlowMethods} />
+                </Grid.Col>
+                <Grid.Col span={{ base: 12, md: 4 }}>
+                  <AppTagsInput label="Identities" description="Workload identities allowed to call" required value={flowIdentities} onChange={setFlowIdentities} />
+                </Grid.Col>
+              </Grid>
+              <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                <AppButton type="submit" loading={busy}>Request flow</AppButton>
+              </Group>
+            </Stack>
           </form>
         </Stack>
       </Paper>
@@ -421,7 +493,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
           <Stack gap={8}>
             <SectionHeader title="Cross-environment flows" count={flows.length} />
             <Table.ScrollContainer minWidth={640}>
-              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Flow ID</Table.Th>
@@ -437,7 +509,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                       <Table.Td><Code className="tabular-nums">{fl.id}</Code></Table.Td>
                       <Table.Td>{fl.source_env} → {fl.target_env}</Table.Td>
                       <Table.Td>{fl.kind}</Table.Td>
-                      <Table.Td><Badge size="xs" variant="light">{fl.state}</Badge></Table.Td>
+                      <Table.Td><Badge size="xs" variant="light" color={FLOW_STATE_COLOR[fl.state.toUpperCase()] ?? THEME_STATUS_COLOR.neutral}>{fl.state}</Badge></Table.Td>
                       <Table.Td ta="right">
                         <AppButton
                           compact

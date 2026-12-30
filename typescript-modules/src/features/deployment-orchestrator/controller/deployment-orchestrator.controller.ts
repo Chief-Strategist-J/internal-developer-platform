@@ -1,8 +1,8 @@
 import { err, type Result } from "../../../shared/client-kernel/index";
 import { AppDeploymentApiPort, DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
-import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel, SETTING_KEEP_IMAGES, SETTING_ON } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
-import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppSummary } from "../models/deployment-orchestrator.app-deployment.model";
+import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppFootprintView, AppSummary, ClusterOption } from "../models/deployment-orchestrator.app-deployment.model";
 
 export class DeploymentOrchestratorController {
   constructor(
@@ -48,7 +48,15 @@ export class DeploymentOrchestratorController {
     return this.api.listEnvironments?.(appId, token) ?? this.unavailable();
   }
 
-  public createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>> {
+  public listClusters(token: string): Promise<Result<ClusterOption[], Error>> {
+    return this.api.listClusters?.(token) ?? this.unavailable();
+  }
+
+  public getFootprint(namespace: string, service: string, token: string): Promise<Result<AppFootprintView, Error>> {
+    return this.api.getFootprint?.(namespace, service, token) ?? this.unavailable();
+  }
+
+  public createAppResource(path: string, body: Record<string, unknown> | undefined, token: string): Promise<Result<true, Error>> {
     return this.api.createAppResource?.(path, body, token) ?? this.unavailable();
   }
 
@@ -74,8 +82,8 @@ export class DeploymentOrchestratorController {
     return res.success ? res.data : null;
   }
 
-  public async saveSettings(prefix: string, version: number, token: string): Promise<{ settings: BuildSettingsWire | null; error: string }> {
-    const res = await this.api.saveBuildSettings(prefix, version, token);
+  public async saveSettings(key: string, value: string, version: number, token: string): Promise<{ settings: BuildSettingsWire | null; error: string }> {
+    const res = await this.api.saveBuildSettings(key, key === SETTING_KEEP_IMAGES ? value === SETTING_ON : value, version, token);
     return res.success ? { settings: res.data, error: "" } : { settings: null, error: res.error.message };
   }
 

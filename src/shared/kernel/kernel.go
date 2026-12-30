@@ -114,7 +114,6 @@ type Lifecycle interface {
 
 type Module interface {
 	Name() string
-	Routes() []Route
 	EventHandlers() []EventHandler
 	Lifecycles() []Lifecycle
 	Provides() []string

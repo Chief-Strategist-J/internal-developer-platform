@@ -2,8 +2,10 @@
 
 import React, { useState } from "react";
 import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppCheckbox, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { tone, word } from "../../../shared/utils.plain";
@@ -43,7 +45,7 @@ function BindingFields({ value, set, state }: { value: Binding; set: (next: Bind
       <AppSelect label="DNS provider" description="Who owns the DNS records" data={PROVIDERS} allowDeselect={false} value={value.provider} onChange={(v) => set({ ...value, provider: (v ?? "ROUTE53") as DnsProvider })} />
       <AppTextInput label="DNS zone" description="Route 53 hosted zone ID, or Cloud DNS managed zone name" required value={value.zone} onChange={(e) => set({ ...value, zone: e.currentTarget.value })} />
       {value.provider !== "TERRAFORM" && (
-        <AppSelect searchable label="Cloud connection" description="Approved connection used to change records" required data={state.cloudConnections} value={value.connection} onChange={(v) => set({ ...value, connection: v ?? "" })} />
+        <AppSelect searchable label="Cloud connection" description="Approved connection used to change records" required data={state.cloudConnections} emptyMessage="No approved cloud connection yet. Connect a cloud account first." value={value.connection} onChange={(v) => set({ ...value, connection: v ?? "" })} />
       )}
       <AppCheckbox label="Primary domain" checked={value.primary} onChange={(e) => set({ ...value, primary: e.currentTarget.checked })} />
       <AppCheckbox label="Redirect HTTP to HTTPS" checked={value.redirect} onChange={(e) => set({ ...value, redirect: e.currentTarget.checked })} />
@@ -71,9 +73,9 @@ function CreateDomain({ state, controller, token }: Props) {
     <form onSubmit={submit}>
       <Stack gap={8}>
         <SimpleGrid cols={COLUMNS} spacing={8}>
-          <AppTextInput label="Hostname" description="For example api.example.com" required value={hostname} onChange={(e) => setHostname(e.currentTarget.value)} />
+          <AppTextInput label="Hostname" description="For example api.example.com" required {...FIELD_RULES.hostname} value={hostname} onChange={(e) => setHostname(e.currentTarget.value)} />
           <RefInput label="Environment" required value={environment} onChange={(e) => setEnvironment(e.currentTarget.value)} />
-          <AppTextInput label="Application ID" description="Optional" value={appId} onChange={(e) => setAppId(e.currentTarget.value)} />
+          <RefInput label="Application ID" description="Optional" value={appId} onChange={(e) => setAppId(e.currentTarget.value)} />
           <BindingFields value={binding} set={setBinding} state={state} />
         </SimpleGrid>
         <Group justify="flex-end">
@@ -125,14 +127,14 @@ function RecordForm({ domain, record, controller, token, done }: Omit<Props, "st
 function Records({ state, controller, token, domain }: Props & { domain: NetworkDomainModel }) {
   const [editing, setEditing] = useState<DnsRecordModel | null>(null);
   if (domain.dnsProvider === "TERRAFORM") {
-    return <Alert p={8} color="gray">Records of this domain are owned by Terraform. Change them in your Terraform code.</Alert>;
+    return <Alert color="gray">Records of this domain are owned by Terraform. Change them in your Terraform code.</Alert>;
   }
   return (
     <Stack gap={8}>
       <Table.ScrollContainer minWidth={640}>
-        <Table fz="sm">
+        <Table>
           <Table.Thead>
-            <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Type</Table.Th><Table.Th>TTL</Table.Th><Table.Th>Values</Table.Th><Table.Th>State</Table.Th><Table.Th /></Table.Tr>
+            <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Type</Table.Th><Table.Th>TTL</Table.Th><Table.Th>Values</Table.Th><Table.Th>State</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
           </Table.Thead>
           <Table.Tbody>
             {state.domainRecords.map((r) => (
@@ -142,10 +144,10 @@ function Records({ state, controller, token, domain }: Props & { domain: Network
                 <Table.Td>{r.ttl}</Table.Td>
                 <Table.Td><Code>{r.values.join(", ")}</Code></Table.Td>
                 <Table.Td><Badge size="xs" color={tone(r.state)}>{word(r.state)}</Badge></Table.Td>
-                <Table.Td>
-                  <Group gap={8} justify="flex-end">
+                <Table.Td ta="right">
+                  <Group gap={8} justify="flex-end" wrap="wrap">
                     <AppButton compact intent="secondary" onClick={() => setEditing(r)}>Edit</AppButton>
-                    <AppButton compact intent="secondary" confirmMessage={`Delete ${r.type} record ${r.name} from the DNS provider?`} onClick={() => void controller.changeDomain({ method: "DELETE", path: at(domain, `/records/${r.id}`), version: r.version }, token)}>Delete</AppButton>
+                    <AppButton compact intent="danger" confirmMessage={`Delete ${r.type} record ${r.name} from the DNS provider?`} onClick={() => void controller.changeDomain({ method: "DELETE", path: at(domain, `/records/${r.id}`), version: r.version }, token)}>Delete</AppButton>
                   </Group>
                 </Table.Td>
               </Table.Tr>
@@ -163,15 +165,15 @@ function Gateway({ controller, token, domain }: Props & { domain: NetworkDomainM
   const [gatewayId, setGatewayId] = useState("");
   if (domain.gatewayId) {
     return (
-      <Group gap={8}>
+      <Group gap={8} wrap="wrap">
         <Text size="sm">Gateway <Code>{domain.gatewayId}</Code></Text>
         <AppButton compact intent="secondary" confirmMessage="Detach this domain from its gateway?" onClick={() => void controller.changeDomain({ method: "DELETE", path: at(domain, "/gateway"), version: domain.version }, token)}>Detach</AppButton>
       </Group>
     );
   }
   return (
-    <Group gap={8} align="flex-end">
-      <AppTextInput label="Gateway ID" description="Mesh gateway to serve this domain (verified domains only)" value={gatewayId} onChange={(e) => setGatewayId(e.currentTarget.value)} />
+    <Group gap={8} align="flex-end" wrap="wrap">
+      <RefInput label="Gateway ID" description="Mesh gateway to serve this domain (verified domains only)" value={gatewayId} onChange={(e) => setGatewayId(e.currentTarget.value)} />
       <AppButton compact disabled={!gatewayId.trim()} onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/gateway"), body: { gatewayId: gatewayId.trim() } }, token)}>Attach</AppButton>
     </Group>
   );
@@ -187,17 +189,17 @@ function DomainDetail(props: Props & { domain: NetworkDomainModel }) {
     <Stack gap={8}>
       <SectionHeader title={domain.hostname} subtitle={`Certificate: ${word(state.certificateStatus || "NONE")}`} />
       {domain.verification && (
-        <Alert p={8} color={tone(domain.verification.status)}>
+        <Alert color={tone(domain.verification.status)}>
           Ownership {word(domain.verification.status)}. Publish a TXT record <Code>{domain.verification.recordName}</Code> with value <Code>{domain.verification.expectedValue}</Code>, then verify.
         </Alert>
       )}
       <SimpleGrid cols={COLUMNS} spacing={8}>
         <BindingFields value={binding} set={setBinding} state={state} />
       </SimpleGrid>
-      <Group justify="flex-end" gap={8}>
+      <Group justify="flex-end" gap={8} wrap="wrap">
         <AppButton compact onClick={() => void controller.changeDomain({ method: "PATCH", path: at(domain), body: bindingBody(binding), version: domain.version }, token)}>Save changes</AppButton>
         <AppButton compact intent="secondary" onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/verify") }, token)}>Verify ownership</AppButton>
-        <AppButton compact intent="secondary" confirmMessage={`Delete ${domain.hostname}?`} onClick={() => void controller.changeDomain({ method: "DELETE", path: at(domain), version: domain.version }, token)}>Delete domain</AppButton>
+        <AppButton compact intent="danger" confirmMessage={`Delete ${domain.hostname}?`} onClick={() => void controller.changeDomain({ method: "DELETE", path: at(domain), version: domain.version }, token)}>Delete domain</AppButton>
       </Group>
       <Gateway {...props} />
       <Records {...props} />
@@ -212,7 +214,7 @@ export function DomainsPanel(props: Props) {
     <Paper withBorder p={16} w="100%">
       <Stack gap={8}>
         <SectionHeader title="Domains and DNS" count={state.domains.length} actions={<AppButton compact intent="secondary" disabled={!token} onClick={() => void controller.loadDomains(token)}>Refresh</AppButton>} />
-        {state.domainError && <Alert p={8} color="red">{state.domainError}</Alert>}
+        {state.domainError && <NoticeAlert notice={{ ok: false, text: state.domainError }} />}
         {state.domains.length === 0 && <Text size="sm" c="dimmed">No domains to show. Press Refresh, or add one below.</Text>}
         {state.domains.length > 0 && (
           <AppSelect searchable label="Domain" placeholder="Choose a domain to manage" data={state.domains.map((d) => ({ value: d.id, label: `${d.hostname} (${d.environment}, ${word(d.status)})` }))} value={state.selectedDomainId || null} onChange={(id) => void controller.selectDomain(id ?? "", token)} />

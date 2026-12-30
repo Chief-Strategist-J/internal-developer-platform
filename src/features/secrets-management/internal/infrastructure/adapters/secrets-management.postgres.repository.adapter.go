@@ -175,7 +175,7 @@ func (a *PostgresAdapter) RunTenant(ctx context.Context, tenantID string, fn fun
 }
 
 func (a *PostgresAdapter) RunRelay(ctx context.Context, fn func(context.Context) error) error {
-	return a.run(ctx, "db.tx secrets relay", db.FeatureTxScope{Role: relayRole}, fn)
+	return a.run(ctx, "db.tx secrets relay", db.FeatureTxScope{Role: relayRole, Platform: true}, fn)
 }
 
 func txFrom(ctx context.Context) (*sql.Tx, error) {

@@ -1,8 +1,11 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useEffect, useRef, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
-import { Alert, Group, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Group, type MantineSize, Stack, Text } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -13,7 +16,7 @@ import { ACCESS_MODES, DESCRIPTIONS, TEXT } from "../constants/cluster-overview.
 import type { CreateResultWire, StorageClassWire } from "../models/cluster-overview.model";
 
 interface FrameProps<V> {
-  opened: boolean; title: string; hint: string; values: V; complete: boolean;
+  opened: boolean; title: string; hint: string; size?: MantineSize; values: V; complete: boolean;
   check: (v: V, key: string) => Promise<ClusterResult<CreateResultWire>>; create: (v: V, key: string) => Promise<ClusterResult<CreateResultWire>>;
   onClose: () => void; onCreated: () => void; children: React.ReactNode;
 }
@@ -22,10 +25,11 @@ interface FrameProps<V> {
  * Shared check (dry run) then create flow. Any edit to the values clears the check and starts a new create attempt,
  * so Create always matches what was checked. The create key is reused only when the same submit is retried after a failure.
  */
-export function DryRunDialog<V>({ opened, title, hint, values, complete, check, create, onClose, onCreated, children }: FrameProps<V>) {
+export function DryRunDialog<V>({ opened, title, hint, size, values, complete, check, create, onClose, onCreated, children }: FrameProps<V>) {
   const [result, setResult] = useState<CreateResultWire | null>(null);
   const [problem, setProblem] = useState<NoticeLike | null>(null);
   const [busy, setBusy] = useState(false);
+  const [tried, setTried] = useState(false);
   const createKey = useRef<string | null>(null);
   const signature = JSON.stringify(values);
   useEffect(() => { setResult(null); setProblem(null); createKey.current = null; }, [signature]);
@@ -39,25 +43,26 @@ export function DryRunDialog<V>({ opened, title, hint, values, complete, check, 
     if (apply) { createKey.current = null; onCreated(); onClose(); } else setResult(res.data);
   };
   return (
-    <Modal opened={opened} onClose={onClose} centered title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
-      <form noValidate onSubmit={(e) => { e.preventDefault(); void run(false); }}>
-        <Stack gap={16}>
+    <FormPage opened={opened} onClose={onClose} centered size={size} title={<LabelWithHint label={title} hint={hint} />} trapFocus closeOnEscape returnFocus>
+      <form onSubmit={(e) => { e.preventDefault(); setTried(true); if (complete) void run(false); }}>
+        <Stack gap={UI_SPACE.lg}>
           {children}
+          {tried && !complete && <Text size="sm" c="var(--color-danger)" role="alert">{TEXT.incomplete}</Text>}
           {problem && <NoticeAlert notice={problem} />}
           {result && (
-            <Alert p={16} color="green" role="status">
+            <Alert color={THEME_STATUS_COLOR.ok} role="status">
               <Text size="sm" fw={600}>{TEXT.checkOk}</Text>
               <Text size="sm">{result.kind} {result.namespace ? `${result.namespace}/` : ""}{result.name} {TEXT.accepted}.</Text>
             </Alert>
           )}
-          <Group justify="flex-end" gap={8} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <AppButton intent="secondary" onClick={onClose}>{TEXT.cancel}</AppButton>
-            <AppButton intent="secondary" type="submit" loading={busy} disabled={!complete}>{TEXT.check}</AppButton>
+            <AppButton intent="secondary" type="submit" loading={busy}>{TEXT.check}</AppButton>
             <AppButton loading={busy} disabled={!complete || !result} onClick={() => void run(true)}>{TEXT.create}</AppButton>
           </Group>
         </Stack>
       </form>
-    </Modal>
+    </FormPage>
   );
 }
 
@@ -71,7 +76,7 @@ export function CreateNamespaceDialog({ api, opened, onClose, onCreated }: { api
       check={(v, key) => api.checkNamespace(v, key)} create={(v, key) => api.createNamespace(v, key)} onClose={onClose}
       onCreated={() => { onCreated(values.name); setName(""); }}
     >
-      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
+      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldNamespaceName} />} required {...FIELD_RULES.dnsLabel} data-autofocus value={name} onChange={(e) => setName(e.currentTarget.value)} />
     </DryRunDialog>
   );
 }
@@ -97,10 +102,10 @@ export function CreateClaimDialog({ api, namespaces, defaultNamespace, opened, o
       check={(v, key) => api.checkClaim(v, key)} create={(v, key) => api.createClaim(v, key)} onClose={onClose} onCreated={onCreated}
     >
       <AppSelect label={<LabelWithHint label={TEXT.fieldClaimNamespace} hint={DESCRIPTIONS.fieldClaimNamespace} />} required searchable data={[...namespaces]} value={namespace} onChange={setNamespace} nothingFoundMessage={TEXT.noNamespaces} />
-      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required value={name} onChange={(e) => setName(e.currentTarget.value)} />
+      <AppTextInput label={<LabelWithHint label={TEXT.fieldName} hint={DESCRIPTIONS.fieldClaimName} />} required {...FIELD_RULES.dnsLabel} value={name} onChange={(e) => setName(e.currentTarget.value)} />
       <AppSelect label={<LabelWithHint label={TEXT.fieldStorageClass} hint={DESCRIPTIONS.fieldStorageClass} />} required data={(classes ?? []).map((c) => c.name)} value={storageClass} onChange={setStorageClass} nothingFoundMessage={TEXT.noStorageClasses} />
-      {classProblem && <Alert p={8} color="red" role="alert">{classProblem}</Alert>}
-      {classes && classes.length === 0 && <Alert p={8} color="yellow">{TEXT.noStorageClasses}</Alert>}
+      {classProblem && <NoticeAlert notice={{ ok: false, text: classProblem }} />}
+      {classes && classes.length === 0 && <Alert color={THEME_STATUS_COLOR.pending} role="status">{TEXT.noStorageClasses}</Alert>}
       <AppSelect label={<LabelWithHint label={TEXT.fieldAccessMode} hint={DESCRIPTIONS.fieldAccessMode} />} required data={[...ACCESS_MODES]} value={accessMode} onChange={setAccessMode} />
       <AppTextInput label={<LabelWithHint label={TEXT.fieldSize} hint={DESCRIPTIONS.fieldSize} />} required value={size} onChange={(e) => setSize(e.currentTarget.value)} />
     </DryRunDialog>

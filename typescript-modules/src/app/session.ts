@@ -7,12 +7,14 @@ export interface Session {
   readonly until: number;
   /** Signed in through the identity provider. */
   readonly provider?: boolean;
-  /** A renewal redirect was already made for this session. */
+  /** A renewal was already attempted for this session. */
   readonly tried?: boolean;
 }
 
 export const RENEW_EARLY_MS = 60_000;
 export const SESSION_KEY = "idp-session";
+/** The portal server route that renews a provider session with its HttpOnly refresh token. */
+export const RENEW_URL = "/auth/renew";
 /** A sign-out notice kept across the trip to the provider. */
 export const NOTICE_KEY = "idp-notice";
 
@@ -44,7 +46,7 @@ export function renewDelayMs(until: number, now: number): number {
   return Math.max(left - RENEW_EARLY_MS, Math.min(RENEW_EARLY_MS, left));
 }
 
-/** What a provider session needs now; one redirect per session, so a failed renewal cannot loop. */
+/** What a provider session needs now; one renewal attempt per session, so a failed renewal cannot loop. */
 export function providerStep(held: Session | null, now: number): "adopt" | "redirect" | "wait" | "end" {
   if (!held || (held.tried && held.until <= now)) return "end";
   if (held.until - RENEW_EARLY_MS > now) return "adopt";

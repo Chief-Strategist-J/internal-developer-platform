@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -56,10 +57,13 @@ type DeploymentOrchestratorService struct {
 	appAudit        ports.AppAuditPort
 	appCfg          config.DeploymentOrchestratorConfig
 	allowImageTags  bool
+	ownClusters     []string
 	execRepo        ports.AppExecutionRepositoryPort
 	network         ports.AppNetworkPort
 	workloads       ports.AppWorkloadPort
 	execLimits      contracts.AppExecutionLimits
+	exposure        contracts.ExposureSettings
+	autoscaler      ports.AutoscalerPort
 }
 
 func NewDeploymentOrchestratorService(
@@ -196,6 +200,18 @@ func (s *DeploymentOrchestratorService) WithImageTags(allowed bool) *DeploymentO
 	return s
 }
 
+func (s *DeploymentOrchestratorService) WithOwnClusters(ids []string) *DeploymentOrchestratorService {
+	s.ownClusters = ids
+	return s
+}
+
+func (s *DeploymentOrchestratorService) requireOwnCluster(clusterID, pointer string) error {
+	if clusterID == "" || slices.Contains(s.ownClusters, clusterID) {
+		return nil
+	}
+	return sharedErrors.NewValidationError(contracts.MsgClusterNotOwn, sharedErrors.ProblemFieldError{Pointer: pointer, Detail: contracts.MsgClusterNotOwn, Rule: contracts.RuleForeignCluster})
+}
+
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	return s.startDeployment(ctx, rawReq, s.allowImageTags)
 }
@@ -226,6 +242,9 @@ func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, raw
 }
 
 func (s *DeploymentOrchestratorService) validateRequest(ctx context.Context, raw contracts.DeployRequest, tagAllowed bool) (contracts.DeployRequest, error) {
+	if err := s.requireOwnCluster(strings.TrimSpace(raw.ClusterID), contracts.PointerClusterID); err != nil {
+		return contracts.DeployRequest{}, err
+	}
 	mode := strings.ToLower(strings.TrimSpace(raw.BuildMode))
 	policy := s.buildPolicy(ctx, strings.TrimSpace(raw.TenantID), mode)
 	allowed, err := s.tagPermitted(ctx, raw, tagAllowed)
@@ -251,6 +270,7 @@ func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run
 	if rules.IsPlatformBuilt(run.BuildMode) {
 		return run, nil
 	}
+	ctx = context.WithoutCancel(ctx)
 	if s.engine != nil {
 		return s.executeViaProcessEngine(ctx, run, req)
 	}
@@ -348,12 +368,19 @@ func transitionToDeploying(ctx context.Context, run *contracts.DeploymentRun) er
 func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	rolloutStart := time.Now()
 	endpointURL, deployErr := s.rollout.ProvisionAndDeploy(ctx, req)
+	var exposed []contracts.StageResult
+	if deployErr == nil {
+		if endpointURL, exposed, deployErr = s.FinishRollout(ctx, req, run.TriggeredBy, endpointURL); deployErr != nil {
+			s.compensateRollout(ctx, &run, req)
+		}
+	}
 	rolloutDuration := time.Since(rolloutStart).Milliseconds()
 	if deployErr != nil {
 		run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusFailed, Message: deployErr.Error(), DurationMs: rolloutDuration})
 		return s.failRun(ctx, &run, contracts.RunStatusFailed, deployErr.Error(), deployErr)
 	}
 	run.Stages = append(run.Stages, contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusPassed, Message: "kubernetes namespace, deployment, and service reconciled", DurationMs: rolloutDuration})
+	run.Stages = append(run.Stages, exposed...)
 	if s.ecosystem != nil {
 		postStages, postErr := s.ecosystem.RunPostDeployChecks(ctx, run.ID, req)
 		recovered(ctx, "post_deploy_checks_skipped", postErr)
@@ -365,6 +392,53 @@ func (s *DeploymentOrchestratorService) executeRolloutAndFinalize(ctx context.Co
 	run.EndpointURL = endpointURL
 	run.UpdatedAt = time.Now().UTC()
 	return run, s.persistTerminalRun(ctx, run)
+}
+
+func (s *DeploymentOrchestratorService) compensateRollout(ctx context.Context, run *contracts.DeploymentRun, req contracts.DeployRequest) {
+	lifecycle, ok := s.rollout.(ports.WorkloadLifecyclePort)
+	if !ok {
+		return
+	}
+	fctx, cancel := s.finalizeCtx(ctx)
+	defer cancel()
+	stage := exposureStage("compensate-workload", contracts.StageStatusPassed, "workload resources created by this run removed; pre-existing resources kept")
+	if err := lifecycle.CompensateWorkload(fctx, req); err != nil {
+		stage = exposureStage(stage.Stage, contracts.StageStatusFailed, err.Error())
+	}
+	run.Stages = append(run.Stages, stage)
+}
+
+func (s *DeploymentOrchestratorService) awaitRollout(ctx context.Context, req contracts.DeployRequest) error {
+	if s.workloads == nil || s.build.settings.RolloutPollInterval <= 0 {
+		return nil
+	}
+	return s.workloads.AwaitRollout(ctx, req, s.build.settings.RolloutPollInterval)
+}
+
+func (s *DeploymentOrchestratorService) DescribeRun(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
+	run, err := s.GetRun(ctx, tenantID, runID)
+	if err != nil {
+		return nil, err
+	}
+	s.linkRun(ctx, run)
+	return run, nil
+}
+
+func (s *DeploymentOrchestratorService) linkRun(ctx context.Context, run *contracts.DeploymentRun) {
+	if s.appRepo != nil {
+		appID, _, err := s.appRepo.FindAppIDByName(ctx, run.TenantID, run.ServiceName)
+		if err != nil {
+			instrument.AddEvent(ctx, "deployment.app_link.unavailable")
+		}
+		run.AppID = appID
+	}
+	if s.workloads == nil || run.Namespace == "" {
+		return
+	}
+	pods, err := s.workloads.ListWorkloadPods(ctx, contracts.DeployRequest{
+		TenantID: run.TenantID, ServiceName: run.ServiceName, Namespace: run.Namespace, RunID: run.ID,
+	})
+	run.Pods, run.PodsUnavailable = pods, err != nil
 }
 
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {

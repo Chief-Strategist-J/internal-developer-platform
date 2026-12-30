@@ -8,7 +8,7 @@
     "dev": "next dev -H localhost -p 7007",
     "build": "next build",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/shared/tests/*.ts src/shared/tests/*.tsx src/features/*/tests/*.ts src/features/*/tests/*.tsx",
+    "test": "tsx --test src/infra/observability/instrument/*.test.ts src/shared/tests/*.ts src/shared/tests/*.tsx src/features/*/tests/*.ts src/features/*/tests/*.tsx",
     "test:visual": "playwright test --config tests/playwright.config.ts tests/visual/visual-regression.spec.ts",
     "test:visual:all": "playwright test --config tests/playwright.config.ts tests/visual/portal-all-screens-and-components.spec.ts",
     "test:visual:update": "playwright test --config tests/playwright.config.ts tests/visual/visual-regression.spec.ts --update-snapshots",

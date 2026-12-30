@@ -135,7 +135,6 @@ func serviceTemplatesRelayLifecycles(pool *sql.DB, broker *messaging.Publisher) 
 }
 
 func (m *ServiceTemplatesModule) Name() string                         { return "service-templates" }
-func (m *ServiceTemplatesModule) Routes() []kernel.Route               { return nil }
 func (m *ServiceTemplatesModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *ServiceTemplatesModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ServiceTemplatesModule) Provides() []string                   { return nil }

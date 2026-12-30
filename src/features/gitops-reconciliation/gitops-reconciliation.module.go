@@ -127,7 +127,6 @@ func wireArgoCDClient(deps ModuleDeps) ports.ArgoCDClientPort {
 }
 
 func (m *GitOpsModule) Name() string                         { return "gitops-reconciliation" }
-func (m *GitOpsModule) Routes() []kernel.Route               { return nil }
 func (m *GitOpsModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *GitOpsModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *GitOpsModule) Provides() []string                   { return nil }

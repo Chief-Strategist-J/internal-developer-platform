@@ -19,11 +19,13 @@ export interface AppDeploymentRow extends AppDeploymentWire {
 export interface AppSummary {
   readonly id: string;
   readonly name: string;
+  readonly ownerTeam?: string;
+  readonly source?: { readonly imageRepository?: string };
 }
 
 export interface AppEnvironmentRow {
   readonly name: string;
-  readonly target: { readonly type: string };
+  readonly target: { readonly type: string; readonly clusterId?: string };
   readonly requiresApproval?: boolean;
 }
 
@@ -83,4 +85,25 @@ export function deploymentBody(form: FormValues): Record<string, unknown> {
     approvalId: text(form, "approvalId"),
     network: networkBody(form)
   });
+}
+
+export const CLUSTER_RUNTIME_PATHS = {
+  clusters: "/api/v1/clusters",
+  footprint: "/api/v1/cluster/apps/footprint",
+  restart: (clusterId: string, kind: string, namespace: string, name: string) =>
+    `/api/v1/clusters/${[clusterId, "workloads", kind, namespace, name].map(encodeURIComponent).join("/")}/restart`
+} as const;
+
+export interface ClusterOption {
+  readonly id: string;
+  readonly name: string;
+}
+
+export interface AppFootprintView {
+  readonly workloads: readonly { readonly kind: string; readonly namespace: string; readonly name: string; readonly ready: number; readonly desired: number }[] | null;
+  readonly services: readonly {
+    readonly name: string; readonly dnsName: string; readonly externalIps: readonly string[] | null; readonly loadBalancerIngress: readonly string[] | null;
+    readonly ports: readonly { readonly port: number; readonly nodePort: number }[] | null;
+  }[] | null;
+  readonly ingresses: readonly { readonly urls: readonly string[] | null }[] | null;
 }

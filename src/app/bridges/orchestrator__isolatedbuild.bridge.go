@@ -73,8 +73,8 @@ func (b *OrchestratorIsolatedBuilder) Build(ctx context.Context, in deploymentor
 	return img, "", err
 }
 
-func (b *OrchestratorIsolatedBuilder) Import(context.Context, deploymentorchestrator.BuiltImage) error {
-	return nil
+func (b *OrchestratorIsolatedBuilder) Import(_ context.Context, img deploymentorchestrator.BuiltImage) (deploymentorchestrator.BuiltImage, error) {
+	return img, nil
 }
 
 func (b *OrchestratorIsolatedBuilder) Cleanup(ctx context.Context, _ string, img deploymentorchestrator.BuiltImage, _ bool) {

@@ -26,13 +26,15 @@ const (
 	paramStep      = "stepSeconds"
 	paramQuery     = "q"
 	paramLevel     = "level"
+	paramService   = "service"
 )
 
 var (
-	seriesParams   = []string{contracts.QueryParamFrom, contracts.QueryParamTo, paramNamespace, paramStep}
+	seriesParams   = []string{contracts.QueryParamFrom, contracts.QueryParamTo, paramNamespace, paramStep, paramService}
 	topologyParams = []string{contracts.QueryParamFrom, contracts.QueryParamTo, paramNamespace}
 	listParams     = []string{contracts.QueryParamFrom, contracts.QueryParamTo, paramNamespace, contracts.QueryParamLimit, contracts.QueryParamCursor}
 	logListParams  = append([]string{paramQuery, paramLevel}, listParams...)
+	traceParams    = append([]string{paramService}, listParams...)
 )
 
 type MeshObservabilityHandler struct {
@@ -85,6 +87,9 @@ func (h *MeshObservabilityHandler) query(r *http.Request, allowed []string) (con
 	q.Namespace, q.StepSeconds = values.Get(paramNamespace), h.base.limits.DefaultStepSeconds
 	if q.Namespace != "" && !contracts.ValidMeshName(q.Namespace) {
 		return q, contracts.QueryIssue(paramNamespace, "namespace must be a DNS label", contracts.RuleValidation)
+	}
+	if q.Service = values.Get(paramService); q.Service != "" && (q.Namespace == "" || !contracts.ValidMeshName(q.Service)) {
+		return q, contracts.QueryIssue(paramService, "service must be a DNS label and needs namespace", contracts.RuleValidation)
 	}
 	if q.From, err = rfc3339(values, contracts.QueryParamFrom); err != nil {
 		return q, err
@@ -153,7 +158,7 @@ func (h *MeshObservabilityHandler) Versions() http.HandlerFunc {
 }
 
 func (h *MeshObservabilityHandler) Traces() http.HandlerFunc {
-	return meshServe(h, listParams, func(ctx context.Context, r *http.Request, q contracts.MeshQuery) (any, *http.Request, error) {
+	return meshServe(h, traceParams, func(ctx context.Context, r *http.Request, q contracts.MeshQuery) (any, *http.Request, error) {
 		all, err := h.svc.Traces(ctx, q)
 		if err != nil {
 			return nil, r, err

@@ -32,12 +32,14 @@ type BuildSettings struct {
 	ServerExecutor        string
 	CIAllowed             bool
 	ImageRepositoryPrefix string
+	KeepImages            bool
 	AllowedRegistries     []string
 	BatchSize             int
 	ClaimLease            time.Duration
 	CIPollInterval        time.Duration
 	StageTimeout          time.Duration
 	TotalDeadline         time.Duration
+	RolloutPollInterval   time.Duration
 }
 
 type buildDeps struct {
@@ -227,7 +229,7 @@ func (s *DeploymentOrchestratorService) advanceBuild(ctx context.Context, queue 
 		run.BuildStartedAt = time.Now().UTC()
 	}
 	if time.Since(run.CreatedAt) > s.build.settings.TotalDeadline {
-		return s.finishBuild(ctx, queue, &run, instrument.NewError(contracts.RuleBuildTimeout, contracts.MsgBuildDeadline))
+		return s.finishBuild(ctx, queue, &run, instrument.NewError(contracts.RuleBuildTimeout, contracts.MsgBuildStalled))
 	}
 	done, err := s.advanceWithinDeadline(ctx, &run)
 	if err != nil {

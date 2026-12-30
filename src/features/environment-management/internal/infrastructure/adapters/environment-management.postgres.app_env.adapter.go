@@ -30,14 +30,14 @@ import (
 func (a *PostgresRegistryAdapter) withAppEnvTx(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
 	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: registrySchema, Role: registryRole, TenantID: tenantID})
 	if err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return mapPGError(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		return err
 	}
 	if err := effect.Commit(ctx, tx); err != nil {
-		return sharedErrors.NewInternalError(err.Error())
+		return mapPGError(err)
 	}
 	return nil
 }

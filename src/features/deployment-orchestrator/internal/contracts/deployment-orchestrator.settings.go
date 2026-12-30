@@ -29,6 +29,7 @@ const (
 	SettingKeyServerBuild  = "server_build"
 	SettingKeyExecutor     = "build_executor"
 	SettingKeyImagePrefix  = "image_repository_prefix"
+	SettingKeyKeepImages   = "keep_images"
 	SettingKeyImageGate    = "image_security_gate"
 	SettingKeyCIBuild      = "ci_build"
 	SettingMaxPrefixLength = 255
@@ -71,15 +72,21 @@ type BuildSettingsView struct {
 type TenantBuildSettings struct {
 	TenantID              string
 	ImageRepositoryPrefix string
+	KeepImages            *bool
 	Version               int64
 }
 
 type UpdateBuildSettingsRequest struct {
-	ImageRepositoryPrefix string `json:"image_repository_prefix"`
+	ImageRepositoryPrefix string `json:"image_repository_prefix,omitempty"`
+	KeepImages            *bool  `json:"keep_images,omitempty"`
 	Version               int64  `json:"version"`
 }
 
 const (
+	TitleKeepImages = "Keep built images"
+	WhyKeepImages   = "On keeps each built image on the build host, which sending a built image to your own server needs. Off removes it after it reaches the cluster and saves disk."
+	FixKeepImages   = "Turn it on before building an image you want to send to a server."
+
 	TitleServerBuild = "Build images on this platform"
 	WhyServerBuild   = "The platform turns your Dockerfile into an image and loads it into the cluster. If this is off, only images that are already built can be deployed."
 	FixServerBuild   = "Local run: start the platform with scripts/run/dev.sh, which turns it on. Shared environment: an administrator sets build.server_enabled to true and chooses a build executor."
@@ -105,7 +112,7 @@ const (
 
 	MsgPrefixInvalid  = "image repository prefix must be lowercase letters, digits and . _ - / only, with no spaces, and at most 255 characters"
 	MsgSettingsStale  = "build settings changed since you opened them, reload and try again"
-	MsgPrefixRequired = "image repository prefix must not be empty"
+	MsgPrefixRequired = "send image_repository_prefix, keep_images or both"
 )
 
 var failureGuides = []FailureGuide{
@@ -121,6 +128,9 @@ var failureGuides = []FailureGuide{
 	{Match: RuleBuildGate, Title: "The image security check refused this image",
 		Why: "The built image has findings your security policy blocks.",
 		Fix: "Open the image's scan result, fix or update the flagged packages in your Dockerfile, then deploy again."},
+	{Match: MsgBuildStalled, Title: "The build was interrupted",
+		Why: "The platform stopped working on this run, for example the backend was stopped or could not reach its database, and the time limit passed before it could resume.",
+		Fix: "Check that one backend is running and can reach the database, then retry."},
 	{Match: RuleBuildTimeout, Title: "The build took too long",
 		Why: "Builds stop at a time limit so one stuck build cannot block the others.",
 		Fix: "Check the Build logs for a slow step such as a large download, then retry. An administrator can raise build.total_deadline_seconds."},

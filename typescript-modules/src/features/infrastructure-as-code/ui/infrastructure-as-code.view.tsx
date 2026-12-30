@@ -1,24 +1,29 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Collapse, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
-import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { NoticeAlert, ProblemAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import {
   IaCCostSummaryModel,
   IaCDriftFindingModel,
+  IaCFieldError,
+  IaCInputSpec,
   IaCModuleModel,
   IaCPlanPreviewModel,
   IaCResourceModel,
   IaCRunModel,
   IaCSavingsModel,
   IaCSettingsModel,
+  IaCProblemError,
   InfrastructureAsCodeHttpAdapter
 } from "../adapter/infrastructure-as-code.adapter";
+import { moduleInputs, placeFieldErrors } from "../models/infrastructure-as-code.model";
+import { formatProblemCode } from "../../../shared/errors/problem";
 import {
   SourceControlHttpAdapter,
   type Connection,
@@ -63,12 +68,12 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const [cloud, setCloud] = useState("gcp");
-  const [env, setEnv] = useState("staging");
-  const [moduleName, setModuleName] = useState("");
-  const [moduleVersion, setModuleVersion] = useState("1.0.0");
-  const [sizeClass, setSizeClass] = useState("small");
-  const [region, setRegion] = useState("us-central1");
+  const [cloud, setCloud] = useState("");
+  const [env, setEnv] = useState("");
+  const [moduleKey, setModuleKey] = useState("");
+  const [inputValues, setInputValues] = useState<Record<string, string>>({});
+  const [fieldErrors, setFieldErrors] = useState<readonly IaCFieldError[]>([]);
+  const [showOptional, setShowOptional] = useState(false);
   const [budgetUsd, setBudgetUsd] = useState(5000);
   const [thresholdUsd, setThresholdUsd] = useState(500);
 
@@ -131,11 +136,9 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     ]);
     if (mRes.success) {
       setModules(mRes.data);
-      const firstMod = mRes.data[0];
-      if (firstMod && !moduleName) {
-        setModuleName(firstMod.name);
-        setModuleVersion(firstMod.version);
-      }
+      // Chosen for the person only when it is the only possible answer.
+      const firstMod = mRes.data.length === 1 ? mRes.data[0] : undefined;
+      if (firstMod) setModuleKey((current) => current || `${firstMod.name}@${firstMod.version}`);
     }
     if (rRes.success) setRuns(rRes.data);
     if (resRes.success) setResources(resRes.data);
@@ -151,7 +154,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     if (failed && !failed.success) {
       setNotice({ ok: false, text: failed.error.message });
     }
-  }, [api, token, moduleName, loadScm]);
+  }, [api, token, loadScm]);
 
   const handleSelectScmConnection = useCallback(async (connectionId: string) => {
     const conn = scmConnections.find((c) => c.publicId === connectionId);
@@ -185,20 +188,34 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     void load();
   }, [load]);
 
+  const selected = modules.find((m) => `${m.name}@${m.version}` === moduleKey);
+  const specs = selected?.inputs ?? [];
+  const clouds = selected?.clouds ?? [];
+  const cloudValue = clouds.includes(cloud) ? cloud : clouds.length === 1 ? clouds[0]! : "";
+  const { byPointer, unmatched } = placeFieldErrors(fieldErrors, ["/cloud", "/env", "/module", ...specs.map((i) => `/inputs/${i.Name}`)]);
+  const optional = specs.filter((i) => !i.Required);
+  const optionalOpen = showOptional || optional.some((i) => byPointer[`/inputs/${i.Name}`]);
+
   const buildRequest = () => ({
-    cloud: cloud.trim(),
+    cloud: cloudValue,
     env: env.trim(),
-    module: moduleName.trim(),
-    version: moduleVersion.trim(),
-    inputs: { sizeClass: sizeClass.trim(), region: region.trim() }
+    module: selected?.name ?? "",
+    version: selected?.version ?? "",
+    inputs: moduleInputs(specs, inputValues)
   });
+
+  const showFailure = (error: Error) => {
+    setFieldErrors(error instanceof IaCProblemError ? error.fields : []);
+    setNotice({ ok: false, text: error.message });
+  };
 
   const handlePlanPreview = async () => {
     setBusy(true);
+    setFieldErrors([]);
     const res = await api.planPreview(token, buildRequest());
     setBusy(false);
     if (!res.success) {
-      setNotice({ ok: false, text: res.error.message });
+      showFailure(res.error);
       return;
     }
     setPreview(res.data);
@@ -208,15 +225,35 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   const handleCreateRun = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setFieldErrors([]);
     const res = await api.createRun(token, buildRequest());
     setBusy(false);
     if (!res.success) {
-      setNotice({ ok: false, text: res.error.message });
+      showFailure(res.error);
       return;
     }
     setPreview(null);
     setNotice({ ok: true, text: `IaC run ${res.data.id} queued (${res.data.status}).` });
     await load();
+  };
+
+  const inputField = (spec: IaCInputSpec) => {
+    const common = {
+      key: spec.Name,
+      label: formatProblemCode(spec.Name),
+      required: spec.Required,
+      error: byPointer[`/inputs/${spec.Name}`],
+      value: inputValues[spec.Name] ?? ""
+    };
+    const set = (value: string) => setInputValues((current) => ({ ...current, [spec.Name]: value }));
+    const choices = spec.Type === "bool" ? ["true", "false"] : spec.Enum;
+    if (choices?.length) {
+      const { key, value, ...rest } = common;
+      return <AppSelect key={key} {...rest} clearable value={value || null} onChange={(v) => set(v ?? "")} data={[...choices]} />;
+    }
+    const { key, ...rest } = common;
+    if (spec.Type === "int") return <AppNumberInput key={key} {...rest} allowDecimal={false} onChange={(v) => set(String(v))} />;
+    return <AppTextInput key={key} {...rest} clearable onChange={(e) => set(e.currentTarget.value)} />;
   };
 
   const handleSaveSettings = async (e: React.FormEvent) => {
@@ -241,7 +278,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       {cost && (
-        <Alert p={8} color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
+        <Alert color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
           <Group wrap="wrap" gap={16}>
             <Text size="sm" className="tabular-nums">Estimated monthly: <b>${cost.estimatedMonthlyUsd.toFixed(2)}</b></Text>
             <Text size="sm" className="tabular-nums">Budget: <b>${cost.budgetUsd.toFixed(2)}</b></Text>
@@ -268,26 +305,47 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
             <form onSubmit={(e) => void handleCreateRun(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={16} verticalSpacing={16}>
-                  <AppSelect searchable label="Cloud" description="Target cloud provider for the infrastructure module" value={cloud} onChange={(v) => setCloud(v || "gcp")} data={["gcp", "aws"]} />
-                  <RefInput label="Environment" description="Target environment receiving the provisioned resources" required value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
                   <AppSelect
                     label="Module"
                     description="Approved infrastructure module from the catalog"
                     searchable
-                    clearable
+                    required
                     placeholder="Select module"
-                    value={moduleName || null}
+                    error={byPointer["/module"]}
+                    value={moduleKey || null}
                     onChange={(v) => {
-                      setModuleName(v ?? "");
-                      const found = modules.find((m) => m.name === v);
-                      if (found) setModuleVersion(found.version);
+                      setModuleKey(v ?? "");
+                      setInputValues({});
+                      setFieldErrors([]);
                     }}
-                    data={modules.map((m) => ({ value: m.name, label: `${m.name} (${m.version})` }))}
+                    data={modules.map((m) => ({ value: `${m.name}@${m.version}`, label: `${m.name} (${m.version})` }))}
                   />
-                  <AppTextInput clearable label="Version" description="Semantic version of the selected module" required value={moduleVersion} onChange={(e) => setModuleVersion(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Size class" description="Capacity sizing preset passed to module inputs" value={sizeClass} onChange={(e) => setSizeClass(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Region" description="Cloud region where resources will be created" value={region} onChange={(e) => setRegion(e.currentTarget.value)} />
+                  <AppSelect label="Cloud" description="Target cloud provider for the infrastructure module" required error={byPointer["/cloud"]} value={cloudValue || null} onChange={(v) => setCloud(v ?? "")} data={[...clouds]} />
+                  <RefInput label="Environment" description="Target environment receiving the provisioned resources" required error={byPointer["/env"]} value={env} onChange={(e) => setEnv(e.currentTarget.value)} />
+                  {specs.filter((i) => i.Required).map(inputField)}
                 </SimpleGrid>
+                {optional.length > 0 && (
+                  <Stack gap={8}>
+                    <Group>
+                      <AppButton type="button" intent="secondary" compact aria-expanded={optionalOpen} onClick={() => setShowOptional(!optionalOpen)}>
+                        {optionalOpen ? "Hide" : "Show"} optional settings ({optional.length})
+                      </AppButton>
+                    </Group>
+                    <Collapse in={optionalOpen}>
+                      <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={16} verticalSpacing={16}>
+                        {optional.map(inputField)}
+                      </SimpleGrid>
+                    </Collapse>
+                  </Stack>
+                )}
+                {unmatched.length > 0 && (
+                  <ProblemAlert
+                    problem={{
+                      title: "Request rejected",
+                      detail: unmatched.map((e) => `${e.pointer}: ${e.detail}`).join(" · ")
+                    }}
+                  />
+                )}
                 <Group wrap="wrap" gap={8} justify="flex-end" mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlanPreview()}>Preview plan</AppButton>
                   <AppButton type="submit" loading={busy}>Create run</AppButton>
@@ -314,7 +372,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         </Paper>
       </SimpleGrid>
       {preview && (
-        <Alert p={8} color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
+        <Alert color={preview.policy.pass ? "olive" : "red"} title={`Plan preview (${preview.changeClass})`} withCloseButton onClose={() => setPreview(null)}>
           <Text size="sm" className="tabular-nums">Add: {preview.plan.add} · Change: {preview.plan.change} · Destroy: {preview.plan.destroy} · Policy pass: {preview.policy.pass ? "Yes" : "No"}</Text>
         </Alert>
       )}
@@ -326,7 +384,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Run ID</Table.Th>
@@ -351,7 +409,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                           <AppButton compact color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</AppButton>
                         )}
                         {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
-                          <AppButton compact intent="danger" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</AppButton>
+                          <AppButton confirmMessage="Cancel this infrastructure run?" compact intent="danger" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</AppButton>
                         )}
                       </Group>
                     </Table.Td>
@@ -360,7 +418,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!runs.length && <Alert p={8} variant="light" color="gray">No IaC runs yet.</Alert>}
+          {!runs.length && <Alert variant="light" color="gray">No IaC runs yet.</Alert>}
         </Stack>
       </Paper>
       {resources.length > 0 && (
@@ -368,7 +426,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
           <Stack gap={8}>
             <SectionHeader title="Managed resources" count={resources.length} />
             <Table.ScrollContainer minWidth={640}>
-              <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Resource ID</Table.Th>
@@ -397,7 +455,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       {savings.length > 0 && (
         <Group wrap="wrap" gap={16}>
           {savings.map((s) => (
-            <Alert key={s.id} p={8} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
+            <Alert key={s.id} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
               <AppButton compact onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</AppButton>
             </Alert>
           ))}
@@ -406,7 +464,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
       {drift.length > 0 && (
         <Group wrap="wrap" gap={16}>
           {drift.map((d) => (
-            <Alert key={d.id} p={8} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
+            <Alert key={d.id} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
               <Group gap={8} wrap="wrap">
                 <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "codify").then(() => load())}>Codify</AppButton>
                 <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "revert").then(() => load())}>Revert</AppButton>

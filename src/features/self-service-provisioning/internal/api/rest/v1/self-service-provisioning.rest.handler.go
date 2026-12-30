@@ -12,6 +12,7 @@ package restv1
 import (
 	"context"
 	"net/http"
+	"slices"
 
 	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 	"internal-developer-platform/src/features/self-service-provisioning/internal/service"
@@ -24,8 +25,16 @@ import (
 )
 
 type SelfServiceProvisioningHandler struct {
-	svc *service.SelfServiceProvisioningService
+	svc      *service.SelfServiceProvisioningService
+	platform PlatformCluster
 }
+
+type PlatformCluster struct {
+	IDs    []string
+	Record func(context.Context) contracts.ClusterRecord
+}
+
+func (h *SelfServiceProvisioningHandler) SetPlatformCluster(c PlatformCluster) { h.platform = c }
 
 func NewSelfServiceProvisioningHandler(svc *service.SelfServiceProvisioningService) *SelfServiceProvisioningHandler {
 	return &SelfServiceProvisioningHandler{svc: svc}
@@ -95,13 +104,30 @@ func (h *SelfServiceProvisioningHandler) listClusters(w http.ResponseWriter, r *
 		middleware.WriteProblem(w, r, http.StatusInternalServerError, constants.ErrCodeInternalError, "failed to list provisioned clusters")
 		return listErr
 	}
-	paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), clusters, func(c contracts.ClusterRecord) string { return c.Spec.ClusterID }, middleware.BuildFilterHash("tenantId="+tenantID))
+	paged, pageReq, pErr := middleware.PaginateSlice(r.WithContext(ctx), h.clusterItems(r.WithContext(ctx), clusters), func(c contracts.ClusterListItem) string { return c.ID }, middleware.BuildFilterHash("tenantId="+tenantID))
 	if pErr != nil {
 		middleware.WriteDomainError(w, r, pErr, http.StatusBadRequest)
 		return pErr
 	}
 	middleware.WriteSuccessEnvelope(w, pageReq, http.StatusOK, paged)
 	return nil
+}
+
+func (h *SelfServiceProvisioningHandler) clusterItems(r *http.Request, registered []contracts.ClusterRecord) []contracts.ClusterListItem {
+	records, own := registered, false
+	if _, ok := middleware.PrincipalTenant(r); ok && h.platform.Record != nil {
+		records, own = []contracts.ClusterRecord{h.platform.Record(r.Context())}, true
+		for _, rec := range registered {
+			if !slices.Contains(h.platform.IDs, rec.Spec.ClusterID) {
+				records = append(records, rec)
+			}
+		}
+	}
+	items := make([]contracts.ClusterListItem, 0, len(records))
+	for i, rec := range records {
+		items = append(items, contracts.ClusterListItem{ClusterRecord: rec, ID: rec.Spec.ClusterID, Name: rec.Spec.ClusterID, Platform: own && i == 0})
+	}
+	return items
 }
 
 func (h *SelfServiceProvisioningHandler) ValidatePosture(w http.ResponseWriter, r *http.Request) {

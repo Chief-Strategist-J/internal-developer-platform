@@ -1650,7 +1650,6 @@ paths:
                   - TIER_0
                   - TIER_1
                   - TIER_2
-                  - TIER_3
                 primaryRegion:
                   type: string
                 drRegion:
@@ -1957,7 +1956,7 @@ paths:
                   type: string
                   enum:
                   - SWITCHOVER
-                  - REPLICA_FAILOVER
+                  - FAILOVER
                 initiator:
                   type: string
       responses:
@@ -5828,6 +5827,22 @@ paths:
         required: false
         schema:
           type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              description: Policies, exceptions, caller role and evaluation time are taken from the server.
+              required: [namespace, workloadId, resourceJson]
+              properties:
+                tenantId: {type: string}
+                namespace: {type: string}
+                workloadId: {type: string}
+                resourceJson: {type: string}
+                callerRole: {type: string, deprecated: true, description: Ignored.}
+                timestamp: {type: string, format: date-time, deprecated: true, description: Ignored.}
       responses:
         '200':
           description: Admission evaluated
@@ -34161,7 +34176,6 @@ components:
           - TIER_0
           - TIER_1
           - TIER_2
-          - TIER_3
         primaryRegion:
           type: string
         drRegion:
@@ -35092,6 +35106,7 @@ components:
           type: string
         endpoint_url:
           type: string
+          description: Browser URL of the published service (see stage publish-endpoint; QUEUED means the network change is not applied yet). Falls back to the cluster-internal URL when the service was not published.
         failure_reason:
           type: string
         dockerfile_path:

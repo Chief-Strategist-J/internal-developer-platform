@@ -4605,6 +4605,13 @@ components:
       - createdAt
       - updatedAt
       properties:
+        id:
+          type: string
+        name:
+          type: string
+        platform:
+          type: boolean
+          description: In list responses, true for the one cluster the platform deploys to.
         spec:
           $ref: '#/components/schemas/GKEClusterSpec'
         status:

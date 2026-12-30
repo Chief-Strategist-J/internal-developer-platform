@@ -13,11 +13,6 @@ export interface MeshApiPort {
 
 type Envelope = { data?: unknown; detail?: string; title?: string; traceId?: string } | null;
 
-function traceparent(): string {
-  const id = newIdempotencyKey().replaceAll("-", "");
-  return `00-${id}-${id.slice(0, 16)}-01`;
-}
-
 function outcome(response: Response, body: Envelope): Result<unknown, Error> {
   if (response.ok && body) return ok(body.data);
   const trace = body?.traceId ? ` (trace ${body.traceId})` : "";
@@ -29,7 +24,7 @@ export class MeshHttpAdapter implements MeshApiPort {
 
   public async read(path: string, token: string): Promise<Result<unknown, Error>> {
     try {
-      const headers = { Authorization: `Bearer ${token}`, traceparent: traceparent() };
+      const headers = { Authorization: `Bearer ${token}` };
       const { response, body } = await fetchAllPages(`${this.baseUrl}${path}`, { headers });
       return outcome(response, body);
     } catch (e) {
@@ -51,7 +46,6 @@ export class MeshHttpAdapter implements MeshApiPort {
         method,
         headers: {
           Authorization: `Bearer ${token}`,
-          traceparent: traceparent(),
           ...(body ? { "Content-Type": "application/json" } : {}),
           ...(idempotent ? { "Idempotency-Key": newIdempotencyKey() } : {})
         },

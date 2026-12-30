@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20261229100100"
+feature: deployment-strategies
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 5min
+lock_impact: low
+locks:
+  - object: deployment_strategies.rollout_plans
+    mode: SHARE_UPDATE_EXCLUSIVE
+    note: validation scan
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

@@ -368,14 +368,28 @@ type CancelDeploymentRequest struct {
 	Reason string `json:"reason,omitempty"`
 }
 
+type DeploymentPod struct {
+	Name     string `json:"name"`
+	Phase    string `json:"phase"`
+	Ready    bool   `json:"ready"`
+	Restarts int32  `json:"restarts"`
+	Reason   string `json:"reason,omitempty"`
+	Image    string `json:"image,omitempty"`
+	Node     string `json:"node,omitempty"`
+}
+
 type DeploymentStatusView struct {
-	DeploymentID string             `json:"deploymentId"`
-	Status       string             `json:"status"`
-	Phases       []DeploymentPhase  `json:"phases,omitempty"`
-	Failure      *DeploymentFailure `json:"failure,omitempty"`
-	Replicas     map[string]any     `json:"replicas,omitempty"`
-	Health       string             `json:"health,omitempty"`
-	ObservedAt   time.Time          `json:"observedAt"`
+	ServiceName     string             `json:"serviceName,omitempty"`
+	Namespace       string             `json:"namespace,omitempty"`
+	Pods            []DeploymentPod    `json:"pods,omitempty"`
+	PodsUnavailable bool               `json:"podsUnavailable,omitempty"`
+	DeploymentID    string             `json:"deploymentId"`
+	Status          string             `json:"status"`
+	Phases          []DeploymentPhase  `json:"phases,omitempty"`
+	Failure         *DeploymentFailure `json:"failure,omitempty"`
+	Replicas        map[string]any     `json:"replicas,omitempty"`
+	Health          string             `json:"health,omitempty"`
+	ObservedAt      time.Time          `json:"observedAt"`
 }
 
 type DeploymentEvent struct {

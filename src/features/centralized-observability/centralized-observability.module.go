@@ -166,8 +166,6 @@ func (m *CentralizedObservabilityModule) Enabled() bool { return m.kill.Enabled(
 
 func (m *CentralizedObservabilityModule) Name() string { return contracts.FeatureName }
 
-func (m *CentralizedObservabilityModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
-
 func (m *CentralizedObservabilityModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)
 }

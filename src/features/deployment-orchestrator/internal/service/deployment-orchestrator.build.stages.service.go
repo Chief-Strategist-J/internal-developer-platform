@@ -18,11 +18,20 @@ import (
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/domain/rules"
 )
 
+func (s *DeploymentOrchestratorService) cleanupBuild(ctx context.Context, tenantID, dir string, img contracts.BuiltImage, failed bool) {
+	cleanup := context.WithoutCancel(ctx)
+	tenant, _ := s.tenantBuildSettings(cleanup, tenantID)
+	img.Keep = tenant.KeepImages
+	s.build.builder.Cleanup(cleanup, dir, img, failed)
+}
+
 func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *contracts.DeploymentRun) (err error) {
 	in := buildInput(*run)
 	var dir string
-	var img contracts.BuiltImage
-	defer func() { s.build.builder.Cleanup(context.WithoutCancel(ctx), dir, img, err != nil) }()
+	var img, deployed contracts.BuiltImage
+	defer func() {
+		s.cleanupBuild(ctx, run.TenantID, dir, img, err != nil)
+	}()
 	steps := []struct {
 		name string
 		fn   func(context.Context) (string, error)
@@ -33,15 +42,17 @@ func (s *DeploymentOrchestratorService) buildOnServer(ctx context.Context, run *
 			img, m, e = s.build.builder.Build(c, in, dir)
 			return
 		}},
-		{contracts.StageImageImport, func(c context.Context) (string, error) { return "", s.build.builder.Import(c, img) }},
-		{contracts.StageImageGate, func(c context.Context) (string, error) { return s.assessImage(c, run.TenantID, run.Namespace, img) }},
+		{contracts.StageImageImport, func(c context.Context) (m string, e error) { deployed, e = s.build.builder.Import(c, img); return }},
+		{contracts.StageImageGate, func(c context.Context) (string, error) {
+			return s.assessImage(c, run.TenantID, run.Namespace, deployed)
+		}},
 	}
 	for _, step := range steps {
 		if err = s.runStage(ctx, run, step.name, step.fn); err != nil {
 			return err
 		}
 	}
-	run.ImageRepository, run.ImageDigest = img.Repository, img.Digest
+	run.ImageRepository, run.ImageDigest = deployed.Repository, deployed.Digest
 	return nil
 }
 
@@ -55,6 +66,9 @@ func (s *DeploymentOrchestratorService) assessImage(ctx context.Context, tenantI
 	}
 	if !assessment.Admitted {
 		return assessment.Status, &contracts.ReasonsError{Message: contracts.RuleBuildGate + ": " + contracts.MsgBuildGate, Reasons: contracts.GateFailureReasons(assessment)}
+	}
+	if assessment.BlockReason != "" {
+		return assessment.BlockReason, nil
 	}
 	return assessment.Status, nil
 }

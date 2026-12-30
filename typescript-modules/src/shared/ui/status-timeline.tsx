@@ -4,6 +4,7 @@ import React, { useState } from "react";
 import { Badge, Box, Collapse, Group, Paper, Progress, Stack, Text, ThemeIcon, Timeline, Title } from "@mantine/core";
 import { IconAlertCircle, IconAlertTriangle, IconChevronDown, IconChevronUp, IconCircleCheck, IconCircleDashed } from "@tabler/icons-react";
 import { AppButton } from "./action-button";
+import { UI_SPACE } from "../theme/theme";
 import { StatusBandSkeleton } from "./shimmer";
 
 export type StepState = "done" | "now" | "todo" | "failed";
@@ -33,12 +34,12 @@ export function StatusTimeline({ headline, items, header, loading }: {
   return (
     <Stack gap={8}>
       {header}
-      <Paper p={16} data-testid="feature-status-card" className="portal-status-card">
+      <Paper px={UI_SPACE.lg} py={10} data-testid="feature-status-card" className="portal-status-card" style={{ borderColor: "var(--border-subtle)" }}>
         {loading ? <StatusBandSkeleton /> : (
           <Stack gap={8}>
-            <Group justify="space-between" align="center" wrap="nowrap" gap={8} h={32}>
+            <Group justify="space-between" align="center" wrap="nowrap" gap={8} h={28}>
               <Group gap={8} wrap="nowrap" miw={0} style={{ flex: 1 }}>
-                <Title order={3} fw={500} style={{ letterSpacing: "-0.012em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={headline}>
+                <Title order={3} fw={600} style={{ letterSpacing: "-0.015em", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={headline}>
                   {headline}
                 </Title>
                 <Badge
@@ -75,18 +76,29 @@ export function StatusTimeline({ headline, items, header, loading }: {
               </Group>
             </Group>
 
-            <Progress value={percent} color={summaryColor} size="sm" radius="xl" />
+            <Progress value={percent} color={summaryColor} size="xs" radius="xl" />
 
-            <Box className="portal-status-rail" role="list" aria-label="Status steps">
+            <Box className="portal-status-rail" role="list" aria-label="Status steps" style={{ height: 34, minHeight: 34, gap: 6 }}>
               {items.map((item) => {
                 const { color, label, Icon } = LOOK[item.state];
                 return (
-                  <Box key={item.title} className="portal-status-pill" role="listitem" title={`${item.title}: ${label}`}>
-                    <Group gap={8} wrap="nowrap" miw={0}>
-                      <ThemeIcon size={20} radius="xl" color={color} variant="light" style={{ flexShrink: 0 }}>
-                        <Icon size={14} aria-hidden="true" />
-                      </ThemeIcon>
-                      <Text size="sm" fw={500} style={{ whiteSpace: "nowrap" }}>{item.title}</Text>
+                  <Box
+                    key={item.title}
+                    className="portal-status-pill"
+                    role="listitem"
+                    title={`${item.title}: ${label}`}
+                    style={{
+                      height: 30,
+                      minHeight: 30,
+                      padding: "0 10px",
+                      background: "var(--bg-surface)",
+                      border: "1px solid var(--border-subtle)",
+                      borderRadius: "var(--mantine-radius-sm)"
+                    }}
+                  >
+                    <Group gap={6} wrap="nowrap" miw={0}>
+                      <Icon size={14} style={{ color: `var(--mantine-color-${color}-6)`, flexShrink: 0 }} aria-hidden="true" />
+                      <Text size="xs" fw={500} style={{ whiteSpace: "nowrap" }}>{item.title}</Text>
                     </Group>
                     <Badge size="xs" variant="light" color={color} style={{ flexShrink: 0 }}>{label}</Badge>
                   </Box>

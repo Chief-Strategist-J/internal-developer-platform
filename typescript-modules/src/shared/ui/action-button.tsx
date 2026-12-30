@@ -185,15 +185,10 @@ export function AppButton({
           opened={confirmOpen}
           onClose={() => setConfirmOpen(false)}
           title={confirmTitle ?? "Confirm action"}
-          centered
-          radius="lg"
-          padding={16}
-          shadow="none"
-          styles={{ content: { border: "1px solid var(--border-subtle)" } }}
         >
           <Stack gap={16}>
             <Text size="sm">{confirmMessage}</Text>
-            <Group justify="flex-end" gap={8} wrap="wrap">
+            <Group justify="flex-end" gap={8} pt={8} wrap="wrap" style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={() => setConfirmOpen(false)}>
                 {cancelLabel ?? "Cancel"}
               </AppButton>

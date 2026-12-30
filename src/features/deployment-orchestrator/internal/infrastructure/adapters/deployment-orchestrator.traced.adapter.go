@@ -39,10 +39,12 @@ func (t tracedImageBuilder) Build(ctx context.Context, in contracts.BuildInput, 
 	return img, msg, err
 }
 
-func (t tracedImageBuilder) Import(ctx context.Context, img contracts.BuiltImage) error {
-	return instrument.Span(ctx, "deployment-orchestrator.adapter.import_image", func(ctx context.Context) error {
-		return t.next.Import(ctx, img)
+func (t tracedImageBuilder) Import(ctx context.Context, img contracts.BuiltImage) (out contracts.BuiltImage, err error) {
+	err = instrument.Span(ctx, "deployment-orchestrator.adapter.import_image", func(ctx context.Context) (callErr error) {
+		out, callErr = t.next.Import(ctx, img)
+		return callErr
 	})
+	return out, err
 }
 
 func (t tracedImageBuilder) Cleanup(ctx context.Context, workDir string, img contracts.BuiltImage, dropImage bool) {

@@ -71,8 +71,6 @@ func BuildModule(deps ModuleDeps) (*SecretsManagementModule, error) {
 
 func (m *SecretsManagementModule) Name() string { return contracts.FeatureName }
 
-func (m *SecretsManagementModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
-
 func (m *SecretsManagementModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
 
 func (m *SecretsManagementModule) EventHandlers() []kernel.EventHandler { return nil }

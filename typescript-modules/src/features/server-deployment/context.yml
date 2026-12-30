@@ -1,0 +1,14 @@
+feature: server-deployment
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/server-deployment
+  - /api/v1/source-control/repositories
+  - /api/v1/cloud-connections
+tiers: []
+deviations: []
+waivers: []

@@ -21,7 +21,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
 	_ "github.com/lib/pq"
 
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
@@ -29,7 +28,6 @@ import (
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/policy-as-code/internal/service"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/types"
 )
 
 func openDatabase(t *testing.T) *sql.DB {
@@ -157,44 +155,55 @@ func TestPolicyHttpTransitionLifecycle(t *testing.T) {
 
 func TestPolicyHttpAdmissionEvaluation(t *testing.T) {
 	handler := setupTestPolicyHandler(t)
+	tenantID := uniqueName("tenant-admission")
 
-	evalInput := workflows.AdmissionEvaluationInput{
-		TenantID:     "tenant-dev",
-		Namespace:    "payments-prod",
-		WorkloadID:   "w-payment-api",
-		CallerRole:   "Developer",
-		ResourceJSON: `{"privileged":true}`,
-		Policies: []contracts.PolicyRecord{
-			{
-				ID:               uuid.NewString(),
-				ExternalID:       "SEC-09",
-				Severity:         contracts.SeverityCritical,
-				EnforcementPoint: contracts.EnforcementPointCEL,
-				LifecycleState:   contracts.LifecycleDeny,
-				RuleExpression:   "privileged == false",
-				Exceptable:       false,
-				Description:      "Privileged pods forbidden",
-			},
-		},
-		Timestamp: time.Now().UTC(),
+	pBody, _ := json.Marshal(CreatePolicyInput{
+		ExternalID:       "SEC-09",
+		Name:             "No Privileged Pods",
+		Description:      "Privileged pods forbidden",
+		Severity:         contracts.SeverityCritical,
+		EnforcementPoint: contracts.EnforcementPointCEL,
+		LifecycleState:   contracts.LifecycleDeny,
+		RuleExpression:   "privileged == false",
+		DetectionPair:    "DET-ADM-01",
+		Source:           contracts.PolicySourceAPI,
+	})
+	pReq := httptest.NewRequest(http.MethodPost, "/api/v1/policies", bytes.NewReader(pBody))
+	pReq.Header.Set("Content-Type", "application/json")
+	pReq.Header.Set(constants.HeaderXTenantID, tenantID)
+	pRec := httptest.NewRecorder()
+	apptest.As(http.HandlerFunc(handler.CreatePolicy)).ServeHTTP(pRec, pReq)
+	if pRec.Code != http.StatusCreated {
+		t.Fatalf("failed to create policy: %d", pRec.Code)
 	}
 
-	body, _ := json.Marshal(evalInput)
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/policies/admission/evaluate", bytes.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	apptest.As(http.HandlerFunc(handler.EvaluateAdmission)).ServeHTTP(rec, req)
+	evaluate := func(body map[string]any) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(body)
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/policies/admission/evaluate", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		rec := httptest.NewRecorder()
+		apptest.As(http.HandlerFunc(handler.EvaluateAdmission)).ServeHTTP(rec, req)
+		return rec
+	}
+	body := map[string]any{"tenantId": tenantID, "namespace": "payments-prod", "workloadId": "w-payment-api", "resourceJson": `{"privileged":true}`}
 
+	rec := evaluate(body)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("expected HTTP 200 OK for DENY verdict (policy decision in body), got %d", rec.Code)
 	}
-
-	var resp types.ApiResponse
+	var resp struct {
+		Data workflows.AdmissionVerdict `json:"data"`
+	}
 	if err := json.NewDecoder(rec.Body).Decode(&resp); err != nil {
 		t.Fatalf("failed to decode response envelope: %v", err)
 	}
-	if !resp.Success {
-		t.Errorf("expected success: true in envelope for valid evaluation verdict")
+	if resp.Data.Allowed {
+		t.Errorf("expected the tenant's DENY policy to reject the workload")
+	}
+
+	body["policies"] = []contracts.PolicyRecord{}
+	if rec := evaluate(body); rec.Code != http.StatusBadRequest {
+		t.Errorf("expected caller-supplied policies to be refused with 400, got %d", rec.Code)
 	}
 }
 

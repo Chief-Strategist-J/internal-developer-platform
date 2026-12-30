@@ -50,7 +50,6 @@ type ModuleDeps struct {
 type AutomatedRollbackModule struct {
 	svc        *service.AutomatedRollbackService
 	router     *restv1.AutomatedRollbackRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -68,7 +67,7 @@ func BuildModule(deps ModuleDeps) *AutomatedRollbackModule {
 	svc := service.NewAutomatedRollbackService(sdeps)
 	handler := restv1.NewAutomatedRollbackHandler(svc)
 	router := restv1.NewAutomatedRollbackRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &AutomatedRollbackModule{svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: buildLifecycles(svc, deps.Config, deps.DB)}
+	return &AutomatedRollbackModule{svc: svc, router: router, lifecycles: buildLifecycles(svc, deps.Config, deps.DB)}
 }
 
 func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfig, pool *sql.DB) []kernel.Lifecycle {
@@ -78,7 +77,9 @@ func buildLifecycles(svc *service.AutomatedRollbackService, cfg *config.AppConfi
 	}
 	rb := cfg.Rollback
 	if rb.QuarantineReapSeconds > 0 && rb.KubernetesTimeoutSeconds > 0 {
-		out = append(out, lifecycle.NewQuarantineReaperLifecycle(svc, seconds(rb.QuarantineReapSeconds), seconds(rb.KubernetesTimeoutSeconds)))
+		reaper := lifecycle.NewQuarantineReaperLifecycle(svc, seconds(rb.QuarantineReapSeconds), seconds(rb.KubernetesTimeoutSeconds))
+		reaper.SetExclusive(db.NewExclusive(pool, reaper.Name()))
+		out = append(out, reaper)
 	}
 	out = append(out, outboxLifecycles(svc, cfg, pool)...)
 	return out
@@ -298,10 +299,6 @@ func (m *AutomatedRollbackModule) RegisterRoutes(mux *http.ServeMux) {
 
 func (m *AutomatedRollbackModule) Name() string {
 	return "automated-rollback"
-}
-
-func (m *AutomatedRollbackModule) Routes() []kernel.Route {
-	return m.routes
 }
 
 func (m *AutomatedRollbackModule) Lifecycles() []kernel.Lifecycle {

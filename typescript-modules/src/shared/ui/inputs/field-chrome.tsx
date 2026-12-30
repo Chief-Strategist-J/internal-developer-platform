@@ -1,9 +1,8 @@
 "use client";
 
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import {
   ActionIcon,
-  Box,
   type BoxProps,
   type ComboboxProps,
   CopyButton,
@@ -56,7 +55,7 @@ export function resolveFieldLabelProps(labelProps?: FieldLabelProps): FieldLabel
   const existingStyle = labelProps?.style;
   return {
     fw: 500,
-    fz: "0.875rem",
+    fz: 12,
     c: "var(--text-primary)",
     ...labelProps,
     style: existingStyle
@@ -167,7 +166,7 @@ export function renderFieldLabel(
   if (!showOptionalTag && !hasTooltip) return label;
   return (
     <Group component="span" gap={8} wrap="nowrap" align="center" style={{ display: "inline-flex" }}>
-      <Text component="span" fz="12px" fw={500} c="var(--text-primary)" lh={1.4}>
+      <Text component="span" fz={12} fw={500} c="var(--text-primary)" lh={1.4}>
         {label}
       </Text>
       {showOptionalTag && (
@@ -177,32 +176,54 @@ export function renderFieldLabel(
       )}
       {hasTooltip && (
         <Tooltip label={opts.tooltip} withArrow multiline maw={260}>
-          <Box
-            component="button"
+          <ActionIcon
+            variant="subtle"
+            color="gray"
+            size="xs"
             type="button"
             aria-label={opts.tooltip}
             onClick={(event: React.MouseEvent<HTMLButtonElement>) => event.preventDefault()}
-            style={{
-              display: "inline-flex",
-              alignItems: "center",
-              justifyContent: "center",
-              padding: 0,
-              margin: 0,
-              border: "none",
-              background: "transparent",
-              color: "var(--text-secondary)",
-              cursor: "help",
-              lineHeight: 1,
-              verticalAlign: "middle",
-              transition: "color 150ms var(--ease-ui)"
-            }}
           >
-            <IconInfoCircle size={15} aria-hidden="true" />
-          </Box>
+            <IconInfoCircle size={14} aria-hidden="true" />
+          </ActionIcon>
         </Tooltip>
       )}
     </Group>
   );
+}
+
+type FieldElement = HTMLInputElement | HTMLTextAreaElement;
+
+/** Says next to the field why it cannot be submitted: once the user leaves it, or when the browser rejects the form. */
+export function useFieldCheck<E extends FieldElement>(
+  value: unknown,
+  props: Readonly<{ required?: boolean; onBlur?: React.FocusEventHandler<E>; onInvalid?: React.FormEventHandler<E> }>
+) {
+  const [message, setMessage] = useState<string>();
+  const text = value === undefined ? undefined : String(value ?? "");
+  useEffect(() => setMessage(undefined), [text]);
+  const describe = (field: E) => {
+    const { valueMissing, patternMismatch } = field.validity;
+    return valueMissing || (patternMismatch && !field.value.trim()) ? FIELD_UX_DEFAULTS.requiredMessage : (patternMismatch && field.title) || field.validationMessage;
+  };
+  return {
+    message,
+    handlers: {
+      onBlur: (event: React.FocusEvent<E>) => {
+        props.onBlur?.(event);
+        const field = event.currentTarget;
+        if (props.required && text !== undefined && text.trim() === "") setMessage(FIELD_UX_DEFAULTS.requiredMessage);
+        else if (field.value && field.willValidate && !field.validity.valid) setMessage(describe(field));
+      },
+      onInvalid: (event: React.FormEvent<E>) => {
+        props.onInvalid?.(event);
+        event.preventDefault();
+        const field = event.currentTarget;
+        setMessage(describe(field));
+        if (field.form?.querySelector("input:invalid, textarea:invalid") === field) field.focus();
+      }
+    }
+  };
 }
 
 export function hasFieldError(error?: React.ReactNode): boolean {
@@ -225,7 +246,7 @@ export function renderFieldError(
   return (
     <Group component="span" gap={8} wrap="nowrap" align="center" role="alert" style={{ display: "inline-flex" }}>
       <IconAlertCircle size={15} color="var(--color-danger)" aria-hidden="true" style={{ flexShrink: 0 }} />
-      <Text component="span" fz={13} fw={400} c="var(--color-danger)" lh={1.35}>
+      <Text component="span" fz={12} fw={400} c="var(--color-danger)" lh={1.35}>
         {resolved}
       </Text>
     </Group>
@@ -241,7 +262,7 @@ export function resolveLeftSection(
   if (opts.isSearch) return <IconSearch size={15} aria-hidden="true" />;
   if (opts.prefixText) {
     return (
-      <Text fz={13} fw={500} c="dimmed" px={8} style={{ whiteSpace: "nowrap", userSelect: "none" }}>
+      <Text fz={12} fw={500} c="dimmed" px={8} style={{ whiteSpace: "nowrap", userSelect: "none" }}>
         {opts.prefixText}
       </Text>
     );
@@ -284,7 +305,7 @@ export function resolveRightSection(
   }
   if (opts.suffixText) {
     items.push(
-      <Text key="suffix" fz={13} fw={500} c="dimmed" style={{ whiteSpace: "nowrap", userSelect: "none" }}>
+      <Text key="suffix" fz={12} fw={500} c="dimmed" style={{ whiteSpace: "nowrap", userSelect: "none" }}>
         {opts.suffixText}
       </Text>
     );
@@ -419,14 +440,14 @@ export function FieldMetaFooter({
       {showHint && (
         <Group gap={8} wrap="nowrap" align="center" style={{ minWidth: 0 }}>
           {statusIcon}
-          <Text fz={13} c={statusMessage ? color : "dimmed"} lh={1.35}>
+          <Text fz={11} c={statusMessage ? color : "dimmed"} lh={1.35}>
             {statusMessage ?? hint}
           </Text>
         </Group>
       )}
       {showCounter && (
         <Text
-          fz={13}
+          fz={11}
           c={counterColor}
           className="tabular-nums"
           style={{ whiteSpace: "nowrap", marginLeft: "auto", fontVariantNumeric: "tabular-nums" }}

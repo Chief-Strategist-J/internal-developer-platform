@@ -3,7 +3,7 @@ import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { fetchAllPages } from "../../../shared/utils.pages";
-import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppSummary } from "../models/deployment-orchestrator.app-deployment.model";
+import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppFootprintView, AppSummary, ClusterOption, CLUSTER_RUNTIME_PATHS } from "../models/deployment-orchestrator.app-deployment.model";
 
 /** Go serialises a nil slice as "stages": null, so every decoded run passes through here. */
 export function decodeRun(wire: DeploymentRunModel): DeploymentRunModel {
@@ -17,20 +17,23 @@ export interface DeploymentOrchestratorApiPort {
   rollbackDeployment(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
   getBuildOptions(token: string): Promise<Result<BuildOptionsWire, Error>>;
   getBuildSettings(token: string): Promise<Result<BuildSettingsWire, Error>>;
-  saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>>;
+  saveBuildSettings(key: string, value: string | boolean, version: number, token: string): Promise<Result<BuildSettingsWire, Error>>;
 }
 
 export interface AppDeploymentApiPort {
   listAppDeployments(token: string): Promise<Result<AppDeploymentRow[], Error>>;
   listApplications(token: string): Promise<Result<AppSummary[], Error>>;
   listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>>;
-  createAppResource(path: string, body: Record<string, unknown>, token: string): Promise<Result<true, Error>>;
+  createAppResource(path: string, body: Record<string, unknown> | undefined, token: string): Promise<Result<true, Error>>;
+  listClusters(token: string): Promise<Result<ClusterOption[], Error>>;
+  getFootprint(namespace: string, service: string, token: string): Promise<Result<AppFootprintView, Error>>;
   listApprovals(token: string): Promise<Result<AppDeploymentWire[], Error>>;
   decideApproval(dep: AppDeploymentWire, reason: string | null, token: string): Promise<Result<true, Error>>;
 }
 
 export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort, AppDeploymentApiPort {
   private readonly baseUrl: string;
+  private readonly pending = new Map<string, Promise<unknown[]>>();
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
@@ -92,8 +95,8 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     return this.settingsCall("GET", token);
   }
 
-  public async saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>> {
-    return this.settingsCall("PUT", token, { image_repository_prefix: imageRepositoryPrefix, version });
+  public async saveBuildSettings(key: string, value: string | boolean, version: number, token: string): Promise<Result<BuildSettingsWire, Error>> {
+    return this.settingsCall("PUT", token, { [key]: value, version });
   }
 
   private async settingsCall(method: "GET" | "PUT", token: string, body?: object): Promise<Result<BuildSettingsWire, Error>> {
@@ -152,6 +155,22 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     return this.listResult<AppEnvironmentRow>(`/api/v1/apps/${encodeURIComponent(appId)}/environments`, token);
   }
 
+  public async listClusters(token: string): Promise<Result<ClusterOption[], Error>> {
+    return this.listResult<ClusterOption>(CLUSTER_RUNTIME_PATHS.clusters, token);
+  }
+
+  public async getFootprint(namespace: string, service: string, token: string): Promise<Result<AppFootprintView, Error>> {
+    try {
+      const query = new URLSearchParams({ namespace, service });
+      const response = await fetch(`${this.baseUrl}${CLUSTER_RUNTIME_PATHS.footprint}?${query}`, { headers: { "Authorization": `Bearer ${token}` } });
+      const envelope = await response.json().catch(() => ({})) as { data?: AppFootprintView; detail?: string; title?: string };
+      if (!response.ok || !envelope.data) return err(new Error(envelope.detail ?? envelope.title ?? `Request failed: HTTP ${response.status}`));
+      return ok(envelope.data);
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
   public async listApprovals(token: string): Promise<Result<AppDeploymentWire[], Error>> {
     return this.listResult<AppDeploymentWire>("/api/v1/deployment-approvals", token);
   }
@@ -185,7 +204,15 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     }
   }
 
-  private async listRows<T>(path: string, token: string): Promise<T[]> {
+  /** Callers asking for the same list at the same time share one request. */
+  private listRows<T>(path: string, token: string): Promise<T[]> {
+    const key = `${token} ${path}`;
+    const running = this.pending.get(key) ?? this.fetchRows<T>(path, token).finally(() => this.pending.delete(key));
+    this.pending.set(key, running);
+    return running as Promise<T[]>;
+  }
+
+  private async fetchRows<T>(path: string, token: string): Promise<T[]> {
     const { response, body } = await fetchAllPages(`${this.baseUrl}${path}`, { method: "GET", headers: { "Authorization": `Bearer ${token}` } });
     if (!response.ok) {
       throw new Error(`Failed to list application deployments: HTTP ${response.status}`);

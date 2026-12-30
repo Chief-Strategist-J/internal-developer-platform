@@ -6,16 +6,19 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Popover, SimpleGrid, Stack, Tabs, Text } from "@mantine/core";
+import { Alert, Badge, Group, Popover, SimpleGrid, Stack, Tabs, Text } from "@mantine/core";
 import { IconBrandAws, IconBrandGoogle, IconCloud, IconGitBranch } from "@tabler/icons-react";
 import {
   SelfServiceProvisioningHttpAdapter,
   validateGcpConnectionInput,
   type GCPConnectionModel
 } from "../features/self-service-provisioning/index";
+import { tracedFetch } from "../infra/observability/instrument/browser";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../shared/theme/theme";
 import { ActionLifecycle, AppButton } from "../shared/ui/action-button";
 import { AppNumberInput, AppTextInput } from "../shared/ui/inputs";
 import { AppSecretInput } from "../shared/ui/inputs/secret-input";
+import { NoticeAlert } from "../shared/ui/problem-alert";
 
 export interface ConnectInfraProps {
   readonly token: string;
@@ -56,7 +59,13 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
 
   const refresh = useCallback(async () => {
     if (!token) return;
-    const res = await api.getGcpConnection(token);
+    const [res, argoRes] = await Promise.all([
+      api.getGcpConnection(token),
+      tracedFetch(`${baseUrl}/api/v1/reconciliations`, {
+        headers: { Authorization: `Bearer ${token}` },
+        cache: "no-store"
+      }).catch(() => null)
+    ]);
     if (!res.success) {
       fail(res.error);
       setChecked(true);
@@ -65,10 +74,6 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
     applyConnection(res.data);
     setChecked(true);
     setStatus({ text: res.data ? `Connected to GCP project "${res.data.projectId}".` : "GCP connection is not configured." });
-    const argoRes = await fetch(`${baseUrl}/api/v1/reconciliations`, {
-      headers: { Authorization: `Bearer ${token}` },
-      cache: "no-store"
-    }).catch(() => null);
     setArgoStatus(argoRes?.ok ? "connected" : "unconfigured");
   }, [api, applyConnection, baseUrl, token]);
 
@@ -143,7 +148,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
 
   const triggerBadge = token && checked ? (
     <Badge size="xs" variant="dot" color={connection ? "green" : "gray"}>
-      {connection ? "GCP" : "Unset"}
+      {connection ? "Connected" : "Not set"}
     </Badge>
   ) : undefined;
 
@@ -179,7 +184,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
           <Text size="sm" c="dimmed">Sign in first.</Text>
         ) : (
           <Tabs defaultValue="gcp" keepMounted={false}>
-            <Tabs.List mb={12}>
+            <Tabs.List mb={UI_SPACE.sm}>
               <Tabs.Tab value="gcp" leftSection={<IconBrandGoogle size={14} aria-hidden="true" />}>
                 Google (GCP)
               </Tabs.Tab>
@@ -200,14 +205,14 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
                   </Badge>
                 </Group>
                 {connection && (
-                  <Alert p={8} variant="light" color="green">
+                  <Alert variant="light" color={THEME_STATUS_COLOR.ok}>
                     <Stack gap={2}>
                       <Text size="xs" fw={600}>Active project: {connection.projectId}</Text>
-                      <Text size="xs">Credential ref: <Code>{connection.credentialRef}</Code></Text>
+                      <Text size="xs">Credential ref: <Text span ff="monospace" size="xs">{connection.credentialRef}</Text></Text>
                     </Stack>
                   </Alert>
                 )}
-                <form noValidate onSubmit={(e) => void handleSaveGcp(e)}>
+                <form onSubmit={(e) => void handleSaveGcp(e)}>
                   <Stack gap={8}>
                     <AppTextInput
                       compact
@@ -246,7 +251,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
                         setCredential(e.currentTarget.value);
                       }}
                     />
-                    <SimpleGrid cols={2} spacing={8}>
+                    <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.sm}>
                       <AppNumberInput
                         compact
                         showStepper
@@ -288,9 +293,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
                       {connection ? "Update GCP connection" : "Save GCP connection"}
                     </AppButton>
                     {status.text && (
-                      <Text size="sm" c={status.bad ? "red" : "dimmed"} role="status">
-                        {status.text}
-                      </Text>
+                      <NoticeAlert notice={{ ok: !status.bad, severity: status.bad ? "error" : "info", text: status.text }} />
                     )}
                     {onOpenInfra && (
                       <AppButton compact intent="ghost" fullWidth onClick={openInfraPage}>
@@ -304,20 +307,11 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
 
             <Tabs.Panel value="aws">
               <Stack gap={8}>
-                <Group justify="space-between" align="center" gap={8}>
-                  <Text size="sm" fw={600}>Amazon Web Services</Text>
-                  <Badge size="xs" variant="dot" color="gray">Not configured</Badge>
-                </Group>
-                <Alert p={8} variant="light" color="orange" title="AWS backend connection API not configured">
-                  <Text size="xs">
-                    An AWS tenant connection endpoint is not yet implemented in the platform API. Cloud resources and Infrastructure as Code workflows can be inspected directly in Self-service.
-                  </Text>
-                </Alert>
-                {onOpenInfra && (
-                  <AppButton intent="secondary" fullWidth onClick={openInfraPage}>
-                    Open Cloud Resources &amp; Self-service
-                  </AppButton>
-                )}
+                <Text size="sm" fw={600}>Amazon Web Services</Text>
+                <Text size="xs" c="dimmed">Add and test an AWS account on the Connectors page.</Text>
+                <AppButton intent="secondary" fullWidth onClick={() => { setOpened(false); window.location.hash = "connectors"; }}>
+                  Open Connectors
+                </AppButton>
               </Stack>
             </Tabs.Panel>
 
@@ -329,7 +323,7 @@ export function ConnectInfra({ token, baseUrl, onOpenInfra }: Readonly<ConnectIn
                     {argoStatus === "connected" ? "Connected" : argoStatus === "unconfigured" ? "Needs setup" : "Checking"}
                   </Badge>
                 </Group>
-                <Alert p={8} variant="light" color={argoStatus === "connected" ? "green" : "blue"} title="Self-hosted or external ArgoCD">
+                <Alert variant="light" color={argoStatus === "connected" ? THEME_STATUS_COLOR.ok : argoStatus === "unconfigured" ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.info} title="Self-hosted or external ArgoCD">
                   <Text size="xs">
                     {argoStatus === "connected"
                       ? "GitOps reconciliations are answering from your configured ArgoCD instance."

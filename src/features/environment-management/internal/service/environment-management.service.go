@@ -29,6 +29,18 @@ type EnvironmentManagementService struct {
 	repo        ports.ProjectRepositoryPort
 	provisioner ports.GCPProjectProvisionerPort
 	clock       ports.ClockPort
+	billing     ports.TenantBillingPort
+}
+
+func (s *EnvironmentManagementService) SetBillingPort(billing ports.TenantBillingPort) {
+	s.billing = billing
+}
+
+func (s *EnvironmentManagementService) recordBillingAccount(ctx context.Context, cmd contracts.InitializeProjectCommand) error {
+	if s.billing == nil || cmd.BillingAccountID == "" {
+		return nil
+	}
+	return s.billing.UpsertTenantBillingAccount(ctx, cmd.TenantID, cmd.BillingAccountID)
 }
 
 func NewEnvironmentManagementService(repo ports.ProjectRepositoryPort, provisioner ports.GCPProjectProvisionerPort) *EnvironmentManagementService {
@@ -70,7 +82,7 @@ func (s *EnvironmentManagementService) initializeProject(ctx context.Context, cm
 		return contracts.TenantProjectRecord{}, err
 	}
 	if existing != nil && existing.Status == contracts.OnboardingStatusActive {
-		return *existing, nil
+		return *existing, s.recordBillingAccount(ctx, cmd)
 	}
 	return s.provisionAndSave(ctx, cmd, existing)
 }
@@ -101,7 +113,7 @@ func (s *EnvironmentManagementService) provisionAndSave(ctx context.Context, cmd
 	if err := s.repo.SaveProject(ctx, rec, contracts.OnboardingStatusProvisioning, "gcp apis and billing initialized"); err != nil {
 		return contracts.TenantProjectRecord{}, err
 	}
-	return rec, nil
+	return rec, s.recordBillingAccount(ctx, cmd)
 }
 
 func (s *EnvironmentManagementService) buildInitialProjectRecord(cmd contracts.InitializeProjectCommand, existing *contracts.TenantProjectRecord) contracts.TenantProjectRecord {

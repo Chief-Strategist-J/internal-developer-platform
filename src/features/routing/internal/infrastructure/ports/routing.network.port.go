@@ -37,7 +37,7 @@ type ChangeRepositoryPort interface {
 	ListChanges(ctx context.Context, tenantID string, filter ChangeFilter) ([]contracts.NetworkChange, error)
 	GetChangeDiff(ctx context.Context, tenantID, changeID string) (contracts.NetworkChangeDiff, error)
 	SaveChange(ctx context.Context, tenantID string, change contracts.NetworkChange) error
-	ClaimChanges(ctx context.Context, owner string, leaseSeconds int) ([]ClaimedChange, error)
+	ClaimChanges(ctx context.Context, owner string, leaseSeconds int, handled []string) ([]ClaimedChange, error)
 	BeginStep(ctx context.Context, tenantID, changeID, step string) (Step, error)
 }
 

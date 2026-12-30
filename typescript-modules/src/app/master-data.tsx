@@ -24,7 +24,7 @@ export function MasterDataPage() {
 
   const listsConsole = (
     <Stack gap={16}>
-      <Alert p={8} variant="light" color="olive" role="status" icon={<IconInfoCircle size={16} />}>
+      <Alert variant="light" color="olive" role="status" icon={<IconInfoCircle size={16} />}>
         <Group justify="space-between" align="center" wrap="wrap" gap={8}>
           <Text size="sm">Saved in this browser only. Sharing it with your team needs a backend table and API.</Text>
           <AppButton
@@ -41,7 +41,7 @@ export function MasterDataPage() {
       </Alert>
       <SimpleGrid cols={{ base: 1, md: 2, xl: 3 }} spacing={16} verticalSpacing={16}>
         {MASTER_CATEGORIES.map((c) => (
-          <Paper key={c.key} p={16} style={{ display: "flex", flexDirection: "column", justifyContent: "space-between" }}>
+          <Paper key={c.key} p={16}>
             <Stack gap={8}>
               <SectionHeader title={c.label} count={values[c.key].length} subtitle={c.help} />
               <AppTagsInput

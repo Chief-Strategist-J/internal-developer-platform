@@ -11,6 +11,8 @@ package adapters
 
 import (
 	"context"
+	"fmt"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
@@ -18,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
 const (
@@ -94,6 +97,42 @@ func (a *LiveKubernetesRolloutAdapter) withPodReason(ctx context.Context, req co
 	return failure
 }
 
+func (a *LiveKubernetesRolloutAdapter) ListWorkloadPods(ctx context.Context, req contracts.DeployRequest) (out []contracts.DeploymentPod, err error) {
+	if a.client == nil {
+		return nil, sharedErrors.NewDownstreamUnavailableError("kubernetes cluster client unavailable: fail-closed")
+	}
+	err = a.attempt(ctx, "k8s.rollout list_pods", func(opCtx context.Context) error {
+		selector := "app.kubernetes.io/name=" + req.ServiceName + "," + tenantLabel + "=" + req.TenantID
+		pods, listErr := a.client.Clientset().CoreV1().Pods(req.Namespace).List(opCtx, metav1.ListOptions{LabelSelector: selector})
+		if listErr != nil {
+			return listErr
+		}
+		out = nil
+		for _, pod := range pods.Items {
+			if pod.Annotations[annotationDeployRunID] == labelSafe(req.RunID) {
+				out = append(out, podView(pod))
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+func podView(pod corev1.Pod) contracts.DeploymentPod {
+	view := contracts.DeploymentPod{Name: pod.Name, Phase: string(pod.Status.Phase), Node: pod.Spec.NodeName}
+	for _, c := range pod.Status.Conditions {
+		view.Ready = view.Ready || (c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue)
+	}
+	for _, c := range pod.Status.ContainerStatuses {
+		view.Restarts += c.RestartCount
+		view.Image = c.Image
+	}
+	if !view.Ready {
+		view.Reason = podReason(pod.Status)
+	}
+	return view
+}
+
 func podReason(status corev1.PodStatus) string {
 	for _, c := range status.ContainerStatuses {
 		if w := c.State.Waiting; w != nil && w.Reason != "" {
@@ -125,4 +164,26 @@ func applyAppRuntime(spec *appsv1.DeploymentSpec, req contracts.DeployRequest) {
 	}
 	c.Resources = appResources(req.Runtime.Resources)
 	c.ReadinessProbe, c.LivenessProbe = appProbe(req.Runtime.HealthCheck, req.Port), nil
+}
+
+func (a *LiveKubernetesRolloutAdapter) AwaitRollout(ctx context.Context, req contracts.DeployRequest, interval time.Duration) error {
+	tick := time.NewTicker(interval)
+	defer tick.Stop()
+	for {
+		done, failure, err := a.ObserveRollout(ctx, req)
+		if err != nil {
+			return err
+		}
+		if done && failure == "" {
+			return nil
+		}
+		if done {
+			return fmt.Errorf("rollout failed: %s", failure)
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the new pods did not become ready: %s", failure)
+		case <-tick.C:
+		}
+	}
 }

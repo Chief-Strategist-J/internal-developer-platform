@@ -53,6 +53,7 @@ import (
 	"internal-developer-platform/src/features/routing"
 	secretsmanagement "internal-developer-platform/src/features/secrets-management"
 	selfserviceprovisioning "internal-developer-platform/src/features/self-service-provisioning"
+	serverdeployment "internal-developer-platform/src/features/server-deployment"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	servicetemplates "internal-developer-platform/src/features/service-templates"
 	slomanagement "internal-developer-platform/src/features/slo-management"
@@ -100,13 +101,15 @@ type PlatformServices struct {
 	TemplatesModule            *servicetemplates.ServiceTemplatesModule
 	MeshModule                 *mesh.MeshModule
 	RoutingModule              *routing.RoutingModule
+	ServerDeploymentModule     *serverdeployment.ServerDeploymentModule
 }
 
 type sharedMiddleware struct {
-	resCfg  resilience.ResilienceConfig
-	rbacMW  *middleware.RBACMiddleware
-	idempMW *middleware.IdempotencyMiddleware
-	broker  *messaging.Publisher
+	authorizer authz.Authorizer
+	resCfg     resilience.ResilienceConfig
+	rbacMW     *middleware.RBACMiddleware
+	idempMW    *middleware.IdempotencyMiddleware
+	broker     *messaging.Publisher
 }
 
 func newSharedMiddleware(c config.MessagingConfig, mw sharedMiddleware) (sharedMiddleware, error) {
@@ -124,7 +127,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
 	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
 	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
-	mw, err := newSharedMiddleware(cfg.Messaging, sharedMiddleware{resCfg: resilience.DefaultResilienceConfig(), rbacMW: rbacMW, idempMW: idempMW})
+	mw, err := newSharedMiddleware(cfg.Messaging, sharedMiddleware{resCfg: resilience.DefaultResilienceConfig(), rbacMW: rbacMW, idempMW: idempMW, authorizer: bindings.Authorizer})
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +149,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	if err := buildNetworkModules(db, cfg, mw, out); err != nil {
 		return nil, err
 	}
+	out.ServerDeploymentModule = buildServerDeploymentModule(db, cfg, mw, out)
 	wirePostBuildBridges(cfg, out)
 	finalizeRegistry(db, out)
 	return out, nil
@@ -458,7 +462,7 @@ func buildModuleRegistry(s *PlatformServices) *Registry {
 		s.RBACModule, s.AuditTrailModule, s.SecretsModule, s.IncidentModule, s.ObservabilityModule, s.RegimeModule, s.PolicyModule, s.GitOpsModule, s.WorkloadModule, s.CatalogModule, s.TemplatesModule,
 		s.HealthModule, s.DRModule, s.ImageSecModule, s.IdentityModule, s.SelfServiceModule, s.AutoscalingModule,
 		s.AutomatedRollbackModule, s.CostAllocationModule, s.DeploymentStrategiesModule, s.EnvironmentMgmtModule, s.SLOManagementModule, s.OrchestratorModule,
-		s.InfrastructureAsCodeModule, s.SourceControlModule, s.MeshModule, s.RoutingModule,
+		s.InfrastructureAsCodeModule, s.SourceControlModule, s.MeshModule, s.RoutingModule, s.ServerDeploymentModule,
 	)
 }
 
@@ -501,6 +505,7 @@ func RegisterAPIRoutes(mux *http.ServeMux, s *PlatformServices) {
 	s.TemplatesModule.RegisterRoutes(mux)
 	s.MeshModule.RegisterRoutes(mux)
 	s.RoutingModule.RegisterRoutes(mux)
+	s.ServerDeploymentModule.RegisterRoutes(mux)
 	mux.HandleFunc("GET "+constants.EndpointOperationByID, s.OperationStatus)
 	s.HealthModule.RegisterPublicRoutes(mux)
 }

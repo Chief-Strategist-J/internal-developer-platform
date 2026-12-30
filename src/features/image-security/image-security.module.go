@@ -57,7 +57,6 @@ type ImageSecurityModule struct {
 	reportOnly bool
 	svc        *service.ImageSecurityService
 	router     *restv1.ImageSecurityRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -84,7 +83,7 @@ func BuildModule(deps ModuleDeps) *ImageSecurityModule {
 	lc := &runtimeInventoryLifecycle{svc: svc, k8sInv: k8sInv, interval: 15 * time.Minute, maxAge: resolveScanMaxAge(deps),
 		exclusive: infradb.NewExclusive(deps.DB, "image-security.runtime-inventory-rescan")}
 	reportOnly := deps.Config != nil && deps.Config.ImageSecurity.Enforcement == enforcementReport
-	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc)}
+	return &ImageSecurityModule{reportOnly: reportOnly, svc: svc, router: router, lifecycles: append(relayLifecycles(deps.DB, deps.Broker), lc)}
 }
 
 func resolveScannerTimeout(deps ModuleDeps) time.Duration {
@@ -157,7 +156,6 @@ func configureImageService(svc *service.ImageSecurityService, deps ModuleDeps, v
 }
 
 func (m *ImageSecurityModule) Name() string                         { return "image-security" }
-func (m *ImageSecurityModule) Routes() []kernel.Route               { return m.routes }
 func (m *ImageSecurityModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *ImageSecurityModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ImageSecurityModule) Provides() []string                   { return []string{"image-security"} }
@@ -214,10 +212,10 @@ func (l *runtimeInventoryLifecycle) executeRescanTick(runCtx context.Context) er
 	for _, entry := range entries {
 		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
 			staleCount++
-			if _, err := l.svc.AssessImageAdmission(runCtx, contracts.ImageScanCommand{
-				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName,
-				TenantID: entry.TenantID, Namespace: entry.Namespace,
-			}); err != nil {
+			if entry.ImageRepository == "" {
+				continue
+			}
+			if err := l.svc.RescanRuntimeEntry(runCtx, entry); err != nil {
 				warnRescan(runCtx, "scan", entry.TenantID, err)
 			}
 		}

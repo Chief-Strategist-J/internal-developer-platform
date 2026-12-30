@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Popover, Stack, Text } from "@mantine/core";
+import { Badge, Popover, Stack, Text } from "@mantine/core";
 import { IconBrandGithub } from "@tabler/icons-react";
 import { SecretsManagementHttpAdapter, type SecretModel } from "../features/secrets-management/index";
 import { SourceControlHttpAdapter } from "../features/source-control-integration/index";
 import { ActionLifecycle, AppButton } from "../shared/ui/action-button";
 import { AppSecretInput } from "../shared/ui/inputs/secret-input";
+import { NoticeAlert } from "../shared/ui/problem-alert";
 
 const SECRET_PATH = "source-control/github";
 const CONNECTION = { name: "github", providerType: "github", authScheme: "token", baseUrl: "", credentialRef: SECRET_PATH };
@@ -35,10 +36,14 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
   const [status, setStatus] = useState<{ text: string; bad?: boolean }>({ text: "" });
   const fail = (e: Error) => { setLifecycle("error"); setStatus({ text: formatConnectError(e), bad: true }); };
 
+  // Known only after the popover has checked; nothing is fetched just to draw the header.
+  const [connected, setConnected] = useState(false);
   const current = async () => {
     const res = await api.connections(token);
     if (!res.success) { fail(res.error); return null; }
-    return res.data.find((c) => c.name === CONNECTION.name && c.state !== "REVOKED");
+    const found = res.data.find((c) => c.name === CONNECTION.name && c.state !== "REVOKED");
+    setConnected(Boolean(found));
+    return found;
   };
 
   const refresh = async () => {
@@ -72,6 +77,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
       if (!res.success) return fail(res.error);
       setValue("");
       setLifecycle("created");
+      setConnected(true);
       setStatus({ text: `Connection "${res.data.name}" is ${res.data.state.toLowerCase()}.` });
     } finally {
       setBusy(false);
@@ -80,7 +86,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
 
   return (
     <Popover width="min(360px, calc(100vw - 24px))" position="bottom-end" shadow="none" trapFocus onChange={(opened) => { if (opened && token) void refresh(); }}>
-      <Popover.Target><AppButton compact intent="secondary" leftSection={<IconBrandGithub size={14} />}>Connect GitHub</AppButton></Popover.Target>
+      <Popover.Target><AppButton compact intent="secondary" leftSection={<IconBrandGithub size={14} />} rightSection={token && connected ? <Badge size="xs" variant="dot" color="green">Connected</Badge> : undefined}>Connect GitHub</AppButton></Popover.Target>
       <Popover.Dropdown p={16}>
         {!token ? <Text size="sm" c="dimmed">Sign in first.</Text> : (
           <form onSubmit={(e) => { e.preventDefault(); void connect(); }}>
@@ -104,7 +110,7 @@ export function ConnectGitHub({ token, baseUrl }: { token: string; baseUrl: stri
               >
                 Connect
               </AppButton>
-              {status.text && <Text size="sm" c={status.bad ? "red" : "dimmed"} role="status">{status.text}</Text>}
+              {status.text && <NoticeAlert notice={{ ok: !status.bad, severity: status.bad ? "error" : "info", text: status.text }} />}
             </Stack>
           </form>
         )}

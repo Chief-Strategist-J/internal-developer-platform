@@ -1,6 +1,6 @@
 # Curl coverage matrix
 
-Source of truth: `src/api/contracts/openapi/<feature>/v1/openapi.yaml` (586 operations, 25 features). "Covered" for the older suites is matched by path only (method not checked); new suites are matched by method and path. Generated statically: nothing was run.
+Source of truth: `src/api/contracts/openapi/<feature>/v1/openapi.yaml`. Note (2026-12-30): this static snapshot was generated when 25 features / 586 operations were listed; `src/api/contracts/openapi/` now has **28** feature directories (adding `mesh`, `routing`, and `server-deployment`), and the table below has **not** been regenerated. "Covered" for the older suites is matched by path only (method not checked); new suites are matched by method and path. Generated statically: nothing was run.
 
 Legend: `new` = suite added in `scripts/test/features/` by this change; `existing` = covered by an older suite or `scripts/check/dev-api-smoke.sh`; `backend implemented; curl pending` = backend endpoints are mounted and migrated (see `docs/processes/pending-work.md`), curl scripts/runs are still pending.
 

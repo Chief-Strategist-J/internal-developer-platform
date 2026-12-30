@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20261230150000"
+feature: server-deployment
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: medium
+locks:
+  - object: server_deployment.servers
+    mode: ACCESS_EXCLUSIVE
+    note: constant default column
+  - object: server_deployment.releases
+    mode: ACCESS_EXCLUSIVE
+    note: constant default columns and a commit_sha rewrite
+replica_impact:
+  wal: proportional to releases
+  replay_lag: none expected
+backfill: none
+notes: "Kubernetes servers, how a release runs, releases from an image reference."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

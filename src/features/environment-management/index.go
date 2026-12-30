@@ -17,6 +17,7 @@ type EnvironmentBridgeProvider interface {
 
 type TenantBillingBridge interface {
 	ResolveTenantBillingAccount(ctx context.Context, tenantID string) (string, error)
+	UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error
 }
 
 type ArtifactAttestationBridge interface {

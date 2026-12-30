@@ -19,6 +19,11 @@ events:
 
 projections: []
 
+persistence:
+  schema: mesh
+  role: svc_mesh
+  tenant_scoped: true
+
 ports:
   - name: cluster
     adapters: [kubernetes]
@@ -40,3 +45,159 @@ deviations:
   - "Enroll and unenroll are synchronous label patches and answer 200, not 202."
   - "Settings are platform-wide: a singleton table without tenant_id, written by PlatformAdmin only."
 waivers: []
+
+entities:
+  - entity: outbox
+    owner_feature: mesh
+    nature: outbox
+    schema: mesh
+    tenancy: tenant-scoped
+    distribution: local
+    history: append-only
+    consistency_boundary: outbox
+    fields:
+      - name: tenant_id
+        type: uuid
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: uuid
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [outbox_pk]
+        mutability: immutable
+        data_class: internal
+      - name: aggregate_id
+        type: varchar(128)
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: event_type
+        type: varchar(128)
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: payload
+        type: jsonb
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: occurred_at
+        type: timestamptz
+        'null': 'no'
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: published_at
+        type: timestamptz
+        'null': 'yes'
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+  - entity: platform_settings
+    owner_feature: mesh
+    nature: settings
+    schema: mesh
+    tenancy: global-reference
+    distribution: local
+    history: current-state
+    consistency_boundary: platform_settings
+    fields:
+      - name: singleton
+        type: boolean
+        'null': 'no'
+        default: "true"
+        normalize: none
+        constraints: [platform_settings_pk, platform_settings_singleton_ck]
+        mutability: immutable
+        data_class: internal
+      - name: request_timeout_seconds
+        type: integer
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [platform_settings_positive_ck]
+        mutability: mutable
+        data_class: internal
+      - name: max_items
+        type: integer
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [platform_settings_positive_ck]
+        mutability: mutable
+        data_class: internal
+      - name: default_window_seconds
+        type: integer
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [platform_settings_positive_ck, platform_settings_window_ck]
+        mutability: mutable
+        data_class: internal
+      - name: max_window_seconds
+        type: integer
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [platform_settings_window_ck]
+        mutability: mutable
+        data_class: internal
+      - name: window_choices_minutes
+        type: integer[]
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: [platform_settings_choices_ck]
+        mutability: mutable
+        data_class: internal
+      - name: updated_by
+        type: varchar(256)
+        'null': 'no'
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        'null': 'no'
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        'null': 'no'
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        'null': 'no'
+        default: "1"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal

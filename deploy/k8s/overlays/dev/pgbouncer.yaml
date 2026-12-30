@@ -1,0 +1,79 @@
+# Connection pooler for the app login. Limits are owner decisions (2026-12-29): 60 database connections
+# out of Postgres' 100, up to 500 app connections. scripts/run/dev.sh creates both secrets.
+# Migrations connect to Postgres directly: they keep session state, which transaction pooling drops.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: pgbouncer-config
+data:
+  pgbouncer.ini: |
+    [databases]
+    idp_db = host=postgres port=5432 dbname=idp_db
+
+    [pgbouncer]
+    listen_addr = 0.0.0.0
+    listen_port = 6432
+    auth_type = scram-sha-256
+    auth_file = /etc/pgbouncer/users/userlist.txt
+    pool_mode = transaction
+    default_pool_size = 60
+    max_db_connections = 60
+    max_client_conn = 500
+    ignore_startup_parameters = extra_float_digits
+    client_tls_sslmode = require
+    client_tls_cert_file = /etc/pgbouncer/tls/tls.crt
+    client_tls_key_file = /etc/pgbouncer/tls/tls.key
+    server_tls_sslmode = require
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pgbouncer
+spec:
+  selector:
+    app: pgbouncer
+  ports:
+    - name: postgres
+      port: 6432
+      targetPort: 6432
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pgbouncer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pgbouncer
+  template:
+    metadata:
+      labels:
+        app: pgbouncer
+    spec:
+      containers:
+        - name: pgbouncer
+          image: ghcr.io/cloudnative-pg/pgbouncer:1.26.2
+          command: ["pgbouncer", "/etc/pgbouncer/config/pgbouncer.ini"]
+          ports:
+            - containerPort: 6432
+          readinessProbe:
+            tcpSocket:
+              port: 6432
+          volumeMounts:
+            - name: config
+              mountPath: /etc/pgbouncer/config
+            - name: users
+              mountPath: /etc/pgbouncer/users
+            - name: tls
+              mountPath: /etc/pgbouncer/tls
+      volumes:
+        - name: config
+          configMap:
+            name: pgbouncer-config
+        - name: users
+          secret:
+            secretName: pgbouncer-users
+        - name: tls
+          secret:
+            secretName: pgbouncer-tls

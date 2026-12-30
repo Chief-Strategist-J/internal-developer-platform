@@ -142,12 +142,11 @@ var allowedCostAllocationFiles = map[string]bool{
 	"cost-allocation.repository.port.go":             true,
 	"cost-allocation.billing-export.port.go":         true,
 	"cost-allocation.cloud.port.go":                  true,
-	"cost-allocation.memory.repository.adapter.go":   true,
-	"cost-allocation.fake.billing-export.adapter.go": true,
 	"cost-allocation.postgres.repository.adapter.go": true,
 	"cost-allocation.cloud.postgres.adapter.go":      true,
 	"cost-allocation.cloud.billing.http.adapter.go":  true,
 	"cost-allocation.sql.queries.go":                 true,
+	"cost-allocation.flow_check.queries.go":          true,
 	"cost-allocation.cloud.queries.go":               true,
 }
 

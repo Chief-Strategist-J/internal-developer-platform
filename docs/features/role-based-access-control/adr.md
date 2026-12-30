@@ -86,25 +86,29 @@ Adopt **Option 3**: Build a hexagonal RBAC Policy Decision Point inside `src/fea
 
 ## ADR-004: `feature-files.md` Structural Compliance, UnitOfWork Outbox, and PostgreSQL RLS
 - **Status**: Accepted
-- **Context**: `RBACService` used setter injection without `UnitOfWork` transaction boundaries or deadline checks, `RBACHandler` mixed inline validation and set headers after `WriteHeader`, and `database/config/rls.sql` had no tenant isolation policies.
+- **Context**: `RBACService` used setter injection without `UnitOfWork` transaction boundaries or deadline checks, `RBACHandler` mixed inline validation and set headers after `WriteHeader`, and RLS tenant isolation policies were missing.
 - **Decision**:
   1. Refactor `RBACService` to `RBACServiceDeps` (`NewRBACServiceWithDeps`), `resilience.ValidateDeadlineBudget`, `UnitOfWorkPort` (`runInUnitOfWork`) wrapping S1 commands + transactional `rbac_audit_outbox` writes, `machines.TransitionGrantStatus` in `RevokeJITAccess`, and `ListActiveGrantsPage` cursor pagination.
   2. Refactor `RBACHandler` to `withSpan` → `decodeClosedJSON` → `rbacContracts.Validate*Input` → `emitSuccess`/`emitFailure` → `completeRequest`, setting headers before `WriteHeader` and mapping `sharedErrors.ApplicationError` codes.
-  3. Add migration `0021_harden_rbac_schema.sql` (`rbac_role_hierarchy` table, `version`/`updated_at` on `rbac_user_bindings`, non-empty `CHECK` constraints on `rbac_audit_outbox`) and enable PostgreSQL RLS policies on `rbac_user_bindings`, `access_grants`, and `rbac_audit_outbox` in `database/config/rls.sql`.
-  4. Add local disk failover logging (`rbac-deny-failover.log`) when `DENY` audit outbox writes fail, and wire a background outbox relay in `src/main.go`.
+  3. Add migration `20261125171600_harden-rbac-schema.up.sql` (`rbac_role_hierarchy` table, `version`/`updated_at` on `rbac_user_bindings`, non-empty `CHECK` constraints on `rbac_audit_outbox`) and enable PostgreSQL RLS policies on `rbac_user_bindings`, `access_grants`, and `rbac_audit_outbox` in `20261127120003_enable-rbac-rls.up.sql`.
+  4. Add local disk failover logging (`rbac-deny-failover.log` in `os.TempDir()`) when `DENY` audit outbox writes fail, and wire `AuditOutboxRelayLifecycle` via `RBACModule.Lifecycles()`.
 - **Consequences**: Atomic state + audit persistence, strict tenant isolation at the PostgreSQL storage gate, and full alignment with `feature-files.md` §2.1, §3, and §4.
+
+> [!NOTE]
+> **Historical path note (`2026-12-30`):** ADR-001–003 above cite pre-refactor paths (`src/features/role-based-access-control/{contracts,domain,infrastructure,service}/`, `src/api/rest/v1/*`, `src/main.go`). Current code lives under `src/features/role-based-access-control/internal/` with dotted filenames and is composed via `src/app/compose.go:126`.
 
 ---
 
 ## ADR-005: Externalized Break-Glass, Dynamic DB Role Flattening, Cross-Tenant Federation, and ABAC Guards
 - **Status**: Accepted
-- **Context**: Break-glass ticket approval, SIEM alerting, dynamic `rbac_roles` inheritance flattening, cross-tenant federation, and DEV/STAGING quota + time-of-day ABAC guards were unimplemented at runtime.
+- **Context**: *(Historical pre-ADR-005 state)* Break-glass ticket approval, SIEM alerting, dynamic `rbac_roles` inheritance flattening, cross-tenant federation, and DEV/STAGING quota + time-of-day ABAC guards were unimplemented at runtime.
 - **Decision**:
   1. Externalize `pagerduty_endpoint`, `pagerduty_api_token`, `jira_endpoint`, `jira_api_token`, `siem_webhook_url`, `siem_api_token`, `federation_hmac_secret`, `abac_allowed_start_hour_utc`, `abac_allowed_end_hour_utc`, and `dev_staging_max_quota` in `config/default.yaml`, `config/env.schema`, and `src/infra/config/config.go`.
   2. Implement `HTTPBreakGlassTicketAdapter` and `HTTPSIEMAlertAdapter` in `role-based-access-control.audit.adapter.go`, wiring SIEM dispatch to both `ELEVATED_PERMIT` events and the `rbac_audit_outbox` relay.
   3. Load `rbac_roles` + `rbac_role_hierarchy` from PostgreSQL via `PostgresRBACAdapter.LoadRolePermissions` and flatten inherited permissions via `FlattenRoleHierarchyPermissions` (BFS bounded by `MaxRoleHierarchyDepth = 5`).
   4. Enforce HMAC-SHA256 `VerifyCrossTenantFederationHandshake`, DEV/STAGING quota limits (`ERR_TENANT_QUOTA_EXCEEDED`), and UTC time-of-day guards (`ERR_OUTSIDE_ALLOWED_HOURS`) in `role-based-access-control.rules.go`.
 - **Consequences**: Authorization decisions reflect live DB role hierarchies and external incident approvals without hardcoding secrets or policy data in source code.
+- **Runtime verification (`2026-12-30`):** All four ADR-005 items above are wired in code (`role-based-access-control.module.go:130-156`, `role-based-access-control.service.go:1185-1226`, `role-based-access-control.rules.go:288,308`). Remaining runtime gaps outside ADR-005: `rbacBridgeAdapter.EvaluateAsyncJobDrift` (`module.go:64`) passes `nil` for `oidcIntrospect`; `RunLeastPrivilegeAuditCycle` (`service.go:392`) passes `nil` for `usage`; `POST /api/v1/rbac/ebpf/enforce` is a policy evaluator with no kernel eBPF program attached.
 
 ---
 

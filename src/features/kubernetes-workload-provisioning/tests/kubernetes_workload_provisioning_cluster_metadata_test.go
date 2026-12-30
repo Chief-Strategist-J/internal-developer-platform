@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
 
 	"internal-developer-platform/src/features/kubernetes-workload-provisioning/internal/contracts"
@@ -100,7 +101,7 @@ func TestClusterMetadataRowLevelSecurityLive(t *testing.T) {
 	})
 
 	t.Run("no tenant context sees nothing", func(t *testing.T) {
-		require.Equal(t, 0, countAsTenant(t, conn, "", "SELECT count(*) FROM kubernetes_workload_provisioning.cluster_metadata WHERE cluster_id = '"+cluster+"'"))
+		assertUnsetTenantCountBlocked(t, conn, "SELECT count(*) FROM kubernetes_workload_provisioning.cluster_metadata WHERE cluster_id = '"+cluster+"'")
 	})
 
 	t.Run("platform scope reads and writes across owners", func(t *testing.T) {
@@ -139,7 +140,7 @@ func TestClusterOutboxRowLevelSecurityAndRelayLive(t *testing.T) {
 
 	require.Equal(t, 1, countAsTenant(t, conn, tenantA, all))
 	require.Equal(t, 1, countAsTenant(t, conn, tenantB, all))
-	require.Equal(t, 0, countAsTenant(t, conn, "", all))
+	assertUnsetTenantCountBlocked(t, conn, all)
 
 	tx, err := conn.Begin()
 	require.NoError(t, err)
@@ -165,4 +166,24 @@ func countAsTenant(t *testing.T, conn *sql.DB, tenant, query string) int {
 	var n int
 	require.NoError(t, tx.QueryRow(query).Scan(&n))
 	return n
+}
+
+func assertUnsetTenantCountBlocked(t *testing.T, conn *sql.DB, query string) {
+	t.Helper()
+	tx, err := conn.Begin()
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec("SET LOCAL ROLE " + metaAppRole)
+	require.NoError(t, err)
+	_, err = tx.Exec(metaTenantGUC, "")
+	require.NoError(t, err)
+	var n int
+	err = tx.QueryRow(query).Scan(&n)
+	if err == nil {
+		require.Equal(t, 0, n)
+		return
+	}
+	var pqErr *pq.Error
+	require.ErrorAs(t, err, &pqErr)
+	require.Contains(t, []string{"22023", "42704"}, string(pqErr.Code))
 }

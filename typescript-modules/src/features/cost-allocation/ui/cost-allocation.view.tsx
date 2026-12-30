@@ -1,11 +1,12 @@
 "use client";
 
+import { FIELD_RULES } from "../../../shared/field-rules";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconCoins, IconRefresh, IconRocket } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
+import { AppAutocomplete, AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -19,6 +20,7 @@ import {
   StatementLine,
   StatementState
 } from "../adapter/cost-allocation.adapter";
+import { RefInput } from "../../../shared/ui/ref-input";
 
 const STATE_COLOR: Record<StatementState, string> = {
   DRAFT: "gray",
@@ -40,7 +42,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
   const [replayReport, setReplayReport] = useState<ReplayReport | null>(null);
 
   const [runId, setRunId] = useState("");
-  const [invoiceMonth, setInvoiceMonth] = useState("2026-12");
+  const [invoiceMonth, setInvoiceMonth] = useState(() => new Date().toISOString().slice(0, 7));
   const [source, setSource] = useState<SourceKind>("EXPORT");
   const [platformCostCenter, setPlatformCostCenter] = useState("");
   const [ruleVersion, setRuleVersion] = useState("v1");
@@ -60,11 +62,21 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
       return;
     }
     setLines(res.data);
+    const billed = res.data[0]?.currency;
+    if (billed) setCurrency(billed);
   }, [api, token]);
 
   useEffect(() => {
     void load();
   }, [load]);
+
+  const isJsonArray = (text: string): boolean => {
+    try {
+      return Array.isArray(JSON.parse(text));
+    } catch {
+      return false;
+    }
+  };
 
   const handleCreateRun = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -163,7 +175,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
           />
 
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Kind</Table.Th><Table.Th>Service</Table.Th><Table.Th>Cost center</Table.Th><Table.Th>Invoice month</Table.Th><Table.Th>Cost type</Table.Th><Table.Th ta="right">Net minor</Table.Th><Table.Th>Currency</Table.Th></Table.Tr>
               </Table.Thead>
@@ -182,7 +194,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!lines.length && <Alert p={8} variant="light" color="gray">No published statement lines for your tenant yet.</Alert>}
+          {!lines.length && <Alert variant="light" color="gray">No published statement lines for your tenant yet.</Alert>}
         </Stack>
       </Paper>
 
@@ -191,7 +203,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
           <SectionHeader title="Inspect, replay, or publish a run (operator)" icon={<IconRocket size={15} aria-hidden="true" />} />
           <Grid gutter={8} align="flex-end">
             <Grid.Col span={{ base: 12, sm: 7 }}>
-              <AppTextInput clearable label="Run ID" description="Identifier of the cost allocation run to fetch, replay, or publish" value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
+              <RefInput clearable label="Run ID" description="Identifier of the cost allocation run to fetch, replay, or publish" value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
             </Grid.Col>
             <Grid.Col span={{ base: 12, sm: 5 }}>
               <Group gap={8} justify="flex-end" wrap="wrap">
@@ -211,13 +223,13 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
             </Grid.Col>
           </Grid>
           {lastAllocation && (
-            <Alert p={8} color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
+            <Alert color={STATE_COLOR[lastAllocation.state]} title={`Run ${lastAllocation.runId} — ${lastAllocation.state}`}>
               <Text size="sm" className="tabular-nums">Allocated: {lastAllocation.allocatedMinor} {lastAllocation.currency} · Invoice: {lastAllocation.invoiceMinor} · Diff: {lastAllocation.differenceMinor} · Violations: {lastAllocation.violations.length}</Text>
               <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>Result hash: {lastAllocation.resultHash}</Text>
             </Alert>
           )}
           {replayReport && (
-            <Alert p={8} color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
+            <Alert color={replayReport.reproduced ? "green" : "red"} title={replayReport.reproduced ? "Deterministic replay verified" : "Replay mismatch"}>
               <Text size="xs" c="dimmed" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>Stored: {replayReport.storedHash} · Replay: {replayReport.replayHash}</Text>
             </Alert>
           )}
@@ -227,24 +239,24 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
         </Stack>
       </Paper>
 
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
+      <Paper withBorder w="100%" p={16}>
         <Stack gap={16}>
           <SectionHeader title="Create allocation run (operator)" icon={<IconCoins size={15} aria-hidden="true" />} />
           <form onSubmit={(e) => void handleCreateRun(e)}>
             <Stack gap={8}>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Run ID (optional)" description="Custom identifier for the run; leave blank to auto-generate" placeholder="auto-generated" value={runId} onChange={(e) => setRunId(e.currentTarget.value)} />
-                <AppTextInput clearable label="Invoice month" description="Billing period in year-month format for reconciliation" required value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
+                <AppTextInput clearable label="Invoice month" description="Billing period in year-month format for reconciliation" required {...FIELD_RULES.month} value={invoiceMonth} onChange={(e) => setInvoiceMonth(e.currentTarget.value)} />
                 <AppSelect searchable label="Source" description="Whether input billing lines come from cloud exports or estimates" data={["EXPORT", "ESTIMATE"]} value={source} onChange={(v) => setSource((v as SourceKind) ?? "EXPORT")} />
-                <AppTextInput clearable label="Platform cost center" description="Fallback cost center receiving unallocated shared costs" required value={platformCostCenter} onChange={(e) => setPlatformCostCenter(e.currentTarget.value)} />
+                <AppAutocomplete label="Platform cost center" description="Fallback cost center receiving unallocated shared costs" required data={[...new Set(lines.map((l) => l.costCenter).filter(Boolean))]} value={platformCostCenter} onChange={setPlatformCostCenter} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
                 <AppTextInput clearable label="Rule version" description="Allocation rule set version applied to this run" required value={ruleVersion} onChange={(e) => setRuleVersion(e.currentTarget.value)} />
                 <AppSelect searchable label="Idle spread" description="Method used to distribute idle cluster capacity costs" data={["BY_REQUEST_SHARE", "PLATFORM"]} value={idleSpread} onChange={(v) => setIdleSpread((v as IdleSpread) ?? "BY_REQUEST_SHARE")} />
-                <AppTextInput clearable label="Invoice net minor" description="Total net invoice amount in minor currency units" required value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
-                <AppTextInput clearable label="Currency" description="Three-letter currency code for the invoice amounts" required value={currency} onChange={(e) => setCurrency(e.currentTarget.value)} />
+                <AppTextInput clearable label="Invoice net minor" description="Total net invoice amount in minor currency units" required {...FIELD_RULES.minorAmount} value={invoiceNetMinor} onChange={(e) => setInvoiceNetMinor(e.currentTarget.value)} />
+                <AppAutocomplete label="Currency" description="Three-letter currency code for the invoice amounts" required {...FIELD_RULES.currency} data={[...new Set(lines.map((l) => l.currency).filter(Boolean))]} value={currency} onChange={setCurrency} />
               </SimpleGrid>
-              <AppTextarea clearable copyable label="Billing lines JSON" description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
+              <AppTextarea clearable copyable label="Billing lines JSON" required error={linesJson.trim() !== "" && !isJsonArray(linesJson) ? "Enter a JSON array." : undefined} description="Structured usage and credit records in JavaScript Object Notation" autosize minRows={4} value={linesJson} onChange={(e) => setLinesJson(e.currentTarget.value)} />
               <Group justify="flex-end" gap={8}><AppButton type="submit" loading={busy}>Run allocation</AppButton></Group>
             </Stack>
           </form>

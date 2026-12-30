@@ -58,16 +58,16 @@ func mapProgSQLError(err error) error {
 	var pqErr *pq.Error
 	if errors.As(err, &pqErr) {
 		if pqErr.Code == "23505" {
-			return sharederrors.NewDuplicateResourceError(pqErr.Message, "")
+			return sharederrors.NewDuplicateResourceError("resource already exists", "")
 		}
 		if pqErr.Code == "23503" {
 			return sharederrors.NewNotFoundError("referenced resource not found")
 		}
-		if pqErr.Code == "23514" || pqErr.Code == "23502" {
-			return sharederrors.NewValidationError(pqErr.Message)
+		if pqErr.Code == "23514" || pqErr.Code == "23P01" || pqErr.Code == "23502" {
+			return sharederrors.NewValidationError("database constraint violation")
 		}
 	}
-	return sharederrors.NewInternalError(err.Error())
+	return sharederrors.NewInternalError("database operation failed")
 }
 
 func progMarshal(v any, fallback string) string {

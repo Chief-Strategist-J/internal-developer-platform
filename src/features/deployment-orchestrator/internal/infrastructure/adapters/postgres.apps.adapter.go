@@ -61,15 +61,15 @@ func classifyAppsDBError(err error) error {
 	if errors.As(err, &pqErr) {
 		switch pqErr.Constraint {
 		case "do_apps_tenant_name_uk", "do_app_envs_pk", "do_compose_tenant_host_name_uk", "do_apps_pk":
-			return sharedErrors.NewDuplicateResourceError(pqErr.Message, "")
+			return sharedErrors.NewDuplicateResourceError("resource already exists", "")
 		case "do_app_envs_app_fk", "do_builds_app_fk", "do_app_deployments_app_fk":
 			return sharedErrors.NewNotFoundError("referenced application not found")
 		}
 		if pqErr.Code == "23505" {
-			return sharedErrors.NewDuplicateResourceError(pqErr.Message, "")
+			return sharedErrors.NewDuplicateResourceError("resource already exists", "")
 		}
-		if pqErr.Code == "23514" || pqErr.Code == "23502" {
-			return sharedErrors.NewValidationError(pqErr.Message)
+		if pqErr.Code == "23514" || pqErr.Code == "23P01" || pqErr.Code == "23502" {
+			return sharedErrors.NewValidationError("database constraint violation")
 		}
 	}
 	return mapOrchestratorDBError(err)
@@ -283,6 +283,20 @@ func (r *PostgresOrchestratorRepository) ResolveAppName(ctx context.Context, ten
 		return "", false, err
 	}
 	return app.Name, true, nil
+}
+
+func (r *PostgresOrchestratorRepository) FindAppIDByName(ctx context.Context, tenantID, name string) (string, bool, error) {
+	id := ""
+	err := instrument.ClientSpan(ctx, "db.select application_by_name", func(ctx context.Context) error {
+		return r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			err := tx.QueryRowContext(ctx, queries.SelectApplicationIDByName, tenantID, name).Scan(&id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return mapAppsDBError(err)
+		})
+	})
+	return id, id != "", err
 }
 
 type appRowScanner interface {

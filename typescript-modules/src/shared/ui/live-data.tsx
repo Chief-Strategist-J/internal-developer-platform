@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Badge, Box, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";
 import { label, problem, tone } from "../utils.plain";
 import { AppButton } from "./action-button";
+import { FormPage } from "./form-page";
 import { AddRecord, createFields } from "./add-record";
 import { AppTextInput } from "./inputs";
 import { ProblemAlert } from "./problem-alert";
@@ -18,6 +19,10 @@ export interface DataSource {
   label: string;
   path: string;
   columns?: readonly string[];
+  /** Search text the list starts with; the reader can clear it. */
+  find?: string;
+  /** Adds a Details button to each row. */
+  RowDetail?: ComponentType<{ row: Record<string, unknown>; token: string }>;
 }
 
 const HIDDEN = /^tenant_?(id|ref)$/i;
@@ -38,7 +43,9 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
   }, [source.path, token]);
 
   useEffect(() => { void load(); }, [load]);
-  const [find, setFind] = useState("");
+  const [find, setFind] = useState(source.find ?? "");
+  const [opened, setOpened] = useState<Record<string, unknown> | null>(null);
+  const { RowDetail } = source;
   const all = rowsOf(state.data);
   const rows = all.filter((row) => JSON.stringify(row).toLowerCase().includes(find.toLowerCase()));
   const columns = source.columns ?? Object.keys(all[0] ?? {}).filter((c) => !HIDDEN.test(c)).slice(0, 6);
@@ -66,7 +73,7 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
             <TableSkeleton rows={4} columns={Math.max(columns.length, 4)} />
           </Stack>
         )}
-        {state.error && <ProblemAlert p={8} problem={state.error} />}
+        {state.error && <ProblemAlert problem={state.error} />}
         {!state.loading && summary && (
           <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
             {summary.map(([k, v]) => (
@@ -91,16 +98,21 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
         {!state.loading && !state.error && all.length === 0 && <Text size="sm" c="dimmed">{createFields(source.path) ? "No records yet. Press Add to create the first one." : "No records yet."}</Text>}
         {all.length > 0 && rows.length === 0 && <Text size="sm" c="dimmed">Nothing matches your search.</Text>}
         {!state.loading && !summary && rows.length > 0 && (
-          <Table.ScrollContainer minWidth={Math.min(columns.length * 120, 700)}>
-            <Table highlightOnHover withTableBorder>
-              <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}</Table.Tr></Table.Thead>
+          <Table.ScrollContainer minWidth={(columns.length + (RowDetail ? 1 : 0)) * 120}>
+            <Table>
+              <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}{RowDetail && <Table.Th className="table-actions" ta="right" w={100}>Actions</Table.Th>}</Table.Tr></Table.Thead>
               <Table.Tbody>
-                {rows.map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}</Table.Tr>)}
+                {rows.map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}{RowDetail && <Table.Td className="table-actions" ta="right"><AppButton intent="secondary" compact onClick={() => setOpened(row)}>Details</AppButton></Table.Td>}</Table.Tr>)}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
         )}
       </Stack>
+      {RowDetail && (
+        <FormPage wide opened={Boolean(opened)} onClose={() => setOpened(null)} title={`${source.label} details`}>
+          {opened && <RowDetail row={opened} token={token} />}
+        </FormPage>
+      )}
     </Paper>
   );
 }

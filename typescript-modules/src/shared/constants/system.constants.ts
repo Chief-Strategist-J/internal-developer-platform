@@ -8,6 +8,16 @@ export const SYSTEM_CONSTANTS = {
   SERVER_DRAIN_TIMEOUT_MS: 5000
 } as const;
 
+export const CLUSTER_SELECT = {
+  path: "/api/v1/clusters",
+  label: "Cluster",
+  hint: "Deployments go to the platform's own cluster.",
+  noTarget: "The platform reports no cluster it can deploy to.",
+  empty: "No cluster found",
+  failed: "Clusters could not be loaded.",
+  create: "Create new cluster (Google Cloud)"
+} as const;
+
 export const OIDC_CONSTANTS = {
   TENANT_HEADER: "x-tenant-id",
   DISCOVERY_PATH: "/.well-known/openid-configuration",

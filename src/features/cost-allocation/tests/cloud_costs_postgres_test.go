@@ -4,10 +4,10 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CLOUD COSTS & BUDGETS POSTGRES + REST TEST S
  1. Purpose:
     - Real-PostgreSQL RLS isolation, CAS optimistic locking, and full 11-endpoint HTTP verification
     via costallocation.BuildModule + middlewaretest.As + middlewaretest.NewIdempotencyMiddleware.
-    - Real HTTP upstream verification via httptest.NewServer for AWS Cost Explorer live fallback.
  2. Invariants:
     - Zero Fake/Mock/Stub/InMemory types; every function <= 28 total lines and <= 5 parameters.
     - Zero inline comments below package declaration.
+
 */
 
 package tests

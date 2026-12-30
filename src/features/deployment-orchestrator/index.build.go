@@ -39,7 +39,7 @@ const (
 type ImageBuilderBridge interface {
 	FetchSource(ctx context.Context, in BuildInput) (string, error)
 	Build(ctx context.Context, in BuildInput, workDir string) (BuiltImage, string, error)
-	Import(ctx context.Context, img BuiltImage) error
+	Import(ctx context.Context, img BuiltImage) (BuiltImage, error)
 	Cleanup(ctx context.Context, workDir string, img BuiltImage, dropImage bool)
 }
 

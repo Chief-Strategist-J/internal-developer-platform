@@ -1,0 +1,15 @@
+feature: gitops-reconciliation
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/reconciliations
+  - /api/v1/gitops/secrets/config
+  - /api/v1/gitops/secrets/validate
+  - /api/v1/gitops/fleet/rollout
+tiers: []
+deviations: []
+waivers: []

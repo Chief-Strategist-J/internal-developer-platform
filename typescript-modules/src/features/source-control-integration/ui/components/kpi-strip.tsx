@@ -82,10 +82,11 @@ export function KpiStrip({ kpi, activeTab, onNavigate }: KpiStripProps) {
             component="button"
             type="button"
             withBorder
+            radius="md"
             w="100%"
             h="100%"
-            p={8}
-            bg={isActive ? "var(--bg-surface-elevated)" : "var(--bg-surface)"}
+            p={12}
+            bg="var(--bg-surface)"
             onClick={() => onNavigate(c.tab)}
             style={{
               textAlign: "left",
@@ -93,23 +94,39 @@ export function KpiStrip({ kpi, activeTab, onNavigate }: KpiStripProps) {
               display: "flex",
               flexDirection: "column",
               justifyContent: "space-between",
-              transition: "border-color 150ms ease, background-color 150ms ease",
-              borderColor: isActive ? "var(--color-primary)" : undefined,
-              outline: isActive ? "1px solid var(--color-primary)" : undefined
+              gap: 6,
+              transition: "border-color 150ms var(--ease-ui), box-shadow 150ms var(--ease-ui), background-color 150ms var(--ease-ui)",
+              borderColor: isActive ? "var(--color-primary)" : "var(--border-subtle)",
+              boxShadow: isActive ? "0 0 0 1px var(--color-primary)" : "var(--shadow-card)"
             }}
           >
             <Group justify="space-between" wrap="nowrap" gap={8}>
-              <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }} truncate>
+              <Text
+                fz={11}
+                c="var(--text-muted)"
+                fw={500}
+                tt="uppercase"
+                style={{ letterSpacing: "0.05em", lineHeight: 1.2 }}
+                truncate
+              >
                 {c.label}
               </Text>
-              <ThemeIcon size="xs" variant="light" color={c.color}>
+              <ThemeIcon size={20} radius="sm" variant="light" color={c.color} style={{ flexShrink: 0 }}>
                 <Icon size={12} aria-hidden="true" />
               </ThemeIcon>
             </Group>
-            <Text size="md" fw={600} mt={8} className="tabular-nums" truncate>
+            <Text
+              fz={20}
+              fw={600}
+              lh={1.2}
+              c="var(--text-primary)"
+              className="tabular-nums"
+              style={{ letterSpacing: "-0.02em" }}
+              truncate
+            >
               {c.value}
             </Text>
-            <Text size="sm" c={c.tab === "dlq" && kpi.dlqCount > 0 ? "red" : "dimmed"} truncate>
+            <Text fz={11} c={c.tab === "dlq" && kpi.dlqCount > 0 ? "red" : "var(--text-secondary)"} truncate>
               {c.hint}
             </Text>
           </Paper>

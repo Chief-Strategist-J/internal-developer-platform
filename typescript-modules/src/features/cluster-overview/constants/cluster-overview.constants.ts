@@ -82,6 +82,7 @@ export const TEXT = {
   viewInKubernetes: "View in Kubernetes",
   footprintSearchTitle: "Find an application",
   footprintRunId: "Deploy run id",
+  incomplete: "Fill in or correct the marked fields.",
   footprintService: "Service",
   footprintNamespace: "Namespace",
   footprintFind: "Find",

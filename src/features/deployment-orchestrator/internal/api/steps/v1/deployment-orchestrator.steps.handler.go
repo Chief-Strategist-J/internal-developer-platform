@@ -54,6 +54,16 @@ type StepHandlerDeps struct {
 	Ecosystem  ports.EcosystemGovernancePort
 	Rollout    ports.RolloutExecutorPort
 	Lifecycle  ports.WorkloadLifecyclePort
+	Finish     func(ctx context.Context, req contracts.DeployRequest, actorID, internalURL string) (string, []contracts.StageResult, error)
+	Retract    func(ctx context.Context, req contracts.DeployRequest, actorID string) error
+}
+
+func requesterOf(raw []byte, req contracts.DeployRequest) string {
+	var in contracts.DeployWorkflowInput
+	if err := json.Unmarshal(raw, &in); err == nil && in.Run.TriggeredBy != "" {
+		return in.Run.TriggeredBy
+	}
+	return req.DelegatingSubject
 }
 
 type DeploymentStepsHandler struct {
@@ -183,11 +193,23 @@ func (h *DeploymentStepsHandler) ProvisionWorkload(ctx context.Context, task orc
 	}
 	start := time.Now()
 	endpointURL, deployErr := h.deps.Rollout.ProvisionAndDeploy(ctx, req)
-	dur := time.Since(start).Milliseconds()
 	if deployErr != nil {
-		return h.failedProvisionOutcome(ctx, task, dur, deployErr), nil
+		return h.failedProvisionOutcome(ctx, task, time.Since(start).Milliseconds(), deployErr), nil
 	}
-	return h.succeededProvisionOutcome(ctx, task, endpointURL, dur), nil
+	var exposed []contracts.StageResult
+	if h.deps.Finish != nil {
+		var readyErr error
+		if endpointURL, exposed, readyErr = h.deps.Finish(ctx, req, requesterOf(task.Payload, req), endpointURL); readyErr != nil {
+			return h.unreadyProvisionOutcome(time.Since(start).Milliseconds(), readyErr), nil
+		}
+	}
+	return h.succeededProvisionOutcome(ctx, task, endpointURL, time.Since(start).Milliseconds(), exposed), nil
+}
+
+func (h *DeploymentStepsHandler) unreadyProvisionOutcome(dur int64, err error) orchestration.StepOutcome {
+	stage := contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusFailed, Message: err.Error(), DurationMs: dur}
+	raw, _ := json.Marshal(contracts.DeploymentRun{Stages: []contracts.StageResult{stage}, FailureReason: err.Error()})
+	return orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassDeadline, Reason: err.Error(), Output: raw}
 }
 
 func (h *DeploymentStepsHandler) failedProvisionOutcome(ctx context.Context, task orchestration.StepTask, dur int64, deployErr error) orchestration.StepOutcome {
@@ -200,9 +222,9 @@ func (h *DeploymentStepsHandler) failedProvisionOutcome(ctx context.Context, tas
 	return persistStepResult(ctx, h.deps.Durability, task, out)
 }
 
-func (h *DeploymentStepsHandler) succeededProvisionOutcome(ctx context.Context, task orchestration.StepTask, endpointURL string, dur int64) orchestration.StepOutcome {
+func (h *DeploymentStepsHandler) succeededProvisionOutcome(ctx context.Context, task orchestration.StepTask, endpointURL string, dur int64, exposed []contracts.StageResult) orchestration.StepOutcome {
 	stage := contracts.StageResult{Stage: "provision-and-rollout", Status: contracts.StageStatusPassed, Message: "kubernetes namespace, deployment, and service reconciled", DurationMs: dur}
-	raw, _ := json.Marshal(contracts.DeploymentRun{EndpointURL: endpointURL, Stages: []contracts.StageResult{stage}})
+	raw, _ := json.Marshal(contracts.DeploymentRun{EndpointURL: endpointURL, Stages: append([]contracts.StageResult{stage}, exposed...)})
 	out := orchestration.StepOutcome{Succeeded: true, Output: raw}
 	return persistStepResult(ctx, h.deps.Durability, task, out)
 }
@@ -217,6 +239,11 @@ func (h *DeploymentStepsHandler) CompensateWorkload(ctx context.Context, task or
 	}
 	if compErr := h.deps.Lifecycle.CompensateWorkload(ctx, req); compErr != nil {
 		return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(compErr), AttemptsExhausted: true, Reason: compErr.Error()}, nil
+	}
+	if h.deps.Retract != nil {
+		if retractErr := h.deps.Retract(ctx, req, requesterOf(task.Payload, req)); retractErr != nil {
+			return orchestration.StepOutcome{Succeeded: false, Class: mapErrToFailureClass(retractErr), AttemptsExhausted: true, Reason: retractErr.Error()}, nil
+		}
 	}
 	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{Stage: "compensate-workload", Status: contracts.StageStatusPassed, Message: "workload resources created by this run compensated; pre-existing resources kept"}), nil
 }
@@ -346,8 +373,12 @@ func (h *DeploymentStepsHandler) finishGateStep(ctx context.Context, task orches
 		out := orchestration.StepOutcome{Succeeded: false, Class: orchestration.ClassRejected, Reason: in.reason, Output: raw}
 		return persistStepResult(ctx, h.deps.Durability, task, out)
 	}
+	msg := in.passMsg
+	if in.reason != "" {
+		msg += ": " + in.reason
+	}
 	return marshalStageOutcome(ctx, h.deps.Durability, task, contracts.StageResult{
-		Stage: in.stageName, Status: contracts.StageStatusPassed, Message: in.passMsg, DurationMs: in.durMs,
+		Stage: in.stageName, Status: contracts.StageStatusPassed, Message: msg, DurationMs: in.durMs,
 	})
 }
 

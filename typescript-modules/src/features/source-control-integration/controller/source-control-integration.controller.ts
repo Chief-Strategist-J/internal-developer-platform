@@ -814,7 +814,7 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
       return null;
     }
     this.state.repos = mergeById(this.state.repos, res.data);
-    this.state.notice = { ok: true, text: `Repository ${res.data.owner}/${res.data.name} registered.` };
+    this.state.notice = { ok: true, text: `Repository ${res.data.owner}/${res.data.name} registered. Next: deploy it under Deployments.` };
     this.emit();
     await this.selectRepository(token, res.data.publicId);
     return res.data;

@@ -239,7 +239,7 @@ func (h *DeploymentOrchestratorHandler) HandleGetDeploymentByID(w http.ResponseW
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		run, err := h.svc.GetRun(ctx, ownTenant(r, tenantID), runID)
+		run, err := h.svc.DescribeRun(ctx, ownTenant(r, tenantID), runID)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil

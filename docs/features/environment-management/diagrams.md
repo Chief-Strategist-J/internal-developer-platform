@@ -1,6 +1,7 @@
 # Environment Management: Architectural & Runtime Diagrams
 
-> Covers the full production hardening architecture landed across PRs `#128`–`#145` (`2026-12-07`), aligned with `adr.md` and `failure-cases.md`.
+> [!NOTE]
+> **Status: Archival / Earlier Design Set (`2026-12-07`, Sections 1–11).** Retained for historical context across PRs `#128`–`#145`. For the **code-verified diagram set** (Sections 12–20), see [diagrams-code-verified.md](./diagrams-code-verified.md). Known drift in this file: Section 6 uses `tenant_id` instead of `tenant_ref` on several tables and omits `edge_settings`, `app_env_states`, and `app_env_variables`; Section 1 omits direct `READY -> RETIRED` and `FAILED_NEEDS_HUMAN -> TEARING_DOWN` edges.
 
 ---
 

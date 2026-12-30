@@ -5,6 +5,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -14,6 +15,7 @@ type RecordReconciler interface {
 }
 
 type DNSReconcileLifecycle struct {
+	exclusive  db.Exclusive
 	reconciler RecordReconciler
 	interval   time.Duration
 	ready      atomic.Bool
@@ -24,6 +26,8 @@ type DNSReconcileLifecycle struct {
 func NewDNSReconcileLifecycle(r RecordReconciler, interval time.Duration) *DNSReconcileLifecycle {
 	return &DNSReconcileLifecycle{reconciler: r, interval: interval, done: make(chan struct{})}
 }
+
+func (l *DNSReconcileLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *DNSReconcileLifecycle) Name() string { return "service-catalog-dns-reconcile" }
 
@@ -58,7 +62,7 @@ func (l *DNSReconcileLifecycle) run(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			l.once(ctx)
+			l.exclusive.Run(ctx, l.once)
 		}
 	}
 }

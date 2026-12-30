@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, POLL_MAX_RUN_MS, pollDecision, buildCommandOrDispatch, buildPipelineStages, buildProviderLabel, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, dockerfileDetailEntries, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
+import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, POLL_MAX_RUN_MS, pollDecision, buildCommandOrDispatch, buildPipelineStages, buildProviderLabel, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, restartRequest, runPhaseNotice, dockerfileDetailEntries, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
 
 test("buildSourcePayload: empty without a source and default build mode", () => {
   assert.deepEqual(buildSourcePayload(NO_SOURCE, "local"), {});
@@ -241,4 +241,24 @@ test("buildPipelineStages: platform build surfaces skipped image gate reason", (
   assert.equal(deployStage.status, "RUNNING");
   assert.equal(buildProviderLabel({ build_mode: "local" }), "idp-cli (local host)");
   assert.equal(buildCommandOrDispatch({ build_mode: "server", service_name: "svc", environment: "prod", dockerfile_path: "Dockerfile", stages: [] }), "Platform build (Dockerfile)");
+});
+
+test("restartRequest: rebuilds a platform image from its stored source, also through a redeploy of it", () => {
+  const built = { id: "a", service_name: "api", image_repository: "local/api:a", image_digest: "sha256:1", build_mode: "server", repository_id: "r1", commit_sha: "c".repeat(40), dockerfile_path: "Dockerfile", replicas: 2, port: 8080, status: "READY" } as DeploymentRunModel;
+  const redeployed = { ...built, id: "b", image_repository: "local/api", build_mode: "local", repository_id: undefined, commit_sha: undefined, dockerfile_path: undefined } as DeploymentRunModel;
+  const request = restartRequest(redeployed, [redeployed, built], "t1");
+  assert.equal(request?.build_mode, "server");
+  assert.equal(request?.commit_sha, built.commit_sha);
+  assert.equal(request?.replicas, 2);
+  assert.equal(request?.image_digest, undefined);
+  assert.equal(restartRequest(redeployed, [redeployed], "t1")?.image_digest, "sha256:1");
+  assert.equal(restartRequest({ ...redeployed, image_digest: "" }, [], "t1"), null);
+});
+
+test("runPhaseNotice: rebuilding, starting, failed with reason, nothing when ready", () => {
+  const run = { status: "PENDING", build_mode: "server", image_digest: "", commit_sha: "c".repeat(40) } as DeploymentRunModel;
+  assert.match(runPhaseNotice(run)?.text ?? "", /^Rebuilding/);
+  assert.match(runPhaseNotice({ ...run, status: "DEPLOYING", image_digest: "sha256:1" })?.text ?? "", /^Starting/);
+  assert.equal(runPhaseNotice({ ...run, status: "FAILED", failure_reason: "boom" })?.text, "Failed: boom");
+  assert.equal(runPhaseNotice({ ...run, status: "READY" }), null);
 });

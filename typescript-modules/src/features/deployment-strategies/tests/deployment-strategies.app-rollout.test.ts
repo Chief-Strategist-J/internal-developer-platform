@@ -10,8 +10,8 @@ test("traffic split always sums to 100 and finished rollouts take no action", ()
   assert.ok(Object.values(ACTION_STATES).every((states) => !states.includes("COMPLETED") && !states.includes("ABORTED")));
 });
 
-test("errors map to message keys and every request carries a traceparent", () => {
+test("errors map to message keys and auth headers do not forge traceparent", () => {
   assert.match(rolloutErrorMessage(412, "t1"), /Reload and try again\. \(trace t1\)$/);
   assert.equal(rolloutErrorMessage(599), "The request failed.");
-  assert.match(buildAuthHeaders("x.y.z").traceparent ?? "", /^00-[0-9a-f]{32}-[0-9a-f]{16}-01$/);
+  assert.equal(buildAuthHeaders("x.y.z").traceparent, undefined);
 });

@@ -1,10 +1,11 @@
 import { DataSource } from "../shared/ui/live-data";
+import { DEPLOYMENT_ROWS } from "../features/deployment-orchestrator/ui/deployment-row-detail";
 
 const s = (label: string, path: string): DataSource => ({ label, path });
 
 // Read APIs listed in src/api/contracts/openapi/v1.yaml. A feature missing here has none.
 export const FEATURE_SOURCES: Readonly<Record<string, readonly DataSource[]>> = {
-  "deployment-orchestrator": [s("Deployments", "/api/v1/deployments"), s("Clusters", "/api/v1/clusters")],
+  "deployment-orchestrator": [{ ...s("Deployments", "/api/v1/deployments"), ...DEPLOYMENT_ROWS }, s("Clusters", "/api/v1/clusters")],
   "gitops-reconciliation": [s("Reconciliations", "/api/v1/reconciliations")],
   "environment-management": [s("Environments", "/v1/environments"), s("Environment types", "/v1/env-types"), s("Flows", "/v1/flows")],
   "kubernetes-workload-provisioning": [s("Clusters", "/api/v1/clusters")],

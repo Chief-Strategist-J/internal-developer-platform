@@ -112,7 +112,7 @@ const (
 
 	ClusterRelayReadScope   = `SET LOCAL ROLE cdc_kubernetes_workload_provisioning`
 	ClusterRelayResetScope  = `RESET ROLE`
-	ClusterRelayTenantScope = `SELECT set_config('app.current_tenant_id', $1, true)`
+	ClusterRelayTenantScope = `SELECT set_config('role', 'svc_workload_provisioning', true), set_config('app.current_tenant_id', $1, true)`
 	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, aggregate_type || '/' || aggregate_id, (payload_json - 'trace_carrier')::text, occurred_at, payload_json->'trace_carrier'
 	FROM kubernetes_workload_provisioning.cluster_outbox_events
 	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`

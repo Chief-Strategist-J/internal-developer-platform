@@ -24,7 +24,7 @@ export const DEPLOYMENT_HINTS = {
 } as const;
 
 export const DEPLOYMENT_TABS = {
-  deploy: "Deploy",
+  deploy: "Deploy manually",
   process: "Build & Run Process",
   history: "Run History"
 } as const;
@@ -52,9 +52,11 @@ export const DEPLOYMENT_CREATE_LABELS = {
 } as const;
 
 export const DEPLOYMENT_RUN_ACTIONS = {
-  deployAgain: "Deploy this version again",
-  deployAgainTitle: "Deploy this version again",
-  deployAgainConfirm: "The running version is replaced by the same image."
+  deployAgain: "Start / restart",
+  edit: "Edit and redeploy",
+  deployAgainTitle: "Start or restart",
+  rebuildConfirm: "The image is built again from the stored commit and Dockerfile, so it works even when the old image is gone. The running version is replaced.",
+  deployAgainConfirm: "The stored image is deployed again. It must still be available to the cluster; this run has no source to rebuild it from."
 } as const;
 
 export const DEPLOYMENT_SEARCH_NOTICE = {

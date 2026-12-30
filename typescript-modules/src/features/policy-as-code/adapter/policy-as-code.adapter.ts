@@ -99,8 +99,6 @@ export interface AdmissionEvaluationInput {
   WorkloadID: string;
   CallerRole: string;
   ResourceJSON: string;
-  Policies: readonly PolicyRecord[];
-  Exceptions?: readonly PolicyExceptionRecord[];
   Timestamp?: string;
 }
 
@@ -195,12 +193,10 @@ export class PolicyAsCodeHttpAdapter {
 
   public async createPolicy(token: string, input: CreatePolicyInput): Promise<Result<PolicyRecord, Error>> {
     const tenantId = input.TenantID || decodeTenantFromJwt(token);
-    const id = input.ID || `pol_${newIdempotencyKey()}`;
+    const { ID, TenantID: _tenant, ...fields } = input;
     const body = {
-      ...input,
-      ID: id,
-      PublicID: input.PublicID || id,
-      TenantID: tenantId,
+      ...fields,
+      PublicID: input.PublicID || ID || `pol_${newIdempotencyKey()}`,
       CorrelationID: input.CorrelationID || newIdempotencyKey()
     };
     const res = await this.call<PolicyRecord>("POST", BASE, token, tenantId, body);

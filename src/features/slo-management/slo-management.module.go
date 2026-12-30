@@ -147,7 +147,6 @@ func buildCoreService(
 }
 
 func (m *SLOManagementModule) Name() string                         { return "slo-management" }
-func (m *SLOManagementModule) Routes() []kernel.Route               { return nil }
 func (m *SLOManagementModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *SLOManagementModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *SLOManagementModule) Provides() []string                   { return nil }

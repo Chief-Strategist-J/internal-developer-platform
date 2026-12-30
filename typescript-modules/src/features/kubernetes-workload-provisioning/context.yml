@@ -1,0 +1,13 @@
+feature: kubernetes-workload-provisioning
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/workloads
+  - /api/v1/workloads/timeline
+tiers: []
+deviations: []
+waivers: []

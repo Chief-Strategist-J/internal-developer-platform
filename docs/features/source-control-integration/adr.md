@@ -1,6 +1,6 @@
 # ADR — Source Control & CI Integration
 
-Status: PROPOSED. Owner decisions pending are marked **[OWNER]**.
+Status: ACTIVE (implemented; see [`README.md`](README.md)). Any remaining owner decisions are marked **[OWNER]**.
 
 ## D1. New feature, not an extension of environment-management or gitops-reconciliation
 Git connections are used by deployment, environments, gitops, rollback and CI. A shared, tenant-scoped registry avoids three features each holding their own static Git config. environment-management's GitHub/GitLab adapters are migrated onto the provider port (no duplicate HTTP code).

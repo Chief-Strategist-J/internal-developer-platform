@@ -12,6 +12,7 @@ package db
 
 import (
 	stdErrors "errors"
+	"strings"
 	"testing"
 
 	"github.com/lib/pq"
@@ -29,25 +30,36 @@ func TestMapPostgresError_CoversSQLStatesWithoutLeakingSQL(t *testing.T) {
 
 	dupErr := MapPostgresError(&pq.Error{Code: "23505", Constraint: "em_projects_tenant_gcp_uq", Message: "duplicate key secret"}, nat, rules)
 	var portErr *kernel.PortError
-	if !stdErrors.As(dupErr, &portErr) || portErr.Kind != kernel.PortErrorConflict {
-		t.Fatalf("expected PortErrorConflict for 23505 natural key, got %+v", dupErr)
+	if !stdErrors.As(dupErr, &portErr) || portErr.Kind != kernel.PortErrorConflict || strings.Contains(dupErr.Error(), "duplicate key secret") {
+		t.Fatalf("expected safe PortErrorConflict for 23505 natural key, got %+v", dupErr)
 	}
 
 	fkErr := MapPostgresError(&pq.Error{Code: "23503", Constraint: "fk_env_class", Detail: "SQL table leak"}, nat, rules)
 	appErr, ok := sharedErrors.AsApplicationError(fkErr)
-	if !ok || appErr.RuleID != "R-ENV-CLASS" {
-		t.Fatalf("expected RULE_VIOLATED with rule R-ENV-CLASS, got %+v", fkErr)
+	if !ok || appErr.RuleID != "R-ENV-CLASS" || strings.Contains(fkErr.Error(), "SQL table leak") {
+		t.Fatalf("expected safe RULE_VIOLATED with rule R-ENV-CLASS, got %+v", fkErr)
 	}
 
 	unmappedFK := MapPostgresError(&pq.Error{Code: "23503", Constraint: "fk_unknown", Detail: "secret detail"}, nat, rules)
-	if !stdErrors.As(unmappedFK, &portErr) || portErr.Kind != kernel.PortErrorInternal {
-		t.Fatalf("expected PortErrorInternal for unmapped 23503, got %+v", unmappedFK)
+	if !stdErrors.As(unmappedFK, &portErr) || portErr.Kind != kernel.PortErrorInternal || strings.Contains(unmappedFK.Error(), "secret detail") {
+		t.Fatalf("expected safe PortErrorInternal for unmapped 23503, got %+v", unmappedFK)
 	}
 
 	chkErr := MapPostgresError(&pq.Error{Code: "23514", Constraint: "ck_budget_pos"}, nat, rules)
 	appChk, ok := sharedErrors.AsApplicationError(chkErr)
 	if !ok || appChk.RuleID != "R-BUDGET-01" {
 		t.Fatalf("expected RULE_VIOLATED for 23514, got %+v", chkErr)
+	}
+
+	exclErr := MapPostgresError(&pq.Error{Code: "23P01", Constraint: ""}, nat, rules)
+	appExcl, ok := sharedErrors.AsApplicationError(exclErr)
+	if !ok || appExcl.RuleID != "DB_CONSTRAINT" {
+		t.Fatalf("expected RULE_VIOLATED with fallback RuleID for 23P01, got %+v", exclErr)
+	}
+
+	nnErr := MapPostgresError(&pq.Error{Code: "23502", Message: "null value in column secret_col"}, nat, rules)
+	if !stdErrors.As(nnErr, &portErr) || portErr.Kind != kernel.PortErrorInternal || strings.Contains(nnErr.Error(), "secret_col") {
+		t.Fatalf("expected safe PortErrorInternal for 23502, got %+v", nnErr)
 	}
 
 	serErr := MapPostgresError(&pq.Error{Code: "40001"}, nat, rules)

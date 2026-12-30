@@ -14,14 +14,14 @@ function withCursor(url: string, cursor: string): string {
 }
 
 /** `fetch` plus JSON body, with the rows of every page merged into `data`. A failed page is returned as the result, so a partial list never looks complete. */
-export async function fetchAllPages(url: string, init?: RequestInit): Promise<{ response: Response; body: any }> {
-  let response = await fetch(url, init);
+export async function fetchAllPages(url: string, init?: RequestInit, fetcher: typeof fetch = fetch): Promise<{ response: Response; body: any }> {
+  let response = await fetcher(url, init);
   let body = await response.json().catch(() => null);
   const seen = new Set<string>();
   let cursor = (init?.method ?? "GET") === "GET" && response.ok ? nextCursor(body) : "";
   while (cursor && !seen.has(cursor)) {
     seen.add(cursor);
-    response = await fetch(withCursor(url, cursor), init);
+    response = await fetcher(withCursor(url, cursor), init);
     const next = await response.json().catch(() => null);
     if (!response.ok || !next) return { response, body: next };
     const data = Array.isArray(body.data) ? body.data.concat(next.data) : { ...next.data, items: body.data.items.concat(next.data.items) };

@@ -30,7 +30,7 @@ func (r *PostgresOrchestratorRepository) ListRunsAwaitingBuild(ctx context.Conte
 	return instrument.ClientSpanResult(ctx, "db.select deployment_runs awaiting build", func(ctx context.Context) ([]contracts.DeploymentRun, error) {
 		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.deployment_runs", "")
 		var runs []contracts.DeploymentRun
-		err := r.withTenantTx(ctx, "", func(tx *sql.Tx) error {
+		err := r.withScanTx(ctx, func(tx *sql.Tx) error {
 			if _, scanErr := tx.ExecContext(ctx, queries.EnableReaperScan); scanErr != nil {
 				return mapOrchestratorDBError(scanErr)
 			}

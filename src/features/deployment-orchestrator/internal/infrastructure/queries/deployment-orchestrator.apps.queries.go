@@ -26,6 +26,8 @@ const (
 			tenant_id, id, name, display_name, description, status, source_json, owner_team, labels_json, version, created_at, updated_at
 		) VALUES ($1,$2,$3,$4,$5,$6,$7::jsonb,$8,$9::jsonb,$10,$11,$12)`
 
+	SelectApplicationIDByName = `SELECT id FROM deployment_orchestrator.applications WHERE tenant_id = $1 AND name = $2`
+
 	SelectApplicationByID = `
 		SELECT tenant_id, id, name, display_name, description, status, source_json, owner_team, labels_json, version, created_at, updated_at
 		FROM deployment_orchestrator.applications
@@ -125,7 +127,7 @@ const (
 		WHERE tenant_id = $1 AND id = $2
   AND status IN ('QUEUED', 'CHECKING_OUT', 'BUILDING', 'TESTING', 'SCANNING', 'PUSHING')`
 
-	ListExecutionLogsTail = `SELECT * FROM (
+	ListExecutionLogsTail = `SELECT sequence, logged_at, stream, source, message FROM (
 		SELECT sequence, logged_at, stream, source, message FROM deployment_orchestrator.execution_logs
 		WHERE tenant_id = $1 AND resource_kind = $2 AND resource_id = $3 AND ($4 = '' OR stage = $4)
 		ORDER BY sequence DESC, resource_kind, resource_id LIMIT $5) recent ORDER BY sequence ASC`
@@ -195,6 +197,14 @@ const (
 		UPDATE deployment_orchestrator.application_deployments
 		SET status = 'CANCELLED', completed_at = $3, updated_at = $3, version = version + 1
 		WHERE tenant_id = $1 AND id = $2`
+
+	InsertDeploymentEvent = `
+		INSERT INTO deployment_orchestrator.deployment_events (tenant_id, deployment_id, sequence, id, phase, severity, message)
+		SELECT $1::varchar, $2::varchar, COALESCE(MAX(sequence), 0) + 1, $2::varchar || '-' || (COALESCE(MAX(sequence), 0) + 1), $3::varchar, $4::varchar, $5::text
+		FROM deployment_orchestrator.deployment_events
+		WHERE tenant_id = $1::varchar AND deployment_id = $2::varchar
+		HAVING COALESCE((SELECT message FROM deployment_orchestrator.deployment_events
+			WHERE tenant_id = $1::varchar AND deployment_id = $2::varchar ORDER BY sequence DESC LIMIT 1), '') <> $5::text`
 
 	ListDeploymentEventsCursor = `
 		SELECT id, sequence, phase, severity, message, occurred_at

@@ -1,0 +1,20 @@
+feature: disaster-recovery
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/dr/plans
+  - /api/v1/dr/incidents:declare
+  - /api/v1/dr/incidents
+  - /api/v1/dr/failovers
+  - /api/v1/dr/failbacks
+  - /api/v1/dr/datasets
+  - /api/v1/dr/drills
+  - /api/v1/dr/restores
+  - /api/v1/dr/breakglass:activate
+tiers: []
+deviations: []
+waivers: []

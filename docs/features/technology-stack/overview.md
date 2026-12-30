@@ -120,3 +120,20 @@ TECHNOLOGY STACK ROADMAP
     ├── Automated language and framework version upgrades via machine-generated PRs
     └── Deliverable: Continuous fleet modernization keeping 95% of services on latest LTS
 ```
+
+---
+
+## 5. Current Repository Stack Baseline
+
+Verified against `go.mod:3`, `typescript-modules/package.json`, `deploy/docker/service/Dockerfile:3`, and `src/app/compose.go:458-466`:
+
+| Layer | Version / Count | Source of Truth |
+|---|---|---|
+| Go toolchain | `1.27.0` | `go.mod:3` |
+| Go service builder image | `golang:1.27.3-bookworm` | `deploy/docker/service/Dockerfile:3` |
+| Backend wired modules | `28` (including `server-deployment`) | `src/app/compose.go:458-466` |
+| Portal framework | `next` `^16.5.3` | `typescript-modules/package.json` |
+| UI runtime | `react` / `react-dom` `^19.3.1` | `typescript-modules/package.json` |
+| Component library | `@mantine/core` / `@mantine/hooks` `^8.3.18` | `typescript-modules/package.json` |
+| TypeScript | `^7.1.2` | `typescript-modules/package.json` |
+| E2E runner | `@playwright/test` `^1.66.1` | `typescript-modules/package.json` |

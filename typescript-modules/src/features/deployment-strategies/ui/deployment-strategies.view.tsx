@@ -1,7 +1,8 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconAdjustments, IconListDetails, IconRefresh, IconRocket, IconX } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
@@ -9,7 +10,7 @@ import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
-import { SectionCard, TABLE_HEAD_CELL_STYLE } from "../../../shared/ui/section-card";
+import { SectionCard } from "../../../shared/ui/section-card";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
 import { word } from "../../../shared/utils.plain";
@@ -58,9 +59,8 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
       setSelected(null);
       return;
     }
-    const planRes = await api.listPlans(token);
+    const [planRes, res] = await Promise.all([api.listPlans(token), api.listRollouts(token)]);
     if (planRes.success) setPlans(planRes.data);
-    const res = await api.listRollouts(token);
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
       return;
@@ -231,10 +231,10 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
               </SimpleGrid>
 
               {matchedRun && (
-                <Paper withBorder radius="md" p={UI_SPACE.sm} bg="var(--bg-surface-elevated)" component="section" aria-label={STRATEGY_HINTS.derivedTitle}>
+                <Paper withBorder radius="md" p={UI_SPACE.lg} bg="var(--bg-surface-elevated)" component="section" aria-label={STRATEGY_HINTS.derivedTitle}>
                   <Stack gap={4}>
                     <Group gap={4} wrap="nowrap">
-                      <Text fw={600} size="xs" tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>{STRATEGY_HINTS.derivedTitle}</Text>
+                      <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{STRATEGY_HINTS.derivedTitle}</Text>
                       <InfoHint subject={STRATEGY_HINTS.derivedTitle} text={STRATEGY_HINTS.derived} />
                     </Group>
                     <Text size="sm">Workload: <Code>{matchedRun.workloadId}</Code></Text>
@@ -251,18 +251,18 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
         </SectionCard>
       </SimpleGrid>
 
-      <Modal opened={creatingPlan} onClose={() => setCreatingPlan(false)} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
-        <form onSubmit={(e) => void handleCreatePlan(e)} noValidate>
+      <FormPage opened={creatingPlan} onClose={() => setCreatingPlan(false)} title={STRATEGY_CREATE_LABELS.planTitle} centered size="lg" trapFocus closeOnEscape>
+        <form onSubmit={(e) => void handleCreatePlan(e)}>
           <Stack gap={UI_SPACE.lg}>
             <PlanFormFields values={planForm} onChange={(patch) => setPlanForm((f) => ({ ...f, ...patch }))} />
             {notice && !notice.ok && <NoticeAlert notice={notice} />}
-            <Group justify="flex-end" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={() => setCreatingPlan(false)}>Cancel</AppButton>
               <AppButton type="submit" loading={busy}>Create plan</AppButton>
             </Group>
           </Stack>
         </form>
-      </Modal>
+      </FormPage>
 
       <SectionCard
         title="Progressive rollouts"
@@ -281,16 +281,16 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No rollouts recorded yet.</Alert>
         ) : (
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Execution ID</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Workload</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Plan</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Status</Table.Th>
-                  <Table.Th ta="right" style={TABLE_HEAD_CELL_STYLE}>Weight</Table.Th>
-                  <Table.Th style={TABLE_HEAD_CELL_STYLE}>Updated</Table.Th>
-                  <Table.Th ta="right" style={TABLE_HEAD_CELL_STYLE}>Actions</Table.Th>
+                  <Table.Th>Execution ID</Table.Th>
+                  <Table.Th>Workload</Table.Th>
+                  <Table.Th>Plan</Table.Th>
+                  <Table.Th>Status</Table.Th>
+                  <Table.Th ta="right">Weight</Table.Th>
+                  <Table.Th>Updated</Table.Th>
+                  <Table.Th ta="right">Actions</Table.Th>
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
@@ -329,38 +329,40 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
             </AppActionIcon>
           }
         >
-          <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
-            <Table.Thead>
-              <Table.Tr>
-                <Table.Th w="28%" style={TABLE_HEAD_CELL_STYLE}>Property</Table.Th>
-                <Table.Th style={TABLE_HEAD_CELL_STYLE}>Value</Table.Th>
-              </Table.Tr>
-            </Table.Thead>
-            <Table.Tbody>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Workload</Table.Td>
-                <Table.Td fw={500}>{selected.workloadId}</Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Target image</Table.Td>
-                <Table.Td ff="monospace" fw={500} style={{ overflowWrap: "anywhere" }}>{selected.targetImage}</Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Status</Table.Td>
-                <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[selected.status]}>{word(selected.status)}</Badge></Table.Td>
-              </Table.Tr>
-              <Table.Tr>
-                <Table.Td c="dimmed" fw={500}>Version</Table.Td>
-                <Table.Td className="tabular-nums">{selected.version}</Table.Td>
-              </Table.Tr>
-              {selected.errorMessage && (
+          <Table.ScrollContainer minWidth={480}>
+            <Table>
+              <Table.Thead>
                 <Table.Tr>
-                  <Table.Td c="dimmed" fw={500}>Error</Table.Td>
-                  <Table.Td c={THEME_STATUS_COLOR.danger}>{selected.errorMessage}</Table.Td>
+                  <Table.Th w="28%">Property</Table.Th>
+                  <Table.Th>Value</Table.Th>
                 </Table.Tr>
-              )}
-            </Table.Tbody>
-          </Table>
+              </Table.Thead>
+              <Table.Tbody>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Workload</Table.Td>
+                  <Table.Td fw={500}>{selected.workloadId}</Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Target image</Table.Td>
+                  <Table.Td ff="monospace" fw={500} style={{ overflowWrap: "anywhere" }}>{selected.targetImage}</Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Status</Table.Td>
+                  <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[selected.status]}>{word(selected.status)}</Badge></Table.Td>
+                </Table.Tr>
+                <Table.Tr>
+                  <Table.Td c="dimmed" fw={500}>Version</Table.Td>
+                  <Table.Td className="tabular-nums">{selected.version}</Table.Td>
+                </Table.Tr>
+                {selected.errorMessage && (
+                  <Table.Tr>
+                    <Table.Td c="dimmed" fw={500}>Error</Table.Td>
+                    <Table.Td c={THEME_STATUS_COLOR.danger}>{selected.errorMessage}</Table.Td>
+                  </Table.Tr>
+                )}
+              </Table.Tbody>
+            </Table>
+          </Table.ScrollContainer>
         </SectionCard>
       )}
     </Stack>

@@ -65,6 +65,7 @@ import (
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/recovery"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
@@ -748,7 +749,7 @@ func (s *RBACService) RequestJITAccess(ctx context.Context, req rbacContracts.Ac
 			return nil, err
 		}
 		record := buildInitialGrantRecord(req, time.Now().UTC())
-		err := s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
+		err := s.runInUnitOfWork(ctx, record.TenantID, func(txCtx context.Context) error {
 			if err := s.persistGrant(txCtx, record); err != nil {
 				return err
 			}
@@ -772,7 +773,7 @@ func (s *RBACService) RevokeJITAccess(ctx context.Context, tenantID, grantID str
 		if tenantID == "" || grantID == "" {
 			return errors.NewValidationError("tenantId and grantId are required")
 		}
-		return s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
+		return s.runInUnitOfWork(ctx, tenantID, func(txCtx context.Context) error {
 			return s.revokeGrantTx(txCtx, tenantID, grantID)
 		})
 	}, attribute.String("tenant_id", tenantID), attribute.String("grant_id", grantID))
@@ -868,7 +869,7 @@ func (s *RBACService) BindUserRole(ctx context.Context, binding rbacContracts.Us
 		if binding.TenantID == "" || binding.SubjectID == "" || binding.RoleName == "" {
 			return errors.NewValidationError("tenantId, subjectId, and roleName are required")
 		}
-		return s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
+		return s.runInUnitOfWork(ctx, binding.TenantID, func(txCtx context.Context) error {
 			if err := s.persistUserBinding(txCtx, binding); err != nil {
 				return err
 			}
@@ -895,7 +896,7 @@ func (s *RBACService) UnbindUserRole(ctx context.Context, tenantID string, subje
 			_, ackErr := ackStore.PublishInvalidationWithAck(ctx, subjectID, 1, 500*time.Millisecond)
 			recovery.Note(ctx, "invalidation_ack_skipped", ackErr)
 		}
-		return s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
+		return s.runInUnitOfWork(ctx, tenantID, func(txCtx context.Context) error {
 			if err := s.removeUserBinding(txCtx, tenantID, subjectID, role); err != nil {
 				return err
 			}
@@ -1175,9 +1176,9 @@ func (s *RBACService) EvaluateStreamingHeartbeat(expiresAt time.Time, sessionSta
 	return rules.EvaluateStreamingSessionHeartbeat(expiresAt, sessionStart, time.Now().UTC())
 }
 
-func (s *RBACService) runInUnitOfWork(ctx context.Context, fn func(txCtx context.Context) error) error {
+func (s *RBACService) runInUnitOfWork(ctx context.Context, tenantID string, fn func(txCtx context.Context) error) error {
 	if s.unitOfWork != nil {
-		return s.unitOfWork.Run(ctx, fn)
+		return s.unitOfWork.Run(db.WithTenantScope(ctx, tenantID), fn)
 	}
 	return fn(ctx)
 }
@@ -1290,7 +1291,7 @@ func (s *RBACService) ClaimExclusiveRoleBinding(ctx context.Context, tenantID st
 		if s.exclusiveClaimRepo == nil {
 			return errors.NewInternalError("exclusive claim repository is not configured")
 		}
-		return s.runInUnitOfWork(ctx, func(txCtx context.Context) error {
+		return s.runInUnitOfWork(ctx, tenantID, func(txCtx context.Context) error {
 			if err := s.exclusiveClaimRepo.ClaimExclusiveRoleBinding(txCtx, tenantID, subjectID, role); err != nil {
 				return err
 			}

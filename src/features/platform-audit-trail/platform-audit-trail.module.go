@@ -79,8 +79,6 @@ func relayBatchSize(c config.PlatformAuditTrailConfig) int {
 
 func (m *PlatformAuditTrailModule) Name() string { return "platform-audit-trail" }
 
-func (m *PlatformAuditTrailModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
-
 func (m *PlatformAuditTrailModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
 
 func (m *PlatformAuditTrailModule) EventHandlers() []kernel.EventHandler { return nil }

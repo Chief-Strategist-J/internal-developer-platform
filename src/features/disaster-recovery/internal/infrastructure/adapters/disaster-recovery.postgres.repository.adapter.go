@@ -26,6 +26,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/lib/pq"
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/features/disaster-recovery/internal/contracts"
@@ -167,11 +168,32 @@ func mapPostgresError(err error) error {
 	if stderrors.As(err, &appErr) {
 		return err
 	}
-	mapped := classifyPostgresError(err.Error())
-	return instrument.Originate(observability.ErrorKind(mapped), fmt.Errorf("%w: %w", mapped, err))
+	mapped := classifyPostgresError(err)
+	return instrument.Originate(observability.ErrorKind(mapped), mapped)
 }
 
-func classifyPostgresError(msg string) error {
+func classifyPostgresError(err error) error {
+	var pqErr *pq.Error
+	if stderrors.As(err, &pqErr) {
+		switch pqErr.Code {
+		case "22P02":
+			return errors.NewValidationError("invalid UUID format for tenantId or resource identifier")
+		case "23505":
+			return errors.NewConflictError("resource already exists")
+		case "23503":
+			return errors.NewNotFoundError("referenced resource does not exist")
+		case "23514", "23P01", "23502":
+			return errors.NewValidationError("constraint validation failed")
+		case "57014":
+			return errors.NewDeadlineExceededError("storage statement deadline exceeded")
+		case "40001", "40P01", "25006", "53300":
+			return errors.NewDownstreamUnavailableError("storage temporarily unavailable")
+		}
+		if strings.HasPrefix(string(pqErr.Code), "08") || strings.HasPrefix(string(pqErr.Code), "53") {
+			return errors.NewDownstreamUnavailableError("storage dependency unavailable")
+		}
+	}
+	msg := err.Error()
 	if strings.Contains(msg, "22P02") || strings.Contains(msg, "invalid input syntax for type uuid") {
 		return errors.NewValidationError("invalid UUID format for tenantId or resource identifier")
 	}
@@ -200,7 +222,7 @@ func (a *PostgresDRRepositoryAdapter) UpdatePlan(ctx context.Context, plan contr
 }
 
 func (a *PostgresDRRepositoryAdapter) SaveFencingEpoch(ctx context.Context, epoch contracts.FencingEpochRecord) error {
-	return a.inTx(ctx, queries.FlowInsertFencingEpoch, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
+	return a.inTx(ctx, queries.FlowInsertFencingEpoch, infradb.FeatureTxScope{Platform: true}, func(tx *sql.Tx) error {
 		_, err := tx.ExecContext(ctx, queries.FlowInsertFencingEpoch, epoch.DatasetID, epoch.Authority, epoch.Epoch, epoch.FencedAt)
 		return mapPostgresError(err)
 	})
@@ -208,7 +230,7 @@ func (a *PostgresDRRepositoryAdapter) SaveFencingEpoch(ctx context.Context, epoc
 
 func (a *PostgresDRRepositoryAdapter) GetFencingEpoch(ctx context.Context, datasetID string) (*contracts.FencingEpochRecord, error) {
 	var rec contracts.FencingEpochRecord
-	err := a.inTx(ctx, queries.FlowSelectFencingEpoch, infradb.FeatureTxScope{}, func(tx *sql.Tx) error {
+	err := a.inTx(ctx, queries.FlowSelectFencingEpoch, infradb.FeatureTxScope{Platform: true}, func(tx *sql.Tx) error {
 		return tx.QueryRowContext(ctx, queries.FlowSelectFencingEpoch, datasetID).Scan(&rec.DatasetID, &rec.Authority, &rec.Epoch, &rec.FencedAt)
 	})
 	if err == sql.ErrNoRows {

@@ -85,8 +85,9 @@ func TestRules_ValidateInputs_Branches(t *testing.T) {
 
 func TestRules_UpgradeJustification_And_CrossCloud(t *testing.T) {
 	m := mustModule(t, modDB)
-	if err := rules.CheckUpgradeJustified(m, cloudGCP, map[string]any{"size_class": "medium"}); err == nil {
-		t.Fatal("upgrade without justification must be rejected")
+	var rejected *sharederrors.ApplicationError
+	if err := rules.CheckUpgradeJustified(m, cloudGCP, map[string]any{"size_class": "medium"}); !errors.As(err, &rejected) || len(rejected.Fields) != 1 || rejected.Fields[0].Pointer != "/inputs/justification" {
+		t.Fatalf("upgrade without justification must be rejected at /inputs/justification, got %v", err)
 	}
 	if err := rules.CheckUpgradeJustified(m, cloudGCP, map[string]any{"size_class": "medium", "justification": "load test"}); err != nil {
 		t.Fatalf("justified upgrade: %v", err)

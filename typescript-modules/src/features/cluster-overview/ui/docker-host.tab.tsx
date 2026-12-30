@@ -58,7 +58,7 @@ function HostsPanel(c: Common & { version: number; onChanged: () => void; onMana
         columns={[
           { header: C.name, cell: (h) => nameCell({ name: h.name }) }, { header: C.status, cell: (h) => statusBadge(h.status) }, { header: C.endpoint, cell: (h) => `${h.endpoint.type} ${h.endpoint.address}` },
           { header: C.engine, cell: (h) => none(h.engine?.engineVersion) }, { header: C.labels, cell: (h) => <Text size="xs">{labelsText(h.labels)}</Text> },
-          { header: C.lastConnected, cell: (h) => none(h.lastConnectedAt) }, { header: C.version, cell: (h) => String(h.version) }
+          { header: C.lastConnected, cell: (h) => none(h.lastConnectedAt) }, { header: C.version, align: "right", cell: (h) => String(h.version) }
         ]}
         actionsFor={(h) => [
           { label: T.manage, run: () => onManage(h.id) },
@@ -138,7 +138,7 @@ function NetworksPanel(c: HostCommon) {
           { header: C.name, cell: (n) => nameCell({ name: n.name }) }, { header: C.driver, cell: (n) => n.driver }, { header: C.scope, cell: (n) => none(n.scope) },
           { header: C.subnet, cell: (n) => none(n.subnet) }, { header: C.gateway, cell: (n) => none(n.gateway) },
           { header: C.flags, cell: (n) => [n.internal ? T.fieldInternal : "", n.attachable ? T.fieldAttachable : ""].filter(Boolean).join(", ") || T.none },
-          { header: C.containers, cell: (n) => String(n.containers?.length ?? 0) }, { header: C.created, cell: (n) => n.createdAt }
+          { header: C.containers, align: "right", cell: (n) => String(n.containers?.length ?? 0) }, { header: C.created, cell: (n) => n.createdAt }
         ]}
         actionsFor={(n) => [
           show(c, T.details, "dockerNetworks", () => api.network(host.id, n.id)),
@@ -163,7 +163,7 @@ function VolumesPanel(c: HostCommon) {
         header={() => create(T.createVolume, () => setCreating(true))}
         columns={[
           { header: C.name, cell: (v) => nameCell({ name: v.name }) }, { header: C.driver, cell: (v) => v.driver },
-          { header: C.size, cell: (v) => (v.sizeBytes === undefined ? T.none : formatBytes(v.sizeBytes)) },
+          { header: C.size, align: "right", cell: (v) => (v.sizeBytes === undefined ? T.none : formatBytes(v.sizeBytes)) },
           { header: C.inUse, cell: (v) => (v.inUseByContainerIds?.length ? v.inUseByContainerIds.join(", ") : T.none) },
           { header: C.retained, cell: (v) => (v.retained ? T.yes : T.no) }, { header: C.created, cell: (v) => v.createdAt }
         ]}
@@ -186,7 +186,7 @@ function ImagesPanel(c: HostCommon) {
   const [outcome, setOutcome] = useState<AsyncOperationWire | null>(null);
   const result = outcome ? pullOutcome(outcome) : null;
   const pullBanner = result && (
-    <Alert p={8} color={result.ok ? "green" : "red"} role={result.ok ? "status" : "alert"}>
+    <Alert color={result.ok ? "green" : "red"} role={result.ok ? "status" : "alert"}>
       <Text size="sm" fw={600}>{result.ok ? T.pullSucceeded : T.pullFailed}</Text>
       <Text size="sm">{outcome?.resource.id} {result.status}{result.detail ? `: ${result.detail}` : ""}</Text>
     </Alert>
@@ -198,7 +198,7 @@ function ImagesPanel(c: HostCommon) {
         header={() => create(T.pullImage, () => setPulling(true))}
         columns={[
           { header: C.tags, cell: (i) => (i.repoTags.length ? i.repoTags.join(", ") : T.none) }, { header: C.id, cell: (i) => <Text size="xs">{i.id}</Text> },
-          { header: C.size, cell: (i) => formatBytes(i.sizeBytes) }, { header: C.usedBy, cell: (i) => String(i.containerCount ?? 0) }, { header: C.created, cell: (i) => i.createdAt }
+          { header: C.size, align: "right", cell: (i) => formatBytes(i.sizeBytes) }, { header: C.usedBy, align: "right", cell: (i) => String(i.containerCount ?? 0) }, { header: C.created, cell: (i) => i.createdAt }
         ]}
         actionsFor={(i) => [
           { label: T.deleteLabel, danger: true, confirm: T.deleteImageConfirm, run: () => void act.run((k) => api.deleteImage(host.id, i.id, k)) },
@@ -211,10 +211,10 @@ function ImagesPanel(c: HostCommon) {
 
 /** Host-scoped panels need a CONNECTED host: otherwise the API answers 409, so Connect is offered first. */
 function HostGate({ host, onConnect, children }: { host: DockerHostWire | null; onConnect: (id: string) => void; children: (host: DockerHostWire) => React.ReactNode }) {
-  if (!host) return <Alert p={8} variant="light" color="gray">{T.pickHost}</Alert>;
+  if (!host) return <Alert variant="light" color="gray">{T.pickHost}</Alert>;
   if (!isConnected(host)) {
     return (
-      <Alert p={8} color="yellow" title={T.notConnectedTitle} role="alert">
+      <Alert color="yellow" title={T.notConnectedTitle} role="alert">
         <Stack gap={8}>
           <Text size="sm">{T.notConnected}</Text>
           <Group><AppButton compact onClick={() => onConnect(host.id)}>{T.connect}</AppButton></Group>
@@ -242,7 +242,7 @@ export function DockerHostTab({ baseUrl, token }: { baseUrl: string; token: stri
   if (hosts.notice?.status === DOCKER_STATUS_NOT_CONFIGURED) {
     return (
       <Stack gap={8}>
-        <Alert p={8} color="yellow" title={T.notConfiguredTitle} role="alert">{T.notConfigured}</Alert>
+        <Alert color="yellow" title={T.notConfiguredTitle} role="alert">{T.notConfigured}</Alert>
         <Group><AppButton compact intent="secondary" loading={hosts.loading} onClick={hosts.reload}>{T.refresh}</AppButton></Group>
       </Stack>
     );

@@ -58,7 +58,15 @@ func NewPostgresRoutingRepositoryAdapter(pool *sql.DB) *PostgresRoutingRepositor
 }
 
 func (a *PostgresRoutingRepositoryAdapter) within(ctx context.Context, tenantID string, fn func(*sql.Tx) error) error {
-	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: schema, Role: role, TenantID: utils.TenantUUID(tenantID)})
+	return a.withinScope(ctx, db.FeatureTxScope{Schema: schema, Role: role, TenantID: utils.TenantUUID(tenantID)}, fn)
+}
+
+func (a *PostgresRoutingRepositoryAdapter) withinPlatform(ctx context.Context, fn func(*sql.Tx) error) error {
+	return a.withinScope(ctx, db.FeatureTxScope{Schema: schema, Role: role, Platform: true}, fn)
+}
+
+func (a *PostgresRoutingRepositoryAdapter) withinScope(ctx context.Context, scope db.FeatureTxScope, fn func(*sql.Tx) error) error {
+	tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 	if err != nil {
 		return err
 	}

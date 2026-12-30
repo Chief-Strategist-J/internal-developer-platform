@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -185,6 +186,7 @@ func enforcePrincipalMatchAndRate(ctx context.Context, w http.ResponseWriter, r 
 		WriteApplicationProblem(w, r, matchErr.(*sharedErrors.ApplicationError))
 		return false
 	}
+	observability.BindRequestTenant(ctx, subject.TenantID)
 	if !AllowPrincipalRequest(subject.ID, subject.TenantID, subject.ClientType) {
 		instrument.AddEvent(ctx, "authz.decision", attribute.String("outcome", "rate_limited"))
 		WriteProblem(w, r, http.StatusTooManyRequests, constants.ErrCodeRateLimited, "The principal or tenant rate limit was exceeded. Slow down, wait for the Retry-After interval, then resend.")

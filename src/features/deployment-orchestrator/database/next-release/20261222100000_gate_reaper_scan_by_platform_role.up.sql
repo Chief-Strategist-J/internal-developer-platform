@@ -15,10 +15,10 @@ SET statement_timeout = '10s';
 
 DROP POLICY IF EXISTS do_runs_reaper_scan ON deployment_orchestrator.deployment_runs;
 CREATE POLICY do_runs_reaper_scan ON deployment_orchestrator.deployment_runs
-    FOR SELECT
+    FOR SELECT TO svc_platform_worker
     USING (current_setting('app.reaper_scan', true) = 'on' AND pg_has_role(current_user, 'svc_platform_worker', 'MEMBER'));
 
 DROP POLICY IF EXISTS do_process_outcome_reaper_scan ON deployment_orchestrator.process_outcome;
 CREATE POLICY do_process_outcome_reaper_scan ON deployment_orchestrator.process_outcome
-    FOR SELECT
+    FOR SELECT TO svc_platform_worker
     USING (current_setting('app.reaper_scan', true) = 'on' AND pg_has_role(current_user, 'svc_platform_worker', 'MEMBER'));

@@ -19,6 +19,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/infra/db"
+	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -38,6 +39,7 @@ func tracedTenant(r *http.Request) (tenant string, ok bool) {
 		if tenant, ok = PrincipalTenant(r); !ok {
 			return "denied"
 		}
+		observability.BindRequestTenant(ctx, tenant)
 		instrument.SetAttrs(ctx, attribute.String("tenant.id", tenant))
 		return ""
 	})

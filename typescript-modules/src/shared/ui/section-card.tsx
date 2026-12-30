@@ -1,14 +1,14 @@
 "use client";
 
 import React from "react";
-import { Badge, Box, Group, Paper, Stack, Text, ThemeIcon, Title } from "@mantine/core";
-import { THEME_STATUS_COLOR, UI_SPACE } from "../theme/theme";
+import { Badge, Box, Group, Paper, Stack, Text, Title } from "@mantine/core";
+import { UI_SPACE } from "../theme/theme";
 
 export const TABLE_HEAD_CELL_STYLE: React.CSSProperties = {
   backgroundColor: "var(--bg-surface-elevated)",
   color: "var(--text-primary)",
   fontWeight: 600,
-  fontSize: "0.75rem",
+  fontSize: "11px",
   textTransform: "uppercase",
   letterSpacing: "0.04em",
   borderBottom: "1px solid var(--border-subtle)"
@@ -67,21 +67,40 @@ export function SectionCard({
         gap={UI_SPACE.sm}
         px={UI_SPACE.lg}
         py={12}
-        bg="var(--bg-surface-elevated)"
         style={{ borderBottom: "1px solid var(--border-subtle)", flexShrink: 0 }}
       >
         <Box miw={0}>
           <Group gap={UI_SPACE.sm} wrap="wrap" align="center">
             {icon && (
-              <ThemeIcon size={24} radius="md" variant="light" color={THEME_STATUS_COLOR.active} style={{ flexShrink: 0 }}>
+              <Box
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  color: "var(--color-primary)",
+                  flexShrink: 0,
+                  lineHeight: 1
+                }}
+              >
                 {icon}
-              </ThemeIcon>
+              </Box>
             )}
-            <Title order={4} fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.012em" }}>
+            <Title order={2} size="h3" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.015em" }}>
               {title}
             </Title>
             {typeof count === "number" && (
-              <Badge size="sm" radius="md" variant="light" color={THEME_STATUS_COLOR.active} className="tabular-nums">
+              <Badge
+                size="xs"
+                radius="sm"
+                variant="default"
+                className="tabular-nums"
+                style={{
+                  backgroundColor: "var(--bg-surface-elevated)",
+                  color: "var(--text-secondary)",
+                  borderColor: "var(--border-subtle)",
+                  fontWeight: 500
+                }}
+              >
                 {count}
               </Badge>
             )}

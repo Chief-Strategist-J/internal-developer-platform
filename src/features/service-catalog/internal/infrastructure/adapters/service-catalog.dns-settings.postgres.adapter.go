@@ -8,6 +8,7 @@ import (
 	contracts "internal-developer-platform/src/features/service-catalog/internal/contracts"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-catalog/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
@@ -54,14 +55,11 @@ func (a *PostgresServiceCatalogAdapter) SaveDNSSettings(ctx context.Context, ten
 
 func (a *PostgresServiceCatalogAdapter) ListUnsettledRecords(ctx context.Context) ([]ports.UnsettledRecord, error) {
 	return instrument.ClientSpanResult(ctx, "db.select unsettled_dns_records", func(ctx context.Context) ([]ports.UnsettledRecord, error) {
-		tx, err := a.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: catalogDBSchema, Role: catalogDBRole, Platform: true})
 		if err != nil {
 			return nil, mapDomainSQLError(err)
 		}
 		defer func() { _ = tx.Rollback() }()
-		if _, err := tx.ExecContext(ctx, queries.RelayReadScope); err != nil {
-			return nil, mapDomainSQLError(err)
-		}
 		return scanUnsettled(tx.QueryContext(ctx, queries.ListUnsettledDNSRecords))
 	})
 }

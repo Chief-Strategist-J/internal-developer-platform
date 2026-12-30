@@ -306,20 +306,31 @@ func TestPostgres_RLSTenantIsolationAndLeastPrivilege(t *testing.T) {
 	assertSLOTenantBCrossWriteAndPrivilegesBlocked(t, tx, tenantB)
 }
 
+func trySLOCountQuery(t *testing.T, tx *sql.Tx, query string) (int, error) {
+	t.Helper()
+	execSLOMust(t, tx, "SAVEPOINT try_count")
+	var n int
+	err := tx.QueryRow(query).Scan(&n)
+	if err != nil {
+		execSLOMust(t, tx, "ROLLBACK TO SAVEPOINT try_count")
+	}
+	return n, err
+}
+
 func assertSLOUnsetTenantFailsClosed(t *testing.T, tx *sql.Tx, tenantA string) {
 	t.Helper()
 	execSLOMust(t, tx, `SELECT set_config('app.current_tenant_id', '', true)`)
 	for _, tbl := range tenantScopedSLOTables {
-		var n int
-		if err := tx.QueryRow("SELECT count(*) FROM slo_management." + tbl).Scan(&n); err != nil {
+		n, err := trySLOCountQuery(t, tx, "SELECT count(*) FROM slo_management."+tbl)
+		if err != nil && !isSLOPGCode(err, "22023") && !isSLOPGCode(err, "42704") {
 			t.Fatalf("count %s without tenant: %v", tbl, err)
 		}
-		if n != 0 {
+		if err == nil && n != 0 {
 			t.Fatalf("DC-73: unset tenant read %d rows from %s", n, tbl)
 		}
 	}
 	err := trySLOExec(t, tx, `INSERT INTO slo_management.slo_definitions (tenant_id, id, public_id, service_name, namespace, owner_group, name, sli_kind, target_ppm, window_days, good_events_query, total_events_query, min_traffic_floor, min_absolute_error_count, freeze_mode, crd_family) VALUES ($1, $2, $3, 'svc-x', 'ns', 'g', 'n', 'AVAILABILITY', 999000, 30, 'g', 't', 100, 5, 'ENFORCE', 'SLOTH')`, tenantA, uuid.NewString(), "pub_"+uuid.NewString()[:8])
-	if !isSLOPGCode(err, "42501") && !isSLOPGCode(err, "P0001") {
+	if !isSLOPGCode(err, "42501") && !isSLOPGCode(err, "P0001") && !isSLOPGCode(err, "22023") && !isSLOPGCode(err, "42704") {
 		t.Fatalf("DC-73: expected rejection of unset tenant insert, got %v", err)
 	}
 }

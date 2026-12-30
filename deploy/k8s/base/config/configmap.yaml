@@ -16,6 +16,7 @@ data:
   LOKI_URL: "http://loki.dev.svc:3100"
   TEMPO_URL: "http://tempo.dev.svc:3200"
   OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.dev.svc:4318"
+  OBS_DEFAULT_DEPTH: "D3"
   # Set both to turn on portal sign-in and signup through the identity provider.
   OIDC_ISSUER_URL: ""
   PORTAL_PUBLIC_URL: ""

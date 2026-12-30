@@ -60,9 +60,15 @@ func (a *PostgresRBACAdapter) Run(ctx context.Context, fn func(txCtx context.Con
 		if _, alreadyInTx := TxFromContext(ctx); alreadyInTx {
 			return fn(ctx)
 		}
+		sc, scopeErr := db.ScopeFromContext(ctx)
+		if scopeErr != nil {
+			return instrument.FromExternal(scopeErr)
+		}
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
-			Schema: rbacDBSchema,
-			Role:   rbacDBRole,
+			Schema:   rbacDBSchema,
+			Role:     rbacDBRole,
+			TenantID: sc.TenantID,
+			Platform: sc.Platform,
 		})
 		if err != nil {
 			return instrument.FromExternal(fmt.Errorf("failed to begin transaction: %w", err))
@@ -80,19 +86,23 @@ func (a *PostgresRBACAdapter) Run(ctx context.Context, fn func(txCtx context.Con
 }
 
 func (a *PostgresRBACAdapter) withFeatureTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
+	return a.withScopeTx(ctx, db.FeatureTxScope{Schema: rbacDBSchema, Role: rbacDBRole, TenantID: tenantID}, fn)
+}
+
+func (a *PostgresRBACAdapter) withGlobalTx(ctx context.Context, fn func(tx *sql.Tx) error) error {
+	return a.withScopeTx(ctx, db.FeatureTxScope{Schema: rbacDBSchema, Role: rbacDBRole, Platform: true}, fn)
+}
+
+func (a *PostgresRBACAdapter) withScopeTx(ctx context.Context, scope db.FeatureTxScope, fn func(tx *sql.Tx) error) error {
 	if tx, ok := TxFromContext(ctx); ok {
-		if tenantID != "" {
-			if _, err := tx.ExecContext(ctx, rbacQueries.FlowSetCurrentTenantID, tenantID); err != nil {
+		if scope.TenantID != "" {
+			if _, err := tx.ExecContext(ctx, rbacQueries.FlowSetCurrentTenantID, scope.TenantID); err != nil {
 				return err
 			}
 		}
 		return fn(tx)
 	}
-	tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{
-		Schema:   rbacDBSchema,
-		Role:     rbacDBRole,
-		TenantID: tenantID,
-	})
+	tx, err := db.BeginFeatureTx(ctx, a.db, scope)
 	if err != nil {
 		return err
 	}
@@ -341,7 +351,7 @@ func (a *PostgresRBACAdapter) ClaimExclusiveRoleBinding(ctx context.Context, ten
 
 func (a *PostgresRBACAdapter) SaveRoleHierarchyEdge(ctx context.Context, parentRole string, childRole string) error {
 	return instrument.ClientSpan(ctx, "postgres.rbac.save_role_hierarchy_edge", func(ctx context.Context) error {
-		err := a.withFeatureTx(ctx, "", func(tx *sql.Tx) error {
+		err := a.withGlobalTx(ctx, func(tx *sql.Tx) error {
 			_, execErr := tx.ExecContext(ctx, rbacQueries.FLOW_INSERT_ROLE_HIERARCHY, parentRole, childRole, time.Now().UTC())
 			return execErr
 		})
@@ -355,7 +365,7 @@ func (a *PostgresRBACAdapter) SaveRoleHierarchyEdge(ctx context.Context, parentR
 func (a *PostgresRBACAdapter) GetRoleHierarchyEdges(ctx context.Context) (map[string][]string, error) {
 	return instrument.ClientSpanResult(ctx, "postgres.rbac.get_role_hierarchy_edges", func(ctx context.Context) (map[string][]string, error) {
 		edges := make(map[string][]string)
-		err := a.withFeatureTx(ctx, "", func(tx *sql.Tx) error {
+		err := a.withGlobalTx(ctx, func(tx *sql.Tx) error {
 			rows, queryErr := tx.QueryContext(ctx, rbacQueries.FLOW_GET_ROLE_HIERARCHY)
 			if queryErr != nil {
 				return queryErr
@@ -380,7 +390,7 @@ func (a *PostgresRBACAdapter) GetRoleHierarchyEdges(ctx context.Context) (map[st
 func (a *PostgresRBACAdapter) LoadRolePermissions(ctx context.Context) (map[rbacContracts.RoleName][]rbacContracts.Permission, error) {
 	return instrument.ClientSpanResult(ctx, "postgres.rbac.load_role_permissions", func(ctx context.Context) (map[rbacContracts.RoleName][]rbacContracts.Permission, error) {
 		defs := make(map[rbacContracts.RoleName][]rbacContracts.Permission)
-		err := a.withFeatureTx(ctx, "", func(tx *sql.Tx) error {
+		err := a.withGlobalTx(ctx, func(tx *sql.Tx) error {
 			rows, queryErr := tx.QueryContext(ctx, rbacQueries.FLOW_GET_ALL_ROLE_DEFINITIONS)
 			if queryErr != nil {
 				return queryErr

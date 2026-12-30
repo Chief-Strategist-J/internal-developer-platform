@@ -76,38 +76,57 @@ type ModuleDeps struct {
 type DeploymentOrchestratorModule struct {
 	svc        *service.DeploymentOrchestratorService
 	router     *restv1.DeploymentOrchestratorRouter
-	routes     []kernel.Route
 	steps      []kernelorch.StepBinding
 	processes  []kernelorch.ProcessBinding
 	lifecycles []kernel.Lifecycle
 	chainErr   error
 }
 
+func bindFinishSteps(steps *stepsv1.StepHandlerDeps, svc **service.DeploymentOrchestratorService) {
+	steps.Finish = func(ctx context.Context, req contracts.DeployRequest, actorID, internalURL string) (string, []contracts.StageResult, error) {
+		return (*svc).FinishRollout(ctx, req, actorID, internalURL)
+	}
+	steps.Retract = func(ctx context.Context, req contracts.DeployRequest, actorID string) error {
+		return (*svc).RetractRollout(ctx, req, actorID)
+	}
+}
+
+func wireService(svc *service.DeploymentOrchestratorService, repo ports.OrchestratorRepositoryPort, rollout ports.RolloutExecutorPort, deps ModuleDeps) {
+	if inventory := resolveInventory(deps); inventory != nil {
+		svc.WithInventory(inventory)
+	}
+	wireBuild(svc, deps)
+	if deps.Config != nil {
+		svc.WithOwnClusters(deps.Config.Mesh.ClusterIDs)
+	}
+	autoscaler, _ := rollout.(ports.AutoscalerPort)
+	svc.WithExposure(exposureSettings(deps.Config), autoscaler)
+	wireStrategyPlans(svc, deps)
+	wireAppCatalog(svc, repo, deps)
+}
+
 func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	tcfg := resolveTemporalConfig(deps.Config)
 	repo := resolveOrchestratorRepo(deps, tcfg)
 	secBridge := adapters.NewSecurityGateBridgeAdapter(buildSecurityGateFn(deps.SecurityGate))
-	polBridge := adapters.NewPolicyGateBridgeAdapter(buildPolicyGateFn(deps.PolicyGate))
+	polBridge := adapters.NewPolicyGateBridgeAdapter(buildPolicyGateFn(deps.PolicyGate, workloadSettings(deps.Config)))
 	rollout := resolveRolloutExecutor(deps)
 	preFn, postFn := buildEcosystemHookFns(deps.Ecosystem)
 	ecoAdapter := adapters.NewEcosystemBridgeAdapter(preFn, postFn)
 	gateRunner := adapters.NewParallelGateRunnerAdapter(secBridge, polBridge, ecoAdapter)
 	idBridge := buildIdentityBridge(deps.IdentityGate, gateRunner)
 	stepDeps := buildStepDeps(stepDepsInput{repo: repo, sec: secBridge, pol: polBridge, id: idBridge, eco: ecoAdapter, rollout: rollout})
+	var svc *service.DeploymentOrchestratorService
+	bindFinishSteps(&stepDeps, &svc)
 	rt := buildOrchestrationRuntime(deps, stepDeps)
-	svc := service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
+	svc = service.NewDeploymentOrchestratorService(repo, gateRunner, ecoAdapter, rollout).WithProcessEngine(rt.engine, deps.IdentityGate != nil, deps.Ecosystem != nil).
 		WithActivityPolicy(buildActivityPolicy(tcfg, deps.ResilienceCfg)).
 		WithFinalizeTimeout(time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second).
 		WithOutcomeRecovery(time.Duration(tcfg.OutcomeRecoveryWindowSeconds)*time.Second, tcfg.OutcomeReaperBatchSize).
 		WithImageTags(deps.AllowImageTags)
-	if inventory := resolveInventory(deps); inventory != nil {
-		svc.WithInventory(inventory)
-	}
-	wireBuild(svc, deps)
-	wireStrategyPlans(svc, deps)
-	wireAppCatalog(svc, repo, deps)
+	wireService(svc, repo, rollout, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, routes: router.KernelRoutes(), steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{svc: svc, router: router, steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, outcomeReaper(svc, deps, tcfg)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {
@@ -270,14 +289,44 @@ func buildSecurityGateFn(gate SecurityGateBridge) adapters.SecurityCheckFunc {
 	}
 }
 
-func buildPolicyGateFn(gate PolicyGateBridge) adapters.PolicyCheckFunc {
+func workloadSettings(cfg *config.AppConfig) contracts.WorkloadSettings {
+	if cfg == nil {
+		return contracts.WorkloadSettings{}
+	}
+	w := cfg.DeploymentOrchestrator.Workload
+	return contracts.WorkloadSettings{
+		CPURequest: w.CPURequest, MemoryRequest: w.MemoryRequest, CPULimit: w.CPULimit, MemoryLimit: w.MemoryLimit,
+		RunAsNonRoot: w.RunAsNonRoot, DropAllCapabilities: w.DropAllCapabilities,
+	}
+}
+
+func exposureSettings(cfg *config.AppConfig) contracts.ExposureSettings {
+	if cfg == nil {
+		return contracts.ExposureSettings{}
+	}
+	o := cfg.DeploymentOrchestrator
+	return contracts.ExposureSettings{
+		ClusterID: o.Expose.ClusterID, HostPattern: o.Expose.HostPattern, URLScheme: o.Expose.URLScheme,
+		PublicPort: o.Expose.PublicPort, GatewayPort: o.Expose.GatewayPort,
+		MaxReplicas: o.Autoscaling.MaxReplicas, TargetCPUPercent: o.Autoscaling.TargetCPUPercent, CPURequest: o.Workload.CPURequest,
+	}
+}
+
+func buildPolicyGateFn(gate PolicyGateBridge, settings contracts.WorkloadSettings) adapters.PolicyCheckFunc {
 	if gate == nil {
 		return nil
 	}
 	return func(ctx context.Context, req contracts.DeployRequest) (bool, string, error) {
+		manifest, err := adapters.RenderWorkloadManifest(req, settings)
+		if err != nil {
+			return false, "", err
+		}
 		res, err := gate.CheckWorkloadPolicy(ctx, PolicyGateRequest{
-			TenantID: req.TenantID, Namespace: req.Namespace, WorkloadName: req.ServiceName,
+			TenantID: req.TenantID, Namespace: req.Namespace, WorkloadName: req.ServiceName, ResourceJSON: manifest,
 		})
+		if res.Allowed && res.ExceptionID != "" {
+			return true, "policy exception applied: " + res.ExceptionID, err
+		}
 		return res.Allowed, res.BlockReason, err
 	}
 }
@@ -295,7 +344,7 @@ func resolveRolloutExecutor(deps ModuleDeps) ports.RolloutExecutorPort {
 	if deps.RolloutExecutor != nil {
 		return deps.RolloutExecutor
 	}
-	return adapters.NewLiveKubernetesRolloutAdapter(resolveKubeClient(deps))
+	return adapters.NewLiveKubernetesRolloutAdapter(resolveKubeClient(deps)).WithWorkloadSettings(workloadSettings(deps.Config))
 }
 
 func resolveKubeClient(deps ModuleDeps) *k8sclient.KubernetesClient {
@@ -355,7 +404,6 @@ func buildIdentityGateFn(gate IdentityGateBridge) adapters.IdentityCheckFunc {
 }
 
 func (m *DeploymentOrchestratorModule) Name() string                         { return "deployment-orchestrator" }
-func (m *DeploymentOrchestratorModule) Routes() []kernel.Route               { return m.routes }
 func (m *DeploymentOrchestratorModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *DeploymentOrchestratorModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *DeploymentOrchestratorModule) Provides() []string {
@@ -595,4 +643,10 @@ func relayLifecycles(deps ModuleDeps) []kernel.Lifecycle {
 		Source: "deployment-orchestrator", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
+}
+
+func outcomeReaper(svc *service.DeploymentOrchestratorService, deps ModuleDeps, tcfg config.TemporalConfig) kernel.Lifecycle {
+	reaper := lifecycle.NewOutcomeReaperLifecycle(svc, time.Duration(tcfg.OutcomeReaperIntervalSeconds)*time.Second, time.Duration(tcfg.FinalizeTimeoutSeconds)*time.Second)
+	reaper.SetExclusive(db.NewExclusive(deps.DB, reaper.Name()))
+	return reaper
 }

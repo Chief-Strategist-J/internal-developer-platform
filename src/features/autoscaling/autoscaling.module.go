@@ -30,14 +30,13 @@ type ModuleDeps struct {
 type AutoscalingModule struct {
 	svc    *service.AutoscalingService
 	router *restv1.AutoscalingRouter
-	routes []kernel.Route
 }
 
 func BuildModule(deps ModuleDeps) *AutoscalingModule {
 	svc := service.NewAutoscalingService()
 	handler := restv1.NewAutoscalingHandler(svc)
 	router := restv1.NewAutoscalingRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &AutoscalingModule{svc: svc, router: router, routes: router.KernelRoutes()}
+	return &AutoscalingModule{svc: svc, router: router}
 }
 
 func (m *AutoscalingModule) BridgeProvider() AutoscalingBridgeProvider {
@@ -81,10 +80,6 @@ func defaultEvaluatePlanInput(tenantID, namespace, workloadName string, replicas
 
 func (m *AutoscalingModule) Name() string {
 	return "autoscaling"
-}
-
-func (m *AutoscalingModule) Routes() []kernel.Route {
-	return m.routes
 }
 
 func (m *AutoscalingModule) RegisterRoutes(mux *http.ServeMux) {

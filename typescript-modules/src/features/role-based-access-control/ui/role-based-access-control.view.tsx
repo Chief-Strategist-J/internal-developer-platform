@@ -21,7 +21,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
   const [tenantId, setTenantId] = useState("");
   const [role, setRole] = useState("Developer");
 
-  const [evalResource, setEvalResource] = useState("");
+  const [evalResource, setEvalResource] = useState("service-catalog");
   const [evalAction, setEvalAction] = useState("write");
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -99,7 +99,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
             </Grid>
           </form>
           {state.lastEvaluation && (
-            <Alert p={8} color={state.lastEvaluation.granted ? "green" : "red"} title={state.lastEvaluation.granted ? "Granted" : "Denied"}>
+            <Alert role="status" color={state.lastEvaluation.granted ? "green" : "red"} title={state.lastEvaluation.granted ? "Granted" : "Denied"}>
               {state.lastEvaluation.reason}
             </Alert>
           )}
@@ -147,9 +147,9 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
               </Group>
             }
           />
-          {state.activeGrants.length > 0 && (
+          {state.activeGrants.length > 0 ? (
             <Table.ScrollContainer minWidth={500}>
-              <Table striped highlightOnHover fz="sm">
+              <Table>
                 <Table.Thead>
                   <Table.Tr><Table.Th>Role</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
                 </Table.Thead>
@@ -177,6 +177,8 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
                 </Table.Tbody>
               </Table>
             </Table.ScrollContainer>
+          ) : (
+            <Alert variant="light" color="gray">No active temporary access grants.</Alert>
           )}
           {state.hierarchyValid !== null && <Text size="sm">Role hierarchy: {state.hierarchyValid ? "valid" : "invalid"}</Text>}
           {state.leastPrivilegeReport && <Text size="sm" className="tabular-nums">Least privilege findings: {state.leastPrivilegeReport.findings.length}</Text>}

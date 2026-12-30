@@ -69,7 +69,6 @@ type DeploymentStrategiesModule struct {
 	svc      *service.DeploymentStrategiesService
 	rollouts *service.AppRolloutService
 	router   *restv1.DeploymentStrategiesRouter
-	routes   []kernel.Route
 }
 
 func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
@@ -91,7 +90,7 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	rollouts := buildAppRollouts(deps, svc, traffic)
 	router.SetAppRollouts(restv1.NewAppRolloutHandler(rollouts))
-	return &DeploymentStrategiesModule{svc: svc, rollouts: rollouts, router: router, routes: router.KernelRoutes()}
+	return &DeploymentStrategiesModule{svc: svc, rollouts: rollouts, router: router}
 }
 
 func buildAppRollouts(deps ModuleDeps, svc *service.DeploymentStrategiesService, traffic ports.TrafficPort) *service.AppRolloutService {
@@ -215,10 +214,6 @@ func buildKubeClients(kubeconfigPath, masterURL string) (kubernetes.Interface, d
 
 func (m *DeploymentStrategiesModule) Name() string {
 	return "deployment-strategies"
-}
-
-func (m *DeploymentStrategiesModule) Routes() []kernel.Route {
-	return m.routes
 }
 
 func (m *DeploymentStrategiesModule) EventHandlers() []kernel.EventHandler {

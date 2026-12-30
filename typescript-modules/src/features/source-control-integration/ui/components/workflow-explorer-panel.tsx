@@ -9,6 +9,7 @@ import {
   IconAlertTriangle, IconCheck, IconCopy, IconPackage, IconPlayerPause, IconPlayerPlay, IconPlus,
   IconRefresh, IconRocket, IconTrash, IconX
 } from "@tabler/icons-react";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
@@ -146,9 +147,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
     <Stack gap={16} w="100%">
       {(activeRunCount > 0 || (p.inFlightActions && p.inFlightActions.length > 0)) && (
         <Alert
-          p={8}
           role="status"
-          color="olive"
+          color={THEME_STATUS_COLOR.active}
           variant="light"
           icon={<IconRocket size={15} aria-hidden="true" />}
         >
@@ -189,8 +189,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
         </Alert>
       )}
 
-      <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
-        <Stack gap={16}>
+      <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader
             title="Dispatch GitHub workflow"
             icon={<IconRocket size={15} aria-hidden="true" />}
@@ -207,14 +207,13 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             }
           />
           <form
-            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               setShown(true);
               if (!hasProblems(problems)) p.onDispatch(draft.workflowId, draft.ref, collectInputs());
             }}
           >
-            <Stack gap={8}>
+            <Stack gap={10} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <Grid gutter={8} align="flex-start">
                 <Grid.Col span={{ base: 12, sm: 6 }}>
                   <AppSelect
@@ -320,7 +319,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             count={p.workflowRuns.length}
             icon={<IconRocket size={15} aria-hidden="true" />}
           />
-          <Grid columns={24} gutter={8} align="flex-end">
+          <Grid columns={24} gutter={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 24, sm: 12, md: 5 }}>
               <AppSelect
                 searchable
@@ -384,8 +383,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
           {p.loadingRuns && !p.workflowRuns.length ? (
             <Stack gap={8}><Skeleton height={34} /><Skeleton height={34} /></Stack>
           ) : (
-            <Table.ScrollContainer minWidth={720}>
-              <Table striped highlightOnHover fz="sm">
+            <Table.ScrollContainer minWidth={780}>
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>Run ID</Table.Th>
@@ -399,10 +398,10 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                 <Table.Tbody>
                   {p.workflowRuns.map((r) => (
                     <Table.Tr key={r.runId}>
-                      <Table.Td className="tabular-nums"><code>{r.runId}</code> (#{r.runNumber})</Table.Td>
-                      <Table.Td>{r.name ?? r.workflowId}</Table.Td>
-                      <Table.Td className="tabular-nums">{r.headBranch ?? r.headSha.slice(0, 8)}</Table.Td>
-                      <Table.Td>{r.event ?? "—"}</Table.Td>
+                      <Table.Td className="tabular-nums"><Code className="tabular-nums">{r.runId}</Code> <Text component="span" size="xs" c="var(--text-muted)">#{r.runNumber}</Text></Table.Td>
+                      <Table.Td><Text size="sm" fw={500}>{r.name ?? r.workflowId}</Text></Table.Td>
+                      <Table.Td className="tabular-nums"><Code className="tabular-nums">{r.headBranch ?? r.headSha.slice(0, 8)}</Code></Table.Td>
+                      <Table.Td><Text size="xs" c="var(--text-secondary)">{r.event ?? "—"}</Text></Table.Td>
                       <Table.Td>
                         <Badge
                           size="xs"
@@ -520,7 +519,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                       </Group>
                       {p.runArtifacts.length > 0 ? (
                         <Table.ScrollContainer minWidth={380}>
-                          <Table withTableBorder fz="sm">
+                          <Table>
                             <Table.Thead>
                               <Table.Tr><Table.Th>Artifact ID</Table.Th><Table.Th>Name</Table.Th><Table.Th ta="right">Size</Table.Th><Table.Th>Expired</Table.Th></Table.Tr>
                             </Table.Thead>
@@ -593,9 +592,8 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                     </Group>
                     {p.runLogs?.truncated && (
                       <Alert
-                        p={8}
                         role="alert"
-                        color="orange"
+                        color={THEME_STATUS_COLOR.warn}
                         icon={<IconAlertTriangle size={15} aria-hidden="true" />}
                       >
                         Logs were truncated to stay within the configured archive/byte ceiling. Select an individual job to inspect narrower logs.
@@ -608,10 +606,59 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                           ? entry.lines.filter((l) => l.text.toLowerCase().includes(q))
                           : entry.lines;
                         return (
-                          <Box key={entry.name}>
-                            <Text size="sm" fw={600} mb={8}>{entry.name}</Text>
-                            <ScrollArea h={240} type="auto" style={{ border: "1px solid var(--border-subtle)", borderRadius: "var(--mantine-radius-sm)", background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: 8 }}>
-                              <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "0.75rem", whiteSpace: wrapLogs ? "pre-wrap" : "pre", fontVariantNumeric: "tabular-nums" }}>
+                          <Box
+                            key={entry.name}
+                            style={{
+                              border: "1px solid var(--border-subtle)",
+                              borderRadius: "var(--mantine-radius-md)",
+                              overflow: "hidden",
+                              background: "var(--bg-terminal)"
+                            }}
+                          >
+                            <Group
+                              justify="space-between"
+                              wrap="nowrap"
+                              px={12}
+                              py={6}
+                              bg="var(--bg-terminal)"
+                              style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}
+                            >
+                              <Group gap={8} wrap="nowrap" miw={0}>
+                                <Group gap={4} wrap="nowrap" aria-hidden="true">
+                                  <Box w={7} h={7} style={{ borderRadius: "999px", background: "rgba(255, 255, 255, 0.22)" }} />
+                                  <Box w={7} h={7} style={{ borderRadius: "999px", background: "rgba(255, 255, 255, 0.14)" }} />
+                                  <Box w={7} h={7} style={{ borderRadius: "999px", background: "rgba(255, 255, 255, 0.09)" }} />
+                                </Group>
+                                <Text
+                                  size="xs"
+                                  fw={500}
+                                  ff="var(--mantine-font-family-monospace)"
+                                  c="var(--fg-terminal)"
+                                  truncate
+                                >
+                                  {entry.name}
+                                </Text>
+                              </Group>
+                              <Text
+                                fz={11}
+                                ff="var(--mantine-font-family-monospace)"
+                                c="var(--fg-terminal-muted)"
+                                className="tabular-nums"
+                                style={{ flexShrink: 0 }}
+                              >
+                                {filteredLines.length} lines
+                              </Text>
+                            </Group>
+                            <ScrollArea
+                              h={240}
+                              type="auto"
+                              style={{
+                                background: "var(--bg-terminal)",
+                                color: "var(--fg-terminal)",
+                                padding: UI_SPACE.lg
+                              }}
+                            >
+                              <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "var(--mantine-font-size-xs)", whiteSpace: wrapLogs ? "pre-wrap" : "pre", fontVariantNumeric: "tabular-nums" }}>
                                 {filteredLines.map((l) => (
                                   <div key={`${entry.name}-${l.lineNumber}`}>
                                     <span style={{ color: "var(--fg-terminal-muted)", marginRight: 8 }}>{String(l.lineNumber).padStart(4, " ")}</span>
@@ -645,7 +692,6 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             />
             <Fieldset legend="Bind external CI pipeline">
               <form
-                noValidate
                 onSubmit={(e) => {
                   e.preventDefault();
                   setBindShown(true);
@@ -695,7 +741,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
 
             {p.bindings.length > 0 && (
               <Table.ScrollContainer minWidth={480}>
-                <Table striped fz="sm">
+                <Table>
                   <Table.Thead><Table.Tr><Table.Th>CI System</Table.Th><Table.Th>Pipeline</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {p.bindings.map((b) => (
@@ -724,7 +770,6 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
               <Stack gap={8}>
                 <Fieldset legend={`Trigger ${p.selectedBinding.pipelineRef}`}>
                   <form
-                    noValidate
                     onSubmit={(e) => {
                       e.preventDefault();
                       setTrigShown(true);
@@ -765,7 +810,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                 </Fieldset>
                 {p.runs && p.runs.length > 0 && (
                   <Table.ScrollContainer minWidth={520}>
-                    <Table striped fz="sm">
+                    <Table>
                       <Table.Thead><Table.Tr><Table.Th>Git Reference</Table.Th><Table.Th>Commit</Table.Th><Table.Th>State</Table.Th><Table.Th>Timeline</Table.Th></Table.Tr></Table.Thead>
                       <Table.Tbody>
                         {p.runs.map((r) => (

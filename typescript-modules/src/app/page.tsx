@@ -1,21 +1,25 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
-import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconMoon, IconRocket, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
+import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
 import { authHeaders } from "../shared/utils.live";
 import { readyRunOptions } from "./run-options";
 import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
 import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
 import { ConnectorsViewComponent } from "../features/infrastructure-as-code/index";
+import { ServerConnections, ServerDeploymentsView } from "../features/server-deployment/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
+import { QuickDeployView } from "../features/quick-deploy";
+import { nextPollDelayMs, pollDecision } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import { DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorState, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlState, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
 import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogState, ServiceCatalogViewComponent } from "../features/service-catalog/index";
+import { onRouterTransition, tracedFetch } from "../infra/observability/instrument/browser";
 import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
 import { AppActionIcon, AppButton } from "../shared/ui/action-button";
 import { DevTools } from "../shared/ui/dev-tools";
@@ -24,6 +28,9 @@ import { AppTextInput } from "../shared/ui/inputs";
 import { LiveData } from "../shared/ui/live-data";
 import type { DataSource } from "../shared/ui/live-data";
 import { RefDataProvider } from "../shared/ui/ref-input";
+import { ClusterFormProvider } from "../shared/ui/cluster-select";
+import { RegisterClusterDialog } from "../features/cluster-overview/ui/cluster-management.forms";
+import { SelfServiceProvisioningHttpAdapter } from "../features/self-service-provisioning/adapter/self-service-provisioning.adapter";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { ConnectGitHub } from "./connect-github";
 import { ConnectInfra } from "./connect-infra";
@@ -32,10 +39,12 @@ import { FeatureDef, FEATURES, settingSpecs } from "./flows";
 import { MasterDataPage } from "./master-data";
 import { buildNetworkConsoles, createNetworkApps, NETWORK_NAV } from "./network-consoles";
 import { observe } from "./observe";
-import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
+import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, RENEW_URL, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { AuthNotice } from "./auth-notice";
+import { CommandPalette } from "./command-palette";
+import { Welcome } from "./welcome";
 import { StrategyPicker } from "./strategy-picker";
 import { FEATURE_SOURCES } from "./sources";
 
@@ -65,6 +74,7 @@ const NAV = [
   ...LISTED.filter((f) => f.category !== "Delivery"),
   ...NETWORK_NAV,
   { id: CONNECTORS, name: "Connectors", category: "Infrastructure", planned: false },
+  { id: "server-deployment", name: "Server deployments", category: "Infrastructure", planned: false },
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
@@ -75,9 +85,9 @@ const CATEGORY_ICONS: Record<string, typeof IconRocket> = {
   "Security": IconShieldLock, "Developer Experience": IconUsers, "Financial Operations": IconCoin, "Governance": IconGavel, "Observability": IconActivity, "Site Reliability Engineering": IconUrgent, "Administration": IconDatabase
 };
 
-function CategoryIcon({ category }: { category: string }) {
+function CategoryIcon({ category, active = false }: { category: string; active?: boolean }) {
   const Icon = CATEGORY_ICONS[category] ?? IconRocket;
-  return <Icon size={16} />;
+  return <Icon size={16} stroke={1.75} style={{ color: active ? "var(--color-primary)" : "var(--text-muted)", flexShrink: 0 }} aria-hidden="true" />;
 }
 
 function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
@@ -126,6 +136,9 @@ export default function DeveloperPortalPage() {
   const [k8sFocus, setK8sFocus] = useState<ClusterFocus | null>(null);
   const [query, setQuery] = useState("");
   const [menuOpen, menu] = useDisclosure(false);
+  const [navCollapsed, setNavCollapsed] = useLocalStorage<boolean>({ key: "idp-nav-collapsed", defaultValue: false });
+  const [cmdkOpen, setCmdkOpen] = useState(false);
+  const rail = navCollapsed && !menuOpen;
   // WHY: a new object after every attempt, so a kept session gets its next timer.
   const [renewal, setRenewal] = useState<{ until: number } | null>(null);
   // WHY: bumped when a session ends, so nothing loaded for it outlives it.
@@ -146,15 +159,24 @@ export default function DeveloperPortalPage() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCmdkOpen((open) => !open);
+        return;
+      }
       if (e.key !== "/" || e.metaKey || e.ctrlKey || e.altKey) return;
       const target = e.target;
       if (target instanceof HTMLElement && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
       e.preventDefault();
-      searchBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      if (rail) {
+        setCmdkOpen(true);
+      } else {
+        searchBoxRef.current?.querySelector<HTMLInputElement>("input")?.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [rail]);
 
   const apps = useMemo(() => {
     const done = () => setTick((t) => t + 1);
@@ -177,10 +199,10 @@ export default function DeveloperPortalPage() {
     const res = await new SourceControlHttpAdapter(backendUrl).repositories(issued);
     return res.success ? Object.fromEntries(res.data.map((r) => [r.publicId, `${r.owner}/${r.name}`])) : {};
   }, [backendUrl]);
-  const go = (id: string) => { window.location.hash = id; setSelected(id); menu.close(); };
+  const go = (id: string) => { onRouterTransition(selected, id); window.location.hash = id; setSelected(id); menu.close(); };
   const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
   const runOptions = readyRunOptions(apps.deployState.runs);
-  const needsRuns = selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
+  const needsRuns = selected === "deployment-orchestrator" || selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
   useEffect(() => {
     if (token && needsRuns) void apps.deploy.fetchRuns(authHeaders(token)["X-Tenant-ID"] ?? "", token);
   }, [apps, token, needsRuns]);
@@ -193,10 +215,12 @@ export default function DeveloperPortalPage() {
   closeMenuRef.current = menu.close;
   // WHY: still true after another tab removed the session, so dev-login never replaces a provider user.
   const providerRef = useRef(false);
+  const renewAbortRef = useRef<AbortController | null>(null);
   const endSession = useCallback(() => {
     window.localStorage.removeItem(SESSION_KEY);
     providerRef.current = false;
     signInRef.current = null;
+    renewAbortRef.current?.abort();
     setRenewal(null);
     setK8sFocus(null);
     setEpoch((e) => e + 1);
@@ -213,18 +237,34 @@ export default function DeveloperPortalPage() {
     setSelected("role-based-access-control");
     closeMenuRef.current();
   }, [endSession]);
-  const renewProvider = useCallback((held: Session | null) => {
+  const renewProvider = useCallback(async (held: Session | null) => {
     const step = providerStep(held, Date.now());
     if (!held || step === "end") return dropSession();
     if (step !== "redirect") return adopt(held);
     window.localStorage.setItem(SESSION_KEY, JSON.stringify({ ...held, tried: true }));
-    window.location.assign("/auth/start?mode=renew");
+    const abort = new AbortController();
+    renewAbortRef.current = abort;
+    // shortcut: two tabs reading the flag in the same instant both renew; take a Web Lock if the provider revokes reused tokens.
+    const answer = await tracedFetch(RENEW_URL, { method: "POST", signal: AbortSignal.timeout(RENEW_EARLY_MS) }).catch(() => null);
+    const renewed = await nextSession(answer, null);
+    // WHY: signed out here or in another tab while waiting, so the answer belongs to the ended session.
+    if (abort.signal.aborted) return;
+    const stored = savedSession();
+    if (!stored) return dropSession();
+    if (renewed) {
+      const session = { ...renewed, provider: true };
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+      return adopt(session);
+    }
+    // A failed renewal keeps a session that has not expired.
+    if (stored.until <= Date.now()) return dropSession();
+    adopt(stored);
   }, [adopt, dropSession]);
   const signOut = useCallback(async () => {
     const held = savedSession();
     endSession();
     if (!held?.provider) return;
-    const res = await fetch("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${held.token}` } }).catch(() => null);
+    const res = await tracedFetch("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${held.token}` } }).catch(() => null);
     const body = res?.ok ? await res.json().catch(() => null) as { url?: string; revoked?: boolean } | null : null;
     if (!body?.revoked) window.sessionStorage.setItem(NOTICE_KEY, "unrevoked");
     window.location.assign(body?.url ?? "/?auth=signout");
@@ -234,8 +274,8 @@ export default function DeveloperPortalPage() {
     const task = (async () => {
       const held = savedSession();
       if (held?.provider || providerRef.current) return renewProvider(held);
-      const res = await fetch("/dev-login", { method: "POST" }).catch(() => null);
-      if (res?.status === 409) {
+      const res = await tracedFetch("/dev-login", { method: "POST" }).catch(() => null);
+      if (res?.status === 409 || res?.status === 404) {
         // Drop the stored session first, or a failed provider sign-in would redirect again on load.
         endSession();
         return window.location.assign("/auth/start");
@@ -304,28 +344,64 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} />,
+    "deployment-orchestrator": <><QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} /><DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} /></>,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
     "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
     [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} onSignIn={handleSignIn} />,
     ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
     ...buildSecurityOpsConsoles(consoleProps)
   };
-  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions });
+  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions, privateServers: <ServerDeploymentsView token={token} baseUrl={backendUrl} onSignIn={handleSignIn} /> });
+  const paletteItems = useMemo(
+    () => NAV.map((f) => ({ ...f, icon: <CategoryIcon category={f.category} /> })),
+    []
+  );
   const def = FEATURES.find((f) => f.id === selected);
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
+  // Signed out, the portal shows only sign-in; the saved session is restored in the same pass that sets hydrated.
+  if (!hydrated) return <Box data-portal-ready="false" />;
+  if (!token) {
+    return (
+      <Box data-portal-ready="true">
+        <Welcome onSignIn={handleSignIn} notice={<AuthNotice />} />
+      </Box>
+    );
+  }
+
   return (
-    <AppShell data-portal-ready={hydrated ? "true" : "false"} header={{ height: 56 }} navbar={{ width: 264, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16}>
-      <AppShell.Header bg="var(--bg-surface)" style={{ borderBottom: "1px solid var(--border-subtle)" }}>
+    <>
+    <CommandPalette
+      opened={cmdkOpen}
+      items={paletteItems}
+      selectedId={selected}
+      onClose={() => setCmdkOpen(false)}
+      onSelect={go}
+    />
+    <AppShell data-portal-ready="true" header={{ height: 52 }} navbar={{ width: rail ? 64 : 248, breakpoint: "md", collapsed: { mobile: !menuOpen } }} padding={16} transitionDuration={160}>
+      <AppShell.Header style={{ borderBottom: "1px solid var(--border-subtle)" }}>
         <Group h="100%" px={16} justify="space-between" wrap="nowrap" gap={8}>
           <Group gap={8} wrap="nowrap" miw={0} style={{ flex: 1 }}>
             <Burger opened={menuOpen} onClick={menu.toggle} hiddenFrom="md" size="sm" aria-label="Toggle navigation" />
-            <ThemeIcon size={32} radius="md" variant="light" color="olive" style={{ flexShrink: 0 }}>
-              <IconSitemap size={18} />
+            <ThemeIcon size={28} radius="sm" variant="light" color="olive" style={{ flexShrink: 0 }}>
+              <IconSitemap size={16} />
             </ThemeIcon>
-            <Text size="lg" fw={500} truncate style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.015em" }}>Platform Portal</Text>
-            <Badge visibleFrom="sm" size="sm" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
+            <Text size="md" fw={600} truncate style={{ fontFamily: "var(--font-display)", letterSpacing: "-0.02em" }}>Platform Portal</Text>
+            <Badge visibleFrom="lg" size="xs" variant="light" color="olive" ff="monospace" className="tabular-nums" style={{ flexShrink: 0 }}>Version 1</Badge>
+            <Box visibleFrom="sm" ml={8}>
+              <button
+                type="button"
+                className="portal-cmdk-trigger"
+                onClick={() => setCmdkOpen(true)}
+                aria-label="Open command palette"
+              >
+                <Group gap={6} wrap="nowrap">
+                  <IconSearch size={14} aria-hidden="true" />
+                  <span>Search…</span>
+                </Group>
+                <Kbd size="xs">⌘K</Kbd>
+              </button>
+            </Box>
           </Group>
           <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
@@ -334,55 +410,105 @@ export default function DeveloperPortalPage() {
               <DevTools />
               {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
             </Group>
-            {token
-              ? <AppButton compact intent="secondary" onClick={() => void signOut()}>Sign out</AppButton>
-              : <>
-                <Anchor size="sm" href="/auth/start?mode=signup">Create account</Anchor>
-                <AppButton compact onClick={() => void signIn()}>Sign in</AppButton>
-              </>}
+            <AppButton compact intent="secondary" onClick={() => void signOut()}>Sign out</AppButton>
             <AppActionIcon compact variant="default" aria-label="Toggle dark mode" onClick={() => setColorScheme(scheme === "dark" ? "light" : "dark")}>
               {scheme === "dark" ? <IconSun size={16} /> : <IconMoon size={16} />}
             </AppActionIcon>
           </Group>
         </Group>
       </AppShell.Header>
-      <AppShell.Navbar p={16} bg="var(--bg-surface)">
+      <AppShell.Navbar p={rail ? 8 : 12} bg="var(--bg-surface)">
         <Flex direction="column" h="100%" gap={8}>
-          <Box ref={searchBoxRef}>
-            <AppTextInput
-              isSearch
-              clearable
-              compact
-              aria-label="Search features"
-              placeholder={`Search ${NAV.length} features…`}
-              value={query}
-              onChange={(e) => setQuery(e.currentTarget.value)}
-              rightSection={!query ? <Kbd size="xs">/</Kbd> : undefined}
-            />
-          </Box>
+          {rail ? (
+            <Stack gap={6} align="center">
+              <Tooltip label="Expand sidebar" position="right" withArrow>
+                <Box visibleFrom="md">
+                  <AppActionIcon
+                    compact
+                    variant="subtle"
+                    aria-label="Expand sidebar"
+                    onClick={() => setNavCollapsed(false)}
+                  >
+                    <IconLayoutSidebarLeftExpand size={16} aria-hidden="true" />
+                  </AppActionIcon>
+                </Box>
+              </Tooltip>
+              <Tooltip label="Search features (⌘K)" position="right" withArrow>
+                <AppActionIcon
+                  compact
+                  variant="default"
+                  aria-label="Search features"
+                  onClick={() => setCmdkOpen(true)}
+                >
+                  <IconSearch size={15} aria-hidden="true" />
+                </AppActionIcon>
+              </Tooltip>
+            </Stack>
+          ) : (
+            <Group gap={6} wrap="nowrap" align="center">
+              <Box ref={searchBoxRef} style={{ flex: 1, minWidth: 0 }}>
+                <AppTextInput
+                  isSearch
+                  clearable
+                  compact
+                  aria-label="Search features"
+                  placeholder="Search"
+                  value={query}
+                  onChange={(e) => setQuery(e.currentTarget.value)}
+                  rightSection={!query ? <Kbd size="xs">/</Kbd> : undefined}
+                />
+              </Box>
+              <Tooltip label="Collapse sidebar" position="right" withArrow>
+                <Box visibleFrom="md" style={{ flexShrink: 0 }}>
+                  <AppActionIcon
+                    compact
+                    variant="subtle"
+                    aria-label="Collapse sidebar"
+                    onClick={() => setNavCollapsed(true)}
+                  >
+                    <IconLayoutSidebarLeftCollapse size={16} aria-hidden="true" />
+                  </AppActionIcon>
+                </Box>
+              </Tooltip>
+            </Group>
+          )}
           <ScrollArea flex={1} type="hover" scrollbarSize={6}>
             {CATEGORIES.map((category) => {
-              const items = matches.filter((f) => f.category === category);
+              const items = (rail ? NAV : matches).filter((f) => f.category === category);
               if (!items.length) return null;
               return (
                 <React.Fragment key={category}>
-                  <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed" mt={16} mb={8} px={8}>{category}</Text>
-                  {items.map((f) => (
-                    <NavLink
-                      key={f.id}
-                      component="button"
-                      label={<Text size="sm" fw={f.id === selected ? 600 : 500} truncate>{f.name}</Text>}
-                      active={f.id === selected}
-                      color={f.id === selected ? "olive" : undefined}
-                      variant="light"
-                      py={8}
-                      px={12}
-                      leftSection={<ThemeIcon size={28} radius="md" variant="light" color={f.id === selected ? "olive" : "gray"}><CategoryIcon category={f.category} /></ThemeIcon>}
-                      style={{ borderRadius: "var(--mantine-radius-md)" }}
-                      onClick={() => go(f.id)}
-                      rightSection={f.planned ? <Badge size="sm" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
-                    />
-                  ))}
+                  {rail ? (
+                    <Divider my={6} color="var(--border-subtle)" />
+                  ) : (
+                    <Text fz={11} fw={600} tt="uppercase" lts="0.06em" c="dimmed" mt={14} mb={4} px={8}>{category}</Text>
+                  )}
+                  {items.map((f) => {
+                    const isActive = f.id === selected;
+                    const navLink = (
+                      <NavLink
+                        key={f.id}
+                        component="button"
+                        label={rail ? null : <Text size="sm" fw={isActive ? 600 : 500} c={isActive ? "var(--text-primary)" : "var(--text-secondary)"} truncate>{f.name}</Text>}
+                        aria-label={rail ? f.name : undefined}
+                        active={isActive}
+                        color={isActive ? "olive" : undefined}
+                        variant="light"
+                        py={rail ? 8 : 6}
+                        px={rail ? 0 : 8}
+                        leftSection={<CategoryIcon category={f.category} active={isActive} />}
+                        styles={rail ? { root: { justifyContent: "center" }, body: { display: "none" }, section: { margin: 0 } } : undefined}
+                        style={{ borderRadius: "var(--mantine-radius-sm)" }}
+                        onClick={() => go(f.id)}
+                        rightSection={!rail && f.planned ? <Badge size="xs" variant="outline" color="gray" style={{ flexShrink: 0 }}>Soon</Badge> : null}
+                      />
+                    );
+                    return rail ? (
+                      <Tooltip key={f.id} label={f.name} position="right" withArrow>
+                        {navLink}
+                      </Tooltip>
+                    ) : navLink;
+                  })}
                 </React.Fragment>
               );
             })}
@@ -404,13 +530,16 @@ export default function DeveloperPortalPage() {
       <AppShell.Main>
         <AuthNotice />
         <RefDataProvider token={token} baseUrl={backendUrl}>
-          <Box key={epoch} w="100%">
-            {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : def
-              ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
-              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
-          </Box>
+          <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
+            <Box key={epoch} w="100%">
+              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} servers={<ServerConnections token={token} baseUrl={backendUrl} />} /> : def
+                ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
+                : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
+            </Box>
+          </ClusterFormProvider>
         </RefDataProvider>
       </AppShell.Main>
     </AppShell>
+    </>
   );
 }

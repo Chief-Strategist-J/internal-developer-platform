@@ -17,6 +17,7 @@ const (
 	SetPlatformScopeSessionSQL = `SELECT set_config('app.statement_scope', 'platform', true)`
 	TryAdvisoryLockSQL         = `SELECT pg_try_advisory_lock(hashtext($1))`
 	AdvisoryUnlockSQL          = `SELECT pg_advisory_unlock(hashtext($1))`
+	TryAdvisoryXactLockSQL     = `SELECT pg_try_advisory_xact_lock(hashtext($1))`
 	PruneExpiredRecordsSQL     = `SELECT table_name, deleted_count FROM platform.prune_expired_records($1)`
 	OffboardTenantSQL          = `SELECT platform.offboard_tenant($1, $2)`
 )

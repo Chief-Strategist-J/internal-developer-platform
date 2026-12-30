@@ -1,30 +1,35 @@
 "use client";
 
+import { FormPage } from "../../../shared/ui/form-page";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Anchor, Badge, Box, Code, Fieldset, Group, Input, Modal, Paper, SimpleGrid, Stack, Table, Tabs, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
+import { Alert, Anchor, Badge, Box, Code, Fieldset, Group, Input, Paper, SimpleGrid, Stack, Table, Tabs, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
 import { IconAlertTriangle, IconExternalLink, IconHistory, IconLock, IconRefresh, IconRocket, IconTimeline } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { useBackendList } from "../../../shared/use-backend-list";
 import { AppButton } from "../../../shared/ui/action-button";
+import { ClusterSelect } from "../../../shared/ui/cluster-select";
 import { CreateRecordDialog } from "../../../shared/ui/create-dialog";
 import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppNumberInput, AppSelect } from "../../../shared/ui/inputs";
-import { ProblemAlert } from "../../../shared/ui/problem-alert";
+import { ProblemAlert, NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { CREATE_OPTION_VALUE, withCreateOption } from "../../../shared/utils.create";
 import { keyForAttempt } from "../../../shared/utils.keys";
 import { authHeaders } from "../../../shared/utils.live";
 import { show, tone, word } from "../../../shared/utils.plain";
 import { safeHttpUrl } from "../../../shared/utils.url";
+import { RepositoryApproval } from "../../identity-integration/index";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
 import { DEPLOYMENT_CREATE_LABELS, DEPLOYMENT_HINTS, DEPLOYMENT_KUBERNETES_LINK, DEPLOYMENT_PIPELINE, DEPLOYMENT_POLLING, DEPLOYMENT_REQUEST_PROBLEMS, DEPLOYMENT_ROLLBACK, DEPLOYMENT_RUN_ACTIONS, DEPLOYMENT_TABS } from "../models/deployment-orchestrator.descriptions";
-import { BUILD_MODE_NOTES, BUILD_WORKFLOW_MISSING_CODE, COMMIT_SHA_DISPLAY_LENGTH, DEFAULT_BUILD_MODE, NO_SOURCE, NO_STRATEGY, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildModeChoices, buildModeUnavailableReason, buildRequestProblem, buildSourcePayload, canViewInKubernetes, initialBuildMode, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, pollDecision, prefillFromDockerfile, rollbackReasonError, runDetailEntries, runElapsedMs, formatDurationMs, strategyPayload, type BuildMode, type BuildOptionsWire, type BuildSettingsWire, type DeploymentRunModel, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, type Source, type StrategySelection } from "../models/deployment-orchestrator.model";
+import { BUILD_MODE_NOTES, BUILD_WORKFLOW_MISSING_CODE, COMMIT_SHA_DISPLAY_LENGTH, DEFAULT_BUILD_MODE, NO_SOURCE, NO_STRATEGY, POLL_MAX_CONSECUTIVE_ERRORS, PREMIUM_BADGE_LABEL, buildModeChoices, buildModeUnavailableReason, buildRequestProblem, buildSourcePayload, canViewInKubernetes, initialBuildMode, isCiDispatchFailure, isPlatformBuild, isTerminalRunStatus, nextPollDelayMs, pollDecision, prefillFromDockerfile, rebuildSourceOf, restartRequest, rollbackReasonError, runPhaseNotice, runDetailEntries, runElapsedMs, formatDurationMs, strategyPayload, type BuildMode, type BuildOptionsWire, type BuildSettingsWire, type DeploymentRunModel, type KubernetesFocusRequest, type RollbackTargetLoader, type RollbackTargetView, type Source, type StrategySelection } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
 import { BuildProcessPipeline } from "./build-process-pipeline";
-import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
+import { OrchestratorSectionCard } from "./orchestrator-panel";
 import { RunDetails } from "./run-details";
+import { RunRuntime } from "./run-runtime";
 import { BuildSettingsPanel } from "./build-settings-panel";
 import { AppDeploymentsPanel } from "./app-deployments-panel";
+import { Disclosure } from "../../../shared/ui/disclosure";
 
 const DEPLOY_ATTEMPT = "deploy";
 const DIGEST_PREVIEW_LENGTH = 19;
@@ -58,6 +63,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   const [imageRepo, setImageRepo] = useState("");
   const [imageDigest, setImageDigest] = useState("");
   const [port, setPort] = useState<number | "">("");
+  // Shown so the target is visible; not sent, because a run has no cluster field and only the platform's own cluster is selectable.
+  const [clusterId, setClusterId] = useState("");
   const [source, setSource] = useState<Source>(NO_SOURCE);
   const [buildMode, setBuildMode] = useState<BuildMode>(DEFAULT_BUILD_MODE);
   const [buildOptions, setBuildOptions] = useState<BuildOptionsWire | null>(null);
@@ -78,8 +85,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     void controller.fetchSettings(token).then((next) => { if (live && next) setSettings(next); });
     return () => { live = false; };
   }, [controller, token]);
-  const saveSettings = async (prefix: string): Promise<string> => {
-    const res = await controller.saveSettings(prefix, settings?.version ?? 0, token);
+  const saveSettings = async (key: string, value: string): Promise<string> => {
+    const res = await controller.saveSettings(key, value, settings?.version ?? 0, token);
     if (res.settings) {
       setSettings(res.settings);
       const options = await controller.fetchBuildOptions(token);
@@ -98,6 +105,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   };
   const tenant = authHeaders(token)["X-Tenant-ID"] ?? "default";
   const [again, setAgain] = useState<DeploymentRunModel | null>(null);
+  const [starting, setStarting] = useState(false);
   const [activeTab, setActiveTab] = useState<OrchestratorTab>("deploy");
   const [selectedRunId, setSelectedRunId] = useState<string | null>(null);
   const [live, setLive] = useState<DeploymentRunModel | null>(null);
@@ -154,19 +162,19 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     if (liveTerminal) void controller.fetchRuns(tenant, token);
   }, [controller, liveTerminal, tenant, token]);
   const redeploy = async (run: DeploymentRunModel) => {
-    setAgain(null);
-    setLive(null);
+    const request = restartRequest(run, state.runs, tenant);
+    if (!request) return;
     const attempt = `redeploy:${run.id}`;
-    const started = await controller.triggerDeployment({
-      tenant_id: tenant, service_name: run.service_name, namespace: run.namespace, environment: run.environment,
-      image_repository: run.image_repository, image_digest: run.image_digest, port: run.port, replicas: run.replicas,
-      strategy: run.strategy, ...(run.strategy_id ? { strategy_id: run.strategy_id } : {}), wait: true
-    }, token, keyForAttempt(attemptKeys.current, attempt));
+    setStarting(true);
+    const started = await controller.triggerDeployment(request, token, keyForAttempt(attemptKeys.current, attempt));
+    setStarting(false);
     if (started) {
       attemptKeys.current.delete(attempt);
+      setAgain(null);
       watchRun(started);
     }
   };
+  const canRestart = (run: DeploymentRunModel) => isTerminalRunStatus(run.status) && restartRequest(run, state.runs, tenant) !== null;
 
   const askRollback = (run: DeploymentRunModel) => {
     setRolling(run);
@@ -234,6 +242,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     ? `${inspectedRun.service_name} · ${word(inspectedRun.environment)} · ${word(inspectedRun.strategy)}${inspectedElapsed !== undefined ? ` · ${formatDurationMs(inspectedElapsed)} total` : ""}`
     : undefined;
 
+  const phase = inspectedRun ? runPhaseNotice(inspectedRun) : null;
+
   const refreshRunsButton = (
     <AppButton
       compact
@@ -279,6 +289,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               </Alert>
             )}
 
+            <Disclosure label="Advanced: deploy with your own image and build settings">
             <OrchestratorSectionCard
               title="Deploy a service"
               subtitle="Configure source revision, build target, and rollout policy for a new deployment."
@@ -326,6 +337,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                         <AppSelect searchable clearable label={<LabelWithHint label="Service" hint={DEPLOYMENT_HINTS.service} />} description="Registered service receiving the new deployment" data={withCreateOption(serviceList.options, DEPLOYMENT_CREATE_LABELS.service)} emptyMessage={serviceList.error || DEPLOYMENT_CREATE_LABELS.noServices} value={serviceName || null} onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("service") : setServiceName(v ?? ""))} required />
                         <AppSelect searchable label={<LabelWithHint label="Environment" hint={DEPLOYMENT_HINTS.environment} />} description="Target deployment environment and namespace" data={withCreateOption(environmentList.options.map((o) => ({ value: o.value, label: word(o.label) })), DEPLOYMENT_CREATE_LABELS.environment)} emptyMessage={environmentList.error || DEPLOYMENT_CREATE_LABELS.noEnvironments} value={environment || null} onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("environment") : setEnvironment(v ?? ""))} allowDeselect={false} required />
                         <AppNumberInput showStepper label={<LabelWithHint label="Port" hint={DEPLOYMENT_HINTS.port} />} description="Primary container port exposed by the service" min={1} max={65535} allowDecimal={false} value={port} onChange={(v) => setPort(v === "" ? "" : Number(v))} required />
+                        <ClusterSelect value={clusterId} onChange={setClusterId} />
                         {strategyPicker?.(strategy, setStrategy)}
                         {strategy.replicas !== undefined && (
                           <Input.Wrapper
@@ -362,6 +374,11 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                   </Stack>
                 </form>
             </OrchestratorSectionCard>
+            </Disclosure>
+
+            {source.repositoryId && serviceName && environment && (
+              <RepositoryApproval token={token} serviceName={serviceName} environment={environment} repositoryId={source.repositoryId} />
+            )}
 
             {state.hasError && state.errorMessage && (
               <ProblemAlert
@@ -372,14 +389,12 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               />
             )}
             {formProblem && (
-              <Alert color={THEME_STATUS_COLOR.danger} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">
-                {formProblem}
-              </Alert>
+              <NoticeAlert notice={{ ok: false, text: formProblem }} onClose={() => setFormProblem("")} />
             )}
             {((state.hasError && state.errorCode === BUILD_WORKFLOW_MISSING_CODE) || (activeRun && isCiDispatchFailure(activeRun))) && (activeRun?.repository_id ?? source.repositoryId) && buildWorkflowAction?.({ ...source, repositoryId: activeRun?.repository_id ?? source.repositoryId, ref: activeRun?.ref ?? source.ref })}
 
             {activeRun && (
-              <Paper withBorder p={UI_SPACE.lg} radius="lg" bg="var(--bg-surface-elevated)" w="100%">
+              <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)" w="100%">
                 <Group justify="space-between" align="center" wrap="wrap" gap={UI_SPACE.sm}>
                   <Group gap={UI_SPACE.sm} wrap="wrap" align="center">
                     <Text size="sm" fw={600}>Active run</Text>
@@ -413,6 +428,10 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             )}
             {inspectedRun && isCiDispatchFailure(inspectedRun) && (inspectedRun.repository_id ?? source.repositoryId) && buildWorkflowAction?.({ ...source, repositoryId: inspectedRun.repository_id ?? source.repositoryId, ref: inspectedRun.ref ?? source.ref })}
 
+            {inspectedRun?.status === "FAILED" && inspectedRun.repository_id && (
+              <RepositoryApproval token={token} serviceName={inspectedRun.service_name} environment={inspectedRun.environment} repositoryId={inspectedRun.repository_id} onApproved={() => setActiveTab("deploy")} />
+            )}
+
             {inspectedRun ? (
               <Stack gap={UI_SPACE.lg} w="100%">
                 <OrchestratorSectionCard
@@ -441,6 +460,16 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                           {DEPLOYMENT_PIPELINE.showActiveRun}
                         </AppButton>
                       )}
+                      {canRestart(inspectedRun) && (
+                        <AppButton compact intent="primary" disabled={state.isLoading} onClick={() => setAgain(inspectedRun)}>
+                          {DEPLOYMENT_RUN_ACTIONS.deployAgain}
+                        </AppButton>
+                      )}
+                      {inspectedRun.status === "READY" && (
+                        <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => setAgain(inspectedRun)}>
+                          {DEPLOYMENT_RUN_ACTIONS.edit}
+                        </AppButton>
+                      )}
                       {refreshRunsButton}
                       {inspectedRun.endpoint_url && (
                         safeHttpUrl(inspectedRun.endpoint_url)
@@ -456,8 +485,12 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                     </Group>
                   }
                 >
+                  {phase && (
+                    <Alert role="status" color={phase.failed ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.active}>{phase.text}</Alert>
+                  )}
                   <BuildProcessPipeline run={inspectedRun} />
                   <RunDetails run={inspectedRun} guides={settings?.guides} />
+                  <RunRuntime key={inspectedRun.id} run={inspectedRun} controller={controller} token={token} />
                 </OrchestratorSectionCard>
               </Stack>
             ) : (
@@ -498,15 +531,15 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No deployment runs recorded yet.</Alert>
             ) : (
               <Table.ScrollContainer minWidth={720}>
-                <Table striped highlightOnHover withTableBorder={false} fz="sm" verticalSpacing={UI_SPACE.sm} horizontalSpacing={UI_SPACE.lg}>
+                <Table>
                   <Table.Thead>
                     <Table.Tr>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Service</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Environment</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Status</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Source and build</Table.Th>
-                      <Table.Th style={ORCHESTRATOR_TH_STYLE}>Run</Table.Th>
-                      <Table.Th ta="right" style={ORCHESTRATOR_TH_STYLE}>Actions</Table.Th>
+                      <Table.Th>Service</Table.Th>
+                      <Table.Th>Environment</Table.Th>
+                      <Table.Th>Status</Table.Th>
+                      <Table.Th>Source and build</Table.Th>
+                      <Table.Th>Run</Table.Th>
+                      <Table.Th ta="right">Actions</Table.Th>
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
@@ -558,7 +591,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                                 <InfoHint subject={DEPLOYMENT_ROLLBACK.action} text={DEPLOYMENT_ROLLBACK.hint} />
                               </Group>
                             )}
-                            {run.status === "READY" && (
+                            {canRestart(run) && (
                               <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => setAgain(run)}>
                                 {DEPLOYMENT_RUN_ACTIONS.deployAgain}
                               </AppButton>
@@ -575,7 +608,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
         </Tabs.Panel>
       </Tabs>
 
-      <AppDeploymentsPanel controller={controller} token={token} />
+      <AppDeploymentsPanel controller={controller} token={token} environmentNames={environmentList.options} />
 
       <CreateRecordDialog
         opened={creating === "service"}
@@ -603,7 +636,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
         }}
       />
 
-      <Modal opened={Boolean(rolling)} onClose={closeRollback} title={DEPLOYMENT_ROLLBACK.title} centered size="lg" trapFocus closeOnEscape>
+      <FormPage opened={Boolean(rolling)} onClose={closeRollback} title={DEPLOYMENT_ROLLBACK.title} centered size="lg" trapFocus closeOnEscape>
         {rolling && (
           <Stack gap={UI_SPACE.lg}>
             {rollTarget === null && <Text size="sm" c="dimmed" role="status">{DEPLOYMENT_ROLLBACK.noTarget}</Text>}
@@ -615,18 +648,17 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             {rollTarget && rollTarget !== "unavailable" && (
               <Stack gap={UI_SPACE.sm}>
                 {!rollTarget.canRollBack && (
-                  <Alert color={THEME_STATUS_COLOR.danger} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">
-                    {rollTarget.reason}
-                  </Alert>
+                  <NoticeAlert notice={{ ok: false, text: rollTarget.reason || DEPLOYMENT_ROLLBACK.unavailable }} />
                 )}
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
                   {([[DEPLOYMENT_ROLLBACK.currentLabel, rollTarget.current], [DEPLOYMENT_ROLLBACK.targetLabel, rollTarget.target]] as const).map(([title, r]) => r && (
-                    <OrchestratorSectionCard key={title} title={title} height="100%">
+                    <Paper key={title} withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface-elevated)" h="100%">
                       <Stack gap={4}>
+                        <Text fz="11px" fw={500} tt="uppercase" c="var(--text-muted)" style={{ letterSpacing: "0.04em" }}>{title}</Text>
                         <Text size="xs" ff="monospace" className="tabular-nums" style={{ overflowWrap: "anywhere" }}>{r.imageRepository}@{r.imageDigest}</Text>
                         <Text size="xs" ff="monospace" c="dimmed" className="tabular-nums">{r.commitSha.slice(0, COMMIT_SHA_DISPLAY_LENGTH)} · {r.ref}</Text>
                       </Stack>
-                    </OrchestratorSectionCard>
+                    </Paper>
                   ))}
                 </SimpleGrid>
               </Stack>
@@ -642,11 +674,9 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               onChange={(v) => { attemptKeys.current.delete(`rollback:${rolling.id}`); setRollReason(v ?? ""); setRollError(""); }}
             />
             {rollError && (
-              <Alert color={THEME_STATUS_COLOR.danger} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">
-                {rollError}
-              </Alert>
+              <NoticeAlert notice={{ ok: false, text: rollError }} onClose={() => setRollError("")} />
             )}
-            <Group justify="flex-end" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+            <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={closeRollback}>{DEPLOYMENT_ROLLBACK.cancel}</AppButton>
               <AppButton
                 intent="danger"
@@ -659,24 +689,38 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
             </Group>
           </Stack>
         )}
-      </Modal>
+      </FormPage>
 
-      <Modal opened={Boolean(again)} onClose={() => setAgain(null)} title={DEPLOYMENT_RUN_ACTIONS.deployAgainTitle} centered trapFocus closeOnEscape>
+      <FormPage opened={Boolean(again)} onClose={() => setAgain(null)} title={DEPLOYMENT_RUN_ACTIONS.deployAgainTitle} centered trapFocus closeOnEscape>
         {again && (
           <Stack gap={UI_SPACE.lg}>
             <Paper withBorder radius="md" p={UI_SPACE.sm} bg="var(--bg-surface-elevated)">
               <Text size="sm">
-                Deploy <Text span fw={600}>{again.service_name}</Text> to <Text span fw={600}>{word(again.environment)}</Text> again with image{" "}
-                <Code className="tabular-nums">{again.image_digest.slice(0, DIGEST_PREVIEW_LENGTH)}</Code>? {DEPLOYMENT_RUN_ACTIONS.deployAgainConfirm}
+                Start <Text span fw={600}>{again.service_name}</Text> in <Text span fw={600}>{word(again.environment)}</Text>?{" "}
+                {rebuildSourceOf(again, state.runs) ? DEPLOYMENT_RUN_ACTIONS.rebuildConfirm : DEPLOYMENT_RUN_ACTIONS.deployAgainConfirm}
+                {!rebuildSourceOf(again, state.runs) && <> <Code className="tabular-nums">{again.image_digest.slice(0, DIGEST_PREVIEW_LENGTH)}</Code></>}
               </Text>
             </Paper>
+            <SimpleGrid cols={{ base: 1, sm: 2 }}>
+              {(["port", "replicas"] as const).map((field) => (
+                <AppNumberInput
+                  key={field}
+                  label={word(field)}
+                  min={1}
+                  allowDecimal={false}
+                  value={again[field]}
+                  onChange={(v) => { attemptKeys.current.delete(`redeploy:${again.id}`); setAgain({ ...again, [field]: Number(v) }); }}
+                />
+              ))}
+            </SimpleGrid>
+            {state.hasError && state.errorMessage && <ProblemAlert problem={{ detail: state.errorMessage, ...(state.errorCode ? { code: state.errorCode } : {}) }} />}
             <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton intent="secondary" onClick={() => setAgain(null)}>Cancel</AppButton>
-              <AppButton intent="primary" onClick={() => void redeploy(again)}>{DEPLOYMENT_RUN_ACTIONS.deployAgain}</AppButton>
+              <AppButton intent="primary" disabled={starting} loading={starting} onClick={() => void redeploy(again)}>{DEPLOYMENT_RUN_ACTIONS.deployAgain}</AppButton>
             </Group>
           </Stack>
         )}
-      </Modal>
+      </FormPage>
     </Stack>
   );
 }

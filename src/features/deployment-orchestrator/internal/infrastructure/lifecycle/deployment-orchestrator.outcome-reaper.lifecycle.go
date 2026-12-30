@@ -16,6 +16,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
 )
@@ -38,6 +39,7 @@ type OutcomeRecoverer interface {
 }
 
 type OutcomeReaperLifecycle struct {
+	exclusive   db.Exclusive
 	svc         OutcomeRecoverer
 	interval    time.Duration
 	tickTimeout time.Duration
@@ -48,6 +50,8 @@ type OutcomeReaperLifecycle struct {
 func NewOutcomeReaperLifecycle(svc OutcomeRecoverer, interval, tickTimeout time.Duration) *OutcomeReaperLifecycle {
 	return &OutcomeReaperLifecycle{svc: svc, interval: interval, tickTimeout: tickTimeout}
 }
+
+func (l *OutcomeReaperLifecycle) SetExclusive(e db.Exclusive) { l.exclusive = e }
 
 func (l *OutcomeReaperLifecycle) Name() string { return outcomeReaperName }
 
@@ -77,7 +81,7 @@ func (l *OutcomeReaperLifecycle) runLoop(loopCtx context.Context) {
 		case <-loopCtx.Done():
 			return
 		case <-ticker.C:
-			l.RunOnce(loopCtx)
+			l.exclusive.Run(loopCtx, l.RunOnce)
 		}
 	}
 }

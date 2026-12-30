@@ -26,6 +26,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
   const [saveLifecycle, setSaveLifecycle] = useState<ActionLifecycle>("idle");
   const master = useMasterData();
   const dirty = Object.keys(changedSettings(specs, draft)).length;
+  const negative = specs.some((s) => s.kind === "number" && Number(draft[s.key]) < 0);
   const shown = specs.filter((s) => `${s.label} ${s.help} ${s.group} ${s.key}`.toLowerCase().includes(filter.toLowerCase()));
   const groups = [...new Set(shown.map((s) => s.group))];
   const edit = (key: string, value: string) => {
@@ -100,7 +101,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
 
   return (
     <Stack gap={16}>
-      {note && <Alert variant="light" p={8}><Text size="sm">{note}</Text></Alert>}
+      {note && <Alert variant="light"><Text size="sm">{note}</Text></Alert>}
       <AppTextInput
         isSearch
         clearable
@@ -152,13 +153,13 @@ export function SettingsPanel({ specs, live, note, onSave }: {
       })}
       {groups.length === 0 && <Text c="dimmed">No setting matches “{filter}”.</Text>}
       {onSave && dirty > 0 && (
-        <Paper p={16} style={{ position: "sticky", bottom: 8, zIndex: 5 }}>
+        <Paper p={16} bg="var(--bg-surface-elevated)" style={{ position: "sticky", bottom: 8, zIndex: 5 }}>
           <Group justify="space-between" wrap="wrap" gap={8}>
             <Text size="sm">{dirty} unsaved change{dirty === 1 ? "" : "s"}{live ? "" : " (sign in to save)"}</Text>
             <Group gap={8}>
               <AppButton intent="secondary" leftSection={<IconRotate size={14} />} onClick={() => { setDraft({}); setSaveLifecycle("idle"); }}>Discard</AppButton>
               <AppButton
-                disabled={!live}
+                disabled={!live || negative}
                 lifecycle={saveLifecycle}
                 loadingText="Saving…"
                 successText="Saved"

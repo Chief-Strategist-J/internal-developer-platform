@@ -3,7 +3,7 @@
 Failure modes, security invariants (`P0-01`..`P0-07`), edge cases (`E-01`..`E-16`), and recovery actions derived from [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/adr.md).
 
 > [!NOTE]
-> `src/features/service-templates` currently contains `context.yml` only (target design). Pending blockers `D-SCM`, `D-CI`, `D-TPL`, `D-LANG`, and `D-SEC` govern concrete vendor adapters.
+> Implemented in Go at `src/features/service-templates/service-templates.module.go` and wired in `src/app/compose.go` (with `PolicyConfig.Validate()` failing closed to a `notConfiguredModule` route handler when policy config is incomplete). Pending blockers `D-SCM`, `D-CI`, `D-TPL`, `D-LANG`, and `D-SEC` still govern production vendor choices.
 
 | Failure ID | Failure Mode | Root Cause | Impact | Mitigation & Operator Recovery | Severity |
 |---|---|---|---|---|---|

@@ -2,15 +2,17 @@
 
 import React, { useMemo, useState } from "react";
 import {
-  Alert, Badge, Box, Code, CopyButton, Grid, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text
+  Badge, Box, Code, CopyButton, Grid, Group, Paper, Skeleton, Stack, Table, Text
 } from "@mantine/core";
 import {
-  IconAlertTriangle, IconCheck, IconCopy, IconFileDiff, IconGitBranch, IconGitCommit, IconGitPullRequest, IconLock,
+  IconCheck, IconCopy, IconFileDiff, IconGitBranch, IconGitCommit, IconGitPullRequest, IconLock,
   IconPlayerPlay, IconShieldCheck
 } from "@tabler/icons-react";
+import { UI_SPACE } from "../../../../shared/theme/theme";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect, AppSwitch, AppTextInput } from "../../../../shared/ui/inputs";
 import { SectionHeader } from "../../../../shared/ui/section-header";
+import { NoticeAlert } from "../../../../shared/ui/problem-alert";
 import {
   commitAuthorOf, commitDateOf, hasProblems, parseUnifiedDiff, validateCompare
 } from "../../controller/source-control-integration.controller";
@@ -50,7 +52,7 @@ export interface CommitInspectorPanelProps {
 function DiffLinesTable({ file, mode, wrap }: { file: ParsedDiffFile; mode: "unified" | "split"; wrap: boolean }) {
   const monoStyle: React.CSSProperties = {
     fontFamily: "var(--mantine-font-family-monospace)",
-    fontSize: "0.75rem",
+    fontSize: "var(--mantine-font-size-xs)",
     whiteSpace: wrap ? "pre-wrap" : "pre",
     wordBreak: wrap ? "break-word" : "normal",
     fontVariantNumeric: "tabular-nums"
@@ -90,7 +92,7 @@ function DiffLinesTable({ file, mode, wrap }: { file: ParsedDiffFile; mode: "uni
   }
 
   return (
-    <ScrollArea type="auto">
+    <Table.ScrollContainer minWidth={640}>
       <Table withTableBorder style={monoStyle}>
         <Table.Tbody>
           {file.lines.map((line, idx) => {
@@ -104,15 +106,15 @@ function DiffLinesTable({ file, mode, wrap }: { file: ParsedDiffFile; mode: "uni
                     : undefined;
             return (
               <Table.Tr key={`${file.path}-${idx}`} style={{ background: bg }}>
-                <Table.Td w={44} ta="right" className="tabular-nums" style={{ color: "var(--text-secondary)", userSelect: "none" }}>{line.oldLine ?? ""}</Table.Td>
-                <Table.Td w={44} ta="right" className="tabular-nums" style={{ color: "var(--text-secondary)", userSelect: "none" }}>{line.newLine ?? ""}</Table.Td>
+                <Table.Td w={48} ta="right" className="tabular-nums" style={{ color: "var(--text-secondary)", userSelect: "none" }}>{line.oldLine ?? ""}</Table.Td>
+                <Table.Td w={48} ta="right" className="tabular-nums" style={{ color: "var(--text-secondary)", userSelect: "none" }}>{line.newLine ?? ""}</Table.Td>
                 <Table.Td>{line.text}</Table.Td>
               </Table.Tr>
             );
           })}
         </Table.Tbody>
       </Table>
-    </ScrollArea>
+    </Table.ScrollContainer>
   );
 }
 
@@ -408,7 +410,7 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
                       }
                     />
                     <Table.ScrollContainer minWidth={420}>
-                      <Table striped highlightOnHover fz="sm">
+                      <Table>
                         <Table.Thead>
                           <Table.Tr><Table.Th>File</Table.Th><Table.Th>Status</Table.Th><Table.Th ta="right">Changes</Table.Th></Table.Tr>
                         </Table.Thead>
@@ -476,20 +478,20 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
                       }
                     />
                     {isDiffTruncated && (
-                      <Alert
-                        p={8}
-                        role="alert"
-                        color="orange"
-                        icon={<IconAlertTriangle size={15} aria-hidden="true" />}
-                      >
-                        Commit diff output reached the server max_diff_bytes limit and was truncated.
-                      </Alert>
+                      <NoticeAlert
+                        p={UI_SPACE.lg}
+                        notice={{
+                          ok: false,
+                          severity: "warning",
+                          text: "Commit diff output reached the server max_diff_bytes limit and was truncated."
+                        }}
+                      />
                     )}
-                    <Stack gap={16}>
+                    <Stack gap={UI_SPACE.lg}>
                       {visibleDiffFiles.length > 0 ? (
                         visibleDiffFiles.map((file) => (
                           <Box key={file.path}>
-                            <Group justify="space-between" mb={8}>
+                            <Group justify="space-between" mb={UI_SPACE.sm} wrap="wrap" gap={UI_SPACE.sm}>
                               <Text size="sm" fw={600}><code>{file.path}</code></Text>
                               <Text size="xs" c="dimmed" className="tabular-nums">+{file.additions} / -{file.deletions}</Text>
                             </Group>
@@ -497,7 +499,7 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
                           </Box>
                         ))
                       ) : (
-                        <pre style={{ margin: 0, overflowX: "auto", fontFamily: "var(--mantine-font-family-monospace)", fontSize: "0.75rem" }}>
+                        <pre style={{ margin: 0, overflowX: "auto", fontFamily: "var(--mantine-font-family-monospace)", fontSize: "var(--mantine-font-size-xs)" }}>
                           {p.commitDiff.diff}
                         </pre>
                       )}
@@ -521,7 +523,6 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
             icon={<IconGitBranch size={15} aria-hidden="true" />}
           />
           <form
-            noValidate
             onSubmit={(e) => {
               e.preventDefault();
               setCmpShown(true);

@@ -14,7 +14,6 @@ import (
 
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/constants"
-	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -45,8 +44,4 @@ func (r *AuditRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		list(w, req)
 	})
-}
-
-func (r *AuditRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{{Method: http.MethodGet, Pattern: constants.EndpointAuditEvents, Handler: r.list()}}
 }

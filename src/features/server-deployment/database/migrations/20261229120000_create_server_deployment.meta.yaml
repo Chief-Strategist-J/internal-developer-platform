@@ -1,0 +1,31 @@
+format: idp-migration-meta/1
+migration: "20261229120000"
+feature: server-deployment
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: server_deployment.servers
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: server_deployment.apps
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: server_deployment.releases
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: server_deployment.outbox_events
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Server registry, applications, releases with their log, and the audit outbox; private keys live only in secrets-management."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

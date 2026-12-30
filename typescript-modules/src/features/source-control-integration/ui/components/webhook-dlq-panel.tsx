@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Badge, Box, Code, Drawer, Group, Paper, ScrollArea, Skeleton, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle, IconRefresh, IconRotateClockwise } from "@tabler/icons-react";
+import { UI_SPACE } from "../../../../shared/theme/theme";
 import { AppButton } from "../../../../shared/ui/action-button";
 import { SectionHeader } from "../../../../shared/ui/section-header";
 import { resolveRepositoryLabel } from "../../controller/source-control-integration.controller";
@@ -54,7 +55,7 @@ export function WebhookDlqPanel(p: WebhookDlqPanelProps) {
               }
             />
             <Table.ScrollContainer minWidth={860}>
-              <Table striped highlightOnHover fz="sm">
+              <Table>
                 <Table.Thead>
                   <Table.Tr>
                     <Table.Th>ID</Table.Th>
@@ -126,7 +127,7 @@ export function WebhookDlqPanel(p: WebhookDlqPanelProps) {
       >
         {selected && (
           <Stack gap={16}>
-            <Table striped highlightOnHover withTableBorder fz="sm" verticalSpacing={8} horizontalSpacing={16}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th w="38%">Property</Table.Th>
@@ -147,7 +148,7 @@ export function WebhookDlqPanel(p: WebhookDlqPanelProps) {
               <Text size="xs" fw={600} tt="uppercase" c="dimmed" style={{ letterSpacing: "0.04em" }}>Last error detail</Text>
               <Box style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", borderRadius: "var(--mantine-radius-md)", border: "1px solid var(--border-subtle)", overflow: "hidden" }}>
                 <ScrollArea.Autosize mah={240} type="auto">
-                  <Code block style={{ background: "transparent", color: "var(--fg-terminal)", padding: 16, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                  <Code block style={{ background: "transparent", color: "var(--fg-terminal)", fontSize: "var(--mantine-font-size-xs)", padding: UI_SPACE.lg, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
                     {selected.lastError || "No error message recorded."}
                   </Code>
                 </ScrollArea.Autosize>

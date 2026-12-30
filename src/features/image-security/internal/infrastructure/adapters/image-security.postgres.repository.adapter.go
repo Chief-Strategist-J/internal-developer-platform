@@ -54,18 +54,18 @@ func mapPGError(err error) error {
 	if errors.As(err, &pqErr) {
 		switch pqErr.Constraint {
 		case "vex_statements_pk", "vex_statements_public_id_uk", "digest_quarantines_pk", "digest_quarantines_public_id_uk":
-			return sharedErrors.NewConflictError(pqErr.Constraint + ": " + pqErr.Message)
+			return sharedErrors.NewConflictError("resource already exists")
 		case "is_vex_digest_sha256_ck", "is_vex_status_ck", "is_vex_cve_nonempty_ck", "is_quar_digest_sha256_ck":
-			return sharedErrors.NewValidationError(pqErr.Constraint + ": " + pqErr.Message)
+			return sharedErrors.NewValidationError("database constraint violation")
 		}
 		if pqErr.Code == "23505" {
-			return sharedErrors.NewConflictError(pqErr.Message)
+			return sharedErrors.NewConflictError("resource already exists")
 		}
-		if pqErr.Code == "23514" || pqErr.Code == "23502" {
-			return sharedErrors.NewValidationError(pqErr.Message)
+		if pqErr.Code == "23514" || pqErr.Code == "23P01" || pqErr.Code == "23502" || pqErr.Code == "23503" {
+			return sharedErrors.NewValidationError("database constraint violation")
 		}
 	}
-	return sharedErrors.NewInternalError(err.Error())
+	return sharedErrors.NewInternalError("database operation failed")
 }
 
 func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error {
@@ -75,14 +75,14 @@ func (a *PostgresRepositoryAdapter) withTenantTx(ctx context.Context, tenantID s
 		TenantID: tenantID,
 	})
 	if err != nil {
-		return instrument.FromExternal(sharedErrors.NewInternalError(err.Error()))
+		return instrument.FromExternal(mapPGError(err))
 	}
 	defer func() { _ = tx.Rollback() }()
 	if err := fn(tx); err != nil {
 		return err
 	}
 	if err := effect.Commit(ctx, tx); err != nil {
-		return instrument.FromExternal(sharedErrors.NewInternalError(err.Error()))
+		return instrument.FromExternal(mapPGError(err))
 	}
 	return nil
 }
@@ -226,7 +226,7 @@ func scanLatestScanRow(ctx context.Context, tx *sql.Tx, tenantID, imageDigest st
 func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
 	return instrument.ClientSpan(ctx, "db.upsert runtime_digest_inventory", func(ctx context.Context) error {
 		if entry.LastScannedAt.IsZero() {
-			entry.LastScannedAt = time.Now().UTC()
+			entry.LastScannedAt = time.Unix(0, 0)
 		}
 		instrument.SetAttrs(ctx,
 			attribute.String("db.system", "postgresql"),
@@ -237,7 +237,7 @@ func (a *PostgresRepositoryAdapter) UpsertRuntimeInventory(ctx context.Context, 
 		return a.withTenantTx(ctx, entry.TenantID, func(tx *sql.Tx) error {
 			_, err := tx.ExecContext(ctx, queries.UpsertRuntimeDigestInventory,
 				entry.ID, entry.TenantID, entry.ClusterID, entry.Namespace, entry.WorkloadName,
-				string(entry.Slot), entry.ImageDigest, entry.LastScannedAt.UTC())
+				string(entry.Slot), entry.ImageDigest, entry.LastScannedAt.UTC(), entry.ImageRepository)
 			if err != nil {
 				return instrument.FromExternal(mapPGError(err))
 			}
@@ -307,7 +307,7 @@ func scanInventoryRows(rows *sql.Rows, out *[]contracts.RuntimeDigestInventoryEn
 	for rows.Next() {
 		var e contracts.RuntimeDigestInventoryEntry
 		var slotStr string
-		if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt); scanErr != nil {
+		if scanErr := rows.Scan(&e.ID, &e.TenantID, &e.ClusterID, &e.Namespace, &e.WorkloadName, &slotStr, &e.ImageDigest, &e.LastScannedAt, &e.ImageRepository); scanErr != nil {
 			return instrument.FromExternal(mapPGError(scanErr))
 		}
 		e.Slot = contracts.PodContainerSlot(slotStr)
@@ -322,7 +322,7 @@ func (a *PostgresRepositoryAdapter) RunIntegrityChecks(ctx context.Context, stal
 		instrument.SetAttrs(ctx, attribute.String("db.system", "postgresql"), attribute.String("db.operation", "SELECT"), attribute.String("db.sql.table", "image_security.image_scans,image_security.runtime_digest_inventory"))
 		tx, err := db.BeginFeatureTx(ctx, a.db, db.FeatureTxScope{Schema: "image_security", Role: "svc_image_security", Platform: true})
 		if err != nil {
-			return instrument.FromExternal(sharedErrors.NewInternalError(err.Error()))
+			return instrument.FromExternal(mapPGError(err))
 		}
 		defer func() { _ = tx.Rollback() }()
 		if orphanScans, err = countQueryRows(ctx, tx, queries.FlowCheckImageSecurityScansWithoutTransitions); err != nil {

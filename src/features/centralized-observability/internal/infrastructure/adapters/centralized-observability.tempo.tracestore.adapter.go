@@ -2,8 +2,9 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY TEMPO ADAPTER (V.3 role 11)
 
  1. Role:
-    - Reads one trace from Tempo and flattens its batches into spans tagged with their resource tenant.
+    - Reads one trace from Tempo and flattens its batches into spans tagged with their tenant: the resource one, else the span one.
  2. Invariants:
+    - A span tenant is only ever set by platform servers: the node agent and the browser relay delete it from others.
     - The trace id is validated hex before it enters the URL path.
     - Span ids arrive base64 encoded and leave as hex.
     - Only a Tempo 404 is "trace not found"; a 200 answer carrying an error is a failure (I-145).
@@ -12,6 +13,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY TEMPO ADAPTER (V.3
 package adapters
 
 import (
+	"cmp"
 	"context"
 	"encoding/hex"
 	"encoding/json"
@@ -91,11 +93,12 @@ func batchSpans(batch tempoBatch) []contracts.Span {
 	var out []contracts.Span
 	for _, scope := range batch.ScopeSpans {
 		for _, s := range scope.Spans {
+			attrs := attributes(s.Attributes)
 			out = append(out, contracts.Span{
 				SpanID: hex.EncodeToString(s.SpanID), ParentID: hex.EncodeToString(s.ParentID),
-				TenantID: resource["tenant.id"], Service: resource["service.name"], Name: s.Name,
+				TenantID: cmp.Or(resource["tenant.id"], attrs["tenant.id"]), Service: resource["service.name"], Name: s.Name,
 				StartNanos: s.Start, EndNanos: s.End, Failed: s.Status.Code == "STATUS_CODE_ERROR",
-				Attributes: attributes(s.Attributes),
+				Attributes: attrs,
 			})
 		}
 	}

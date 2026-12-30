@@ -2,7 +2,7 @@
 
 A self-hosted platform that takes a service from **application code + `Dockerfile`** to a **scanned, policy-checked, observable Kubernetes workload** with one command, one API call or one click in the portal. Developers don't write Kubernetes YAML, Terraform, policy rules or rollback scripts.
 
-> **Status (checked against the code on 2026-12-23):** All **25 of 25** feature modules are built and wired into the API in [`src/app/compose.go`](src/app/compose.go) (`TemplatesModule` / `service-templates` and `AuditTrailModule` broker event subscriber included), backed by `149` feature `.up.sql` migrations plus shared platform schemas. Live curl parity across the `221` newer endpoints and remaining security/integration gaps tracked under [Known gaps](#known-gaps) and [`docs/processes/pending-work.md`](docs/processes/pending-work.md) are still being hardened before production readiness.
+> **Status (module, migration, and stack counts checked on 2026-12-30):** **28 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `218` feature `.up.sql` migrations and `59` shared ones (`277` total). The [Known gaps](#known-gaps) were not all re-checked on this date, and the platform is still being hardened before production use; see also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
 
 ---
 
@@ -34,6 +34,66 @@ Commands: `idp install` · `idp start` · `idp stop` · `idp deploy <dir-or-imag
 | Argo CD | `https://127.0.0.1:8085` | `admin` / `kubectl -n argocd get secret argocd-initial-admin-secret -o jsonpath="{.data.password}" \| base64 -d` |
 
 The default `auth.jwt_secret` in `config/default.yaml` is for local use only. The API refuses to start in `staging` or `production` until `JWT_SECRET` overrides it.
+
+---
+
+## Local development
+
+### Run it
+
+```bash
+bash scripts/run/dev.sh   # asks: backend, portal, both, cluster and port forwards, or update the cluster
+```
+
+The portal is on `http://localhost:7007`. Without a sign-in provider, its sign-in button gives you a local administrator session.
+
+### Sign-in with Keycloak
+
+```bash
+cp .env.example .env.keycloak.local              # then fill in the "tool settings: keycloak" lines
+bash scripts/run/dev.sh keycloak-install         # Keycloak and a test mailbox in Docker; the API must be running
+```
+
+New users register on the sign-in page, confirm their email in the test mailbox (`http://localhost:8025`), and wait for an administrator to approve them.
+
+### Test accounts (local development only)
+
+| Email | Password | Role |
+|---|---|---|
+| `admin@idp.local` | `Idp-b7bdbfd7b6e4f19f` | Platform administrator |
+| `developer@idp.local` | `Idp-3e4db0e82656a81b` | Developer |
+
+`keycloak-install` does not create these accounts yet; that change is not merged. Until then, register them yourself. To make the first one an administrator, add it to the administrator group in Keycloak and run `keycloak-install` again. These passwords are public: use them only on your own machine.
+
+---
+
+## Using the portal
+
+Start it on your own machine, then open `http://localhost:7007` and sign in with a test account:
+
+```bash
+DEPS_MODE=local bash scripts/run/dev.sh portal   # needs the local cluster; compiles the backend
+```
+
+| I want to | Where |
+|---|---|
+| Connect a repository | **Source control** |
+| Connect a cloud account or a server | **Connectors** |
+| Deploy an app | **Deployments**: pick the repository and environment, press **Deploy** |
+| Start an app again after a stop or a machine restart | **Deployments** → run history → **Start / restart** (a platform-built image is rebuilt from the stored commit) |
+| See logs and what is running | **Clusters and Docker** |
+
+Add and edit forms open as full pages; the back arrow leaves without saving.
+
+### Production readiness: not ready yet
+
+As of 2026-12-30:
+
+- Browser tests of the portal still have failures in several screens, and the full deploy, rollback, autoscaling and routing path has not been re-run.
+- Some features stay off until an administrator supplies settings: preview environments (Cloud DNS project and zone), infrastructure runs (stack file name and source-control target) and access alerts (SIEM webhook).
+- Images built only on your machine can fail the image scan, because the scanner cannot download them.
+- Nothing restarts by itself after a machine restart.
+- See also [Known gaps](#known-gaps).
 
 ---
 
@@ -85,12 +145,12 @@ flowchart TD
 
 | Part | Location | Stack |
 |---|---|---|
-| Platform API and workers | `src/` | Go 1.26, modular monolith, one package per feature under `src/features/` |
+| Platform API and workers | `src/` | Go 1.27.0, modular monolith, one package per feature under `src/features/` |
 | Durable workflows | `src/infra/orchestration`, `src/cmd/orchestration-worker` | Temporal |
 | Data | `database/`, per-feature migrations | PostgreSQL with row-level security, Redis |
 | Messaging | `messaging/` | NATS, transactional outbox |
 | Observability | `src/infra`, `deploy/` | OpenTelemetry, Prometheus, Grafana |
-| Developer portal | `typescript-modules/` | Next.js 15, React 19, Mantine |
+| Developer portal | `typescript-modules/` | Next.js 16 (`^16.5.3`), React 19 (`^19.3.1`), Mantine 8 (`^8.3.18`), TypeScript (`^7.1.2`) |
 | CLI | `src/cmd/idp` | Go |
 | Deployment | `deploy/` | Helm, Kustomize (`deploy/k8s`), Argo CD app-of-apps (`deploy/argocd`), Terraform (`deploy/terraform`) |
 | API contracts | `src/api/contracts` (also `contracts/`) | OpenAPI and AsyncAPI per feature |
@@ -115,7 +175,7 @@ Each feature has docs in `docs/features/<feature>/` (`overview.md`, `adr.md`, `d
 | `image-security` | Yes | Vulnerability scans, waivers, VEX, quarantine, registries, and image inventory |
 | `policy-as-code` | Yes | CEL policies, violations/exceptions, and Terraform plan policy-check |
 | `disaster-recovery` | Yes | |
-| `health-checks` | Yes | No tests yet |
+| `health-checks` | Yes | |
 | `secrets-management` | Yes | Static secrets with envelope encryption, lease management, K8s KMS client when configured |
 | `environment-management` | Yes | Environments plus app env variables, config summary, and secret rotation |
 | `self-service-provisioning` | Yes | Cloud resources, async ops, AWS/GCP discovery, cluster infra & posture |
@@ -131,6 +191,9 @@ Each feature has docs in `docs/features/<feature>/` (`overview.md`, `adr.md`, `d
 | `incident-management` | Yes | Incident lifecycle, webhooks, and per-app incident queries |
 | `platform-audit-trail` | Yes | Append-only ledger with hash chain, redaction, and broker recorder wiring in `src/app/compose.go` |
 | `service-templates` | Yes | Golden-path template registry, scaffolding, and portal screens wired via `TemplatesModule` |
+| `mesh` | Yes | Service mesh settings and traffic control |
+| `routing` | Yes | Gateways, routes and network changes |
+| `server-deployment` | Yes | SSH host registry (trust-on-confirm host keys), commit-archive Docker build/run, nginx switch, rollback, and logs (no `context.yml` yet) |
 
 "Wired" means the module is built in `src/app` and serves its routes. It does not mean every path has been verified against a real cloud.
 
@@ -142,11 +205,10 @@ These come from each feature's `failure-cases.md`. Read them before running this
 
 - **Tenant isolation (`environment-management`):** some id-only handlers lack a tenant check, and row-level security on 5 tables can be bypassed with an empty tenant value. See [`docs/features/environment-management/failure-cases.md`](docs/features/environment-management/failure-cases.md).
 - **Approvals:** `environment-management` and `automated-rollback` take the approver's identity from the request body instead of the authenticated caller.
-- **Rollback (`automated-rollback`):** the abort pipeline can't resume after a crash, the outbox has no relay, the revert pull request's branch and commit aren't created by the Git adapters, and quarantine isolation isn't implemented. Several `rollback:` settings (forensics, feature flags, peer check, saturation, reaper) are not set in the default config, so those features stay off. See [`docs/features/automated-rollback/failure-cases.md`](docs/features/automated-rollback/failure-cases.md).
+- **Rollback (`automated-rollback`):** the abort pipeline can't resume after a crash, the revert pull request's branch and commit aren't created by the Git adapters, and quarantine isolation isn't implemented. The module registers an outbox relay lifecycle (`config/default.yaml` sets `relay_interval_seconds: 5`, `batch_size: 50`, `max_attempts: 10`), and `src/app/compose.go` wires `Publisher: rollbackEvents(mw.broker)`, which returns `nil` (leaving events unpublished in the outbox) when `messaging.url` is empty (the shipped default in `config/default.yaml`). Several `rollback:` settings (forensics, feature flags, peer check, reaper) are not set in `config/default.yaml`, so those features stay off (`saturation_max: 0.8` and `outbox:` are set). See [`docs/features/automated-rollback/failure-cases.md`](docs/features/automated-rollback/failure-cases.md).
 - **New endpoint live `curl` & runtime hardening:** Go DB integration tests cover the newer endpoints, while several live `curl` suites, CLI commands, and integration checks listed in [`docs/processes/pending-work.md`](docs/processes/pending-work.md) remain in progress.
 - **Service catalog:** Deploys do not yet block on catalog ownership checks.
-- **Tests:** `health-checks` still has no tests.
-- **Docs:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status.
+- **Docs & metadata drift:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status. The header comment in `src/app/compose.go` (line 5) still says `all 19 feature modules` despite 28 wired modules, and `src/features/server-deployment/` does not yet have a `context.yml`.
 
 ---
 
@@ -175,6 +237,8 @@ Configuration lives in `config/default.yaml` (struct definitions in `src/infra/c
 
 | Document | Purpose |
 |---|---|
+| [`docs/README.md`](docs/README.md) | Simple one-page map of all documentation (start here) |
+| [`docs/portal.md`](docs/portal.md) | Developer portal architecture, auth flow, and UI-only modules |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | System overview, binaries, bounded contexts, data & messaging topology |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Dev setup, verification gates, migrations, signed PR workflow |
 | [`GOVERNANCE.md`](GOVERNANCE.md) | Project roles, ADR decision process, branch protection rules |

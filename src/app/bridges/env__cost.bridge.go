@@ -54,4 +54,17 @@ func (b *EnvCostBridge) ResolveTenantBillingAccount(ctx context.Context, tenantI
 	})
 }
 
+func (b *EnvCostBridge) UpsertTenantBillingAccount(ctx context.Context, tenantID string, billingAccountID string) error {
+	spec := bridgeCallSpec{
+		spanName: "bridge.env_cost.upsert_tenant_billing", integrationID: envCostBridgeIntegrationID,
+		operation: "upsert_tenant_billing_account", hopTimeout: b.hopTimeout, disabled: &b.disabled,
+		providerNil: b.cost == nil, providerName: "cost billing",
+		attrs: []attribute.KeyValue{attribute.String("tenant.id", tenantID)},
+	}
+	_, err := runBridgeCall(ctx, spec, "", func(callCtx context.Context) (string, error) {
+		return "", b.cost.UpsertTenantBillingAccount(callCtx, tenantID, billingAccountID)
+	})
+	return err
+}
+
 var _ environmentmanagement.TenantBillingBridge = (*EnvCostBridge)(nil)

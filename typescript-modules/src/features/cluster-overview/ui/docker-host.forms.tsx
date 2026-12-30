@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, Code, Grid, Group, Modal, Stack, Text } from "@mantine/core";
+import { Alert, Code, Grid, Group, Modal, ScrollArea, SimpleGrid, Stack, Text } from "@mantine/core";
+import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppSwitch, AppTextarea, AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -53,12 +54,16 @@ export function RegisterHostDialog({ api, opened, onClose, onDone }: Base) {
     ...(labelMap && Object.keys(labelMap).length ? { labels: labelMap } : {})
   });
   return (
-    <SaveDialog opened={opened} title={T.registerHost} hint={DESCRIPTIONS.dockerRegisterHost} complete={complete} submitLabel={T.create} onClose={onClose} onDone={onDone} submit={(key) => api.registerHost(body(), key)}>
-      <AppTextInput label={T.fieldName} required data-autofocus value={name} error={nameBad ? T.invalidName : undefined} onChange={(e) => setName(e.currentTarget.value)} />
-      <AppSelect label={T.fieldEndpointType} required data={[...DOCKER_ENDPOINT_TYPES]} value={type} onChange={setType} />
+    <SaveDialog opened={opened} size="lg" title={T.registerHost} hint={DESCRIPTIONS.dockerRegisterHost} complete={complete} submitLabel={T.create} onClose={onClose} onDone={onDone} submit={(key) => api.registerHost(body(), key)}>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+        <AppTextInput label={T.fieldName} required data-autofocus value={name} error={nameBad ? T.invalidName : undefined} onChange={(e) => setName(e.currentTarget.value)} />
+        <AppSelect label={T.fieldEndpointType} required data={[...DOCKER_ENDPOINT_TYPES]} value={type} onChange={setType} />
+      </SimpleGrid>
       <AppTextInput label={T.fieldEndpointAddress} required value={address} onChange={(e) => setAddress(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldSecretPath} required={tls} description={tls && secretPath.trim() === "" ? T.tlsNeedsSecret : undefined} value={secretPath} onChange={(e) => setSecretPath(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldSecretId} value={secretId} onChange={(e) => setSecretId(e.currentTarget.value)} />
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+        <AppTextInput label={T.fieldSecretPath} required={tls} description={tls && secretPath.trim() === "" ? T.tlsNeedsSecret : undefined} value={secretPath} onChange={(e) => setSecretPath(e.currentTarget.value)} />
+        <AppTextInput label={T.fieldSecretId} value={secretId} onChange={(e) => setSecretId(e.currentTarget.value)} />
+      </SimpleGrid>
       <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={labelMap === null} />
     </SaveDialog>
   );
@@ -132,18 +137,22 @@ export function CreateContainerDialog({ api, hostId, opened, onClose, onDone }: 
     ...(parseWords(command) ? { command: parseWords(command) as string[] } : {}), ...(parseLineList(networks).length ? { networkIds: parseLineList(networks) } : {})
   });
   return (
-    <SaveDialog opened={opened} title={T.createContainer} hint={DESCRIPTIONS.dockerCreateContainer} complete={complete} submitLabel={T.create} onClose={onClose} onDone={onDone} submit={(key) => api.createContainer(hostId, body(), key)}>
-      <AppTextInput label={T.fieldName} required data-autofocus value={name} error={name !== "" && !DOCKER_PATTERNS.objectName.test(name.trim()) ? T.invalidName : undefined} onChange={(e) => setName(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldImageRepository} required value={repository} onChange={(e) => setRepository(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldImageTag} value={tag} error={isValidImageTag(tag) ? undefined : T.invalidName} onChange={(e) => setTag(e.currentTarget.value)} />
-      <LinesField label={T.fieldPorts} value={ports} onChange={setPorts} error={portList === null ? T.invalidPorts : undefined} />
-      <LinesField label={T.fieldEnv} value={env} onChange={setEnv} error={envList === null ? T.invalidEnv : undefined} />
-      <AppTextInput label={T.fieldCpu} value={cpu} onChange={(e) => setCpu(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldMemory} value={memory} onChange={(e) => setMemory(e.currentTarget.value)} />
-      <AppSelect label={T.fieldRestartPolicy} data={[...RESTART_POLICIES]} value={restart} onChange={setRestart} />
+    <SaveDialog opened={opened} size="lg" title={T.createContainer} hint={DESCRIPTIONS.dockerCreateContainer} complete={complete} submitLabel={T.create} onClose={onClose} onDone={onDone} submit={(key) => api.createContainer(hostId, body(), key)}>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+        <AppTextInput label={T.fieldName} required data-autofocus value={name} error={name !== "" && !DOCKER_PATTERNS.objectName.test(name.trim()) ? T.invalidName : undefined} onChange={(e) => setName(e.currentTarget.value)} />
+        <AppSelect label={T.fieldRestartPolicy} data={[...RESTART_POLICIES]} value={restart} onChange={setRestart} />
+        <AppTextInput label={T.fieldImageRepository} required value={repository} onChange={(e) => setRepository(e.currentTarget.value)} />
+        <AppTextInput label={T.fieldImageTag} value={tag} error={isValidImageTag(tag) ? undefined : T.invalidName} onChange={(e) => setTag(e.currentTarget.value)} />
+        <AppTextInput label={T.fieldCpu} value={cpu} onChange={(e) => setCpu(e.currentTarget.value)} />
+        <AppTextInput label={T.fieldMemory} value={memory} onChange={(e) => setMemory(e.currentTarget.value)} />
+      </SimpleGrid>
       <AppTextInput label={T.fieldCommand} value={command} onChange={(e) => setCommand(e.currentTarget.value)} />
-      <LinesField label={T.fieldNetworks} value={networks} onChange={setNetworks} />
-      <LinesField label={T.fieldMounts} value={mounts} onChange={setMounts} error={mountList === null ? T.invalidMounts : undefined} />
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+        <LinesField label={T.fieldPorts} value={ports} onChange={setPorts} error={portList === null ? T.invalidPorts : undefined} />
+        <LinesField label={T.fieldEnv} value={env} onChange={setEnv} error={envList === null ? T.invalidEnv : undefined} />
+        <LinesField label={T.fieldNetworks} value={networks} onChange={setNetworks} />
+        <LinesField label={T.fieldMounts} value={mounts} onChange={setMounts} error={mountList === null ? T.invalidMounts : undefined} />
+      </SimpleGrid>
       <AppSwitch label={T.fieldStart} checked={start} onChange={(e) => setStart(e.currentTarget.checked)} />
     </SaveDialog>
   );
@@ -205,9 +214,9 @@ export function ContainerLogsDialog({ api, hostId, container, onClose }: { api: 
   };
   return (
     <Modal opened={container !== null} onClose={onClose} centered size="xl" title={<LabelWithHint label={`${T.logs}: ${container ?? ""}`} hint={DESCRIPTIONS.dockerContainerLogs} />} trapFocus closeOnEscape returnFocus>
-      <Stack gap={16}>
+      <Stack gap={UI_SPACE.lg}>
         <Text size="xs" c="dimmed">{T.logsNoFollow}</Text>
-        <Grid gutter={16} align="flex-end">
+        <Grid gutter={UI_SPACE.lg} align="flex-end">
           <Grid.Col span={{ base: 12, sm: 3 }}>
             <AppNumberInput label={T.fieldTail} min={0} max={DOCKER_LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
           </Grid.Col>
@@ -223,10 +232,14 @@ export function ContainerLogsDialog({ api, hostId, container, onClose }: { api: 
         </Grid>
         {problem && <NoticeAlert notice={problem} />}
         {busy && logs === null && <TableSkeleton rows={3} columns={1} />}
-        {logs?.truncated && <Alert p={16} color="yellow">{T.logsTruncated}</Alert>}
-        {logs !== null && (logs.items.length ? <Code block className="tabular-nums" style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: 16 }}>{logs.items.map(logText).join("\n")}</Code> : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
-        {logs?.hasMore && logs.nextCursor && <Group justify="flex-end"><AppButton compact intent="secondary" loading={busy} onClick={() => void load(logs.nextCursor)}>{T.loadMore}</AppButton></Group>}
-        <Group justify="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+        {logs?.truncated && <Alert color={THEME_STATUS_COLOR.pending} role="status">{T.logsTruncated}</Alert>}
+        {logs !== null && (logs.items.length ? (
+          <ScrollArea.Autosize mah={360} type="auto">
+            <Code block className="tabular-nums" style={{ background: "var(--bg-terminal)", color: "var(--fg-terminal)", padding: UI_SPACE.lg }}>{logs.items.map(logText).join("\n")}</Code>
+          </ScrollArea.Autosize>
+        ) : <Text size="sm" c="dimmed">{T.noLogs}</Text>)}
+        {logs?.hasMore && logs.nextCursor && <Group justify="flex-end" wrap="wrap"><AppButton compact intent="secondary" loading={busy} onClick={() => void load(logs.nextCursor)}>{T.loadMore}</AppButton></Group>}
+        <Group justify="flex-end" wrap="wrap" gap={UI_SPACE.sm} pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
           <AppButton intent="secondary" onClick={onClose}>{T.close}</AppButton>
         </Group>
       </Stack>
@@ -250,13 +263,17 @@ export function CreateNetworkDialog({ api, hostId, opened, onClose, onDone }: Ho
     ...omitEmpty({ subnet: subnet.trim(), gateway: gateway.trim() }), ...(labelMap && Object.keys(labelMap).length ? { labels: labelMap } : {})
   });
   return (
-    <SaveDialog opened={opened} title={T.createNetwork} hint={DESCRIPTIONS.dockerCreateNetwork} complete={valid && labelMap !== null} submitLabel={T.create} onClose={onClose} onDone={onDone} submit={(key) => api.createNetwork(hostId, body(), key)}>
-      <AppTextInput label={T.fieldName} required data-autofocus value={name} error={name !== "" && !valid ? T.invalidName : undefined} onChange={(e) => setName(e.currentTarget.value)} />
-      <AppSelect label={T.fieldDriver} data={[...NETWORK_DRIVERS]} value={driver} onChange={setDriver} />
-      <AppTextInput label={T.fieldSubnet} value={subnet} onChange={(e) => setSubnet(e.currentTarget.value)} />
-      <AppTextInput label={T.fieldGateway} value={gateway} onChange={(e) => setGateway(e.currentTarget.value)} />
-      <AppSwitch label={T.fieldInternal} checked={internal} onChange={(e) => setInternal(e.currentTarget.checked)} />
-      <AppSwitch label={T.fieldAttachable} checked={attachable} onChange={(e) => setAttachable(e.currentTarget.checked)} />
+    <SaveDialog opened={opened} size="lg" title={T.createNetwork} hint={DESCRIPTIONS.dockerCreateNetwork} complete={valid && labelMap !== null} submitLabel={T.create} onClose={onClose} onDone={onDone} submit={(key) => api.createNetwork(hostId, body(), key)}>
+      <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+        <AppTextInput label={T.fieldName} required data-autofocus value={name} error={name !== "" && !valid ? T.invalidName : undefined} onChange={(e) => setName(e.currentTarget.value)} />
+        <AppSelect label={T.fieldDriver} data={[...NETWORK_DRIVERS]} value={driver} onChange={setDriver} />
+        <AppTextInput label={T.fieldSubnet} value={subnet} onChange={(e) => setSubnet(e.currentTarget.value)} />
+        <AppTextInput label={T.fieldGateway} value={gateway} onChange={(e) => setGateway(e.currentTarget.value)} />
+      </SimpleGrid>
+      <Group gap={UI_SPACE.lg} wrap="wrap">
+        <AppSwitch label={T.fieldInternal} checked={internal} onChange={(e) => setInternal(e.currentTarget.checked)} />
+        <AppSwitch label={T.fieldAttachable} checked={attachable} onChange={(e) => setAttachable(e.currentTarget.checked)} />
+      </Group>
       <MapField label={T.fieldLabels} value={labels} onChange={setLabels} error={labelMap === null} />
     </SaveDialog>
   );
@@ -265,11 +282,20 @@ export function CreateNetworkDialog({ api, hostId, opened, onClose, onDone }: Ho
 export type NetworkAttachMode = "connect" | "disconnect";
 
 /** Connect (container id plus aliases) or disconnect (container id plus force) one container of one network. */
-export function NetworkAttachDialog({ api, hostId, network, mode, onClose, onDone }: Omit<HostBase, "opened"> & { network: Pick<DockerNetworkWire, "id" | "name"> | null; mode: NetworkAttachMode }) {
+export function NetworkAttachDialog({ api, hostId, network, mode, onClose, onDone }: Omit<HostBase, "opened"> & { network: Pick<DockerNetworkWire, "id" | "name" | "containers"> | null; mode: NetworkAttachMode }) {
   const [containerId, setContainerId] = useState("");
   const [aliases, setAliases] = useState("");
   const [force, setForce] = useState(false);
   useEffect(() => { if (network) { setContainerId(""); setAliases(""); setForce(false); } }, [network]);
+  const [hostContainers, setHostContainers] = useState<{ value: string; label: string }[]>([]);
+  const [listProblem, setListProblem] = useState("");
+  useEffect(() => {
+    if (!network || mode !== "connect") return;
+    void api.containers(hostId).then((res) => {
+      setListProblem(res.ok ? "" : res.problem);
+      setHostContainers(res.ok ? res.data.items.map((c) => ({ value: c.id, label: c.name })) : []);
+    });
+  }, [api, hostId, network, mode]);
   const aliasList = parseLineList(aliases);
   const connecting = mode === "connect";
   const run = (key: string) => {
@@ -282,7 +308,9 @@ export function NetworkAttachDialog({ api, hostId, network, mode, onClose, onDon
   return (
     <SaveDialog opened={network !== null} title={`${connecting ? T.connectNetwork : T.disconnectNetwork}: ${network?.name ?? ""}`} hint={DESCRIPTIONS.dockerNetworkAttach}
       complete={containerId.trim() !== "" && aliasList.length <= ALIASES_MAX} submitLabel={connecting ? T.connectNetwork : T.disconnectNetwork} onClose={onClose} onDone={onDone} submit={run}>
-      <AppTextInput label={T.fieldContainerId} required data-autofocus value={containerId} onChange={(e) => setContainerId(e.currentTarget.value)} />
+      <AppSelect searchable label={T.fieldContainerId} required data-autofocus value={containerId || null} onChange={(v) => setContainerId(v ?? "")}
+        data={connecting ? hostContainers : (network?.containers ?? []).map((c) => ({ value: c.containerId, label: c.name ?? c.containerId }))}
+        emptyMessage={connecting ? listProblem || T.noContainers : T.noAttachedContainers} />
       {connecting
         ? <LinesField label={T.fieldAliases} value={aliases} onChange={setAliases} />
         : <AppSwitch label={T.fieldForce} checked={force} onChange={(e) => setForce(e.currentTarget.checked)} />}

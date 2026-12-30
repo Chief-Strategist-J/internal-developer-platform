@@ -16,6 +16,7 @@ import (
 
 	restv1 "internal-developer-platform/src/features/policy-as-code/internal/api/rest/v1"
 	"internal-developer-platform/src/features/policy-as-code/internal/contracts"
+	"internal-developer-platform/src/features/policy-as-code/internal/domain/workflows"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/policy-as-code/internal/infrastructure/queries"
@@ -45,6 +46,18 @@ func (a *policyBridgeAdapter) GetActiveExceptionForWorkload(ctx context.Context,
 	return &ActiveWorkloadException{
 		PublicID:   exc.PublicID,
 		ApproverID: exc.ApproverID,
+	}, nil
+}
+
+func (a *policyBridgeAdapter) EvaluateWorkloadAdmission(ctx context.Context, in WorkloadAdmissionInput) (WorkloadAdmission, error) {
+	verdict, err := a.svc.EvaluateAdmission(ctx, workflows.AdmissionEvaluationInput{
+		TenantID: in.TenantID, Namespace: in.Namespace, WorkloadID: in.WorkloadName, ResourceJSON: in.ResourceJSON,
+	})
+	if err != nil {
+		return WorkloadAdmission{}, err
+	}
+	return WorkloadAdmission{
+		Allowed: verdict.Allowed, DenialReason: verdict.DenialReason, ExceptionApplied: len(verdict.AppliedExceptions) > 0,
 	}, nil
 }
 
@@ -127,7 +140,6 @@ func (p *tfpCheckProvider) CheckPlanPolicies(ctx context.Context, tenantID, plan
 type portCheckAlias = ports.TerraformPlanPort
 
 func (m *PolicyAsCodeModule) Name() string                         { return "policy-as-code" }
-func (m *PolicyAsCodeModule) Routes() []kernel.Route               { return nil }
 func (m *PolicyAsCodeModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *PolicyAsCodeModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *PolicyAsCodeModule) Provides() []string                   { return nil }

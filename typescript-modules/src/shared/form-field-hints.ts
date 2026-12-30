@@ -26,7 +26,9 @@ export const FORM_FIELD_TEXTS: Readonly<Record<string, Readonly<Record<string, F
     namespace: {
       hint: "The cluster space the application is placed in. It keeps this application apart from others.",
       description: "Choose a namespace visible to your tenant.",
-      empty: "No namespaces are visible yet. A namespace is created in the Cluster overview."
+      empty: "No namespaces are visible yet. Use Create new namespace.",
+      create: "+ Create new namespace",
+      createTitle: "Create namespace"
     },
     image_repository: {
       hint: "Where the built image is stored. The platform pulls the new version from here.",

@@ -181,7 +181,7 @@ func (s *ImageSecurityService) checkDigestQuarantined(ctx context.Context, tenan
 func (s *ImageSecurityService) enrichCommandForAdmission(ctx context.Context, cmd contracts.ImageScanCommand) (contracts.ImageScanCommand, contracts.ImageAdmissionVerdict, error) {
 	var err error
 	if cmd, err = s.scanCommandIfEmpty(ctx, cmd); err != nil {
-		return cmd, contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "scanner unavailable (fail-closed): " + err.Error()}, err
+		return cmd, contracts.ImageAdmissionVerdict{ScanStatus: contracts.ScanStatusBlocked, BlockReason: "image NOT scanned, scanner unavailable (fail-closed): " + err.Error()}, err
 	}
 	if v, ok := s.verifyAttestationForCommand(ctx, cmd); !ok {
 		return cmd, v, nil
@@ -514,13 +514,24 @@ func (s *ImageSecurityService) validateRescanArgs(tenantID string) error {
 	return nil
 }
 
+func (s *ImageSecurityService) RescanRuntimeEntry(ctx context.Context, entry contracts.RuntimeDigestInventoryEntry) error {
+	if _, err := s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
+		ImageDigest: entry.ImageDigest, ImageRepository: entry.ImageRepository, TenantID: entry.TenantID, Namespace: entry.Namespace,
+	}); err != nil {
+		return err
+	}
+	entry.LastScannedAt = time.Now().UTC()
+	return s.RecordRuntimeInventory(ctx, entry)
+}
+
 func (s *ImageSecurityService) rescanExpiredEntries(ctx context.Context, entries []contracts.RuntimeDigestInventoryEntry, cutoff time.Time) int {
 	rescanned := 0
 	for _, entry := range entries {
 		if entry.LastScannedAt.IsZero() || entry.LastScannedAt.Before(cutoff) {
-			if _, err := s.AssessImageAdmission(ctx, contracts.ImageScanCommand{
-				ImageDigest: entry.ImageDigest, ImageRepository: entry.WorkloadName, TenantID: entry.TenantID, Namespace: entry.Namespace,
-			}); err != nil {
+			if entry.ImageRepository == "" {
+				continue
+			}
+			if err := s.RescanRuntimeEntry(ctx, entry); err != nil {
 				RecordRecovered(ctx, "rescan", err)
 				instrument.Log(ctx, observability.LogLevelWarn, "image rescan failed", observability.String("error", err.Error()))
 			}

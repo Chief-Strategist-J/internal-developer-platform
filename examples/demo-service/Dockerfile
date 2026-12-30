@@ -7,5 +7,5 @@ RUN CGO_ENABLED=0 GOOS=linux go build -o /demo-service ./main.go
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=builder /demo-service /demo-service
 EXPOSE 8080
-USER nonroot:nonroot
+USER 65532:65532
 ENTRYPOINT ["/demo-service"]

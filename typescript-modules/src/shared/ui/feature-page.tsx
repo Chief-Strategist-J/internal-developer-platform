@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Badge, Box, Group, Paper, Stack, Tabs, Text, Title } from "@mantine/core";
+import { Badge, Box, Group, Stack, Tabs, Text, Title } from "@mantine/core";
 import { SettingSpec } from "../types/flow.types";
 import { guideFor, HowTo } from "./how-to";
 import { NoticeAlert } from "./problem-alert";
@@ -40,14 +40,34 @@ export function FeaturePage(p: FeaturePageProps) {
 
   return (
     <Tabs value={activeTab} onChange={(v) => v && p.onTab(v)} keepMounted={false}>
-      <Stack gap={16}>
-        <Paper bg="var(--bg-surface)" p={16} pb={0} data-testid="feature-header-card" className="portal-header-card">
-          <Group justify="space-between" wrap="nowrap" align="flex-start" gap={8} h={60}>
+      <Stack gap={12}>
+        <Box
+          component="header"
+          pt={2}
+          pb={0}
+          data-testid="feature-header-card"
+          className="portal-header-card"
+          style={{ borderBottom: "1px solid var(--border-subtle)" }}
+        >
+          <Group justify="space-between" wrap="nowrap" align="flex-start" gap={8}>
             <Box miw={0} style={{ flex: 1 }}>
               <Text fz={11} fw={500} tt="uppercase" lts="0.06em" c="dimmed" lh="16px" truncate title={p.crumb}>
                 {p.crumb}
               </Text>
-              <Title order={2} fw={500} lh="24px" style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} title={p.title}>
+              <Title
+                order={1}
+                size="h2"
+                fw={600}
+                lh="28px"
+                style={{
+                  fontFamily: "var(--font-display)",
+                  letterSpacing: "-0.025em",
+                  overflow: "hidden",
+                  textOverflow: "ellipsis",
+                  whiteSpace: "nowrap"
+                }}
+                title={p.title}
+              >
                 {p.title}
               </Title>
               <Text size="sm" c="dimmed" lh="20px" truncate title={p.subtitle}>
@@ -55,19 +75,19 @@ export function FeaturePage(p: FeaturePageProps) {
               </Text>
             </Box>
             {p.badges && (
-              <Group gap={8} wrap="nowrap" justify="flex-end" style={{ flexShrink: 0 }} pt={2}>
+              <Group gap={8} wrap="wrap" justify="flex-end" style={{ flexShrink: 0 }} pt={2}>
                 {p.badges}
               </Group>
             )}
           </Group>
-          <Tabs.List mt={8} className="portal-tabs-list">
+          <Tabs.List mt={10} className="portal-tabs-list">
             {p.console && <Tabs.Tab value="console">{p.consoleLabel ?? "Console"}</Tabs.Tab>}
             <Tabs.Tab value="settings" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{p.specs.length}</Badge>}>Settings</Tabs.Tab>
             {p.history && <Tabs.Tab value="history">History</Tabs.Tab>}
             {showFlow && <Tabs.Tab value="flow">Create &amp; Run</Tabs.Tab>}
             {p.extraTabs?.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}
           </Tabs.List>
-        </Paper>
+        </Box>
 
         {p.status}
 

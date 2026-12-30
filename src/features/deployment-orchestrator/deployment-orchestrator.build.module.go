@@ -39,11 +39,12 @@ func buildSettings(deps ModuleDeps) service.BuildSettings {
 	c := deps.Config.Build
 	return service.BuildSettings{
 		ServerEnabled: c.ServerEnabled, ServerExecutor: c.ServerExecutor, CIAllowed: c.CIEnabled && len(c.AllowedRegistries) > 0 && c.ImageRepositoryPrefix != "",
-		ImageRepositoryPrefix: c.ImageRepositoryPrefix, AllowedRegistries: c.AllowedRegistries, BatchSize: c.BatchSize,
-		ClaimLease:     time.Duration(c.ClaimLeaseSeconds) * time.Second,
-		CIPollInterval: time.Duration(c.CIPollIntervalSeconds) * time.Second,
-		StageTimeout:   time.Duration(c.StageTimeoutSeconds) * time.Second,
-		TotalDeadline:  time.Duration(c.TotalDeadlineSeconds) * time.Second,
+		ImageRepositoryPrefix: c.ImageRepositoryPrefix, KeepImages: c.KeepImages, AllowedRegistries: c.AllowedRegistries, BatchSize: c.BatchSize,
+		ClaimLease:          time.Duration(c.ClaimLeaseSeconds) * time.Second,
+		CIPollInterval:      time.Duration(c.CIPollIntervalSeconds) * time.Second,
+		StageTimeout:        time.Duration(c.StageTimeoutSeconds) * time.Second,
+		TotalDeadline:       time.Duration(c.TotalDeadlineSeconds) * time.Second,
+		RolloutPollInterval: time.Duration(c.WorkerIntervalSeconds) * time.Second,
 	}
 }
 

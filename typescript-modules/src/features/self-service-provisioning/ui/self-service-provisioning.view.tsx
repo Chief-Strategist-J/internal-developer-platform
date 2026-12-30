@@ -1,9 +1,10 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Box, Code, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
-import { AppNumberInput, AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
+import { AppAutocomplete, AppNumberInput, AppSelect, AppSwitch, AppTextInput } from "../../../shared/ui/inputs";
 import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
@@ -22,13 +23,14 @@ import {
   buildGkeClusterSpec,
   validateGcpConnectionInput
 } from "../adapter/self-service-provisioning.adapter";
+import { RegionInput } from "../../../shared/ui/inputs/region-input";
 
 const STATUS_COLORS: Record<ClusterStatus, string> = {
-  PROVISIONING: "olive",
-  READY: "green",
-  DEGRADED: "orange",
-  NON_COMPLIANT: "red",
-  FAILED: "red"
+  PROVISIONING: THEME_STATUS_COLOR.active,
+  READY: THEME_STATUS_COLOR.ok,
+  DEGRADED: THEME_STATUS_COLOR.warn,
+  NON_COMPLIANT: THEME_STATUS_COLOR.danger,
+  FAILED: THEME_STATUS_COLOR.danger
 };
 
 export interface GcpConnectionPanelProps {
@@ -88,35 +90,49 @@ export function GcpConnectionPanel({ connection, busy, onRefresh, onSave }: Read
           actions={<AppButton intent="secondary" compact loading={busy} onClick={onRefresh}>Refresh</AppButton>}
         />
         {connection ? (
-          <Alert p={8} variant="light" color="green" title={`Active project: ${connection.projectId}`}>
-            <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={8} verticalSpacing={8}>
-              <Stack gap={2}>
-                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>API base URL</Text>
-                <Code>{connection.apiBaseUrl}</Code>
-              </Stack>
-              <Stack gap={2}>
-                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Credential ref</Text>
-                <Code>{connection.credentialRef}</Code>
-              </Stack>
-              <Stack gap={2}>
-                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Polling &amp; timeout</Text>
-                <Group gap={6} wrap="wrap">
-                  <Badge size="sm" variant="light" color="green" className="tabular-nums">Poll: {connection.pollIntervalSeconds}s</Badge>
-                  <Badge size="sm" variant="light" color="gray" className="tabular-nums">Timeout: {connection.operationTimeoutSeconds}s</Badge>
-                </Group>
-              </Stack>
-              <Stack gap={2}>
-                <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Updated</Text>
-                <Text size="xs" className="tabular-nums">{new Date(connection.updatedAt).toLocaleString()}</Text>
-              </Stack>
-            </SimpleGrid>
-          </Alert>
+          <Paper
+            withBorder
+            radius="md"
+            p={12}
+            bg="var(--bg-canvas)"
+            style={{ borderLeft: `3px solid var(--mantine-color-${THEME_STATUS_COLOR.ok}-6)` }}
+          >
+            <Stack gap={10}>
+              <Group justify="space-between" wrap="wrap" gap={8}>
+                <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.01em" }}>
+                  Active project: <Code>{connection.projectId}</Code>
+                </Text>
+                <Badge size="xs" radius="sm" variant="dot" color={THEME_STATUS_COLOR.ok}>Healthy</Badge>
+              </Group>
+              <SimpleGrid cols={{ base: 1, sm: 2, lg: 4 }} spacing={12} verticalSpacing={10}>
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>API base URL</Text>
+                  <Code>{connection.apiBaseUrl}</Code>
+                </Stack>
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Credential ref</Text>
+                  <Code>{connection.credentialRef}</Code>
+                </Stack>
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Polling &amp; timeout</Text>
+                  <Group gap={6} wrap="wrap">
+                    <Badge size="xs" radius="sm" variant="light" color={THEME_STATUS_COLOR.ok} className="tabular-nums">Poll: {connection.pollIntervalSeconds}s</Badge>
+                    <Badge size="xs" radius="sm" variant="light" color={THEME_STATUS_COLOR.neutral} className="tabular-nums">Timeout: {connection.operationTimeoutSeconds}s</Badge>
+                  </Group>
+                </Stack>
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Updated</Text>
+                  <Text size="xs" c="var(--text-secondary)" className="tabular-nums">{new Date(connection.updatedAt).toLocaleString()}</Text>
+                </Stack>
+              </SimpleGrid>
+            </Stack>
+          </Paper>
         ) : (
-          <Alert p={8} variant="light" color="orange">
+          <Alert variant="light" color={THEME_STATUS_COLOR.warn}>
             Save a tenant Google Cloud Platform connection before provisioning Google Kubernetes Engine clusters.
           </Alert>
         )}
-        <form noValidate onSubmit={(e) => void handleSubmit(e)}>
+        <form onSubmit={(e) => void handleSubmit(e)}>
           <Stack gap={8}>
             <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={8} verticalSpacing={8}>
               <AppTextInput
@@ -171,7 +187,7 @@ export function GcpConnectionPanel({ connection, busy, onRefresh, onSave }: Read
                 onChange={(v) => setOperationTimeoutSeconds(v === "" ? "" : Number(v))}
               />
             </SimpleGrid>
-            <Group justify="flex-end" gap={8}>
+            <Group justify="flex-end" gap={8} pt={10} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton type="submit" loading={busy}>
                 {connection ? "Update GCP connection" : "Save GCP connection"}
               </AppButton>
@@ -221,11 +237,15 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
     ]);
     if (clustersRes.success) {
       setClusters(clustersRes.data);
+      const key = clustersRes.data[0]?.spec.databaseEncryption?.keyName;
+      if (key) setKmsKeyName((current) => current || key);
     } else {
       setNotice({ ok: false, text: clustersRes.error.message });
     }
     if (gcpRes.success) {
       setGcpConnection(gcpRes.data);
+      const project = gcpRes.data?.projectId;
+      if (project) setProjectId((current) => current || project);
     } else if (clustersRes.success) {
       setNotice({ ok: false, text: gcpRes.error.message });
     }
@@ -332,12 +352,12 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
             <form onSubmit={(e) => void handleProvisionCluster(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
-                  <RefInput label="Cluster ID" description="Unique identifier for the Kubernetes cluster" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
+                  <AppTextInput clearable label="Cluster ID" description="Unique identifier for the Kubernetes cluster" required value={clusterId} onChange={(e) => setClusterId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Project ID" description="Google Cloud project hosting the cluster" required value={projectId} onChange={(e) => setProjectId(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Location" description="Cloud region or zone for cluster control plane and nodes" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
+                  <RegionInput cloud="gcp" label="Location" description="Cloud region or zone for cluster control plane and nodes" required value={location} onChange={(e) => setLocation(e.currentTarget.value)} />
                   <AppSelect searchable label="Release channel" description="Managed Kubernetes upgrade cadence" value={releaseChannel} onChange={(v) => setReleaseChannel((v as ReleaseChannel) || "REGULAR")} data={["RAPID", "REGULAR", "STABLE"]} />
                 </SimpleGrid>
-                <AppTextInput clearable label="Etcd Key Management Service key" description="Customer-managed encryption key protecting cluster etcd secrets" required value={kmsKeyName} onChange={(e) => setKmsKeyName(e.currentTarget.value)} />
+                <AppAutocomplete label="Etcd Key Management Service key" description="Customer-managed encryption key protecting cluster etcd secrets" required data={[...new Set(clusters.map((c) => c.spec.databaseEncryption?.keyName ?? "").filter(Boolean))]} value={kmsKeyName} onChange={setKmsKeyName} />
                 <Group wrap="wrap" gap={16}>
                   <AppSwitch label="Private nodes & endpoint" description="Disable public worker node addresses and restrict control plane access" checked={privateCluster} onChange={(e) => setPrivateCluster(e.currentTarget.checked)} />
                   <AppSwitch label="Backup for Google Kubernetes Engine" description="Enable scheduled cluster state and volume backups" checked={backupAgentEnabled} onChange={(e) => setBackupAgentEnabled(e.currentTarget.checked)} />
@@ -360,7 +380,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
                   <RefInput label="Namespace" description="Namespace owning the Kubernetes Service Account" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
                 </SimpleGrid>
                 <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={16} verticalSpacing={16}>
-                  <AppTextInput clearable label="Workload ID" description="Workload linked to this identity binding" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
+                  <RefInput label="Workload name" description="Workload linked to this identity binding" required value={workloadId} onChange={(e) => setWorkloadId(e.currentTarget.value)} />
                   <AppTextInput clearable label="Owner" description="Team or engineer responsible for this cloud resource" required value={owner} onChange={(e) => setOwner(e.currentTarget.value)} />
                   <AppTextInput clearable label="Cost center" description="Billing cost center attributed to this resource" required value={costCenter} onChange={(e) => setCostCenter(e.currentTarget.value)} />
                 </SimpleGrid>
@@ -380,7 +400,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
             actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void load()}>Refresh</AppButton>}
           />
           <Table.ScrollContainer minWidth={700}>
-            <Table striped highlightOnHover fz="sm" verticalSpacing={8}>
+            <Table>
               <Table.Thead>
                 <Table.Tr>
                   <Table.Th>Cluster</Table.Th>
@@ -398,7 +418,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
                     <Table.Td>{c.spec.projectId}</Table.Td>
                     <Table.Td>{c.spec.location}</Table.Td>
                     <Table.Td><Badge size="xs" variant="dot" color={STATUS_COLORS[c.status]}>{c.status}</Badge></Table.Td>
-                    <Table.Td><Badge size="xs" variant="light" color={c.posture.compliant ? "green" : "red"} className="tabular-nums">{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
+                    <Table.Td><Badge size="xs" variant="light" color={c.posture.compliant ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger} className="tabular-nums">{c.posture.compliant ? "Compliant" : `Drift (${c.posture.driftCount})`}</Badge></Table.Td>
                     <Table.Td ta="right">
                       <AppButton compact intent="secondary" onClick={() => void handleValidatePosture(c.spec.clusterId)}>Validate posture</AppButton>
                     </Table.Td>
@@ -407,36 +427,85 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!clusters.length && <Alert p={8} variant="light" color="gray">No clusters provisioned yet.</Alert>}
+          {!clusters.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No clusters provisioned yet.</Alert>}
         </Stack>
       </Paper>
       {posture && (
-        <Alert p={12} color={posture.compliant ? "green" : "red"} title={`Posture report: ${posture.clusterId}`} withCloseButton onClose={() => setPosture(null)}>
-          <Group gap={8} wrap="wrap">
-            <Badge size="sm" variant="light" color={posture.compliant ? "green" : "red"}>
-              {posture.compliant ? "Compliant" : "Non-compliant"}
-            </Badge>
-            <Badge size="sm" variant="light" color="gray" className="tabular-nums">
-              Checks passed: {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length}
-            </Badge>
-            <Badge size="sm" variant="light" color={posture.driftCount > 0 ? "orange" : "green"} className="tabular-nums">
-              Drift count: {posture.driftCount}
-            </Badge>
-          </Group>
-        </Alert>
-      )}
-      {manifest && (
-        <Paper withBorder p={16} w="100%">
-          <Stack gap={8}>
-            <SectionHeader title="Generated Kubernetes Config Connector manifest" badge={<Code className="tabular-nums">{manifest.resource_id}</Code>} />
-            <ScrollArea.Autosize mah={320}>
-              <Code block>{manifest.manifest_yaml}</Code>
-            </ScrollArea.Autosize>
+        <Paper
+          withBorder
+          p={16}
+          radius="lg"
+          bg="var(--bg-surface)"
+          style={{ borderLeft: `3px solid var(--mantine-color-${posture.compliant ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}-6)` }}
+        >
+          <Stack gap={12}>
+            <Group justify="space-between" wrap="wrap" gap={8}>
+              <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.015em" }}>
+                Posture report: <Code>{posture.clusterId}</Code>
+              </Text>
+              <Group gap={8}>
+                <Badge size="xs" radius="sm" variant="dot" color={posture.compliant ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>
+                  {posture.compliant ? "Compliant" : "Non-compliant"}
+                </Badge>
+                <AppButton compact intent="ghost" onClick={() => setPosture(null)}>Dismiss</AppButton>
+              </Group>
+            </Group>
+            <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Status</Text>
+                  <Text fz={20} lh={1.2} fw={600} c={posture.compliant ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger} style={{ letterSpacing: "-0.02em" }}>
+                    {posture.compliant ? "Compliant" : "Drift"}
+                  </Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Checks passed</Text>
+                  <Text fz={20} lh={1.2} fw={600} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>
+                    {posture.checks.filter((ch) => ch.passed).length}/{posture.checks.length}
+                  </Text>
+                </Stack>
+              </Paper>
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                <Stack gap={4}>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Drift count</Text>
+                  <Text fz={20} lh={1.2} fw={600} c={posture.driftCount > 0 ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>
+                    {posture.driftCount}
+                  </Text>
+                </Stack>
+              </Paper>
+            </SimpleGrid>
           </Stack>
         </Paper>
       )}
-      <Paper withBorder p={16} w="100%">
-        <Stack gap={8}>
+      {manifest && (
+        <Paper withBorder p={16} radius="lg" w="100%" bg="var(--bg-surface)">
+          <Stack gap={12}>
+            <SectionHeader title="Generated Kubernetes Config Connector manifest" badge={<Code className="tabular-nums">{manifest.resource_id}</Code>} />
+            <Box
+              style={{
+                border: "1px solid var(--border-subtle)",
+                borderRadius: "var(--mantine-radius-md)",
+                overflow: "hidden",
+                background: "var(--bg-terminal)"
+              }}
+            >
+              <Group justify="space-between" px={12} py={6} style={{ borderBottom: "1px solid rgba(255, 255, 255, 0.08)" }}>
+                <Text fz={11} fw={500} ff="var(--mantine-font-family-monospace)" c="var(--fg-terminal)">manifest.yaml</Text>
+                <Text fz={11} ff="var(--mantine-font-family-monospace)" c="var(--fg-terminal-muted)">YAML</Text>
+              </Group>
+              <ScrollArea.Autosize mah={320}>
+                <Code block bg="var(--bg-terminal)" c="var(--fg-terminal)" p={16} style={{ borderRadius: 0 }}>
+                  {manifest.manifest_yaml}
+                </Code>
+              </ScrollArea.Autosize>
+            </Box>
+          </Stack>
+        </Paper>
+      )}
+      <Paper withBorder p={16} radius="lg" w="100%" bg="var(--bg-surface)">
+        <Stack gap={12}>
           <SectionHeader title="Reconcile cloud resource ledger" />
           <form onSubmit={(e) => void handleReconcile(e)}>
             <Grid align="flex-end" gutter={8}>
@@ -450,24 +519,24 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
           </form>
           {ledgerReport && (
             <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
-              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
                 <Stack gap={4}>
-                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Managed</Text>
-                  <Text size="lg" fw={600} className="tabular-nums">{ledgerReport.total_managed}</Text>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Managed</Text>
+                  <Text fz={22} lh={1.15} fw={600} c="var(--text-primary)" className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{ledgerReport.total_managed}</Text>
                 </Stack>
               </Paper>
-              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
                 <Stack gap={4}>
-                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Active</Text>
-                  <Text size="lg" fw={600} c={ledgerReport.active_count > 0 ? "green" : undefined} className="tabular-nums">{ledgerReport.active_count}</Text>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Active</Text>
+                  <Text fz={22} lh={1.15} fw={600} c={ledgerReport.active_count > 0 ? THEME_STATUS_COLOR.ok : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{ledgerReport.active_count}</Text>
                 </Stack>
               </Paper>
-              <Paper withBorder p={12} bg="var(--bg-surface-elevated)">
+              <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
                 <Stack gap={4}>
-                  <Text size="xs" c="dimmed" fw={500} tt="uppercase" style={{ letterSpacing: "0.04em" }}>Orphaned</Text>
+                  <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Orphaned</Text>
                   <Group gap={8} align="center">
-                    <Text size="lg" fw={600} c={ledgerReport.orphaned_count > 0 ? "orange" : undefined} className="tabular-nums">{ledgerReport.orphaned_count}</Text>
-                    <Badge size="xs" variant="light" color={ledgerReport.orphaned_count > 0 ? "orange" : "green"}>
+                    <Text fz={22} lh={1.15} fw={600} c={ledgerReport.orphaned_count > 0 ? THEME_STATUS_COLOR.warn : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{ledgerReport.orphaned_count}</Text>
+                    <Badge size="xs" radius="sm" variant="light" color={ledgerReport.orphaned_count > 0 ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok}>
                       {ledgerReport.orphaned_count > 0 ? "Needs cleanup" : "Clean"}
                     </Badge>
                   </Group>

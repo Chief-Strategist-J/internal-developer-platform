@@ -15,6 +15,7 @@ import {
   PlatformRegimePolicyRecord,
   TenancyMode
 } from "../adapter/platform-regime.adapter";
+import { RegionInput } from "../../../shared/ui/inputs/region-input";
 
 export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
   const api = useMemo(() => new PlatformRegimeHttpAdapter(baseUrl), [baseUrl]);
@@ -50,6 +51,20 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
       return;
     }
     setActive(res.data);
+    // The next version starts from the active one.
+    const a = res.data;
+    setJurisdiction(a.jurisdiction);
+    setAuditRetentionDays(a.auditRetentionDays);
+    setRegionsInput(a.dataResidencyRegions.join(", "));
+    setKmsMode(a.kmsKeyCustodyMode);
+    setClusterMode(a.clusterMode);
+    setIsolationMode(a.tenantIsolationMode);
+    setRtoTier0(a.rtoMinutesTier0);
+    setRpoTier0(a.rpoMinutesTier0);
+    setRtoTier1(a.rtoMinutesTier1);
+    setRpoTier1(a.rpoMinutesTier1);
+    setPrimaryRegions(a.primaryRegionCount);
+    setStandbyRegions(a.standbyRegionCount);
   }, [api, token]);
 
   useEffect(() => {
@@ -102,7 +117,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
 
           {active ? (
             <Table.ScrollContainer minWidth={600}>
-              <Table striped highlightOnHover fz="sm">
+              <Table>
                 <Table.Thead><Table.Tr><Table.Th>Attribute</Table.Th><Table.Th>Policy Value</Table.Th></Table.Tr></Table.Thead>
                 <Table.Tbody>
                   <Table.Tr><Table.Td>Public ID</Table.Td><Table.Td><Code className="tabular-nums">{active.publicId}</Code></Table.Td></Table.Tr>
@@ -120,7 +135,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
               </Table>
             </Table.ScrollContainer>
           ) : (
-            <Alert p={8} variant="light" color="gray">No active regime policy registered for this tenant yet.</Alert>
+            <Alert variant="light" color="gray">No active regime policy registered for this tenant yet.</Alert>
           )}
         </Stack>
       </Paper>
@@ -135,7 +150,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
                 <AppTextInput clearable label="External ID (optional)" description="Optional external compliance reference identifier" placeholder="auto-generated" value={externalId} onChange={(e) => setExternalId(e.currentTarget.value)} />
                 <AppNumberInput showStepper label="Audit retention (days, minimum 30)" description="Minimum number of days immutable audit logs are retained" min={30} required value={auditRetentionDays} onChange={(v) => setAuditRetentionDays(typeof v === "number" ? v : 30)} />
               </SimpleGrid>
-              <AppTextInput clearable label="Allowed residency regions (comma-separated)" description="Cloud regions permitted for storing and processing tenant data" required value={regionsInput} onChange={(e) => setRegionsInput(e.currentTarget.value)} />
+              <RegionInput multiple label="Allowed residency regions (comma-separated)" description="Cloud regions permitted for storing and processing tenant data" required value={regionsInput} onChange={(e) => setRegionsInput(e.currentTarget.value)} />
               <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
                 <AppSelect searchable label="Key Management Service custody mode" description="Encryption key ownership and management boundary" data={["CMEK", "EKM", "DOD_KMS"]} value={kmsMode} onChange={(v) => setKmsMode((v as KMSCustodyMode) ?? "CMEK")} />
                 <AppSelect searchable label="Cluster mode" description="Kubernetes control-plane and node management mode" data={["GKE_STANDARD", "GKE_AUTOPILOT"]} value={clusterMode} onChange={(v) => setClusterMode((v as ClusterMode) ?? "GKE_STANDARD")} />

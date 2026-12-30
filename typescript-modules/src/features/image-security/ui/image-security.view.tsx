@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { FIELD_RULES } from "../../../shared/field-rules";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { IconAlertTriangle, IconContainer, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
@@ -87,6 +88,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
       return;
     }
     setVerdict(res.data);
+    setWaiverDigest(imageDigest);
     setNotice({ ok: true, text: `Scan verdict: ${res.data.scanStatus}` });
   };
 
@@ -196,7 +198,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             <Stack gap={8}>
               <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
                 <RefInput copyable label="Image repository" description="Container registry path hosting the image" required value={imageRepo} onChange={(e) => setImageRepo(e.currentTarget.value)} />
-                <RefInput copyable label="Image digest" description="Immutable SHA-256 digest to inspect for vulnerabilities" required value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} />
+                <RefInput copyable label="Image digest" description="Immutable SHA-256 digest to inspect for vulnerabilities" required {...FIELD_RULES.imageDigest} value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} />
               </SimpleGrid>
               <SimpleGrid cols={{ base: 1, sm: 3 }} spacing={8} verticalSpacing={8}>
                 <RefInput label="Namespace" description="Target Kubernetes namespace for admission evaluation" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
@@ -209,7 +211,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             </Stack>
           </form>
           {verdict && (
-            <Alert p={8} color={verdict.admitted ? "green" : "red"} title={`Verdict: ${verdict.scanStatus}`}>
+            <Alert color={verdict.admitted ? "green" : "red"} title={`Verdict: ${verdict.scanStatus}`}>
               <Text size="sm" className="tabular-nums">Admitted: {verdict.admitted ? "Yes" : "No"} · Critical vulnerabilities: {verdict.criticalCveCount} · High vulnerabilities: {verdict.highCveCount} · Secrets: {verdict.secretsCount} · Software Bill of Materials: {verdict.hasValidSbom ? "Valid" : "Missing"}</Text>
               {verdict.blockReason && <Text size="sm" fw={600}>{verdict.blockReason}</Text>}
             </Alert>
@@ -233,7 +235,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             </Grid.Col>
           </Grid>
           <Table.ScrollContainer minWidth={720}>
-            <Table striped highlightOnHover fz="sm">
+            <Table>
               <Table.Thead>
                 <Table.Tr><Table.Th>Workload</Table.Th><Table.Th>Namespace</Table.Th><Table.Th>Cluster</Table.Th><Table.Th>Slot</Table.Th><Table.Th>Digest</Table.Th><Table.Th>Scanned</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
               </Table.Thead>
@@ -245,7 +247,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
                     <Table.Td><Code>{entry.clusterId}</Code></Table.Td>
                     <Table.Td><Badge size="xs" variant="outline">{entry.slot}</Badge></Table.Td>
                     <Table.Td><Code className="tabular-nums">{entry.imageDigest.slice(0, 20)}…</Code></Table.Td>
-                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(entry.lastScannedAt).toLocaleString()}</Table.Td>
+                    <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{Date.parse(entry.lastScannedAt) > 0 ? new Date(entry.lastScannedAt).toLocaleString() : "Not scanned yet"}</Table.Td>
                     <Table.Td ta="right">
                       <AppButton
                         compact
@@ -264,7 +266,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!inventory.length && <Alert p={8} variant="light" color="gray">No runtime image digests recorded yet.</Alert>}
+          {!inventory.length && <Alert variant="light" color="gray">No runtime image digests recorded yet.</Alert>}
           {nextCursor && <AppButton compact intent="secondary" w="fit-content" onClick={() => void load(nextCursor)}>Load more</AppButton>}
         </Stack>
       </Paper>
@@ -277,6 +279,8 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
               <Stack gap={8}>
                 <RefInput label="Cluster ID" description="Cluster running the container workload" required value={invCluster} onChange={(e) => setInvCluster(e.currentTarget.value)} />
                 <RefInput label="Workload name" description="Kubernetes workload consuming the image" required value={invWorkload} onChange={(e) => setInvWorkload(e.currentTarget.value)} />
+                <RefInput label="Namespace" description="Kubernetes namespace of the workload" required value={namespace} onChange={(e) => setNamespace(e.currentTarget.value)} />
+                <RefInput label="Image digest" description="SHA-256 digest the workload is running" required {...FIELD_RULES.imageDigest} value={imageDigest} onChange={(e) => setImageDigest(e.currentTarget.value)} />
                 <AppSelect searchable label="Pod slot" description="Container execution role inside the pod specification" data={["CONTAINER", "INIT_CONTAINER", "NATIVE_SIDECAR", "IMAGE_VOLUME", "EPHEMERAL_DEBUG"]} value={invSlot} onChange={(v) => setInvSlot((v as PodContainerSlot) ?? "CONTAINER")} />
                 <Group justify="flex-end" gap={8}><AppButton type="submit" intent="secondary" loading={busy}>Record entry</AppButton></Group>
               </Stack>
@@ -289,10 +293,10 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             <SectionHeader title="Create vulnerability waiver" icon={<IconAlertTriangle size={15} aria-hidden="true" />} />
             <form onSubmit={(e) => void handleWaiver(e)}>
               <Stack gap={8}>
-                <RefInput label="Image digest" description="SHA-256 image digest granted a temporary exception" required value={waiverDigest} onChange={(e) => setWaiverDigest(e.currentTarget.value)} />
+                <RefInput label="Image digest" description="SHA-256 image digest granted a temporary exception" required {...FIELD_RULES.imageDigest} value={waiverDigest} onChange={(e) => setWaiverDigest(e.currentTarget.value)} />
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={8} verticalSpacing={8}>
                   <AppTextInput clearable label="Vulnerability identifier" description="Common Vulnerabilities and Exposures identifier being waived" required value={waiverCve} onChange={(e) => setWaiverCve(e.currentTarget.value)} />
-                  <AppTextInput clearable label="Approved by" description="Security reviewer authorizing the waiver" required value={waiverApprover} onChange={(e) => setWaiverApprover(e.currentTarget.value)} />
+                  <RefInput label="Approver ID" description="Security reviewer authorizing the waiver" required value={waiverApprover} onChange={(e) => setWaiverApprover(e.currentTarget.value)} />
                 </SimpleGrid>
                 <AppTextInput clearable label="Reason" description="Operational justification for deferring remediation" required value={waiverReason} onChange={(e) => setWaiverReason(e.currentTarget.value)} />
                 <AppTextInput clearable label="Compensating controls" description="Mitigations reducing risk while the vulnerability remains present" required value={waiverControls} onChange={(e) => setWaiverControls(e.currentTarget.value)} />

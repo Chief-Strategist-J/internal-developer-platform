@@ -63,7 +63,6 @@ type EnvironmentManagementModule struct {
 	svc        *service.EnvironmentManagementService
 	regSvc     *service.EnvironmentRegistryService
 	router     *restv1.EnvironmentManagementRouter
-	routes     []kernel.Route
 	lifecycles []kernel.Lifecycle
 }
 
@@ -91,6 +90,9 @@ func BuildModuleWithError(deps ModuleDeps) (*EnvironmentManagementModule, error)
 	svc := service.NewEnvironmentManagementServiceWithClock(repo, provisioner, adapters.SystemClock{})
 	regSvc := service.NewEnvironmentRegistryServiceWithDeps(regRepo, cp, adapters.SystemClock{}, adapters.UUIDGenerator{}, settings)
 	wireRegistryBridges(deps, regSvc)
+	if deps.BillingBridge != nil {
+		svc.SetBillingPort(deps.BillingBridge)
+	}
 	configureAppEnvService(deps, regSvc, regRepo)
 	regSvc.SetEdgeSettingsStore(edgeStore)
 	sink := adapters.OutboxSink{Rows: regRepo}
@@ -147,7 +149,7 @@ func assembleEnvironmentModule(deps ModuleDeps, svc *service.EnvironmentManageme
 	lc.SetInfraClients(k8s, argo)
 	lc.SetExclusive(db.NewExclusive(deps.DB, lc.Name()))
 	return &EnvironmentManagementModule{
-		svc: svc, regSvc: regSvc, router: router, routes: router.KernelRoutes(), lifecycles: append(relayLifecycles(deps.DB, sink), lc),
+		svc: svc, regSvc: regSvc, router: router, lifecycles: append(relayLifecycles(deps.DB, sink), lc),
 	}
 }
 
@@ -355,7 +357,6 @@ func overrideInt64(dst *int64, val int) {
 }
 
 func (m *EnvironmentManagementModule) Name() string                         { return "environment-management" }
-func (m *EnvironmentManagementModule) Routes() []kernel.Route               { return m.routes }
 func (m *EnvironmentManagementModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *EnvironmentManagementModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *EnvironmentManagementModule) Provides() []string                   { return nil }

@@ -113,8 +113,6 @@ func buildLifecycles(deps ModuleDeps, svc *service.SourceControlService) []kerne
 
 func (m *SourceControlModule) Name() string { return contracts.FeatureName }
 
-func (m *SourceControlModule) Routes() []kernel.Route { return m.router.KernelRoutes() }
-
 func (m *SourceControlModule) RegisterRoutes(mux *http.ServeMux) { m.router.RegisterRoutes(mux) }
 
 func (m *SourceControlModule) EventHandlers() []kernel.EventHandler { return nil }

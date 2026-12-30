@@ -153,9 +153,20 @@ export function sections(data: unknown): { fields: [string, string][]; tables: [
   if (Array.isArray(data)) return { fields: [], tables: [["rows", data as MeshRow[]]] };
   const fields: [string, string][] = [];
   const tables: [string, MeshRow[]][] = [];
-  for (const [key, value] of Object.entries((data ?? {}) as MeshRow)) {
-    if (Array.isArray(value)) tables.push([key, value.map((row) => (typeof row === "object" ? (row as MeshRow) : { value: row }))]);
-    else fields.push([key, cell(value)]);
-  }
+  const walk = (record: MeshRow, prefix: string) => {
+    for (const [name, value] of Object.entries(record)) {
+      const key = `${prefix}${name}`;
+      if (Array.isArray(value)) tables.push([key, value.map((row) => (typeof row === "object" ? (row as MeshRow) : { value: row }))]);
+      else if (value && typeof value === "object" && Object.keys(value).length > 0) walk(value as MeshRow, `${key}.`);
+      else fields.push([key, cell(value)]);
+    }
+  };
+  walk((data ?? {}) as MeshRow, "");
   return { fields, tables };
+}
+
+/** Why the answer carries no telemetry, or empty when it was collected or does not apply. */
+export function telemetryGap(data: unknown): string {
+  const telemetry = (data as { telemetry?: { collected?: boolean; reason?: string } } | null)?.telemetry;
+  return telemetry?.collected === false ? (telemetry.reason ?? "") : "";
 }

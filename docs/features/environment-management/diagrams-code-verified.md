@@ -1,9 +1,10 @@
-# Code-Verified Diagrams (`2026-12-09`)
+# Environment Management: Code-Verified Diagrams (`2026-12-09`, updated `2026-12-30`)
 
-> Sections 12 to 20 describe `src/features/environment-management` as it exists in code and in the live `idp_db` on `2026-12-09`. Sections 1 to 11 above are kept. Corrections to them:
-> - Section 6 labels the environment key column `tenant_id` and shows composite `(tenant_id, id)` keys on `operation_ledger` and `cross_env_flows`. In the live schema these tables use `tenant_ref` and a single-column primary key; only `cidr_allocations` and `project_onboarding_transitions` use `tenant_id`. Section 20 is the corrected data model.
+> [!IMPORTANT]
+> **Status: Canonical Code-Verified Diagram Set (Sections 12–20).** Sections 1–11 live separately in the archival [diagrams.md](./diagrams.md) (kept intact for history). Key corrections vs `diagrams.md`:
+> - Section 6 labels the environment key column `tenant_id` and shows composite `(tenant_id, id)` keys on `operation_ledger` and `cross_env_flows`. In the schema these tables use `tenant_ref` and a single-column primary key; only `cidr_allocations`, `project_onboarding_transitions`, `tenant_projects`, `app_env_states`, and `app_env_variables` use `tenant_id`. Section 20 is the data model.
 > - Section 1 shows `READY` to `TEARING_DOWN` and `RETIRING`; the code also allows `READY` to `RETIRED` directly and `FAILED_NEEDS_HUMAN` to `TEARING_DOWN`. Section 14 lists every edge.
-> - Items marked "Planned" or "Known gap" are not implemented.
+> - Post-`2026-12-09` code changes noted inline in Sections 16–20 (strict RLS migrations, `messaging.NewOutboxRelay`, and 3 new tables). Items marked "Known gap" are verified unimplemented/open.
 
 ---
 
@@ -309,8 +310,8 @@ flowchart TD
     EMPTY -->|"no"| TX["withTenantTx: set_config(app.current_tenant)"]
     TX --> RLS{"RLS policy"}
     RLS -->|"strict equality: environments, previews, tenant_projects, transitions"| OK["row visible only for T"]
-    RLS -->|"or GUC empty: access_requests, flows, ledger, outbox, promotions"| BYP["Known gap: empty GUC matches every row"]
-    RLS -->|"reads app.current_tenant_id: cidr_allocations"| MIS["Known gap: GUC name mismatch"]
+    RLS -->|"or GUC empty (closed by 20261209140000)"| BYP["Resolved: strict app.current_tenant_id + FORCE RLS"]
+    RLS -->|"reads app.current_tenant_id: cidr_allocations"| MIS["Resolved by 20261209140000 (single GUC)"]
     NOCHK --> RLS
 ```
 
@@ -318,16 +319,16 @@ flowchart TD
 
 ## 17. Outbox and Event Flow
 
+> **Updated (`2026-12-30`):** Outbox relaying moved out of `PreviewReaperLifecycle` into `messaging.NewOutboxRelay` with `adapters.OutboxSink` (`environment-management.module.go:383`, `environment-management.postgres.registry.adapter.go:1168`). `relayLifecycles` returns `nil` when both `Broker` and `Alerts` are nil, and `OutboxSink.Publish` returns `errNoOutboxDestination` instead of marking rows published without a destination.
+
 ```mermaid
 flowchart LR
     OPS["service operations (provisioned, retired, flow promoted, revoked, expired, promotion approved, rollout, preview reaped, plan blocked, drift detected)"] --> OBX[("environment_management.outbox, published_at NULL")]
-    TICK["reaper tick every reaper_interval_seconds"] --> REL["RelayOutboxEvents (limit 50)"]
-    OBX --> REL
-    REL --> Q{"control plane present?"}
-    Q -->|"yes"| PUB["PublishAlertEvent"]
-    Q -->|"no"| MARK["MarkOutboxPublished anyway (Known gap: event lost)"]
-    PUB -->|"ok"| MARK2["MarkOutboxPublished"]
-    PUB -->|"error"| STOP["return, retry the same row first next tick (head-of-line blocking)"]
+    RELAY["messaging.NewOutboxRelay"] --> SINK["adapters.OutboxSink"]
+    OBX --> RELAY
+    SINK -->|"Broker != nil"| BRK["messaging.Broker.Publish"]
+    SINK -->|"Alerts != nil"| PUB["ControlPlane.PublishAlertEvent"]
+    SINK -->|"both nil"| ERR["relayLifecycles returns nil / errNoOutboxDestination"]
 ```
 
 ---
@@ -355,16 +356,20 @@ flowchart TD
 
 ## 19. Reaper Tick Order
 
+> **Updated (`2026-12-30`):** Outbox relay is no longer step G of `PreviewReaperLifecycle.executeReaperSteps` (`environment-management.reaper.lifecycle.go:115-122`); it runs in `messaging.NewOutboxRelay` (`environment-management.module.go:383`).
+
 ```mermaid
 flowchart LR
-    T["tick"] --> A["reap expired previews"] --> B["reap orphan preview namespaces"] --> C["detect expiring flows"] --> D["expire elapsed flows"] --> E["promote soaked flows"] --> F["scan drift if due"] --> G["relay outbox (50)"]
+    T["tick"] --> A["reap expired previews"] --> B["reap orphan preview namespaces"] --> C["detect expiring flows"] --> D["expire elapsed flows"] --> E["promote soaked flows"] --> F["scan drift if due"]
 ```
 
 Each step runs even if an earlier one failed; the first error is returned for logging.
 
 ---
 
-## 20. Data Model (live `idp_db`, schema `environment_management`, 15 tables)
+## 20. Data Model (schema `environment_management`, 17 tables + `platform.idempotency_record`)
+
+> **Updated (`2026-12-30`):** Three tables were added after `2026-12-09` (not shown in the ER diagram below): `edge_settings` (`20261214180000_create_environment_edge_settings.up.sql`, tenant-isolated via `idp_shared.apply_tenant_isolation`), `app_env_states` and `app_env_variables` (`20261222163000_create_app_env_vars_and_config.up.sql`, `FORCE ROW LEVEL SECURITY`, `ON DELETE RESTRICT` FK, `NOT is_secret OR plain_value IS NULL` check). Migration `20261209140000` also closed the empty-string RLS bypass and aligned all policies on `app.current_tenant_id`. `platform.idempotency_record` (`20261205150000`) lives in the `platform` schema.
 
 ```mermaid
 erDiagram

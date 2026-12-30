@@ -83,6 +83,23 @@ processors:
       - context: resource
         statements:
           - 'set(attributes["loki.resource.labels"], "k8s.namespace.name,k8s.container.name,service.name,tenant.id")'
+  # Workloads cannot name a tenant on a span either.
+  transform/untrusted_tenant:
+    trace_statements:
+      - context: span
+        statements:
+          - 'delete_key(attributes, "tenant.id")'
+      - context: spanevent
+        statements:
+          - 'delete_key(attributes, "tenant.id")'
+  # Platform containers serve every tenant, so their tenant is on each line. Container files only: OTLP could forge the namespace.
+  transform/platform_tenant:
+    error_mode: ignore
+    log_statements:
+      - context: log
+        statements:
+          - 'set(attributes["tenant.id"], body["tenant_id"]) where IsMap(body) and body["tenant_id"] != nil and resource.attributes["k8s.namespace.name"] == "${env:PLATFORM_NAMESPACE}" and IsMatch(resource.attributes["k8s.container.name"], "^(platform-api|orchestration-worker|local-git-worker)$$")'
+          - 'set(attributes["loki.attribute.labels"], "level, tenant.id") where attributes["tenant.id"] != nil'
   deltatocumulative: {}
   batch:
     timeout: 1s
@@ -102,12 +119,16 @@ service:
   extensions: [file_storage]
   pipelines:
     logs:
-      receivers: [filelog, otlp]
+      receivers: [filelog]
+      processors: [memory_limiter, resource/untrusted, k8sattributes, transform/redact, transform/structure, transform/platform_tenant, batch]
+      exporters: [otlp/gateway, count/dlp]
+    logs/otlp:
+      receivers: [otlp]
       processors: [memory_limiter, resource/untrusted, k8sattributes, transform/redact, transform/structure, batch]
       exporters: [otlp/gateway, count/dlp]
     traces:
       receivers: [otlp]
-      processors: [memory_limiter, resource/untrusted, k8sattributes, transform/redact, batch]
+      processors: [memory_limiter, resource/untrusted, transform/untrusted_tenant, k8sattributes, transform/redact, batch]
       exporters: [otlp/gateway]
     metrics:
       receivers: [otlp]

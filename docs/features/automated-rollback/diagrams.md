@@ -339,7 +339,10 @@ erDiagram
         varchar event_type
         jsonb payload
         timestamptz occurred_at
-        timestamptz published_at "never set, no relay"
+        timestamptz published_at "set by OutboxRelayLifecycle"
+        int attempts "added by 20261209151000"
+        timestamptz parked_at "poison parking (20261209151000)"
+        varchar last_error "added by 20261209151000"
     }
     processed_events {
         varchar event_id PK
@@ -361,16 +364,17 @@ flowchart LR
     RC["ReconcileGit"] --> TX3["tx: status update + outbox git_reconciled or git_sync_page"]
     BR["ResetBreaker"] --> TX4["tx: freeze update + outbox breaker_reset"]
     CORR["correlation rule fires after a trigger"] --> TX5["append outbox platform_incident"]
-    TX1 --> OB[("automated_rollback.outbox (published_at stays NULL)")]
+    TX1 --> OB[("automated_rollback.outbox")]
     TX2 --> OB
     TX3 --> OB
     TX4 --> OB
     TX5 --> OB
-    OB -.->|"Planned: relay with SKIP LOCKED, publisher, mark published_at"| BUS["event bus / AsyncAPI channel (not defined)"]
-    OB --> AUD["audit and trace correlation only (traceparent in payload)"]
+    OB -->|"OutboxRelayLifecycle (db.Exclusive, batch/interval config)"| PUB["rollbackEvents(mw.broker) publisher"]
+    PUB --> BUS["event bus (when messaging.url is configured)"]
+    OB --> AUD["audit and trace correlation (traceparent in payload)"]
 ```
 
-No relay or consumer exists today. `context.yml` declares no produced events and `EventHandlers()` returns nil.
+`OutboxRelayLifecycle` (`automated-rollback-outbox-relay`) and `rollbackEvents(mw.broker)` (`src/app/compose.go:347`) relay and mark `published_at` when `rollback.outbox.relay_interval_seconds > 0`, `batch_size > 0`, and `messaging.url` is set. `context.yml` still declares `events.produces: []` and `EventHandlers()` returns `nil`.
 
 ---
 

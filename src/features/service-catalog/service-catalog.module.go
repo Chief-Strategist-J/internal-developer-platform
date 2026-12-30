@@ -12,6 +12,7 @@ package servicecatalog
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/infra/db"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"net/http"
 	"time"
@@ -108,7 +109,9 @@ func reconcileLifecycles(network *service.NetworkService, deps ModuleDeps) []ker
 		return nil
 	}
 	interval := time.Duration(deps.Config.ServiceCatalog.DNS.ReconcileTickSeconds) * time.Second
-	return []kernel.Lifecycle{lifecycle.NewDNSReconcileLifecycle(network, interval)}
+	reconcile := lifecycle.NewDNSReconcileLifecycle(network, interval)
+	reconcile.SetExclusive(db.NewExclusive(deps.DB, reconcile.Name()))
+	return []kernel.Lifecycle{reconcile}
 }
 
 func dnsProviders(deps ModuleDeps) map[string]ports.DNSProviderPort {
@@ -138,7 +141,6 @@ func (m *ServiceCatalogModule) SetAppLookupBridge(b AppLookupBridge) {
 }
 
 func (m *ServiceCatalogModule) Name() string                         { return "service-catalog" }
-func (m *ServiceCatalogModule) Routes() []kernel.Route               { return nil }
 func (m *ServiceCatalogModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *ServiceCatalogModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ServiceCatalogModule) Provides() []string                   { return nil }
@@ -197,4 +199,55 @@ func (m *ServiceCatalogModule) EnsureDomainGateway(ctx context.Context, tenantID
 		_, err = m.domains.AttachGateway(ctx, key, gatewayID)
 	}
 	return domain.Hostname, gatewayID, err
+}
+
+// Host records let another feature use the tenant's DNS settings through a bridge; callers enforce ownership.
+func (m *ServiceCatalogModule) hostZone(ctx context.Context, z HostZone) (ports.DNSProviderPort, ports.DNSZone, error) {
+	if err := rules.ValidateDNSBinding(z.Provider, z.ZoneRef, z.CloudConnectionID); err != nil {
+		return nil, ports.DNSZone{}, err
+	}
+	settings, err := m.domains.DNSSettings(ctx, z.TenantID)
+	if sharedErrors.IsNotFoundError(err) {
+		return nil, ports.DNSZone{}, sharedErrors.NewRuleViolationError("DNS_SETTINGS_MISSING", "a platform administrator must set the DNS settings first")
+	}
+	if err != nil {
+		return nil, ports.DNSZone{}, err
+	}
+	provider := m.domains.Providers[z.Provider]
+	if provider == nil {
+		return nil, ports.DNSZone{}, sharedErrors.NewDownstreamUnavailableError("this DNS provider is not available")
+	}
+	return provider, ports.DNSZone{
+		TenantID: z.TenantID, Provider: z.Provider, ZoneRef: z.ZoneRef, CloudConnectionID: z.CloudConnectionID,
+		Region: settings.Route53SigningRegion, RequestsPerSecond: settings.RequestsPerSecond,
+	}, nil
+}
+
+func (m *ServiceCatalogModule) HostRecords(ctx context.Context, z HostZone, name string) ([]HostRecord, error) {
+	provider, zone, err := m.hostZone(ctx, z)
+	if err != nil {
+		return nil, err
+	}
+	records, err := provider.ListRecords(ctx, zone, name)
+	out := make([]HostRecord, 0, len(records))
+	for _, r := range records {
+		out = append(out, HostRecord{Name: r.Name, Type: r.Type, TTL: r.TTL, Values: r.Values})
+	}
+	return out, err
+}
+
+func (m *ServiceCatalogModule) UpsertHostRecord(ctx context.Context, z HostZone, r HostRecord) error {
+	provider, zone, err := m.hostZone(ctx, z)
+	if err != nil {
+		return err
+	}
+	return provider.UpsertRecord(ctx, zone, catalogContracts.DNSRecord{Name: r.Name, Type: r.Type, TTL: r.TTL, Values: r.Values})
+}
+
+func (m *ServiceCatalogModule) DeleteHostRecord(ctx context.Context, z HostZone, r HostRecord) error {
+	provider, zone, err := m.hostZone(ctx, z)
+	if err != nil {
+		return err
+	}
+	return provider.DeleteRecord(ctx, zone, catalogContracts.DNSRecord{Name: r.Name, Type: r.Type, TTL: r.TTL, Values: r.Values})
 }

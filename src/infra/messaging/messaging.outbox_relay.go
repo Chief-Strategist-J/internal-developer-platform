@@ -140,11 +140,20 @@ func (r *OutboxRelay) Relay(ctx context.Context) error {
 }
 
 func (r *OutboxRelay) inTx(ctx context.Context, fn func(*sql.Tx) error) error {
+	stmts, err := db.SessionTimeoutStatements()
+	if err != nil {
+		return err
+	}
 	tx, err := r.pool.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback() }()
+	for _, stmt := range stmts {
+		if _, err = tx.ExecContext(ctx, stmt); err != nil {
+			return err
+		}
+	}
 	if err = fn(tx); err != nil {
 		return err
 	}
