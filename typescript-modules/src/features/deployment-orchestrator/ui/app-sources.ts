@@ -34,7 +34,6 @@ interface SourceNeeds {
   repositoryId: string;
   apps: readonly { ownerTeam?: string }[];
   environmentNames: readonly { value: string; label: string }[];
-  clusters: boolean;
   hosts: boolean;
   network: boolean;
   gatewayClusterId: string;
@@ -46,7 +45,6 @@ export function useAppSources(token: string, needs: SourceNeeds) {
   const repositories = useRows(token, "/api/v1/source-control/repositories");
   const registries = useRows(token, "/api/v1/registries");
   const branches = useRows(token, repositoryId ? `/api/v1/source-control/repositories/${encodeURIComponent(repositoryId)}/branches` : "");
-  const clusters = useRows(token, needs.clusters ? "/api/v1/clusters" : "");
   const hosts = useRows(token, needs.hosts ? "/api/v1/docker/hosts" : "");
   const domains = useRows(token, needs.network ? "/api/v1/domains" : "");
   const gateways = useRows(token, needs.network && gatewayClusterId ? `/api/v1/clusters/${encodeURIComponent(gatewayClusterId)}/mesh/gateways` : "");
@@ -59,7 +57,6 @@ export function useAppSources(token: string, needs: SourceNeeds) {
   };
   const environment: Choices = {
     name: { options: [...needs.environmentNames] },
-    clusterId: { strict: true, empty: "Connect a cluster under Cluster overview first", options: options(clusters, (r) => text(r, "id", "clusterId"), (r) => text(r, "name", "displayName")) },
     hostId: { strict: true, empty: "No Docker host is added yet", options: options(hosts, (r) => text(r, "id"), (r) => text(r, "name")) }
   };
   const network: Choices = {

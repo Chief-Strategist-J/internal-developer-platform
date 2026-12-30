@@ -4,7 +4,6 @@ export const PATHS = {
   buildSettings: "/api/v1/deployments/settings",
   deployments: "/api/v1/deployments",
   plans: "/api/v1/deployment-strategies/plans",
-  clusters: "/api/v1/clusters",
   autoscalers: "/api/v1/cluster/autoscalers",
   apps: "/api/v1/apps",
   ciTrust: "/api/v1/identity/ci-trust"
@@ -25,10 +24,10 @@ export interface Run {
 }
 
 export interface Lookups {
-  repositories: readonly Repository[]; apps: readonly App[]; clusters: readonly Named[]; plans: readonly Named[];
+  repositories: readonly Repository[]; apps: readonly App[]; plans: readonly Named[];
   trusts: readonly Trust[]; settings: readonly Setting[]; build: BuildOptions | null;
 }
-export const NO_LOOKUPS: Lookups = { repositories: [], apps: [], clusters: [], plans: [], trusts: [], settings: [], build: null };
+export const NO_LOOKUPS: Lookups = { repositories: [], apps: [], plans: [], trusts: [], settings: [], build: null };
 
 export interface Form {
   repositoryId: string; branch: string; commitSha: string; serviceId: string; serviceName: string;

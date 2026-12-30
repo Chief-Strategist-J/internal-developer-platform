@@ -950,6 +950,17 @@ code:not(pre code) {
   width: min(100%, 60rem);
   margin-inline: auto;
 }
+/* Detail pages hold tables and several columns, so they use the screen width. */
+.form-page-column.form-page-wide {
+  width: min(100%, 90rem);
+}
+/* Long ids, images and commands wrap inside their column instead of being clipped. */
+.form-page-card :where(.mantine-Stack-root, .mantine-Paper-root, .mantine-SimpleGrid-root > *) {
+  min-width: 0;
+}
+.form-page-card :where(code, pre, .mantine-Text-root, .mantine-Anchor-root) {
+  overflow-wrap: anywhere;
+}
 .form-page-back {
   order: -1;
   margin: 0;

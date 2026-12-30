@@ -154,4 +154,6 @@ type ClusterListItem struct {
 	ClusterRecord
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	// Platform marks the one cluster the platform itself deploys to.
+	Platform bool `json:"platform"`
 }

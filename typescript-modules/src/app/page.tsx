@@ -28,6 +28,9 @@ import { AppTextInput } from "../shared/ui/inputs";
 import { LiveData } from "../shared/ui/live-data";
 import type { DataSource } from "../shared/ui/live-data";
 import { RefDataProvider } from "../shared/ui/ref-input";
+import { ClusterFormProvider } from "../shared/ui/cluster-select";
+import { RegisterClusterDialog } from "../features/cluster-overview/ui/cluster-management.forms";
+import { SelfServiceProvisioningHttpAdapter } from "../features/self-service-provisioning/adapter/self-service-provisioning.adapter";
 import { SettingsPanel } from "../shared/ui/settings-panel";
 import { ConnectGitHub } from "./connect-github";
 import { ConnectInfra } from "./connect-infra";
@@ -527,11 +530,13 @@ export default function DeveloperPortalPage() {
       <AppShell.Main>
         <AuthNotice />
         <RefDataProvider token={token} baseUrl={backendUrl}>
-          <Box key={epoch} w="100%">
-            {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : selected === "server-deployment" ? <ServerDeploymentsView {...consoleProps} /> : def
-              ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
-              : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
-          </Box>
+          <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
+            <Box key={epoch} w="100%">
+              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : selected === "server-deployment" ? <ServerDeploymentsView {...consoleProps} /> : def
+                ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
+                : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
+            </Box>
+          </ClusterFormProvider>
         </RefDataProvider>
       </AppShell.Main>
     </AppShell>

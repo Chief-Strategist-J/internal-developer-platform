@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useState, type ComponentType } from "react";
-import { Badge, Box, Modal, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Badge, Box, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
 import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";
 import { label, problem, tone } from "../utils.plain";
 import { AppButton } from "./action-button";
+import { FormPage } from "./form-page";
 import { AddRecord, createFields } from "./add-record";
 import { AppTextInput } from "./inputs";
 import { ProblemAlert } from "./problem-alert";
@@ -106,9 +107,9 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
         )}
       </Stack>
       {RowDetail && (
-        <Modal opened={Boolean(opened)} onClose={() => setOpened(null)} title={`${source.label} details`} size="xl">
+        <FormPage wide opened={Boolean(opened)} onClose={() => setOpened(null)} title={`${source.label} details`}>
           {opened && <RowDetail row={opened} token={token} />}
-        </Modal>
+        </FormPage>
       )}
     </Paper>
   );

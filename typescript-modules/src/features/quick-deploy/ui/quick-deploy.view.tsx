@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, Anchor, Badge, Box, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
+import { ClusterSelect } from "../../../shared/ui/cluster-select";
 import { Disclosure } from "../../../shared/ui/disclosure";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
@@ -74,15 +75,15 @@ export function QuickDeployView({ token, baseUrl, pollDecision, pollDelayMs }: R
           <AppTextInput label="Branch" required disabled={busy} description={form.commitSha && `Commit ${form.commitSha.slice(0, 8)}`} value={form.branch} onChange={(e) => controller.edit({ branch: e.currentTarget.value, commitSha: "", serviceId: "" })} onBlur={() => { if (!form.commitSha) void controller.loadSource(token); }} />
           <AppSelect label="Service" required disabled={busy} emptyMessage="No Dockerfile found" data={state.services.map((s) => ({ value: serviceId(s), label: `${s.name} (${s.dockerfilePath})` }))} value={form.serviceId || null} onChange={(v) => controller.chooseService(v ?? "")} />
           <AppSelect label="Environment" required searchable disabled={busy} emptyMessage={environments.error || "No environments yet"} data={environmentOptions} value={form.environment || null} onChange={(v) => controller.edit({ environment: v ?? "", namespace: v ?? "" })} />
+          <ClusterSelect disabled={busy} value={form.clusterId} onChange={(clusterId) => controller.edit({ clusterId })} />
         </SimpleGrid>
         <Box pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
-          <Disclosure label="More options (name, port, cluster, rollout plan)" forceOpen={missingDetail}>
+          <Disclosure label="More options (name, port, rollout plan)" forceOpen={missingDetail}>
             <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={12} verticalSpacing={12}>
               <AppSelect label="Existing application (optional)" searchable clearable disabled={busy} data={lookups.apps.map((a) => ({ value: a.id, label: a.name }))} value={lookups.apps.find((a) => a.name === form.serviceName)?.id ?? null} onChange={(v) => void controller.chooseApplication(token, v ?? "")} />
               {text("serviceName", "Service name")}
               {text("namespace", "Namespace")}
               {text("port", "Port")}
-              <AppSelect label="Cluster" clearable disabled={busy} data={lookups.clusters.map((c) => ({ value: c.id, label: c.name }))} value={form.clusterId || null} onChange={(v) => controller.edit({ clusterId: v ?? "" })} />
               <AppSelect label="Rollout plan" clearable disabled={busy} description="Without a plan the platform default is used." data={lookups.plans.map((p) => ({ value: p.id, label: p.name }))} value={form.planId || null} onChange={(v) => controller.edit({ planId: v ?? "" })} />
             </SimpleGrid>
           </Disclosure>

@@ -5,6 +5,7 @@ import { Alert, Fieldset, Group, SimpleGrid, Stack } from "@mantine/core";
 import { IconAlertTriangle } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
+import { ClusterSelect } from "../../../shared/ui/cluster-select";
 import { AppAutocomplete, AppCheckbox, AppSelect, AppTextInput, AppTextarea } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { useAppSources, type Choices } from "./app-sources";
@@ -34,6 +35,7 @@ function Inputs({ fields, form, set, choices = {} }: Readonly<{ fields: readonly
     <SimpleGrid cols={{ base: 1, sm: 2 }}>
       {fields.map(([key, label, kind = "text", required]) => {
         const choice = choices[key];
+        if (key === "clusterId") return <ClusterSelect key={key} required={required} value={form[key] ?? ""} onChange={(v) => set(key, v)} />;
         if (choice?.strict) return <AppSelect key={key} label={label} required={required} searchable clearable={!required} nothingFoundMessage={choice.empty} data={choice.options} value={form[key] || null} onChange={(v) => set(key, v ?? "")} />;
         if (choice) return <AppAutocomplete key={key} label={label} required={required} clearable data={choice.options.map((o) => o.value)} value={form[key] ?? ""} onChange={(v) => set(key, v)} />;
         if (typeof kind !== "string") return <AppSelect key={key} label={label} required={required} clearable={!required} data={[...kind]} value={form[key] || null} onChange={(v) => set(key, v ?? "")} />;
@@ -64,14 +66,12 @@ export function AppDeploymentForms({ controller, token, onCreated, environmentNa
   const onKubernetes = selected?.target.type === "KUBERNETES";
   const sources = useAppSources(token, {
     repositoryId: app.repositoryId ?? "", apps, environmentNames,
-    clusters: Boolean(appId) && env.targetType === "KUBERNETES", hosts: Boolean(appId) && env.targetType === "DOCKER",
+    hosts: Boolean(appId) && env.targetType === "DOCKER",
     network: all && onKubernetes, gatewayClusterId: selected?.target.clusterId ?? ""
   });
   const visible = (fields: readonly Field[]) => (all ? fields : fields.filter(([key]) => MAIN_FIELDS.has(key)));
   const moreToggle = <AppCheckbox mt="sm" label="Show optional settings" checked={all} onChange={(e) => setAll(e.currentTarget.checked)} />;
   // With one choice there is nothing to choose.
-  const onlyCluster = sources.environment.clusterId?.options.length === 1 ? sources.environment.clusterId.options[0]!.value : "";
-  useEffect(() => { if (onlyCluster) setEnv("clusterId", onlyCluster); }, [onlyCluster, setEnv]);
   useEffect(() => { if (apps.length === 1) setAppId(apps[0]!.id); }, [apps]);
   useEffect(() => { if (envs.length === 1) setDep("environment", envs[0]!.name); }, [envs, setDep]);
   const imageRepository = apps.find((a) => a.id === appId)?.source?.imageRepository ?? "";

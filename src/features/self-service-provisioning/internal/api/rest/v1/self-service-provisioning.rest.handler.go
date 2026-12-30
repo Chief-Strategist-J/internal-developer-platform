@@ -114,9 +114,9 @@ func (h *SelfServiceProvisioningHandler) listClusters(w http.ResponseWriter, r *
 }
 
 func (h *SelfServiceProvisioningHandler) clusterItems(r *http.Request, registered []contracts.ClusterRecord) []contracts.ClusterListItem {
-	records := registered
+	records, own := registered, false
 	if _, ok := middleware.PrincipalTenant(r); ok && h.platform.Record != nil {
-		records = []contracts.ClusterRecord{h.platform.Record(r.Context())}
+		records, own = []contracts.ClusterRecord{h.platform.Record(r.Context())}, true
 		for _, rec := range registered {
 			if !slices.Contains(h.platform.IDs, rec.Spec.ClusterID) {
 				records = append(records, rec)
@@ -124,8 +124,8 @@ func (h *SelfServiceProvisioningHandler) clusterItems(r *http.Request, registere
 		}
 	}
 	items := make([]contracts.ClusterListItem, 0, len(records))
-	for _, rec := range records {
-		items = append(items, contracts.ClusterListItem{ClusterRecord: rec, ID: rec.Spec.ClusterID, Name: rec.Spec.ClusterID})
+	for i, rec := range records {
+		items = append(items, contracts.ClusterListItem{ClusterRecord: rec, ID: rec.Spec.ClusterID, Name: rec.Spec.ClusterID, Platform: own && i == 0})
 	}
 	return items
 }

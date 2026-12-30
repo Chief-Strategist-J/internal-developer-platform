@@ -7,6 +7,7 @@ import { IconAlertTriangle, IconExternalLink, IconHistory, IconLock, IconRefresh
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { useBackendList } from "../../../shared/use-backend-list";
 import { AppButton } from "../../../shared/ui/action-button";
+import { ClusterSelect } from "../../../shared/ui/cluster-select";
 import { CreateRecordDialog } from "../../../shared/ui/create-dialog";
 import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
 import { AppNumberInput, AppSelect } from "../../../shared/ui/inputs";
@@ -62,6 +63,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   const [imageRepo, setImageRepo] = useState("");
   const [imageDigest, setImageDigest] = useState("");
   const [port, setPort] = useState<number | "">("");
+  // Shown so the target is visible; not sent, because a run has no cluster field and only the platform's own cluster is selectable.
+  const [clusterId, setClusterId] = useState("");
   const [source, setSource] = useState<Source>(NO_SOURCE);
   const [buildMode, setBuildMode] = useState<BuildMode>(DEFAULT_BUILD_MODE);
   const [buildOptions, setBuildOptions] = useState<BuildOptionsWire | null>(null);
@@ -334,6 +337,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                         <AppSelect searchable clearable label={<LabelWithHint label="Service" hint={DEPLOYMENT_HINTS.service} />} description="Registered service receiving the new deployment" data={withCreateOption(serviceList.options, DEPLOYMENT_CREATE_LABELS.service)} emptyMessage={serviceList.error || DEPLOYMENT_CREATE_LABELS.noServices} value={serviceName || null} onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("service") : setServiceName(v ?? ""))} required />
                         <AppSelect searchable label={<LabelWithHint label="Environment" hint={DEPLOYMENT_HINTS.environment} />} description="Target deployment environment and namespace" data={withCreateOption(environmentList.options.map((o) => ({ value: o.value, label: word(o.label) })), DEPLOYMENT_CREATE_LABELS.environment)} emptyMessage={environmentList.error || DEPLOYMENT_CREATE_LABELS.noEnvironments} value={environment || null} onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("environment") : setEnvironment(v ?? ""))} allowDeselect={false} required />
                         <AppNumberInput showStepper label={<LabelWithHint label="Port" hint={DEPLOYMENT_HINTS.port} />} description="Primary container port exposed by the service" min={1} max={65535} allowDecimal={false} value={port} onChange={(v) => setPort(v === "" ? "" : Number(v))} required />
+                        <ClusterSelect value={clusterId} onChange={setClusterId} />
                         {strategyPicker?.(strategy, setStrategy)}
                         {strategy.replicas !== undefined && (
                           <Input.Wrapper

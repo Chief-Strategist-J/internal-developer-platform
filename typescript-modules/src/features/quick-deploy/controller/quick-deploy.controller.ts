@@ -41,22 +41,20 @@ export class QuickDeployController {
   }
 
   public async load(token: string) {
-    const [repositories, apps, clusters, plans, trusts, settings, build] = await Promise.all([
+    const [repositories, apps, plans, trusts, settings, build] = await Promise.all([
       this.api.list<Repository>(token, PATHS.repositories),
       this.api.list<App>(token, PATHS.apps),
-      this.api.list<Named>(token, PATHS.clusters),
       this.api.list<Named>(token, PATHS.plans),
       this.api.list<Trust>(token, PATHS.ciTrust),
       this.api.read<{ items?: Setting[] }>(token, PATHS.buildSettings),
       this.api.read<BuildOptions>(token, PATHS.buildOptions)
     ]);
     this.state.lookups = {
-      repositories: repositories.data ?? [], apps: apps.data ?? [], clusters: clusters.data ?? [], plans: plans.data ?? [],
+      repositories: repositories.data ?? [], apps: apps.data ?? [], plans: plans.data ?? [],
       trusts: trusts.data ?? [], settings: settings.data?.items ?? [], build: build.data ?? null
     };
-    const failed = [repositories, apps, clusters, plans, trusts, settings, build].flatMap((r) => (r.success ? [] : [r.error.message]));
+    const failed = [repositories, apps, plans, trusts, settings, build].flatMap((r) => (r.success ? [] : [r.error.message]));
     if (failed.length) this.fail(failed.join("\n"));
-    if (clusters.data?.length === 1) this.state.form = { ...this.state.form, clusterId: clusters.data[0]!.id };
     this.changed();
   }
 

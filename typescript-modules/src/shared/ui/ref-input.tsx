@@ -73,6 +73,9 @@ export function RefDataProvider({ token, baseUrl, children }: { token: string; b
   return <RefContext.Provider value={{ ...sources, token, baseUrl, version, refresh }}>{children}</RefContext.Provider>;
 }
 
+/** The session and list refresh the provider holds, for other list-backed fields. */
+export const useRefSession = () => useContext(RefContext);
+
 type Change = { currentTarget: { value: string }; target: { value: string } };
 export type RefInputProps = Omit<AppAutocompleteProps, "onChange" | "data"> & { onChange?: (event: Change) => void; data?: ComboboxStringData };
 
