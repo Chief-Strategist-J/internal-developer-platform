@@ -996,3 +996,9 @@ code:not(pre code) {
     padding: 1rem;
   }
 }
+
+/* Placeholders use the text font even in code-like fields, so empty forms read evenly. */
+input::placeholder,
+textarea::placeholder {
+  font-family: var(--mantine-font-family);
+}

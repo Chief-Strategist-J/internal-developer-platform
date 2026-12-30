@@ -352,13 +352,19 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
     }
   };
 
-  const gridCols = (count: number) => {
-    const cap = maxCols ?? (inDialog ? 2 : 3);
-    return {
-      base: 1,
-      sm: count > 1 && cap >= 2 ? 2 : 1,
-      lg: count > 4 && cap >= 3 ? 3 : count > 1 && cap >= 2 ? 2 : 1
-    };
+  // One column width for every form, so a lone field does not stretch across the page.
+  const cap = maxCols ?? (inDialog ? 2 : 3);
+  const columns = { base: 1, sm: Math.min(cap, 2), lg: cap };
+  /** One-line inputs share a row grid; tall JSON editors sit below them so rows stay level. */
+  const renderGrid = (list: Action["fields"]) => {
+    const short = list.filter((f) => f.type !== "json");
+    const tall = list.filter((f) => f.type === "json");
+    return (
+      <>
+        {short.length > 0 && <SimpleGrid cols={columns} spacing={16} verticalSpacing={16}>{short.map(renderFieldControl)}</SimpleGrid>}
+        {tall.length > 0 && <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>{tall.map(renderFieldControl)}</SimpleGrid>}
+      </>
+    );
   };
 
   const renderFieldControl = (f: Action["fields"][number]) => {
@@ -376,7 +382,6 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
         <AppSelect
           key={f.name}
           {...common}
-          description="Select one of the allowed options supported by this endpoint."
           monospace={mono}
           searchable
           clearable={!f.required}
@@ -391,7 +396,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
         <AppCheckbox
           key={f.name}
           label={texts[f.name] ? <LabelWithHint label={fieldLabel} hint={texts[f.name]!.hint} /> : fieldLabel}
-          description={texts[f.name]?.description ?? "Enable or disable this boolean option for the submission."}
+          description={texts[f.name]?.description}
           showOptional={!f.required}
           error={fieldError}
           checked={Boolean(values[f.name])}
@@ -409,7 +414,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
           {...(text ? { label: <LabelWithHint label={fieldLabel} hint={text.hint} /> } : {})}
           readOnly={isReadOnly}
           styles={isReadOnly ? { input: { backgroundColor: "var(--bg-input-disabled)", cursor: "default" } } : undefined}
-          description={text?.description ?? "Enter a numeric value expected by this field."}
+          description={text?.description}
           monospace={mono}
           showStepper={!isReadOnly}
           allowDecimal={f.type === "number"}
@@ -492,7 +497,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
           monospace
           clearable
           copyable
-          description="Enter a valid JSON object with string keys and values."
+          description={text?.description ?? 'JSON object, for example {"team": "payments"}'}
           autosize
           minRows={2}
           formatOnBlur
@@ -565,12 +570,12 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
       <AppAutocomplete
         key={f.name}
         {...common}
-        description="Choose a saved value or enter a custom value."
+        description={text?.description}
         monospace={mono}
         clearable
         data={options}
         limit={50}
-        placeholder={options.length > 0 ? "Search and pick" : "Nothing saved yet: type it once, then pick it"}
+        placeholder={options.length > 0 ? "Search or type" : "Type a value"}
         value={(values[f.name] as string) ?? ""}
         onChange={(v) => set(f.name, v)}
       />
@@ -612,11 +617,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
         {token && (
           <form onSubmit={submit}>
             <Stack gap={16}>
-              {requiredInputs.length > 0 && (
-                <SimpleGrid cols={gridCols(requiredInputs.length)} spacing={16} verticalSpacing={16}>
-                  {requiredInputs.map(renderFieldControl)}
-                </SimpleGrid>
-              )}
+              {renderGrid(requiredInputs)}
               {requiredBooleans.length > 0 && (
                 <Group wrap="wrap" gap={16}>
                   {requiredBooleans.map(renderFieldControl)}
@@ -636,11 +637,7 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
                     >
                       Optional settings
                     </Text>
-                    {optionalInputs.length > 0 && (
-                      <SimpleGrid cols={gridCols(optionalInputs.length)} spacing={16} verticalSpacing={16}>
-                        {optionalInputs.map(renderFieldControl)}
-                      </SimpleGrid>
-                    )}
+                    {renderGrid(optionalInputs)}
                     {optionalBooleans.length > 0 && (
                       <Paper withBorder p={UI_SPACE.lg} radius="md" bg="var(--bg-surface)">
                         <Group wrap="wrap" gap={UI_SPACE.lg}>
