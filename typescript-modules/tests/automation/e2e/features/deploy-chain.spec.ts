@@ -9,6 +9,9 @@ const HASH = process.env["E2E_HASH"] ?? "deployment-orchestrator";
 const BROWSER = process.env["E2E_BROWSER_PATH"];
 test.use(BROWSER ? { launchOptions: { executablePath: BROWSER, headless: true } } : {});
 
+// E2E_VIDEO=1 records the whole run as a video in the test output folder.
+if (process.env["E2E_VIDEO"]) test.use({ viewport: { width: 1440, height: 900 }, video: { mode: "on", size: { width: 1440, height: 900 } } });
+
 const calls: { method: string; url: string; status: number; trace: string; body: string }[] = [];
 
 async function record(page: Page, name: string): Promise<void> {
@@ -103,6 +106,25 @@ async function quickDeploy(page: Page): Promise<void> {
   await page.waitForTimeout(5_000);
   await record(page, "deploy-started");
   await expect(card).toBeEnabled({ timeout: 700_000 });
+  await record(page, "deploy-finished");
+}
+
+/** Proof the deployment works for a person: history says Ready, its details open, and the app's address answers. */
+async function openDeployedApp(page: Page): Promise<void> {
+  await page.getByRole("tab", { name: /History/ }).click();
+  const newest = page.getByRole("row").filter({ hasText: "demo-service" }).first();
+  await expect(newest).toContainText("Ready", { timeout: 120_000 });
+  await newest.getByRole("button", { name: "Details" }).click();
+  const details = page.getByRole("dialog").first();
+  const address = details.getByRole("link", { name: /^https?:\/\/demo-service\.localhost/ }).first();
+  await expect(address).toBeVisible({ timeout: 120_000 });
+  const url = (await address.getAttribute("href")) ?? "";
+  await page.waitForTimeout(4_000);
+  await page.mouse.wheel(0, 900);
+  await page.waitForTimeout(4_000);
+  const reply = await page.goto(url);
+  expect(reply?.status(), `GET ${url}`).toBe(200);
+  await page.waitForTimeout(5_000);
 }
 
 /** Run History: "again" releases the newest ready run with two replicas, "rollback" returns it to the release before. */
@@ -137,6 +159,7 @@ test("deploy chain phase", async ({ page }) => {
   try {
     if (PHASE === "deploy") {
       await quickDeploy(page);
+      await openDeployedApp(page);
     } else if (PHASE === "again" || PHASE === "rollback") {
       await fromHistory(page);
     } else if (PHASE === "api") {

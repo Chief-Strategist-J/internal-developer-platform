@@ -98,9 +98,9 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
         {!state.loading && !summary && rows.length > 0 && (
           <Table.ScrollContainer minWidth={(columns.length + (RowDetail ? 1 : 0)) * 120}>
             <Table>
-              <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}{RowDetail && <Table.Th ta="right" w={100}>Actions</Table.Th>}</Table.Tr></Table.Thead>
+              <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}{RowDetail && <Table.Th className="table-actions" ta="right" w={100}>Actions</Table.Th>}</Table.Tr></Table.Thead>
               <Table.Tbody>
-                {rows.map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}{RowDetail && <Table.Td ta="right"><AppButton intent="secondary" compact onClick={() => setOpened(row)}>Details</AppButton></Table.Td>}</Table.Tr>)}
+                {rows.map((row, i) => <Table.Tr key={i}>{columns.map((c) => <Table.Td key={c}>{/status$|state$/i.test(c) && typeof row[c] === "string" ? <Badge size="xs" variant="light" color={tone(row[c])}>{cell(row[c], c)}</Badge> : cell(row[c], c)}</Table.Td>)}{RowDetail && <Table.Td className="table-actions" ta="right"><AppButton intent="secondary" compact onClick={() => setOpened(row)}>Details</AppButton></Table.Td>}</Table.Tr>)}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>

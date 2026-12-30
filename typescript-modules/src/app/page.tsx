@@ -452,7 +452,7 @@ export default function DeveloperPortalPage() {
                   clearable
                   compact
                   aria-label="Search features"
-                  placeholder={`Search ${NAV.length} features…`}
+                  placeholder="Search"
                   value={query}
                   onChange={(e) => setQuery(e.currentTarget.value)}
                   rightSection={!query ? <Kbd size="xs">/</Kbd> : undefined}

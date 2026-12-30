@@ -1002,3 +1002,20 @@ input::placeholder,
 textarea::placeholder {
   font-family: var(--mantine-font-family);
 }
+
+/* Tables: the row's buttons stay on screen while the columns scroll, and status labels are never shortened. */
+.mantine-Table-th.table-actions,
+.mantine-Table-td.table-actions {
+  position: sticky;
+  right: 0;
+  z-index: 1;
+  background: var(--bg-surface);
+  box-shadow: -1px 0 0 var(--border-subtle);
+  white-space: nowrap;
+}
+.mantine-Table-td .mantine-Badge-root {
+  min-width: max-content;
+}
+.mantine-Table-td {
+  overflow-wrap: break-word;
+}

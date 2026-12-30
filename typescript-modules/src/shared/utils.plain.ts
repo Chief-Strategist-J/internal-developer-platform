@@ -31,6 +31,8 @@ export function word(code: string): string {
 const CODE_COLUMNS = /(status|state|stage|lifecycle|tier|type|mode|phase|severity|strategy|environment|result|outcome|health|source|setting|kind)$/i;
 
 export function show(value: string, column: string): string {
+  // The server sends year 1 for a time that was never set.
+  if (value.startsWith("0001-01-01T")) return "—";
   if (/^\d{4}-\d\d-\d\dT\d\d:\d\d/.test(value)) return new Date(value).toLocaleString();
   const isCode = /^[A-Z]+(_[A-Z]+)+$/.test(value) || (CODE_COLUMNS.test(column) && /^([A-Z]+|[a-z]+)([_-]([A-Z]+|[a-z]+))*$/.test(value));
   return isCode ? word(value) : value;
