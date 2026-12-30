@@ -17,31 +17,43 @@ const (
 	DefaultDockerfile = "Dockerfile"
 	SecretPathPrefix  = FeatureName + "/"
 
-	PathServers     = "/api/v1/server-deployment/servers"
-	PathServerByID  = PathServers + "/{id}"
-	PathServerTrust = PathServerByID + "/trust"
-	PathServerTest  = PathServerByID + "/test"
-	PathApps        = "/api/v1/server-deployment/apps"
-	PathAppByID     = PathApps + "/{id}"
-	PathServerSetup = PathServerByID + "/setup"
-	PathSetupRuns   = PathServerByID + "/setup-runs"
-	PathSetupRun    = PathSetupRuns + "/{runId}"
-	PathServerStat  = PathServerByID + "/status"
-	PathAppCert     = PathAppByID + "/certificate"
-	PathAppDNS      = PathAppByID + "/dns"
-	PathAppDeploy   = PathAppByID + "/deploy"
-	PathAppRollback = PathAppByID + "/rollback"
-	PathAppReleases = PathAppByID + "/releases"
-	PathAppLogs     = PathAppByID + "/logs"
-	PathReleaseByID = "/api/v1/server-deployment/releases/{id}"
-	PathRunID       = "runId"
+	PathSettings      = "/api/v1/server-deployment/settings"
+	SettingsAggregate = "settings"
+	SourcePlatform    = "platform"
+	SourceTenant      = "tenant"
+	PathServers       = "/api/v1/server-deployment/servers"
+	PathServerByID    = PathServers + "/{id}"
+	PathServerTrust   = PathServerByID + "/trust"
+	PathServerTest    = PathServerByID + "/test"
+	PathApps          = "/api/v1/server-deployment/apps"
+	PathAppByID       = PathApps + "/{id}"
+	PathServerSetup   = PathServerByID + "/setup"
+	PathSetupRuns     = PathServerByID + "/setup-runs"
+	PathSetupRun      = PathSetupRuns + "/{runId}"
+	PathServerStat    = PathServerByID + "/status"
+	PathAppCert       = PathAppByID + "/certificate"
+	PathAppDNS        = PathAppByID + "/dns"
+	PathAppDeploy     = PathAppByID + "/deploy"
+	PathAppRollback   = PathAppByID + "/rollback"
+	PathAppReleases   = PathAppByID + "/releases"
+	PathAppLogs       = PathAppByID + "/logs"
+	PathReleaseByID   = "/api/v1/server-deployment/releases/{id}"
+	PathRunID         = "runId"
 
-	WebNginx   = "nginx"
-	WebApache  = "apache"
-	WebTraefik = "traefik"
+	WebNginx    = "nginx"
+	WebApache   = "apache"
+	WebTraefik  = "traefik"
+	WebNone     = "none"
+	WebCaddy    = "caddy"
+	WebHAProxy  = "haproxy"
+	WebEnvoy    = "envoy"
+	WebLighttpd = "lighttpd"
 
 	SourceCommit = "commit"
 	SourceImage  = "image"
+
+	RuntimeDocker     = "docker"
+	RuntimeKubernetes = "kubernetes"
 
 	SetupRunning   = "RUNNING"
 	SetupSucceeded = "SUCCEEDED"
@@ -59,8 +71,7 @@ const (
 	DNSMissing       = "MISSING"
 	DNSConflict      = "CONFLICT"
 
-	RunReady         = "READY"
-	TraefikContainer = "idp-traefik"
+	RunReady = "READY"
 
 	StatusDeploying  = "DEPLOYING"
 	StatusLive       = "LIVE"
@@ -77,6 +88,7 @@ const (
 	EventDeployFailed    = eventPrefix + "deploy_failed" + eventSuffix
 	EventAppRemoved      = eventPrefix + "app_removed" + eventSuffix
 	EventWebServerSet    = eventPrefix + "server_web_server_changed" + eventSuffix
+	EventSettingsSaved   = eventPrefix + "settings_saved" + eventSuffix
 	EventSetupRequested  = eventPrefix + "server_setup_requested" + eventSuffix
 	EventSetupSucceeded  = eventPrefix + "server_setup_succeeded" + eventSuffix
 	EventSetupFailed     = eventPrefix + "server_setup_failed" + eventSuffix
@@ -85,6 +97,30 @@ const (
 	AggregateServer      = "server"
 	AggregateApp         = "app"
 )
+
+type SettingOverrides struct {
+	ACMEDirectoryURL    string `json:"acme_directory_url,omitempty"`
+	ACMEEmail           string `json:"acme_email,omitempty"`
+	ACMEHTTPPort        int    `json:"acme_http_port,omitempty"`
+	TraefikImage        string `json:"traefik_image,omitempty"`
+	CertAlertWindowDays int    `json:"cert_alert_window_days,omitempty"`
+}
+
+type UpdateSettingsRequest struct {
+	SettingOverrides
+	Version int64 `json:"version"`
+	Reset   bool  `json:"reset,omitempty"`
+}
+
+type Setting struct {
+	Value  any    `json:"value"`
+	Source string `json:"source"`
+}
+
+type SettingsView struct {
+	Settings map[string]Setting `json:"settings"`
+	Version  int64              `json:"version"`
+}
 
 type Config struct {
 	SSHDefaultPort        int    `yaml:"ssh_default_port"`
@@ -113,6 +149,21 @@ type Config struct {
 	ACMEHTTPPort          int    `yaml:"acme_http_port"`
 	CertAlertWindowDays   int    `yaml:"cert_alert_window_days"`
 
+	DefaultWebServer    string   `yaml:"default_web_server"`
+	CaddyImage          string   `yaml:"caddy_image"`
+	HAProxyImage        string   `yaml:"haproxy_image"`
+	EnvoyImage          string   `yaml:"envoy_image"`
+	ProxyConfDir        string   `yaml:"proxy_conf_dir"`
+	LighttpdConfDir     string   `yaml:"lighttpd_conf_dir"`
+	ProxyTimeoutSeconds int      `yaml:"proxy_timeout_seconds"`
+	K3sVersion          string   `yaml:"k3s_version"`
+	K3sInstallURL       string   `yaml:"k3s_install_url"`
+	K3sInstallArgs      []string `yaml:"k3s_install_args"`
+
+	KubeNamespace string `yaml:"kube_namespace"`
+	NginxImage    string `yaml:"nginx_image"`
+	ApacheImage   string `yaml:"apache_image"`
+
 	OSFamilies map[string]map[string][]string `yaml:"os_families"`
 }
 
@@ -128,6 +179,7 @@ type Server struct {
 	Trusted     bool      `json:"trusted"`
 	WebServer   string    `json:"webServer"`
 	ActiveWeb   string    `json:"activeWebServer"`
+	Kubernetes  bool      `json:"kubernetes"`
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
@@ -148,6 +200,11 @@ type App struct {
 	CertExpiresAt *time.Time `json:"certExpiresAt,omitempty"`
 	CertError     string     `json:"-"`
 	DNS           DNSRecord  `json:"-"`
+
+	ServerHost string `json:"-"`
+	ActiveWeb  string `json:"-"`
+	LivePort   int    `json:"-"`
+	Runtime    string `json:"runtime,omitempty"`
 }
 
 // DNSRecord is the record the platform created for an application; an empty Provider means none.
@@ -168,6 +225,8 @@ type Release struct {
 	Reuse     bool      `json:"rollback"`
 	Source    string    `json:"source"`
 	RunID     string    `json:"runId,omitempty"`
+	Runtime   string    `json:"runtime,omitempty"`
+	ImageRef  string    `json:"image,omitempty"`
 	HostPort  int       `json:"-"`
 	Status    string    `json:"status"`
 	Failure   string    `json:"failure,omitempty"`
@@ -195,16 +254,27 @@ type CreateAppRequest struct {
 	ContainerPort int    `json:"containerPort"`
 	Hostname      string `json:"hostname"`
 	Dockerfile    string `json:"dockerfile"`
+	// Source image needs exactly one of Image (name:tag) or RunID and builds nothing.
+	Source string `json:"source"`
+	Image  string `json:"image"`
+	RunID  string `json:"runId"`
 }
 
 type DeployRequest struct {
 	Source    string `json:"source"`
 	CommitSHA string `json:"commitSha"`
 	RunID     string `json:"runId"`
+	Image     string `json:"image"`
 }
 
 type UpdateServerRequest struct {
 	WebServer string `json:"webServer"`
+}
+
+// SetupRequest is optional: an empty body sets up the server's stored web server without kubernetes.
+type SetupRequest struct {
+	WebServer         string `json:"webServer,omitempty"`
+	InstallKubernetes bool   `json:"installKubernetes,omitempty"`
 }
 
 type SaveDNSRequest struct {
@@ -215,14 +285,15 @@ type SaveDNSRequest struct {
 }
 
 type SetupRun struct {
-	TenantID  string    `json:"-"`
-	ID        string    `json:"id"`
-	ServerID  string    `json:"serverId"`
-	WebServer string    `json:"webServer"`
-	Status    string    `json:"status"`
-	Failure   string    `json:"failure,omitempty"`
-	Log       string    `json:"log,omitempty"`
-	CreatedAt time.Time `json:"createdAt"`
+	TenantID          string    `json:"-"`
+	ID                string    `json:"id"`
+	ServerID          string    `json:"serverId"`
+	WebServer         string    `json:"webServer"`
+	InstallKubernetes bool      `json:"installKubernetes"`
+	Status            string    `json:"status"`
+	Failure           string    `json:"failure,omitempty"`
+	Log               string    `json:"log,omitempty"`
+	CreatedAt         time.Time `json:"createdAt"`
 }
 
 // LiveSite is a running application whose web server site must exist.

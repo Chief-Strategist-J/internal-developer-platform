@@ -1,5 +1,7 @@
 # ADR-D2: Auditing Through the Feature's Own Outbox Event and Relay, in the Same Transaction
 
+> **Current Code Update:** The `platform-audit-trail` consumer (`EventConsumerLifecycle` + `platform_audit_trail.processed_events` inbox, subscribing to `*.audit.*.*` via `auditEvents` in `src/app/compose_messaging.go:120-163`) now exists in the repository when `messaging.url` is configured and the audit store is enabled. Historical decision text follows unchanged.
+
 - **Status:** Accepted (`2026-12-11`), Q3 of the Phase 0 spec
 - **Register:** Q3, `X-09`, `G-08`, `H-85`, `DM-102`
 - **Reversibility:** Reversible

@@ -60,9 +60,21 @@ func (s *DeploymentOrchestratorService) buildSettingsView(ctx context.Context, t
 				Met: prefix != "", Value: prefix, Source: source, Editable: true, Why: contracts.WhyImagePrefix, Fix: contracts.FixImagePrefix,
 				Options: []contracts.SettingOption{{Value: contracts.OptionLocalValue, Label: contracts.OptionLocalLabel}},
 			},
-			s.imageGateItem(), s.ciBuildItem(ctx, tenantID),
+			s.keepImagesItem(tenant), s.imageGateItem(), s.ciBuildItem(ctx, tenantID),
 		},
 		Guides: contracts.BuildFailureGuides(),
+	}
+}
+
+func (s *DeploymentOrchestratorService) keepImagesItem(tenant contracts.TenantBuildSettings) contracts.SettingItem {
+	keep, source := s.build.settings.KeepImages, contracts.SettingSourcePlatform
+	if tenant.KeepImages != nil {
+		keep, source = *tenant.KeepImages, contracts.SettingSourceTenant
+	}
+	return contracts.SettingItem{
+		Key: contracts.SettingKeyKeepImages, Title: contracts.TitleKeepImages, Group: contracts.SettingGroupBuild, Level: contracts.SettingLevelOptional,
+		Met: true, Value: onOff(keep), Source: source, Editable: true, Why: contracts.WhyKeepImages, Fix: contracts.FixKeepImages,
+		Options: []contracts.SettingOption{{Value: contracts.SettingValueOn, Label: "Keep"}, {Value: contracts.SettingValueOff, Label: "Remove"}},
 	}
 }
 
@@ -111,13 +123,13 @@ func (s *DeploymentOrchestratorService) UpdateBuildSettings(ctx context.Context,
 		if !ok {
 			return contracts.BuildSettingsView{}, sharedErrors.NewInternalError(contracts.MsgBuildGateOff)
 		}
-		if req.ImageRepositoryPrefix == "" {
+		if req.ImageRepositoryPrefix == "" && req.KeepImages == nil {
 			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixRequired)
 		}
-		if !rules.ValidImagePrefix(req.ImageRepositoryPrefix) {
+		if req.ImageRepositoryPrefix != "" && !rules.ValidImagePrefix(req.ImageRepositoryPrefix) {
 			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixInvalid)
 		}
-		err := store.SaveBuildSettings(ctx, contracts.TenantBuildSettings{TenantID: tenantID, ImageRepositoryPrefix: req.ImageRepositoryPrefix, Version: req.Version})
+		err := store.SaveBuildSettings(ctx, contracts.TenantBuildSettings{TenantID: tenantID, ImageRepositoryPrefix: req.ImageRepositoryPrefix, KeepImages: req.KeepImages, Version: req.Version})
 		if err != nil {
 			return contracts.BuildSettingsView{}, err
 		}

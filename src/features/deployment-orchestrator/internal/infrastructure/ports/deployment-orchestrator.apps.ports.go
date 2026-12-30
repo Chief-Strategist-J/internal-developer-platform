@@ -56,6 +56,7 @@ type AppCatalogRepositoryPort interface {
 	RecordComposeOperation(ctx context.Context, proj contracts.ComposeProject, op contracts.AsyncOperation, evt OutboxEvent) (contracts.AsyncOperation, error)
 	ListComposeLogs(ctx context.Context, tenantID, projectID, serviceName string, tail int) ([]contracts.LogLine, error)
 	ResolveAppName(ctx context.Context, tenantID, appID string) (string, bool, error)
+	FindAppIDByName(ctx context.Context, tenantID, name string) (string, bool, error)
 }
 
 type ExecutableDeployment struct {
@@ -87,6 +88,7 @@ type AppWorkloadPort interface {
 	ApplyAppWorkload(ctx context.Context, req contracts.DeployRequest) error
 	LookupWorkload(ctx context.Context, req contracts.DeployRequest) (string, bool, error)
 	ObserveRollout(ctx context.Context, req contracts.DeployRequest) (bool, string, error)
+	ListWorkloadPods(ctx context.Context, req contracts.DeployRequest) ([]contracts.DeploymentPod, error)
 	AwaitRollout(ctx context.Context, req contracts.DeployRequest, interval time.Duration) error
 }
 

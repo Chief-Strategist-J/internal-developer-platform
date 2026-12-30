@@ -1,6 +1,6 @@
 import { err, type Result } from "../../../shared/client-kernel/index";
 import { AppDeploymentApiPort, DeploymentOrchestratorApiPort } from "../adapter/deployment-orchestrator.adapter";
-import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
+import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel, SETTING_KEEP_IMAGES, SETTING_ON } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
 import { AppDeploymentRow, AppDeploymentWire, AppEnvironmentRow, AppFootprintView, AppSummary, ClusterOption } from "../models/deployment-orchestrator.app-deployment.model";
 
@@ -82,8 +82,8 @@ export class DeploymentOrchestratorController {
     return res.success ? res.data : null;
   }
 
-  public async saveSettings(prefix: string, version: number, token: string): Promise<{ settings: BuildSettingsWire | null; error: string }> {
-    const res = await this.api.saveBuildSettings(prefix, version, token);
+  public async saveSettings(key: string, value: string, version: number, token: string): Promise<{ settings: BuildSettingsWire | null; error: string }> {
+    const res = await this.api.saveBuildSettings(key, key === SETTING_KEEP_IMAGES ? value === SETTING_ON : value, version, token);
     return res.success ? { settings: res.data, error: "" } : { settings: null, error: res.error.message };
   }
 

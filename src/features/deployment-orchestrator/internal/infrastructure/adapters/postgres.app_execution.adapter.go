@@ -12,6 +12,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/infrastructure/ports"
@@ -49,6 +50,9 @@ func collectExecutable(ctx context.Context, tx *sql.Tx, deadlineSeconds, limit i
 	return mapAppsDBError(rows.Err())
 }
 
+// maxEventMessage is the maxLength of DeploymentEvent.message in the API contract.
+const maxEventMessage = 2000
+
 func (r *PostgresOrchestratorRepository) SaveAppDeploymentProgress(ctx context.Context, dep contracts.ApplicationDeployment, evt ports.OutboxEvent) error {
 	return instrument.ClientSpan(ctx, "db.update application_deployments progress", func(ctx context.Context) error {
 		return r.withTenantTx(ctx, dep.TenantID, func(tx *sql.Tx) error {
@@ -62,12 +66,34 @@ func (r *PostgresOrchestratorRepository) SaveAppDeploymentProgress(ctx context.C
 			if err != nil || n == 0 {
 				return errors.Join(mapAppsDBError(err), sharedErrors.NewConflictError("the deployment changed while it was being advanced"))
 			}
+			if err := insertPhaseEvent(ctx, tx, dep); err != nil {
+				return err
+			}
 			if !terminal {
 				return nil
 			}
 			return finishAppDeployment(ctx, tx, dep, evt)
 		})
 	})
+}
+
+func insertPhaseEvent(ctx context.Context, tx *sql.Tx, dep contracts.ApplicationDeployment) error {
+	if len(dep.Phases) == 0 {
+		return nil
+	}
+	phase, severity := dep.Phases[len(dep.Phases)-1], "INFO"
+	message := phase.Name + " " + phase.Status
+	if phase.Message != "" {
+		message += ": " + phase.Message
+	}
+	switch {
+	case dep.Status == contracts.DeploymentCancelled:
+		severity = "WARNING"
+	case phase.Status == contracts.PhaseFailed:
+		severity = "ERROR"
+	}
+	_, err := tx.ExecContext(ctx, queries.InsertDeploymentEvent, dep.TenantID, dep.ID, phase.Name, severity, strings.ToValidUTF8(message[:min(len(message), maxEventMessage)], ""))
+	return mapAppsDBError(err)
 }
 
 func (r *PostgresOrchestratorRepository) ClaimAppDeployment(ctx context.Context, tenantID, depID string, leaseSeconds int) (bool, error) {

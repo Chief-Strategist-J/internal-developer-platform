@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: WEB SERVER AND SETUP RULES (V.3 role 05)
 
  1. Role:
-    - One site renderer and command set per web server (nginx, apache, traefik), OS family selection and setup input checks.
+    - Command set per web server, the per-site renderers (nginx, apache, traefik), OS family selection and setup input checks.
  2. Invariants:
     - Pure functions; hostnames and ids reaching a config file were validated at the API boundary.
 */
@@ -13,7 +13,6 @@ import (
 	"net"
 	"path"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -28,10 +27,10 @@ const (
 
 func ValidWebServer(name string) error {
 	switch name {
-	case contracts.WebNginx, contracts.WebApache, contracts.WebTraefik:
+	case contracts.WebNone, contracts.WebApache, contracts.WebNginx, contracts.WebTraefik, contracts.WebCaddy, contracts.WebHAProxy, contracts.WebEnvoy, contracts.WebLighttpd:
 		return nil
 	}
-	return invalid("webServer", "must be nginx, apache or traefik")
+	return invalid("webServer", "must be none, apache, nginx, traefik, caddy, haproxy, envoy or lighttpd")
 }
 
 type Site struct {
@@ -52,42 +51,59 @@ func CertPath(cfg contracts.Config, appID string) string {
 }
 
 func SitePath(cfg contracts.Config, web, appID string) string {
-	switch web {
-	case contracts.WebApache:
+	switch {
+	case web == contracts.WebApache:
 		return path.Join(cfg.ApacheConfDir, CertName(appID)+".conf")
-	case contracts.WebTraefik:
+	case web == contracts.WebTraefik:
 		return path.Join(cfg.TraefikConfDir, CertName(appID)+".yml")
+	case SharedConfig(web):
+		return sharedPath(cfg, web)
 	}
 	return path.Join(cfg.NginxConfDir, CertName(appID)+".conf")
 }
 
-// ValidateCommand and ReloadCommand are nil for traefik, which watches its directory.
-func ValidateCommand(web string) []string {
+// ValidateCommand is nil for traefik, which watches its directory.
+func ValidateCommand(cfg contracts.Config, web string) []string {
 	switch web {
 	case contracts.WebApache:
 		return []string{"apachectl", "configtest"}
-	case contracts.WebTraefik:
-		return nil
+	case contracts.WebNginx:
+		return []string{"nginx", "-t"}
+	case contracts.WebLighttpd:
+		return []string{"lighttpd", "-tt", "-f", "/etc/lighttpd/lighttpd.conf"}
+	case contracts.WebCaddy, contracts.WebHAProxy, contracts.WebEnvoy:
+		return containerValidate(cfg, web)
 	}
-	return []string{"nginx", "-t"}
+	return nil
 }
 
-func ReloadCommand(web string) []string {
+// ReloadCommand is nil when nothing has to be told: traefik watches its directory and none has no server.
+func ReloadCommand(cfg contracts.Config, web string) []string {
 	switch web {
 	case contracts.WebApache:
 		return []string{"apachectl", "graceful"}
-	case contracts.WebTraefik:
-		return nil
+	case contracts.WebNginx:
+		return []string{"nginx", "-s", "reload"}
+	case contracts.WebLighttpd:
+		return []string{"systemctl", "reload-or-restart", "lighttpd"}
+	case contracts.WebCaddy:
+		return []string{"docker", "exec", ContainerName(web), "caddy", "reload", "--force", "--config", sharedPath(cfg, web), "--adapter", "caddyfile"}
+	case contracts.WebHAProxy:
+		return []string{"docker", "kill", "-s", "HUP", ContainerName(web)}
+	case contracts.WebEnvoy:
+		return []string{"docker", "restart", ContainerName(web)}
 	}
-	return []string{"nginx", "-s", "reload"}
+	return nil
 }
 
 func VersionCommand(web string) []string {
-	switch web {
-	case contracts.WebApache:
+	switch {
+	case web == contracts.WebApache:
 		return []string{"apachectl", "-v"}
-	case contracts.WebTraefik:
-		return []string{"docker", "inspect", "-f", "{{.Config.Image}}", contracts.TraefikContainer}
+	case web == contracts.WebLighttpd:
+		return []string{"lighttpd", "-v"}
+	case Containerised(web):
+		return []string{"docker", "inspect", "-f", "{{.Config.Image}}", ContainerName(web)}
 	}
 	return []string{"nginx", "-v"}
 }
@@ -100,8 +116,8 @@ func ServiceName(web string) string {
 }
 
 func HealthCommand(web string) []string {
-	if web == contracts.WebTraefik {
-		return []string{"docker", "inspect", "-f", "{{.State.Status}}", contracts.TraefikContainer}
+	if Containerised(web) {
+		return []string{"sh", "-c", `test "$(docker inspect -f '{{.State.Running}}' "$0")" = true`, ContainerName(web)}
 	}
 	return []string{"systemctl", "is-active", ServiceName(web)}
 }
@@ -182,20 +198,6 @@ func traefikSite(cfg contracts.Config, s Site) string {
 	return out
 }
 
-func TraefikRun(cfg contracts.Config) []string {
-	return []string{
-		"docker", "run", "-d", "--name", contracts.TraefikContainer, "--restart", "unless-stopped", "--network", "host",
-		"-v", cfg.TraefikConfDir + ":" + cfg.TraefikConfDir + ":ro", "-v", cfg.CertDir + ":" + cfg.CertDir + ":ro", cfg.TraefikImage,
-		"--providers.file.directory=" + cfg.TraefikConfDir, "--providers.file.watch=true",
-		"--entrypoints.web.address=:" + strconv.Itoa(cfg.NginxListenPort), "--entrypoints.websecure.address=:" + strconv.Itoa(cfg.HTTPSListenPort),
-	}
-}
-
-// DeployHook runs after certbot renews, for whichever web server is active then.
-func DeployHook(cfg contracts.Config, appID string) string {
-	return "nginx -s reload 2>/dev/null; apachectl graceful 2>/dev/null; touch -c " + Quote([]string{SitePath(cfg, contracts.WebTraefik, appID)}) + " 2>/dev/null; true"
-}
-
 // OSFamily picks the configured family of the ID line of /etc/os-release.
 func OSFamily(osRelease string, families map[string]map[string][]string) (string, map[string][]string, bool) {
 	id := ""
@@ -262,14 +264,20 @@ func Addressing(entries []contracts.DNSEntry) []contracts.DNSEntry {
 	return slices.DeleteFunc(entries, func(e contracts.DNSEntry) bool { return e.Type != "A" && e.Type != "AAAA" && e.Type != "CNAME" })
 }
 
+// Column widths of the stored zone and connection.
+const (
+	maxZoneRef      = 255
+	maxConnectionID = 128
+)
+
 func SaveDNS(r contracts.SaveDNSRequest) error {
 	switch {
 	case r.Provider != "ROUTE53" && r.Provider != "CLOUD_DNS":
 		return invalid("provider", "must be ROUTE53 or CLOUD_DNS")
-	case strings.TrimSpace(r.ZoneRef) == "":
-		return invalid("zoneRef", "is required")
-	case strings.TrimSpace(r.CloudConnectionID) == "":
-		return invalid("cloudConnectionId", "is required")
+	case strings.TrimSpace(r.ZoneRef) == "" || len(r.ZoneRef) > maxZoneRef:
+		return invalid("zoneRef", "is required and at most 255 characters")
+	case strings.TrimSpace(r.CloudConnectionID) == "" || len(r.CloudConnectionID) > maxConnectionID:
+		return invalid("cloudConnectionId", "is required and at most 128 characters")
 	case r.TTL <= 0:
 		return invalid("ttl", "must be a positive number of seconds")
 	}

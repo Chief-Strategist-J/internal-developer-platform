@@ -17,7 +17,7 @@ export interface DeploymentOrchestratorApiPort {
   rollbackDeployment(id: string, reason: string, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>>;
   getBuildOptions(token: string): Promise<Result<BuildOptionsWire, Error>>;
   getBuildSettings(token: string): Promise<Result<BuildSettingsWire, Error>>;
-  saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>>;
+  saveBuildSettings(key: string, value: string | boolean, version: number, token: string): Promise<Result<BuildSettingsWire, Error>>;
 }
 
 export interface AppDeploymentApiPort {
@@ -95,8 +95,8 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     return this.settingsCall("GET", token);
   }
 
-  public async saveBuildSettings(imageRepositoryPrefix: string, version: number, token: string): Promise<Result<BuildSettingsWire, Error>> {
-    return this.settingsCall("PUT", token, { image_repository_prefix: imageRepositoryPrefix, version });
+  public async saveBuildSettings(key: string, value: string | boolean, version: number, token: string): Promise<Result<BuildSettingsWire, Error>> {
+    return this.settingsCall("PUT", token, { [key]: value, version });
   }
 
   private async settingsCall(method: "GET" | "PUT", token: string, body?: object): Promise<Result<BuildSettingsWire, Error>> {

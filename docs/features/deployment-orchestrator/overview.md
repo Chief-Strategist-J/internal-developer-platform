@@ -25,3 +25,12 @@
 - **Fail-Closed Gates:** Any nil, erroring, or unconfigured security/policy/governance bridge blocks deployment (`403`/`422`/`503`) rather than allowing unverified workloads into the cluster.
 - **Digest-Only Images:** `image_digest` must match `^sha256:[0-9a-f]{64}$`; mutable tags are rejected.
 - **Tenant Isolation:** Every run is tenant-scoped (`do_runs_tenant_id_uq`) and only visible to principals matching `tenant_id`.
+
+## Current Composition & Extended Pipeline
+
+Verified against `src/app/compose.go:363-392`, `src/app/compose_build.go`, `src/features/deployment-orchestrator/deployment-orchestrator.module.go`, `deployment-orchestrator.router.go`, and `context.yml`:
+
+- **Build modes & image tags:** `resolveImageBuilder` (`src/app/compose_build.go`) selects `host` (`OrchestratorImageBuilder`) or `isolated` (`OrchestratorIsolatedBuilder`, requiring a configured `NetworkPolicy`) when `build.server_enabled` is true and `build.Validate(cfg.Environment)` succeeds; otherwise it fails closed (`nil`). `CIBuild` is wired via `OrchestratorCIBuilder`. `AllowImageTags` is enabled only for non-empty local/dev environments (`src/app/compose.go:374`).
+- **Additional wired bridges:** `StrategyPlans`, `DockerRuntime` (`OrchestratorDockerBridge`), `AppSource` (`OrchestratorAppSourceBridge`), `RegistryLookup` (`OrchestratorRegistryLookupBridge`), and `AppAudit` (`OrchestratorAppAuditBridge`). `OrchestratorEcosystemBridge` also includes `Rollback` and `SLO` alongside `Regime`, `DR`, `Health`, `Catalog`, `Environment`, `Provisioning`, `Workload`, `GitOps`, `Strategies`, `Autoscaling`, and `Cost`.
+- **Extended routes & events:** Beyond `/api/v1/deployments`, the router registers app catalog, environment, approval, settings, workload, build-option, and build endpoints (`deployment-orchestrator.router.go`). Outbox events are relayed via `Broker` (`deployment_orchestrator.outbox`, tested by `src/app/outbox_relay_wiring_test.go`).
+- **Server deployments:** Bare-metal/VM server deployments live in the separate `server-deployment` module wired in `src/app/compose.go:151` (`src/app/compose_server_deployment.go`).

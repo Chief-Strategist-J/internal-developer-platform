@@ -592,6 +592,15 @@ paths:
                               - unset
                             editable:
                               type: boolean
+                            options:
+                              type: array
+                              items:
+                                type: object
+                                properties:
+                                  value:
+                                    type: string
+                                  label:
+                                    type: string
                             why:
                               type: string
                             fix:
@@ -703,7 +712,8 @@ paths:
     put:
       summary: Save the editable build settings
       operationId: putDeploymentSettings
-      description: Saves the image repository prefix for the caller's tenant. Send
+      description: Saves the image repository prefix, the keep built images choice,
+        or both, for the caller's tenant; a field left out keeps its value. Send
         the version from the last read; 0 when nothing was saved yet. A stale version
         returns 409.
       requestBody:
@@ -713,12 +723,21 @@ paths:
             schema:
               type: object
               required:
-              - image_repository_prefix
               - version
+              anyOf:
+              - required:
+                - image_repository_prefix
+              - required:
+                - keep_images
               properties:
                 image_repository_prefix:
                   type: string
                   maxLength: 255
+                keep_images:
+                  type: boolean
+                  description: true keeps each built image on the build host; false
+                    removes it once it reaches the cluster. Reported by the get as
+                    item keep_images with value on or off.
                 version:
                   type: integer
                   minimum: 0
@@ -739,8 +758,8 @@ paths:
             ETag:
               $ref: '#/components/headers/ETag'
         '400':
-          description: The prefix is empty or has characters a repository name cannot
-            contain.
+          description: Neither field was sent, or the prefix has characters a repository
+            name cannot contain.
           content:
             application/problem+json:
               schema:
@@ -9373,6 +9392,39 @@ components:
       properties:
         strategy_id:
           type: string
+        app_id:
+          type: string
+          description: Application with the same name as service_name, when one exists. Only on the single-run read.
+        pods:
+          type: array
+          description: Live pods of this run. Only on the single-run read.
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - name
+            - phase
+            - ready
+            - restarts
+            properties:
+              name:
+                type: string
+              phase:
+                type: string
+              ready:
+                type: boolean
+              restarts:
+                type: integer
+                minimum: 0
+              reason:
+                type: string
+                x-untrusted-content: true
+              image:
+                type: string
+              node:
+                type: string
+        pods_unavailable:
+          type: boolean
         rolled_back_from_run_id:
           type: string
         rollback_reason:
@@ -11181,6 +11233,41 @@ components:
         observedAt:
           type: string
           format: date-time
+        serviceName:
+          type: string
+          description: Workload name in the cluster. Use it for the SLO list filter serviceName.
+        namespace:
+          type: string
+        podsUnavailable:
+          type: boolean
+          description: true when the cluster could not be read; pods and replicas are then absent.
+        pods:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - name
+            - phase
+            - ready
+            - restarts
+            properties:
+              name:
+                type: string
+              phase:
+                type: string
+              ready:
+                type: boolean
+              restarts:
+                type: integer
+                minimum: 0
+              reason:
+                type: string
+                x-untrusted-content: true
+              image:
+                type: string
+              node:
+                type: string
     DeploymentStrategy:
       description: Discriminated union on type. DOCKER targets support ROLLING and
         RECREATE; BLUE_GREEN and CANARY on a DOCKER target are rejected with 422 RULE_VIOLATED.

@@ -1,6 +1,6 @@
 # Platform Audit Trail: Architectural & Runtime Diagrams
 
-Runtime diagrams for `internal-developer-platform/src/features/platform-audit-trail` covering the two-stage ingestion flow (`ADR-001`), the Tier-0 ACID write (`ADR-003`), the Phase 1 hash chain and Merkle root publication (`ADR-005`) and the retention tiers. Sections 1, 2 and 4 describe Phase 0; sections 3 and 5 describe Phase 1/2 design and are **Planned**, not implemented.
+Runtime diagrams for `internal-developer-platform/src/features/platform-audit-trail` covering the two-stage ingestion flow (`ADR-001`), the Tier-0 ACID write (`ADR-003`), the Phase 1 hash chain and Merkle root publication (`ADR-005`) and the retention tiers. Sections 1, 2 and 4 reflect the implemented Go module (`platform-audit-trail.module.go`, including `OutboxRelayLifecycle` and `EventConsumerLifecycle` backed by `processed_events`, migration `20261214150000`); the hash-chain columns and `audit_chain_roots` table are implemented in migration `20261212100300`, while external WORM anchoring and Tier-1/2 transport remain **Planned**.
 
 ---
 

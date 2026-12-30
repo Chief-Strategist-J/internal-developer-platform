@@ -3,7 +3,7 @@
 Target architecture diagrams for `service-templates` grounded in [overview.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/overview.md) and [adr.md](file:///home/btpl-lap-22/live/System-Architect/internal-developer-platform/docs/features/service-templates/adr.md).
 
 > [!NOTE]
-> `src/features/service-templates` currently contains `context.yml` only (not yet implemented in Go). These diagrams reflect the approved ADRs (`ADR-001`..`ADR-004`) and Golden Path contract.
+> Implemented in Go at `src/features/service-templates/service-templates.module.go` and wired into `src/app/compose.go` (migration `20261209140000`, REST v1 router/handler, CEL admission policy adapter, HTTP SCM/CI/Workload adapters, 3-way merge engine, and outbox relay lifecycle via `messaging.NewOutboxRelay`). These diagrams reflect the approved ADRs (`ADR-001`..`ADR-004`) and Golden Path contract.
 
 ---
 

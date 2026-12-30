@@ -16,6 +16,7 @@ import type { DeploymentOrchestratorController } from "../controller/deployment-
 import { CLUSTER_RUNTIME_PATHS, type AppFootprintView, type ClusterOption } from "../models/deployment-orchestrator.app-deployment.model";
 import type { DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { OrchestratorSectionCard } from "./orchestrator-panel";
+import { RunInsights } from "./run-insights";
 
 /** The routing contract requires destination weights to sum to this; a run has one destination. */
 const FULL_WEIGHT = 100;
@@ -28,6 +29,7 @@ export function RunRuntime({ run, controller, token }: Props) {
   const [footprint, setFootprint] = useState<AppFootprintView | null>(null);
   const [clusters, setClusters] = useState<ClusterOption[]>([]);
   const [clusterId, setClusterId] = useState("");
+  const [detail, setDetail] = useState<DeploymentRunModel | null>(null);
   const [problem, setProblem] = useState("");
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [restarting, setRestarting] = useState<Workload | null>(null);
@@ -35,13 +37,14 @@ export function RunRuntime({ run, controller, token }: Props) {
 
   const load = useCallback(async () => {
     if (!token) return;
-    const [found, listed] = await Promise.all([controller.getFootprint(run.namespace, run.service_name, token), controller.listClusters(token)]);
+    const [found, listed, read] = await Promise.all([controller.getFootprint(run.namespace, run.service_name, token), controller.listClusters(token), controller.getRun(run.id, run.tenant_id, token)]);
+    setDetail(read.success ? read.data : null);
     setFootprint(found.success ? found.data : null);
-    setProblem([found, listed].map((res) => (res.success ? "" : res.error.message)).filter(Boolean).join(" "));
+    setProblem([found, listed, read].map((res) => (res.success ? "" : res.error.message)).filter(Boolean).join(" "));
     if (!listed.success) return;
     setClusters(listed.data);
     if (listed.data.length === 1) setClusterId(listed.data[0]!.id);
-  }, [controller, run.namespace, run.service_name, token]);
+  }, [controller, run.id, run.tenant_id, run.namespace, run.service_name, token]);
   useEffect(() => { void load(); }, [load, run.status]);
 
   const restart = async (workload: Workload) => {
@@ -78,6 +81,7 @@ export function RunRuntime({ run, controller, token }: Props) {
             <AppButton compact intent="secondary" disabled={!clusterId} onClick={() => setRestarting(workload)}>Restart</AppButton>
           </Group>
         ))}
+        <RunInsights run={run} detail={detail} clusterId={clusterId} token={token} />
         {run.status === "READY" && <Group wrap="wrap"><AppButton compact intent="secondary" disabled={!clusterId} onClick={() => setNetworking(true)}>Configure network</AppButton></Group>}
       </Stack>
       <Modal opened={Boolean(restarting)} onClose={() => setRestarting(null)} title="Restart application" centered trapFocus closeOnEscape>

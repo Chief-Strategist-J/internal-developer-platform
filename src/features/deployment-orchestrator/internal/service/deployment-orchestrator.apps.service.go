@@ -198,11 +198,27 @@ func (s *DeploymentOrchestratorService) GetApplicationOverview(ctx context.Conte
 			return contracts.ApplicationOverview{}, err
 		}
 		ov := contracts.ApplicationOverview{Application: app, Environments: buildEnvSummaries(envs)}
+		s.addCurrentDeployments(ctx, tenantID, ov.Environments)
 		if builds, bErr := s.appRepo.ListBuildsByApp(ctx, contracts.BuildListFilter{TenantID: tenantID, AppID: appID, Limit: 1}); bErr == nil && len(builds) > 0 {
 			ov.LastBuildID, ov.LastBuildStatus = builds[0].ID, builds[0].Status
 		}
 		return ov, nil
 	})
+}
+
+// addCurrentDeployments fills what each environment runs now; bounded by the environment limit of the list above.
+func (s *DeploymentOrchestratorService) addCurrentDeployments(ctx context.Context, tenantID string, envs []contracts.AppEnvironmentSummary) {
+	for i := range envs {
+		if envs[i].CurrentDeploymentID == "" {
+			continue
+		}
+		dep, err := s.appRepo.GetAppDeploymentByID(ctx, tenantID, envs[i].CurrentDeploymentID)
+		if err != nil {
+			instrument.AddEvent(ctx, "app_overview.deployment.unavailable")
+			continue
+		}
+		envs[i].Image, envs[i].DeployedAt = &dep.Image, dep.CompletedAt
+	}
 }
 
 func buildEnvSummaries(envs []contracts.AppEnvironment) []contracts.AppEnvironmentSummary {
@@ -442,11 +458,53 @@ func (s *DeploymentOrchestratorService) GetDeploymentStatus(ctx context.Context,
 		if err != nil {
 			return contracts.DeploymentStatusView{}, err
 		}
-		return contracts.DeploymentStatusView{
-			DeploymentID: dep.ID, Status: dep.Status, Phases: dep.Phases, Failure: dep.Failure,
-			Replicas: map[string]any{"desired": dep.Runtime.Replicas}, ObservedAt: time.Now().UTC(),
-		}, nil
+		view := contracts.DeploymentStatusView{
+			DeploymentID: dep.ID, Status: dep.Status, Phases: dep.Phases, Failure: dep.Failure, ObservedAt: time.Now().UTC(),
+		}
+		s.addPods(ctx, dep, &view)
+		return view, nil
 	})
+}
+
+// addPods reads the live pods; a cluster that cannot be read is reported, it never fails the status itself.
+func (s *DeploymentOrchestratorService) addPods(ctx context.Context, dep contracts.ApplicationDeployment, view *contracts.DeploymentStatusView) {
+	if dep.Target.Type != "KUBERNETES" || s.workloads == nil {
+		return
+	}
+	view.Health, view.PodsUnavailable = "UNKNOWN", true
+	name, found, err := s.appRepo.ResolveAppName(ctx, dep.TenantID, dep.AppID)
+	if err != nil || !found {
+		return
+	}
+	req, err := rules.AppDeployRequest(dep, name, s.appPolicy())
+	if err != nil {
+		return
+	}
+	view.ServiceName, view.Namespace = req.ServiceName, req.Namespace
+	pods, err := s.workloads.ListWorkloadPods(ctx, req)
+	if err != nil {
+		instrument.AddEvent(ctx, "deployment.pods.unavailable")
+		return
+	}
+	view.Pods, view.PodsUnavailable = pods, false
+	view.Replicas, view.Health = podHealth(pods, int(dep.Runtime.Replicas))
+}
+
+func podHealth(pods []contracts.DeploymentPod, desired int) (map[string]any, string) {
+	ready := 0
+	for _, p := range pods {
+		if p.Ready {
+			ready++
+		}
+	}
+	health := "DEGRADED"
+	switch {
+	case ready >= desired && ready > 0:
+		health = "HEALTHY"
+	case ready == 0 && desired > 0:
+		health = "UNHEALTHY"
+	}
+	return map[string]any{"desired": desired, "ready": ready, "unavailable": max(desired-ready, 0)}, health
 }
 
 func (s *DeploymentOrchestratorService) ListDeploymentLogs(ctx context.Context, tenantID, depID string, afterSeq int64, limit int) ([]contracts.LogLine, error) {

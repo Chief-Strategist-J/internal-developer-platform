@@ -492,13 +492,14 @@ choose_mode() {
     echo "${1:-all}"
     return 0
   fi
-  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards  [5] update the cluster with my code: " answer
+  read -r -p "What do you want to run? [1] backend  [2] portal  [3] both (default)  [4] only cluster and port forwards  [5] update the cluster with my code  [6] set up a private server and deploy to it: " answer
   case "${answer,,}" in
     1|backend) echo "backend" ;;
     2|portal) echo "portal" ;;
     ""|3|all|both) echo "all" ;;
     4|deps) echo "deps" ;;
     5|cluster) echo "cluster" ;;
+    6) echo "private-server" ;;
     *) echo "invalid" ;;
   esac
 }
@@ -510,9 +511,9 @@ case "${MODE}" in
   frontend) MODE=portal ;;
 esac
 case "${MODE}" in
-  all|backend|portal|deps|cluster|sign-in|seed) ;;
+  all|backend|portal|deps|cluster|sign-in|seed|private-server) ;;
   *)
-    echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards) or 5 (update the cluster)." >&2
+    echo "Choose 1 (backend), 2 (portal), 3 (both), 4 (cluster and forwards), 5 (update the cluster) or 6 (private server)." >&2
     exit 2
     ;;
 esac
@@ -1008,8 +1009,29 @@ apply_dev_cluster() {
 }
 
 # Builds both images from this checkout, loads them into the local cluster, applies the manifests and restarts.
+# Builds one cluster image only when its own inputs changed or it is missing.
+# BUILD_ONLY=api|portal limits the run to that image; DEV_BUILD=new rebuilds the selected ones, reuse builds only missing ones.
+build_if_stale() {
+  local name="$1" image="$2" dockerfile="$3"
+  shift 3
+  local stamp="${REPO_ROOT}/bin/cluster-${name}.stamp"
+  if docker image inspect "${image}" >/dev/null 2>&1; then
+    [[ -z "${BUILD_ONLY:-}" || "${BUILD_ONLY}" == "${name}" ]] || return 0
+    [[ "${DEV_BUILD:-}" != "reuse" ]] || return 0
+    if [[ "${DEV_BUILD:-}" != "new" && -f "${stamp}" && -z "$(find "$@" "${dockerfile}" -newer "${stamp}" -print -quit)" ]]; then
+      log_info "${name}: no changes, not built."
+      return 0
+    fi
+  fi
+  rm -f "${stamp}"
+  docker rmi "${image}" >/dev/null 2>&1 || true
+  docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f "${dockerfile}" -t "${image}" .
+  mkdir -p "${REPO_ROOT}/bin" && touch "${stamp}"
+}
+
 update_cluster() {
-  local stamp="${REPO_ROOT}/bin/cluster-images.stamp" node image
+  local node image
+  [[ "${BUILD_ONLY:-api}" == "api" || "${BUILD_ONLY}" == "portal" ]] || die "BUILD_ONLY must be api or portal"
   local api="ghcr.io/scaibu/platform-api:latest" portal="ghcr.io/scaibu/developer-portal:latest"
   cd "${REPO_ROOT}"
   start_cluster_if_stopped
@@ -1019,13 +1041,8 @@ update_cluster() {
     return 1
   fi
   mesh_install
-  if BINARY="${stamp}" want_new_build typescript-modules/src; then
-    rm -f "${stamp}"
-    docker rmi "${api}" "${portal}" >/dev/null 2>&1 || true
-    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile -t "${api}" .
-    docker build --build-arg APP_BUILD_REVISION="$(git rev-parse HEAD)" -f deploy/docker/service/Dockerfile.typescript -t "${portal}" .
-    mkdir -p "${REPO_ROOT}/bin" && touch "${stamp}" && chmod +x "${stamp}"
-  fi
+  build_if_stale api "${api}" deploy/docker/service/Dockerfile src go.mod go.sum
+  build_if_stale portal "${portal}" deploy/docker/service/Dockerfile.typescript typescript-modules/src typescript-modules/package.json typescript-modules/package-lock.json typescript-modules/next.config.ts
   for image in "${api}" "${portal}"; do
     log_info "Loading ${image} into ${node}..."
     docker save "${image}" | docker exec -i "${node}" ctr -n k8s.io images import - >/dev/null
@@ -1204,6 +1221,7 @@ seed_platform() (
   local name missing=() api="http://127.0.0.1:${PORT}" token cluster host settings version
   [[ "${DEPS:-local}" == "local" ]] || return 0
   load_seed_settings
+  load_tool_defaults seed
   while read -r name; do
     [[ -n "${!name:-}" ]] || missing+=("${name}")
   done < <(tool_setting_names seed)
@@ -1245,6 +1263,154 @@ seed_platform() (
 )
 
 # Sets up whatever sign-in still lacks, so starting the portal is the only step. Builds nothing.
+require_settings() {
+  local name missing=()
+  for name in "$@"; do
+    [[ -n "${!name:-}" ]] || missing+=("${name}")
+  done
+  (( ${#missing[@]} == 0 )) || die "Not given (answer the question or set it in .env.server.local): ${missing[*]}"
+}
+
+# Asks for one value; Enter keeps the one in brackets. Without a terminal the env file values are used as they are.
+ask() {
+  local answer=""
+  [[ -t 0 ]] || return 0
+  read -r -p "$2${!1:+ [${!1}]}: " answer
+  [[ -z "${answer}" ]] || export "$1=${answer}"
+}
+
+# Polls one setup run or release until it leaves the busy status, then prints its JSON. The platform ends stuck runs.
+server_wait() {
+  local url="$1" token="$2" busy="$3" out
+  while true; do
+    out="$(call GET "${url}" "${token}")" || return 1
+    [[ "$(jq -r .data.status <<<"${out}")" == "${busy}" ]] || break
+    sleep "${SERVER_POLL_SECONDS}"
+  done
+  printf '%s' "${out}"
+}
+
+# Registers a private server, sets it up and deploys to it through the same API the portal uses; SSH stays in the platform.
+# Nothing is built unless SERVER_DEPLOY_SOURCE=commit; "image" sends an image that was already built.
+server_deploy() (
+  local env_file="${SERVER_ENV_FILE:-${REPO_ROOT}/.env.server.local}"
+  local api="http://127.0.0.1:${PORT}/api/v1/server-deployment" tool token body server id fingerprint run app release
+  for tool in curl jq; do
+    command -v "${tool}" >/dev/null || die "${tool} is required"
+  done
+  if [[ -f "${env_file}" ]]; then
+    set -a
+    # shellcheck disable=SC1090
+    . "${env_file}"
+    set +a
+  fi
+  load_tool_defaults server
+  port_listening "${PORT}" || die "the platform is not running on port ${PORT}: run this again in another terminal, choose 1 or 3, then choose 6 here"
+  ask SERVER_NAME "Server name"
+  ask SERVER_HOST "Server address"
+  ask SERVER_PORT "SSH port (Enter for the default)"
+  ask SERVER_USER "SSH user"
+  ask SERVER_KEY_FILE "Path to the SSH private key"
+  ask SERVER_WEB_SERVER "Web server: none, apache, nginx, traefik, caddy, haproxy, envoy or lighttpd"
+  ask SERVER_INSTALL_KUBERNETES "Install Kubernetes (k3s)? yes/no"
+  ask SERVER_DEPLOY_SOURCE "Deploy: none, image (already built) or commit (builds it)"
+  ask SERVER_POLL_SECONDS "Seconds between status checks"
+  case "${SERVER_DEPLOY_SOURCE:-}" in
+    image|commit)
+      ask SERVER_APP_NAME "App name"
+      if [[ "${SERVER_DEPLOY_SOURCE}" == "image" ]]; then
+        ask SERVER_APP_IMAGE "Image with tag or digest (Enter to give a run id instead)"
+        [[ -n "${SERVER_APP_IMAGE:-}" ]] || ask SERVER_IMAGE_RUN_ID "Run id whose image to send"
+      else
+        ask SERVER_APP_COMMIT_SHA "Commit to build"
+        ask SERVER_APP_REPOSITORY_ID "Repository id (needed for a new app)"
+        ask SERVER_APP_DOCKERFILE "Dockerfile (Enter for Dockerfile)"
+      fi
+      ask SERVER_APP_CONTAINER_PORT "Port the app listens on (needed for a new app)"
+      ask SERVER_APP_HOSTNAME "Domain (Enter to use the server address; applies to a new app)"
+      ;;
+  esac
+  SERVER_KEY_FILE="${SERVER_KEY_FILE:-}"
+  SERVER_KEY_FILE="${SERVER_KEY_FILE/#\~/${HOME}}"
+  SERVER_INSTALL_KUBERNETES="${SERVER_INSTALL_KUBERNETES:-}"
+  case "${SERVER_INSTALL_KUBERNETES,,}" in
+    y|yes) SERVER_INSTALL_KUBERNETES=true ;;
+    n|no) SERVER_INSTALL_KUBERNETES=false ;;
+  esac
+  require_settings SERVER_NAME SERVER_HOST SERVER_USER SERVER_KEY_FILE SERVER_WEB_SERVER SERVER_INSTALL_KUBERNETES SERVER_DEPLOY_SOURCE SERVER_POLL_SECONDS
+  [[ -r "${SERVER_KEY_FILE}" ]] || die "cannot read SERVER_KEY_FILE ${SERVER_KEY_FILE}"
+  [[ "${SERVER_INSTALL_KUBERNETES}" =~ ^(true|false)$ ]] || die "SERVER_INSTALL_KUBERNETES must be true or false"
+  # Everything the chosen source needs is checked before anything is changed on the server.
+  case "${SERVER_DEPLOY_SOURCE}" in
+    none) ;;
+    image)
+      require_settings SERVER_APP_NAME
+      [[ -n "${SERVER_APP_IMAGE:-}${SERVER_IMAGE_RUN_ID:-}" ]] || die "Give SERVER_APP_IMAGE or SERVER_IMAGE_RUN_ID"
+      ;;
+    commit) require_settings SERVER_APP_NAME SERVER_APP_COMMIT_SHA ;;
+    *) die "SERVER_DEPLOY_SOURCE must be none, image or commit" ;;
+  esac
+  token="$(dev_token "$(dev_tenant)")" || die "cannot sign in to the local platform (start it with scripts/run/dev.sh backend)"
+
+  server="$(call GET "${api}/servers" "${token}" | jq -c --arg name "${SERVER_NAME}" 'first(.data.items[] | select(.name == $name)) // empty')"
+  if [[ -z "${server}" ]]; then
+    body="$(jq -n --arg name "${SERVER_NAME}" --arg host "${SERVER_HOST}" --arg user "${SERVER_USER}" --arg port "${SERVER_PORT:-}" --rawfile key "${SERVER_KEY_FILE}" \
+      '{name: $name, host: $host, user: $user, privateKey: $key} + (if $port == "" then {} else {port: ($port | tonumber)} end)')"
+    server="$(call POST "${api}/servers" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)" | jq -c .data)"
+    log_info "Registered ${SERVER_NAME}."
+  else
+    log_info "Using the registered server ${SERVER_NAME} ($(jq -r .host <<<"${server}")); an address, user or key entered now is not applied."
+  fi
+  id="$(jq -r .id <<<"${server}")"
+
+  # The host key is never accepted on its own: the owner compares it on the server and puts it in the env file.
+  if [[ "$(jq -r .trusted <<<"${server}")" != "true" ]]; then
+    fingerprint="$(jq -r .fingerprint <<<"${server}")"
+    if [[ -z "${SERVER_FINGERPRINT:-}" && -t 0 ]]; then
+      local answer=""
+      read -r -p "Server fingerprint ${fingerprint}. Does it match the one on the server? [y/N]: " answer
+      [[ "${answer,,}" != "y" && "${answer,,}" != "yes" ]] || SERVER_FINGERPRINT="${fingerprint}"
+    fi
+    [[ -n "${SERVER_FINGERPRINT:-}" ]] || die "Check this fingerprint on the server, then set SERVER_FINGERPRINT=${fingerprint} in .env.server.local"
+    [[ "${SERVER_FINGERPRINT}" == "${fingerprint}" ]] || die "SERVER_FINGERPRINT does not match the server's ${fingerprint}; nothing was trusted"
+    call POST "${api}/servers/${id}/trust" "${token}" "$(jq -n --arg f "${fingerprint}" '{fingerprint: $f}')" "Idempotency-Key: dev-server-$(date +%s%N)" |
+      jq -r '.data.checks[]? | "  \(.name): \(if .ok then "ok" else "failed" end) \(.detail)"'
+  fi
+
+  log_info "Setting up ${SERVER_NAME}: web server ${SERVER_WEB_SERVER}, install Kubernetes ${SERVER_INSTALL_KUBERNETES}."
+  body="$(jq -n --arg web "${SERVER_WEB_SERVER}" --argjson k8s "${SERVER_INSTALL_KUBERNETES}" '{webServer: $web, installKubernetes: $k8s}')"
+  run="$(call POST "${api}/servers/${id}/setup" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)" | jq -r .data.id)"
+  run="$(server_wait "${api}/servers/${id}/setup-runs/${run}" "${token}" RUNNING)"
+  [[ "$(jq -r .data.status <<<"${run}")" == "SUCCEEDED" ]] || die "setup failed: $(jq -r '.data.failure // .data.status' <<<"${run}")"
+  [[ "${SERVER_DEPLOY_SOURCE}" != "none" ]] || { log_info "${SERVER_NAME} is set up. Nothing was deployed."; return 0; }
+
+  app="$(call GET "${api}/apps" "${token}" | jq -r --arg name "${SERVER_APP_NAME}" --arg server "${id}" 'first(.data.items[] | select(.name == $name and .serverId == $server) | .id) // empty')"
+  if [[ "${SERVER_DEPLOY_SOURCE}" == "image" ]]; then
+    body="$(jq -n --arg image "${SERVER_APP_IMAGE:-}" --arg run "${SERVER_IMAGE_RUN_ID:-}" \
+      '{source: "image"} + (if $image != "" then {image: $image} else {runId: $run} end)')"
+    if [[ -n "${app}" ]]; then
+      release="$(call POST "${api}/apps/${app}/deploy" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+    else
+      require_settings SERVER_APP_CONTAINER_PORT
+      body="$(jq -c --arg server "${id}" --arg name "${SERVER_APP_NAME}" --arg port "${SERVER_APP_CONTAINER_PORT}" --arg host "${SERVER_APP_HOSTNAME:-}" \
+        '. + {serverId: $server, name: $name, containerPort: ($port | tonumber)} + (if $host == "" then {} else {hostname: $host} end)' <<<"${body}")"
+      release="$(call POST "${api}/apps" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+    fi
+  elif [[ -n "${app}" ]]; then
+    body="$(jq -n --arg sha "${SERVER_APP_COMMIT_SHA}" '{source: "commit", commitSha: $sha}')"
+    release="$(call POST "${api}/apps/${app}/deploy" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+  else
+    require_settings SERVER_APP_REPOSITORY_ID SERVER_APP_CONTAINER_PORT
+    body="$(jq -n --arg server "${id}" --arg name "${SERVER_APP_NAME}" --arg repo "${SERVER_APP_REPOSITORY_ID}" --arg sha "${SERVER_APP_COMMIT_SHA}" \
+      --arg port "${SERVER_APP_CONTAINER_PORT}" --arg host "${SERVER_APP_HOSTNAME:-}" --arg file "${SERVER_APP_DOCKERFILE:-}" \
+      '{serverId: $server, name: $name, repositoryId: $repo, commitSha: $sha, containerPort: ($port | tonumber), hostname: $host, dockerfile: $file}')"
+    release="$(call POST "${api}/apps" "${token}" "${body}" "Idempotency-Key: dev-server-$(date +%s%N)")"
+  fi
+  release="$(server_wait "${api}/releases/$(jq -r .data.id <<<"${release}")" "${token}" DEPLOYING)"
+  [[ "$(jq -r .data.status <<<"${release}")" == "LIVE" ]] || die "deployment failed: $(jq -r '.data.failure // .data.status' <<<"${release}")"
+  log_info "${SERVER_APP_NAME} is live on ${SERVER_NAME}."
+)
+
 use_cluster_sign_in() {
   [[ -z "${OIDC_ISSUER_URL:-}" ]] || return 0
   kubectl -n "${NAMESPACE}" get deployment platform-api >/dev/null 2>&1 || return 0
@@ -1337,6 +1503,10 @@ elif [[ "${MODE}" == "deps" ]]; then
     )
   fi
   trap - EXIT INT TERM # leave the port forwards running for the caller
+elif [[ "${MODE}" == "private-server" ]]; then
+  export PORT="${LOCAL_API_PORT:-8090}"
+  RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET)}"
+  server_deploy
 elif [[ "${MODE}" == "seed" ]]; then
   export PORT="${LOCAL_API_PORT:-8090}"
   RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-$(credential RBAC_BOOTSTRAP_SECRET)}"

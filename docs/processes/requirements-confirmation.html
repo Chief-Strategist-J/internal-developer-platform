@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Requirements to confirm</title>
+<style>
+body{font:15px/1.5 system-ui,sans-serif;max-width:900px;margin:24px auto;padding:0 16px;color:#1c1c1c;background:#fff}
+h2{margin-top:32px}.flow{display:flex;flex-direction:column;align-items:center}
+.box{border:2px solid #2f5d8a;border-radius:8px;padding:8px 14px;text-align:center;background:#eef4fa;max-width:640px}
+.opt{border-style:dashed;background:#fff}.arrow{font-size:22px;color:#2f5d8a}
+.row{display:flex;flex-wrap:wrap;gap:8px;justify-content:center}
+table{border-collapse:collapse;width:100%}td,th{border:1px solid #bbb;padding:6px 8px;text-align:left;vertical-align:top}
+@media(prefers-color-scheme:dark){body{background:#151515;color:#eee}.box{background:#1d2a36}.opt{background:#151515}}
+</style></head><body>
+<h1>Your requirements (2026-12-30)</h1>
+<p>Please confirm or correct. Dashed boxes are optional choices. This shows what you asked for, not what is finished.</p>
+
+<h2>1. Deployment flow</h2>
+<div class="flow">
+<div class="box">You give all inputs in the portal; good default values are preset</div><div class="arrow">↓</div>
+<div class="box">Set up your private server</div><div class="arrow">↓</div>
+<div class="row">
+<div class="box opt"><b>Web server (optional)</b><br>none · <b>Apache (default)</b> · nginx · Traefik · Caddy · HAProxy · Envoy · lighttpd</div>
+<div class="box opt"><b>Kubernetes, small (optional)</b><br>latest k3s</div>
+</div><div class="arrow">↓</div>
+<div class="box">Only what you selected is installed and built</div><div class="arrow">↓</div>
+<div class="box">Deploy the Docker image and point the web server at its port; DNS and HTTPS</div><div class="arrow">↓</div>
+<div class="box opt">Keep or remove the locally built image (your choice)</div>
+</div>
+
+<h2>2. After a deployment: one detail view</h2>
+<div class="flow"><div class="box">Deployment</div><div class="arrow">↓</div>
+<div class="row"><div class="box">Image / pods</div><div class="box">Observability (logs, metrics, traces)</div><div class="box">SLO</div><div class="box">Environment</div><div class="box">Other linked features</div></div></div>
+
+<h2>3. How the work must be done</h2>
+<table>
+<tr><th>Rule</th><th>What you asked</th></tr>
+<tr><td>Contracts</td><td>Follow all of them, including edge cases and invariants</td></tr>
+<tr><td>Changes</td><td>Targeted change contract for large changes</td></tr>
+<tr><td>Agents</td><td>Exactly 3</td></tr>
+<tr><td>Build and test</td><td>Not until you say</td></tr>
+<tr><td>Scripts</td><td>Update the existing script; never build everything</td></tr>
+<tr><td>Git</td><td>Current branch only</td></tr>
+<tr><td>Earlier plan</td><td>Fix everything in <code>platform-verification-plan.html</code> (seeder, one working deployment, server setup, web servers, HTTPS, DNS, image deploy, Google and AWS clusters, screen tests)</td></tr>
+</table>
+
+<h2>4. Please confirm these assumptions</h2>
+<table>
+<tr><th>#</th><th>I assumed</th></tr>
+<tr><td>1</td><td>"7 most used servers" means seven in total, not seven more</td></tr>
+<tr><td>2</td><td>"Apache 2.0" means Ubuntu's Apache 2.4</td></tr>
+<tr><td>3</td><td>"Latest Kubernetes for small" means k3s</td></tr>
+<tr><td>4</td><td>The web server and Kubernetes are both optional</td></tr>
+</table>
+</body></html>

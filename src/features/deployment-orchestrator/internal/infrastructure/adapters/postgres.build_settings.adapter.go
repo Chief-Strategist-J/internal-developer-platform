@@ -26,7 +26,7 @@ func (r *PostgresOrchestratorRepository) GetBuildSettings(ctx context.Context, t
 	err := instrument.ClientSpan(ctx, "db.select build_settings", func(ctx context.Context) error {
 		setOrchestratorDBAttrs(ctx, "SELECT", "deployment_orchestrator.build_settings", tenantID)
 		return mapOrchestratorDBError(r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			scanErr := tx.QueryRowContext(ctx, queries.GetBuildSettings, tenantID).Scan(&out.ImageRepositoryPrefix, &out.Version)
+			scanErr := tx.QueryRowContext(ctx, queries.GetBuildSettings, tenantID).Scan(&out.ImageRepositoryPrefix, &out.KeepImages, &out.Version)
 			if errors.Is(scanErr, sql.ErrNoRows) {
 				return nil
 			}
@@ -52,9 +52,9 @@ func (r *PostgresOrchestratorRepository) saveBuildSettings(ctx context.Context, 
 		var res sql.Result
 		var err error
 		if s.Version == 0 {
-			res, err = tx.ExecContext(ctx, queries.InsertBuildSettings, s.TenantID, s.ImageRepositoryPrefix)
+			res, err = tx.ExecContext(ctx, queries.InsertBuildSettings, s.TenantID, s.ImageRepositoryPrefix, s.KeepImages)
 		} else {
-			res, err = tx.ExecContext(ctx, queries.UpdateBuildSettings, s.TenantID, s.ImageRepositoryPrefix, s.Version)
+			res, err = tx.ExecContext(ctx, queries.UpdateBuildSettings, s.TenantID, s.ImageRepositoryPrefix, s.Version, s.KeepImages)
 		}
 		if err != nil {
 			return mapOrchestratorDBError(err)

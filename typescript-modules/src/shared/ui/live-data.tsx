@@ -19,6 +19,8 @@ export interface DataSource {
   label: string;
   path: string;
   columns?: readonly string[];
+  /** Search text the list starts with; the reader can clear it. */
+  find?: string;
   /** Adds a Details button to each row. */
   RowDetail?: ComponentType<{ row: Record<string, unknown>; token: string }>;
 }
@@ -41,7 +43,7 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
   }, [source.path, token]);
 
   useEffect(() => { void load(); }, [load]);
-  const [find, setFind] = useState("");
+  const [find, setFind] = useState(source.find ?? "");
   const [opened, setOpened] = useState<Record<string, unknown> | null>(null);
   const { RowDetail } = source;
   const all = rowsOf(state.data);

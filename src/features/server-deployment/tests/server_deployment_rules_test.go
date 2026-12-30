@@ -42,6 +42,29 @@ func TestDialScreenAndPublishedPort(t *testing.T) {
 	require.Equal(t, 49153, port)
 }
 
+func TestSharedProxyConfigsKeepEverySite(t *testing.T) {
+	cfg := contracts.Config{NginxListenPort: 80, HTTPSListenPort: 443, CertDir: "/etc/letsencrypt", ProxyConfDir: "/etc/idp-proxy", ProxyTimeoutSeconds: 60}
+	sites := []rules.Site{{AppID: "app_1", Hostname: "a.example.com", Upstream: 40001, TLS: true}, {AppID: "app_2", Hostname: "b.example.com", Upstream: 40002}}
+	for _, web := range []string{contracts.WebCaddy, contracts.WebHAProxy, contracts.WebEnvoy, contracts.WebLighttpd} {
+		out := rules.RenderShared(cfg, web, sites)
+		require.Contains(t, out, "a.example.com", web)
+		require.Contains(t, out, "b.example.com", web)
+		require.Contains(t, out, "/etc/letsencrypt/live/idp-app_1/fullchain.pem", web)
+		require.NotContains(t, out, "idp-app_2/fullchain.pem", web)
+	}
+}
+
+func TestImageSourceAndKubeExposure(t *testing.T) {
+	require.NoError(t, rules.ImageSource("registry.example.com:5000/team/web:1.2", ""))
+	for _, bad := range []string{"", "-rm:1", "nginx", "registry.example.com:5000/web", "a b:1"} {
+		require.Error(t, rules.ImageSource(bad, ""), bad)
+	}
+	require.Error(t, rules.ImageSource("nginx:1", "run_1"))
+	cfg := contracts.Config{KubeNamespace: "idp"}
+	require.Contains(t, rules.KubeAppManifest(cfg, "app_1", "idp/app_1:rel_1", "rel_1", 80, false), `"type":"NodePort"`)
+	require.Contains(t, rules.KubeAppManifest(cfg, "app_1", "idp/app_1:rel_1", "rel_1", 80, true), `"type":"LoadBalancer"`)
+}
+
 func TestSitesAndRecordOwnership(t *testing.T) {
 	cfg := contracts.Config{NginxListenPort: 80, HTTPSListenPort: 443, CertDir: "/etc/letsencrypt"}
 	for _, web := range []string{contracts.WebNginx, contracts.WebApache, contracts.WebTraefik} {
@@ -54,4 +77,24 @@ func TestSitesAndRecordOwnership(t *testing.T) {
 	require.True(t, rules.SameRecord([]contracts.DNSEntry{{Type: "A", Values: []string{"10.0.0.5"}}}, owned))
 	require.False(t, rules.SameRecord([]contracts.DNSEntry{{Type: "A", Values: []string{"10.0.0.5", "10.0.0.6"}}}, owned))
 	require.False(t, rules.SameRecord(nil, owned))
+}
+
+func TestTenantSettings(t *testing.T) {
+	for _, bad := range []contracts.SettingOverrides{
+		{ACMEDirectoryURL: "http://ca.example.com/directory"},
+		{ACMEEmail: "-oops@example.com"},
+		{ACMEHTTPPort: 80},
+		{ACMEHTTPPort: 70000},
+		{TraefikImage: "-v /:/host"},
+		{CertAlertWindowDays: -1},
+	} {
+		require.Error(t, rules.Settings(bad), "%+v", bad)
+	}
+	require.NoError(t, rules.Settings(contracts.SettingOverrides{}))
+	base := contracts.Config{ACMEHTTPPort: 8089, TraefikImage: "traefik:v3"}
+	stored := rules.MergeSettings(contracts.SettingOverrides{ACMEHTTPPort: 9000}, contracts.SettingOverrides{ACMEEmail: "ops@example.com"})
+	got := rules.ApplySettings(base, stored)
+	require.Equal(t, 9000, got.ACMEHTTPPort)
+	require.Equal(t, "ops@example.com", got.ACMEEmail)
+	require.Equal(t, "traefik:v3", got.TraefikImage)
 }

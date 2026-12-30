@@ -126,18 +126,18 @@ func one[T any](ctx context.Context, p *PostgresStore, tenantID, op string, scan
 }
 
 func scanServer(row scanner) (s contracts.Server, err error) {
-	err = row.Scan(&s.TenantID, &s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.HostKey, &s.Fingerprint, &s.Trusted, &s.CreatedAt, &s.WebServer, &s.ActiveWeb)
+	err = row.Scan(&s.TenantID, &s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.HostKey, &s.Fingerprint, &s.Trusted, &s.CreatedAt, &s.WebServer, &s.ActiveWeb, &s.Kubernetes)
 	return s, err
 }
 
 func scanApp(row scanner) (a contracts.App, err error) {
 	err = row.Scan(&a.TenantID, &a.ID, &a.ServerID, &a.Name, &a.RepositoryID, &a.Dockerfile, &a.ContainerPort, &a.Hostname, &a.CreatedAt,
-		&a.CertExpiresAt, &a.CertError, &a.DNS.Provider, &a.DNS.Zone, &a.DNS.ConnectionID, &a.DNS.Type, &a.DNS.Value, &a.Status, &a.LiveCommit)
+		&a.CertExpiresAt, &a.CertError, &a.DNS.Provider, &a.DNS.Zone, &a.DNS.ConnectionID, &a.DNS.Type, &a.DNS.Value, &a.Status, &a.LiveCommit, &a.ServerHost, &a.ActiveWeb, &a.LivePort, &a.Runtime)
 	return a, err
 }
 
 func scanRelease(row scanner) (r contracts.Release, err error) {
-	err = row.Scan(&r.TenantID, &r.ID, &r.AppID, &r.CommitSHA, &r.Image, &r.Reuse, &r.HostPort, &r.Status, &r.Failure, &r.CreatedAt, &r.Source, &r.RunID, &r.Log)
+	err = row.Scan(&r.TenantID, &r.ID, &r.AppID, &r.CommitSHA, &r.Image, &r.Reuse, &r.HostPort, &r.Status, &r.Failure, &r.CreatedAt, &r.Source, &r.RunID, &r.Runtime, &r.ImageRef, &r.Log)
 	return r, err
 }
 
@@ -150,7 +150,7 @@ func (p *PostgresStore) Server(ctx context.Context, t, id string) (contracts.Ser
 }
 
 func (p *PostgresStore) InsertServer(ctx context.Context, s contracts.Server, e contracts.Event) error {
-	return p.change(ctx, s.TenantID, "insert_server", e, queries.InsertServer, s.TenantID, s.ID, s.Name, s.Host, s.Port, s.User, s.HostKey, s.Fingerprint, s.Trusted, s.CreatedAt, s.WebServer, s.ActiveWeb)
+	return p.change(ctx, s.TenantID, "insert_server", e, queries.InsertServer, s.TenantID, s.ID, s.Name, s.Host, s.Port, s.User, s.HostKey, s.Fingerprint, s.Trusted, s.CreatedAt, s.WebServer, s.ActiveWeb, s.Kubernetes)
 }
 
 func (p *PostgresStore) TrustServer(ctx context.Context, t, id string, e contracts.Event) error {
@@ -170,12 +170,15 @@ func (p *PostgresStore) App(ctx context.Context, t, id string) (contracts.App, e
 }
 
 func insertRelease(ctx context.Context, tx *sql.Tx, r contracts.Release) error {
-	_, err := tx.ExecContext(ctx, queries.InsertRelease, r.TenantID, r.ID, r.AppID, r.CommitSHA, r.Image, r.Reuse, r.HostPort, r.Status, r.Failure, r.CreatedAt, r.Source, r.RunID)
+	_, err := tx.ExecContext(ctx, queries.InsertRelease, r.TenantID, r.ID, r.AppID, r.CommitSHA, r.Image, r.Reuse, r.HostPort, r.Status, r.Failure, r.CreatedAt, r.Source, r.RunID, r.Runtime, r.ImageRef)
 	return err
 }
 
 func (p *PostgresStore) InsertApp(ctx context.Context, a contracts.App, r contracts.Release, e contracts.Event) error {
 	return p.tx(ctx, a.TenantID, "insert_app", func(ctx context.Context, tx *sql.Tx) error {
+		if err := idleServer(ctx, tx, queries.LockServer, a.TenantID, a.ServerID); err != nil {
+			return err
+		}
 		if _, err := tx.ExecContext(ctx, queries.InsertApp, a.TenantID, a.ID, a.ServerID, a.Name, a.RepositoryID, a.Dockerfile, a.ContainerPort, a.Hostname, a.CreatedAt); err != nil {
 			return err
 		}
@@ -200,6 +203,9 @@ func (p *PostgresStore) Release(ctx context.Context, t, id string) (contracts.Re
 
 func (p *PostgresStore) InsertRelease(ctx context.Context, r contracts.Release, e contracts.Event) error {
 	return p.tx(ctx, r.TenantID, "insert_release", func(ctx context.Context, tx *sql.Tx) error {
+		if err := idleServer(ctx, tx, queries.LockAppServer, r.TenantID, r.AppID); err != nil {
+			return err
+		}
 		if err := insertRelease(ctx, tx, r); err != nil {
 			return err
 		}
@@ -219,7 +225,7 @@ func (p *PostgresStore) Promote(ctx context.Context, r contracts.Release, e cont
 		if _, err := tx.ExecContext(ctx, queries.SupersedeLive, r.TenantID, r.AppID); err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(ctx, queries.PromoteRelease, r.TenantID, r.ID, r.HostPort)
+		res, err := tx.ExecContext(ctx, queries.PromoteRelease, r.TenantID, r.ID, r.HostPort, r.Runtime)
 		if err != nil {
 			return err
 		}
@@ -249,7 +255,7 @@ func (p *PostgresStore) SetWebServer(ctx context.Context, t, id, web string, e c
 }
 
 func scanSetupRun(row scanner) (r contracts.SetupRun, err error) {
-	err = row.Scan(&r.TenantID, &r.ID, &r.ServerID, &r.WebServer, &r.Status, &r.Failure, &r.CreatedAt, &r.Log)
+	err = row.Scan(&r.TenantID, &r.ID, &r.ServerID, &r.WebServer, &r.Status, &r.Failure, &r.CreatedAt, &r.InstallKubernetes, &r.Log)
 	return r, err
 }
 
@@ -262,7 +268,19 @@ func (p *PostgresStore) SetupRun(ctx context.Context, t, serverID, id string) (c
 }
 
 func (p *PostgresStore) InsertSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error {
-	return p.change(ctx, r.TenantID, "insert_setup_run", e, queries.InsertSetupRun, r.TenantID, r.ID, r.ServerID, r.WebServer, r.Status, r.Failure, r.CreatedAt)
+	return p.tx(ctx, r.TenantID, "insert_setup_run", func(ctx context.Context, tx *sql.Tx) error {
+		if err := idleServer(ctx, tx, queries.LockServer, r.TenantID, r.ServerID); err != nil {
+			return err
+		}
+		res, err := tx.ExecContext(ctx, queries.InsertSetupRun, r.TenantID, r.ID, r.ServerID, r.WebServer, r.Status, r.Failure, r.CreatedAt, r.InstallKubernetes)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return sharedErrors.NewConflictError("wait for the running deployment to finish")
+		}
+		return outbox(ctx, tx, r.TenantID, e)
+	})
 }
 
 func (p *PostgresStore) AppendSetupLog(ctx context.Context, t, runID, chunk string, maxBytes int) error {
@@ -275,16 +293,42 @@ func (p *PostgresStore) AppendSetupLog(ctx context.Context, t, runID, chunk stri
 // FinishSetupRun records the outcome and, on success, the web server that now serves.
 func (p *PostgresStore) FinishSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error {
 	return p.tx(ctx, r.TenantID, "finish_setup_run", func(ctx context.Context, tx *sql.Tx) error {
-		if _, err := tx.ExecContext(ctx, queries.FinishSetupRun, r.TenantID, r.ID, r.Status, r.Failure); err != nil {
+		res, err := tx.ExecContext(ctx, queries.FinishSetupRun, r.TenantID, r.ID, r.Status, r.Failure)
+		if err != nil {
 			return err
 		}
+		// An expired run must not activate a web server or publish an outcome.
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return sharedErrors.NewConflictError("the setup run is no longer running")
+		}
 		if r.Status == contracts.SetupSucceeded {
-			if _, err := tx.ExecContext(ctx, queries.SetActiveWeb, r.TenantID, r.ServerID, r.WebServer); err != nil {
+			if _, err := tx.ExecContext(ctx, queries.SetActiveWeb, r.TenantID, r.ServerID, r.WebServer, r.InstallKubernetes); err != nil {
 				return err
 			}
 		}
 		return outbox(ctx, tx, r.TenantID, e)
 	})
+}
+
+// LockSites serialises config changes of one server across replicas until release is called.
+// shortcut: holds one pooled connection while SSH runs; size the pool above the number of concurrent setups.
+func (p *PostgresStore) LockSites(ctx context.Context, t, serverID string) (func(), error) {
+	tx, err := p.db.BeginTx(context.WithoutCancel(ctx), nil)
+	if err != nil {
+		return nil, sharedErrors.NewDownstreamUnavailableError("server deployment store is unavailable")
+	}
+	if _, err = tx.ExecContext(ctx, queries.LockSites, t, serverID); err != nil {
+		_ = tx.Rollback()
+		return nil, sharedErrors.NewConflictError("another change is writing this server's web server configuration")
+	}
+	return func() { _ = tx.Rollback() }, nil
+}
+
+func (p *PostgresStore) HasCertificates(ctx context.Context, t string) (bool, error) {
+	return one(ctx, p, t, "has_certificates", func(row scanner) (found bool, err error) {
+		err = row.Scan(&found)
+		return found, err
+	}, queries.HasCertificates, t)
 }
 
 func (p *PostgresStore) LiveSites(ctx context.Context, t, serverID string) ([]contracts.LiveSite, error) {
@@ -308,4 +352,57 @@ func (p *PostgresStore) SetDNS(ctx context.Context, t, appID string, r contracts
 // Audit records an intent before an effect on the server that changes no platform row.
 func (p *PostgresStore) Audit(ctx context.Context, t string, e contracts.Event) error {
 	return p.tx(ctx, t, "audit", func(ctx context.Context, tx *sql.Tx) error { return outbox(ctx, tx, t, e) })
+}
+
+func (p *PostgresStore) Settings(ctx context.Context, tenantID string) (o contracts.SettingOverrides, version int64, err error) {
+	err = p.tx(ctx, tenantID, "settings", func(ctx context.Context, tx *sql.Tx) error {
+		var raw []byte
+		if e := tx.QueryRowContext(ctx, queries.SelectSettings, tenantID).Scan(&raw, &version); e != nil {
+			if errors.Is(e, sql.ErrNoRows) {
+				return nil
+			}
+			return e
+		}
+		return json.Unmarshal(raw, &o)
+	})
+	return o, version, err
+}
+
+// SaveSettings compares the version the caller read; version 0 means nothing was stored yet.
+func (p *PostgresStore) SaveSettings(ctx context.Context, tenantID string, o contracts.SettingOverrides, version int64, e contracts.Event) error {
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return err
+	}
+	// lib/pq sends []byte as bytea, so jsonb takes a string.
+	query, args := queries.InsertSettings, []any{tenantID, string(raw)}
+	if version != 0 {
+		query, args = queries.UpdateSettings, append(args, version)
+	}
+	return p.tx(ctx, tenantID, "save_settings", func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return sharedErrors.NewConflictError("the settings changed since they were loaded; reload and save again")
+		}
+		return outbox(ctx, tx, tenantID, e)
+	})
+}
+
+// idleServer locks the server row and refuses while a setup run owns the server.
+func idleServer(ctx context.Context, tx *sql.Tx, lock, tenantID, id string) error {
+	var serverID string
+	if err := tx.QueryRowContext(ctx, lock, tenantID, id).Scan(&serverID); err != nil {
+		return err
+	}
+	var busy bool
+	if err := tx.QueryRowContext(ctx, queries.SelectInSetup, tenantID, serverID).Scan(&busy); err != nil {
+		return err
+	}
+	if busy {
+		return sharedErrors.NewConflictError("wait for the running server setup to finish")
+	}
+	return nil
 }

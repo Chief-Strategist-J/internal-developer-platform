@@ -70,7 +70,7 @@ func (l *logSink) drain() {
 func (l *logSink) take() string {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return strings.ToValidUTF8(string(l.buf), "")
+	return strings.ReplaceAll(strings.ToValidUTF8(string(l.buf), ""), "\x00", "")
 }
 
 type pipeline struct {
@@ -81,6 +81,8 @@ type pipeline struct {
 	app  contracts.App
 	rel  contracts.Release
 	log  *logSink
+	// Set by runPod so a failed release can be undone.
+	applied, existed bool
 }
 
 func (p *pipeline) step(title string) {
@@ -126,6 +128,10 @@ func (s *Service) start(ctx context.Context, a contracts.Actor, srv contracts.Se
 }
 
 func (p *pipeline) deploy() (err error) {
+	// Every deployment writes the chosen web server's configuration, so it has to be installed first.
+	if p.srv.ActiveWeb == contracts.WebNone && p.srv.WebServer != contracts.WebNone {
+		return errors.New("run the server setup first, it installs " + p.srv.WebServer)
+	}
 	p.step("Connecting to " + p.srv.Host)
 	if p.conn, err = p.s.connect(p.ctx, p.srv); err != nil {
 		return err
@@ -133,7 +139,10 @@ func (p *pipeline) deploy() (err error) {
 	defer func() { _ = p.conn.Close() }()
 	if !p.rel.Reuse {
 		obtain := p.build
-		if p.rel.Source == contracts.SourceImage {
+		switch {
+		case p.rel.ImageRef != "":
+			obtain = p.pull
+		case p.rel.Source == contracts.SourceImage:
 			obtain = p.send
 		}
 		if err = obtain(); err != nil {
@@ -151,9 +160,19 @@ func (p *pipeline) deploy() (err error) {
 			p.discard(name)
 		}
 	}()
-	if err = p.runContainer(name); err != nil {
+	start := p.runContainer
+	p.rel.Runtime = runtimeOf(p.srv)
+	if p.srv.Kubernetes {
+		start = p.runPod
+	}
+	if err = start(name); err != nil {
 		return err
 	}
+	unlock, err := p.s.store.LockSites(p.ctx, p.rel.TenantID, p.srv.ID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
 	if err = p.publish(previous, hasPrevious); err != nil {
 		return err
 	}
@@ -166,6 +185,7 @@ func (p *pipeline) deploy() (err error) {
 	if hasPrevious {
 		_ = p.run(nil, "docker", "rm", "-f", containerName(previous))
 	}
+	p.app.ServerHost, p.app.ActiveWeb, p.app.LivePort = p.srv.Host, p.srv.ActiveWeb, p.rel.HostPort
 	p.step("Live at " + p.s.url(p.app))
 	return nil
 }
@@ -194,10 +214,65 @@ func (p *pipeline) build() error {
 	return nil
 }
 
+// pull fetches a ready image on the server itself; one already there is used when no registry has it.
+func (p *pipeline) pull() error {
+	p.step("Pulling image " + p.rel.ImageRef)
+	if p.run(nil, "docker", "pull", p.rel.ImageRef) != nil && p.run(nil, "docker", "image", "inspect", "-f", "{{.Id}}", p.rel.ImageRef) != nil {
+		return errors.New("the image could not be pulled and is not on the server")
+	}
+	if err := p.run(nil, "docker", "tag", p.rel.ImageRef, p.rel.Image); err != nil {
+		return errors.New("the image could not be tagged on the server")
+	}
+	return nil
+}
+
+// runPod imports the image into k3s and applies the release; the pod argument of runContainer is unused here.
+func (p *pipeline) runPod(string) error {
+	cfg, err := p.s.effective(p.ctx, p.rel.TenantID)
+	if err != nil {
+		return err
+	}
+	exposed := p.srv.ActiveWeb == contracts.WebNone
+	p.step("Importing the image into kubernetes")
+	if err = p.run(nil, rules.ImportImage(p.rel.Image)...); err != nil {
+		return errors.New("the image could not be imported into kubernetes, see the log")
+	}
+	found, err := p.output(rules.KubeExists(cfg, p.app.ID)...)
+	if err != nil {
+		return errors.New("kubernetes could not be queried")
+	}
+	p.existed, p.applied = found != "", true
+	p.step("Applying the kubernetes deployment")
+	manifest := rules.KubeAppManifest(cfg, p.app.ID, p.rel.Image, p.rel.ID, p.app.ContainerPort, exposed)
+	if err = p.run(strings.NewReader(manifest), rules.KubeApply()...); err != nil {
+		return errors.New("kubernetes rejected the deployment, see the log")
+	}
+	if err = p.run(nil, rules.KubeRolloutStatus(cfg, rules.KubeName(p.app.ID))...); err != nil {
+		_ = p.run(nil, rules.KubeLogs(cfg, p.app.ID, p.s.cfg.RuntimeLogLines)...)
+		return errors.New("the pod did not become ready, see the log")
+	}
+	address, err := p.output(rules.KubeAddress(cfg, p.app.ID, exposed)...)
+	if err != nil {
+		return errors.New("the port was not published, another service may hold it")
+	}
+	if exposed {
+		p.rel.HostPort = p.app.ContainerPort
+		return nil
+	}
+	if p.rel.HostPort, err = strconv.Atoi(address); err != nil {
+		return errors.New("kubernetes did not report a node port")
+	}
+	return nil
+}
+
 func (p *pipeline) runContainer(name string) error {
 	p.step("Starting container")
 	port := strconv.Itoa(p.app.ContainerPort)
-	if err := p.run(nil, "docker", "run", "-d", "--name", name, "--label", appLabel(p.app.ID), "--restart", "unless-stopped", "-p", "127.0.0.1::"+port, p.rel.Image); err != nil {
+	publish := "127.0.0.1::" + port
+	if p.srv.ActiveWeb == contracts.WebNone {
+		publish = port // no proxy in front: publish on every interface
+	}
+	if err := p.run(nil, "docker", "run", "-d", "--name", name, "--label", appLabel(p.app.ID), "--restart", "unless-stopped", "-p", publish, p.rel.Image); err != nil {
 		return errors.New("docker run failed, see the log")
 	}
 	select {
@@ -269,6 +344,21 @@ func (p *pipeline) restoreSite(previous contracts.Release, hasPrevious bool) {
 
 func (p *pipeline) publish(previous contracts.Release, hasPrevious bool) error {
 	p.step("Configuring " + p.srv.ActiveWeb)
+	// A certificate may have been issued while the image was built.
+	app, err := p.s.store.App(p.ctx, p.rel.TenantID, p.rel.AppID)
+	if err != nil {
+		return err
+	}
+	p.app.CertExpiresAt = app.CertExpiresAt
+	srv, err := p.s.store.Server(p.ctx, p.rel.TenantID, p.srv.ID)
+	if err != nil {
+		return err
+	}
+	// The container was published for the old web server.
+	if (srv.ActiveWeb == contracts.WebNone) != (p.srv.ActiveWeb == contracts.WebNone) || srv.Kubernetes != p.srv.Kubernetes {
+		return errors.New("the web server changed during the deployment, deploy again")
+	}
+	p.srv = srv
 	if err := p.writeSite(p.rel.HostPort); err != nil {
 		p.restoreSite(previous, hasPrevious)
 		return errors.New(p.srv.ActiveWeb + " rejected the site, see the log")
@@ -282,5 +372,15 @@ func (p *pipeline) discard(name string) {
 	}
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(p.ctx), seconds(p.s.cfg.CommandTimeoutSeconds))
 	defer cancel()
-	_ = p.conn.Run(ctx, rules.Privileged(p.srv.User, "docker", "rm", "-f", name), nil, io.Discard)
+	argv := []string{"docker", "rm", "-f", name}
+	if p.srv.Kubernetes {
+		if !p.applied {
+			return
+		}
+		argv = rules.KubeRemove(p.s.cfg, p.app.ID)
+		if p.existed {
+			argv = rules.KubeUndo(p.s.cfg, p.app.ID)
+		}
+	}
+	_ = p.conn.Run(ctx, rules.Privileged(p.srv.User, argv...), nil, io.Discard)
 }

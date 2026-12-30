@@ -16,6 +16,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Changed
 - Updated [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`README.md`](README.md) to reflect `Go 1.26.0`, the removal of Rust/legacy scripts, `scripts/run/dev.sh`, mandatory signed PR workflows, and `25/25` wired module status.
+- Refreshed top-level docs ([`README.md`](README.md), [`ARCHITECTURE.md`](ARCHITECTURE.md), [`CONTRIBUTING.md`](CONTRIBUTING.md), [`MAINTAINERS.md`](MAINTAINERS.md)) on `2026-12-30` to reflect `28` wired feature modules (adding `mesh`, `routing`, and `server-deployment`), `Go 1.27.0`, `272` `.up.sql` migrations (`213` feature + `59` shared), `41` `*.bridge.go` files (`44` files total), the `Next.js 16` / `React 19` / `Mantine 8` / `TypeScript 7` portal stack, and accurate `automated-rollback` outbox relay wiring.
 - Hardened Prometheus alert stabilization window (`for: 2m`) on `CollectorDroppingSpans`, group mapping creator self-approval checks, production image digest enforcement, and strict fail-closed dependency behavior.
 
 ### Security

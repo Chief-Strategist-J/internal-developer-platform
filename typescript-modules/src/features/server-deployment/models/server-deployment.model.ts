@@ -1,3 +1,5 @@
+import type { SettingSpec } from "../../../shared/types/flow.types";
+
 export interface Server { id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean; webServer?: WebServer; activeWebServer?: WebServer }
 export interface Check { name: string; ok: boolean; detail: string }
 export interface TestResult { server: Server; ready: boolean; checks: Check[] }
@@ -6,21 +8,44 @@ export interface Release { id: string; appId: string; commitSha: string; source?
 export interface Repository { repositoryId: string; owner: string; name: string; defaultBranch?: string }
 export interface Commit { sha: string; message: string }
 
-export const WEB_SERVERS = ["nginx", "apache", "traefik"] as const;
+export const WEB_SERVERS = ["none", "apache", "nginx", "traefik", "caddy", "haproxy", "envoy", "lighttpd"] as const;
 export type WebServer = (typeof WEB_SERVERS)[number];
 export type DeploySource = "commit" | "image";
 export const DEPLOY_SOURCES: { value: DeploySource; label: string }[] = [{ value: "commit", label: "Build on server" }, { value: "image", label: "Send my built image" }];
 export const DNS_PROVIDERS = [{ value: "ROUTE53", label: "Amazon Route 53" }, { value: "CLOUD_DNS", label: "Google Cloud DNS" }];
 
-export interface SetupRun { id: string; serverId: string; webServer: WebServer; status: "RUNNING" | "SUCCEEDED" | "FAILED"; failure?: string; log?: string; createdAt: string }
+export interface SetupRun { id: string; serverId: string; webServer: WebServer; installKubernetes?: boolean; status: "RUNNING" | "SUCCEEDED" | "FAILED"; failure?: string; log?: string; createdAt: string }
 export interface Certificate { appId: string; state: "NONE" | "ACTIVE" | "EXPIRING" | "EXPIRED" | "FAILED"; expiresAt?: string; error?: string }
 export interface DnsState { appId: string; hostname: string; state: "NOT_CONFIGURED" | "ACTIVE" | "PENDING" | "MISSING" | "CONFLICT"; provider?: string; zoneRef?: string; cloudConnectionId?: string; type?: string; value?: string; detail?: string }
 export interface CloudConnection { connectionId: string; name: string; provider: string }
 
 export const POLL_MS = 2000;
+export const TRUNCATED = "Only part of the list is shown.";
+export interface Page<T> { items: T[]; truncated: boolean }
+
+export const SETTING_SPECS: readonly SettingSpec[] = [
+  { key: "acme_directory_url", group: "Certificates", label: "ACME directory URL", help: "The default is Let's Encrypt production. For trial runs use its staging directory. Certificates need a public hostname, so a purely local machine cannot get one.", kind: "text", fallback: "" },
+  { key: "acme_email", group: "Certificates", label: "ACME e-mail", help: "Optional. Used by the certificate authority for expiry and account notices.", kind: "text", fallback: "" },
+  { key: "acme_http_port", group: "Certificates", label: "ACME challenge port", help: "Local port that answers the certificate challenge.", kind: "number", fallback: "", limit: "1024 to 65535" },
+  { key: "cert_alert_window_days", group: "Certificates", label: "Expiry warning (days)", help: "A certificate is shown as expiring this many days before it ends.", kind: "number", fallback: "" },
+  { key: "traefik_image", group: "Web server", label: "Traefik image", help: "Image used when a server runs Traefik.", kind: "text", fallback: "" }
+];
+
+export interface SetupDraft { webServer?: WebServer; installKubernetes: boolean }
+export interface SetupHistory { open: boolean; runs: readonly SetupRun[]; truncated: boolean; run: SetupRun | null }
+export const EMPTY_SETUP_HISTORY: SetupHistory = { open: false, runs: [], truncated: false, run: null };
+export interface AppCardModel { open: boolean; releases: readonly Release[]; truncated: boolean; release: Release | null; commits: readonly Commit[]; commit: string; source: DeploySource; runId: string; runtime: string | null }
+export const EMPTY_CARD: AppCardModel = { open: false, releases: [], truncated: false, release: null, commits: [], commit: "", source: "commit", runId: "", runtime: null };
+export interface DnsForm { provider: string; zoneRef: string; cloudConnectionId: string; ttl: number | string }
+export interface DomainModel { certificate: Certificate | null; dns: DnsState | null; connections: readonly CloudConnection[]; form: DnsForm }
+export const EMPTY_DOMAIN: DomainModel = { certificate: null, dns: null, connections: [], form: { provider: "", zoneRef: "", cloudConnectionId: "", ttl: "" } };
+
+/** What a setup run installed; it says nothing about how a given deployment runs. */
+export const setupRuntime = (run: SetupRun) => (run.installKubernetes ? "with Kubernetes (k3s)" : "with Docker, without k3s");
 
 export const PATHS = {
   connections: "/api/v1/cloud-connections",
+  settings: "/api/v1/server-deployment/settings",
   servers: "/api/v1/server-deployment/servers",
   apps: "/api/v1/server-deployment/apps",
   releases: "/api/v1/server-deployment/releases",

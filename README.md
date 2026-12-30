@@ -2,7 +2,7 @@
 
 A self-hosted platform that takes a service from **application code + `Dockerfile`** to a **scanned, policy-checked, observable Kubernetes workload** with one command, one API call or one click in the portal. Developers don't write Kubernetes YAML, Terraform, policy rules or rollback scripts.
 
-> **Status (module and migration counts checked on 2026-12-29):** **27 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `205` feature `.up.sql` migrations and `57` shared ones. The [Known gaps](#known-gaps) were not all re-checked on this date, and the platform is still being hardened before production use; see also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
+> **Status (module, migration, and stack counts checked on 2026-12-30):** **28 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `213` feature `.up.sql` migrations and `59` shared ones (`272` total). The [Known gaps](#known-gaps) were not all re-checked on this date, and the platform is still being hardened before production use; see also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
 
 ---
 
@@ -145,12 +145,12 @@ flowchart TD
 
 | Part | Location | Stack |
 |---|---|---|
-| Platform API and workers | `src/` | Go 1.27, modular monolith, one package per feature under `src/features/` |
+| Platform API and workers | `src/` | Go 1.27.0, modular monolith, one package per feature under `src/features/` |
 | Durable workflows | `src/infra/orchestration`, `src/cmd/orchestration-worker` | Temporal |
 | Data | `database/`, per-feature migrations | PostgreSQL with row-level security, Redis |
 | Messaging | `messaging/` | NATS, transactional outbox |
 | Observability | `src/infra`, `deploy/` | OpenTelemetry, Prometheus, Grafana |
-| Developer portal | `typescript-modules/` | Next.js 15, React 19, Mantine |
+| Developer portal | `typescript-modules/` | Next.js 16 (`^16.5.3`), React 19 (`^19.3.1`), Mantine 8 (`^8.3.18`), TypeScript (`^7.1.2`) |
 | CLI | `src/cmd/idp` | Go |
 | Deployment | `deploy/` | Helm, Kustomize (`deploy/k8s`), Argo CD app-of-apps (`deploy/argocd`), Terraform (`deploy/terraform`) |
 | API contracts | `src/api/contracts` (also `contracts/`) | OpenAPI and AsyncAPI per feature |
@@ -193,6 +193,7 @@ Each feature has docs in `docs/features/<feature>/` (`overview.md`, `adr.md`, `d
 | `service-templates` | Yes | Golden-path template registry, scaffolding, and portal screens wired via `TemplatesModule` |
 | `mesh` | Yes | Service mesh settings and traffic control |
 | `routing` | Yes | Gateways, routes and network changes |
+| `server-deployment` | Yes | SSH host registry (trust-on-confirm host keys), commit-archive Docker build/run, nginx switch, rollback, and logs (no `context.yml` yet) |
 
 "Wired" means the module is built in `src/app` and serves its routes. It does not mean every path has been verified against a real cloud.
 
@@ -204,10 +205,10 @@ These come from each feature's `failure-cases.md`. Read them before running this
 
 - **Tenant isolation (`environment-management`):** some id-only handlers lack a tenant check, and row-level security on 5 tables can be bypassed with an empty tenant value. See [`docs/features/environment-management/failure-cases.md`](docs/features/environment-management/failure-cases.md).
 - **Approvals:** `environment-management` and `automated-rollback` take the approver's identity from the request body instead of the authenticated caller.
-- **Rollback (`automated-rollback`):** the abort pipeline can't resume after a crash, the outbox has no relay, the revert pull request's branch and commit aren't created by the Git adapters, and quarantine isolation isn't implemented. Several `rollback:` settings (forensics, feature flags, peer check, saturation, reaper) are not set in the default config, so those features stay off. See [`docs/features/automated-rollback/failure-cases.md`](docs/features/automated-rollback/failure-cases.md).
+- **Rollback (`automated-rollback`):** the abort pipeline can't resume after a crash, the revert pull request's branch and commit aren't created by the Git adapters, and quarantine isolation isn't implemented. The module registers an outbox relay lifecycle (`config/default.yaml` sets `relay_interval_seconds: 5`, `batch_size: 50`, `max_attempts: 10`), and `src/app/compose.go` wires `Publisher: rollbackEvents(mw.broker)`, which returns `nil` (leaving events unpublished in the outbox) when `messaging.url` is empty (the shipped default in `config/default.yaml`). Several `rollback:` settings (forensics, feature flags, peer check, reaper) are not set in `config/default.yaml`, so those features stay off (`saturation_max: 0.8` and `outbox:` are set). See [`docs/features/automated-rollback/failure-cases.md`](docs/features/automated-rollback/failure-cases.md).
 - **New endpoint live `curl` & runtime hardening:** Go DB integration tests cover the newer endpoints, while several live `curl` suites, CLI commands, and integration checks listed in [`docs/processes/pending-work.md`](docs/processes/pending-work.md) remain in progress.
 - **Service catalog:** Deploys do not yet block on catalog ownership checks.
-- **Docs:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status.
+- **Docs & metadata drift:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status. The header comment in `src/app/compose.go` (line 5) still says `all 19 feature modules` despite 28 wired modules, and `src/features/server-deployment/` does not yet have a `context.yml`.
 
 ---
 
@@ -236,6 +237,8 @@ Configuration lives in `config/default.yaml` (struct definitions in `src/infra/c
 
 | Document | Purpose |
 |---|---|
+| [`docs/README.md`](docs/README.md) | Simple one-page map of all documentation (start here) |
+| [`docs/portal.md`](docs/portal.md) | Developer portal architecture, auth flow, and UI-only modules |
 | [`ARCHITECTURE.md`](ARCHITECTURE.md) | System overview, binaries, bounded contexts, data & messaging topology |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | Dev setup, verification gates, migrations, signed PR workflow |
 | [`GOVERNANCE.md`](GOVERNANCE.md) | Project roles, ADR decision process, branch protection rules |

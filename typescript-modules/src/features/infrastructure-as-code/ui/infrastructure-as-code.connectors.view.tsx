@@ -18,7 +18,6 @@ import { CloudConnectionsController } from "../controller/infrastructure-as-code
 import { CONNECTOR_PROVIDERS, type CloudProvider, identityOf, needsApproval, providerModel } from "../models/infrastructure-as-code.model";
 import { CloudConnectionsState } from "../state/infrastructure-as-code.state";
 import { RegionInput } from "../../../shared/ui/inputs/region-input";
-import { ServerConnections } from "../../server-deployment";
 
 const statusColor = (status: string) => (status === "CONNECTED" ? "green" : status === "INVALID" ? "red" : status === "DISCONNECTED" ? "gray" : "yellow");
 
@@ -205,7 +204,7 @@ function AdminPanel({ state, controller, token }: PartProps) {
   );
 }
 
-export function ConnectorsViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+export function ConnectorsViewComponent({ token, baseUrl, onSignIn, servers }: { token: string; baseUrl: string; onSignIn: () => void; servers?: React.ReactNode }) {
   const [, setTick] = useState(0);
   const [adding, setAdding] = useState(false);
   const { state, controller } = useMemo(() => {
@@ -227,7 +226,7 @@ export function ConnectorsViewComponent({ token, baseUrl, onSignIn }: { token: s
       )}
       <ConnectionList state={state} controller={controller} token={token} />
       <ConnectionDetails state={state} />
-      <ServerConnections token={token} baseUrl={baseUrl} />
+      {servers}
       <FormPage opened={adding || Boolean(state.editing)} onClose={() => { setAdding(false); controller.edit(null); }} centered size="lg" trapFocus closeOnEscape title={state.editing ? `Edit ${state.editing.name}` : "Add a connection"}>
         <Stack gap={UI_SPACE.lg}>
           {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}

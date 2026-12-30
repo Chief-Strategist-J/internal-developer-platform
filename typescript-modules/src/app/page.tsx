@@ -10,7 +10,7 @@ import { readyRunOptions } from "./run-options";
 import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
 import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
 import { ConnectorsViewComponent } from "../features/infrastructure-as-code/index";
-import { ServerDeploymentsView } from "../features/server-deployment/index";
+import { ServerConnections, ServerDeploymentsView } from "../features/server-deployment/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { QuickDeployView } from "../features/quick-deploy";
 import { nextPollDelayMs, pollDecision } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
@@ -532,7 +532,7 @@ export default function DeveloperPortalPage() {
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
             <Box key={epoch} w="100%">
-              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} /> : selected === "server-deployment" ? <ServerDeploymentsView {...consoleProps} /> : def
+              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} servers={<ServerConnections token={token} baseUrl={backendUrl} />} /> : selected === "server-deployment" ? <ServerDeploymentsView {...consoleProps} /> : def
                 ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
                 : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
             </Box>

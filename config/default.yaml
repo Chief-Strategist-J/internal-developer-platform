@@ -947,7 +947,7 @@ build:
   isolated_ephemeral_limit: "" # UNSOURCED: ephemeral-storage limit per container
   isolated_workspace_size_limit: "" # UNSOURCED: emptyDir sizeLimit for the shared workspace
   isolated_network_policy: "" # UNSOURCED: NetworkPolicy name that must exist in isolated_namespace at boot (manifest: idp-builds-egress-allow-list)
-  keep_images: false # host executor: false removes the built image from the host after import (success and failure)
+  keep_images: true # decision: needed to send a built image to a server; false saves disk on the build host. Tenants can change it in the portal
 
 image_security:
   scanner_mode: "self-hosted"
@@ -1115,16 +1115,33 @@ server_deployment: # decision: placeholder limits and paths, to be confirmed by 
   https_listen_port: 443 # decision: standard HTTPS port
   apache_conf_dir: "/etc/apache2/sites-enabled" # decision: Debian apache2 site directory
   traefik_conf_dir: "/etc/idp-traefik" # decision: placeholder path, to be confirmed by the owner
-  traefik_image: "" # required to use traefik: pinned image reference, no default
+  traefik_image: "traefik:v3.8.3" # decision: newest pinned v3 release on 2026-12-30; tenants can change it in the portal
   cert_dir: "/etc/letsencrypt" # decision: certbot's directory
-  acme_directory_url: "" # required for certificates: ACME directory endpoint, no default
-  acme_email: "" # required for certificates: ACME account e-mail, no default
-  acme_http_port: 0 # required for certificates: free loopback port on servers for the ACME challenge, no default
+  acme_directory_url: "https://acme-v02.api.letsencrypt.org/directory" # decision: Let's Encrypt production; tenants can change it in the portal
+  acme_email: "" # decision: optional, Let's Encrypt stopped expiry e-mails in 2025; empty registers without one
+  default_web_server: "apache" # decision: owner asked for Apache 2.4 as the default; "none" installs no web server
+  caddy_image: "caddy:2.11.9-alpine" # decision: github.com/caddyserver/caddy latest release, tag checked on Docker Hub
+  haproxy_image: "haproxy:3.4.11-alpine" # decision: Docker Hub lts-alpine digest on 2026-12-30
+  envoy_image: "envoyproxy/envoy:v1.40.2" # decision: github.com/envoyproxy/envoy latest release, tag checked on Docker Hub
+  proxy_conf_dir: "/etc/idp-proxy" # decision: platform directory, to be confirmed by the owner
+  lighttpd_conf_dir: "/etc/lighttpd/conf-enabled" # decision: Debian lighttpd include directory
+  proxy_timeout_seconds: 60 # decision: nginx proxy_read_timeout default
+  k3s_version: "v1.37.4+k3s1" # decision: update.k3s.io stable channel on 2026-12-30
+  k3s_install_url: "https://raw.githubusercontent.com/k3s-io/k3s/v1.37.4%2Bk3s1/install.sh" # decision: install script of the same tag
+  k3s_install_args: ["server", "--disable=traefik", "--kube-proxy-arg=nodeport-addresses=127.0.0.0/8"] # decision: k3s's traefik would take ports 80 and 443; app node ports stay on loopback
+  kube_namespace: "idp" # decision: platform namespace, to be confirmed by the owner
+  nginx_image: "nginx:1.30.9-alpine" # decision: docker-library stable-alpine tag on 2026-12-30
+  apache_image: "httpd:2.4.69-alpine" # decision: newest 2.4 alpine tag on Docker Hub on 2026-12-30
+  acme_http_port: 8089 # decision: loopback port for the ACME challenge, same as the cert-manager solver
   cert_alert_window_days: 30 # decision: same as service_catalog.cert_renewal_window_days
   os_families: # decision: only these packages are installed
     debian:
       ids: ["ubuntu", "debian"]
-      base: ["docker.io", "certbot", "openssl", "tar"]
+      base: ["docker.io", "certbot", "openssl", "tar", "curl"]
       nginx: ["nginx"]
       apache: ["apache2"]
+      lighttpd: ["lighttpd", "lighttpd-mod-openssl"]
       traefik: []
+      caddy: []
+      haproxy: []
+      envoy: []

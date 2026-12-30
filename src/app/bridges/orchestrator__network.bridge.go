@@ -2,7 +2,8 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: ORCHESTRATOR TO DOMAINS AND ROUTING BRIDGE (X-03)
 
   - Runs as the deployment requester so each change keeps its author, Git commit and approval rule.
-  - The deployed service's own address is applied at once when no approval is required.
+  - The deployed service's own address is applied at once when no approval is required and the
+    requester also holds the apply permission; otherwise it waits for someone who does (fail closed).
 */
 package bridges
 
@@ -14,20 +15,34 @@ import (
 	"internal-developer-platform/src/features/routing"
 	servicecatalog "internal-developer-platform/src/features/service-catalog"
 	"internal-developer-platform/src/infra/middleware"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
 type orchestratorNetwork struct {
 	catalog *servicecatalog.ServiceCatalogModule
 	routes  *routing.RoutingModule
+	access  authz.Authorizer
 }
 
-func NewOrchestratorNetworkBridge(catalog *servicecatalog.ServiceCatalogModule, routes *routing.RoutingModule) orchestrator.AppNetworkBridge {
-	return orchestratorNetwork{catalog: catalog, routes: routes}
+func NewOrchestratorNetworkBridge(catalog *servicecatalog.ServiceCatalogModule, routes *routing.RoutingModule, access authz.Authorizer) orchestrator.AppNetworkBridge {
+	return orchestratorNetwork{catalog: catalog, routes: routes, access: access}
 }
 
 func (b orchestratorNetwork) asRequester(ctx context.Context, p orchestrator.ServicePublication) context.Context {
 	return context.WithValue(ctx, middleware.SubjectContextKey, &authz.SubjectContext{ID: p.ActorID, TenantID: p.TenantID})
+}
+
+func (b orchestratorNetwork) mayApply(ctx context.Context, p orchestrator.ServicePublication) bool {
+	caller := middleware.GetSubjectFromContext(ctx)
+	if b.access == nil || caller == nil || caller.ID != p.ActorID || caller.TenantID != p.TenantID {
+		return false
+	}
+	decision, err := b.access.Check(ctx, authz.CheckRequest{
+		Principal: kernel.Principal{Subject: caller.ID, TenantID: caller.TenantID, Roles: caller.Roles},
+		Resource:  string(authz.ResourceInfrastructure), Action: string(authz.ActionExecute), TenantID: p.TenantID,
+	})
+	return err == nil && (decision == authz.DecisionPermit || decision == authz.DecisionElevatedPermit)
 }
 
 func appRouteOf(p orchestrator.ServicePublication, gatewayID string) routing.AppRoute {
@@ -38,6 +53,7 @@ func appRouteOf(p orchestrator.ServicePublication, gatewayID string) routing.App
 }
 
 func (b orchestratorNetwork) PublishServiceHost(ctx context.Context, p orchestrator.ServicePublication) (string, error) {
+	apply := b.mayApply(ctx, p) // read before asRequester drops the caller's roles
 	ctx = b.asRequester(ctx, p)
 	gatewayID, gatewayChange, err := b.routes.EnsureAppGateway(ctx, p.TenantID, p.ActorID, routing.AppGateway{
 		ClusterID: p.ClusterID, Environment: p.Environment, Namespace: p.Namespace, Name: p.Service,
@@ -52,6 +68,9 @@ func (b orchestratorNetwork) PublishServiceHost(ctx context.Context, p orchestra
 	}
 	pending := strings.Fields(gatewayChange + " " + routeChange)
 	for _, changeID := range pending {
+		if !apply {
+			break
+		}
 		if err := b.routes.ApplyApproved(ctx, p.TenantID, p.ActorID, changeID); err != nil {
 			return "", err
 		}

@@ -20,7 +20,7 @@ See [`MAINTAINERS.md`](MAINTAINERS.md) for current team ownership mapping.
 ## 2. Decision-Making & ADRs
 
 - **Routine fixes and feature work:** Decided via pull request review by the applicable owners.
-- **Cross-feature, schema, or security-boundary changes:** Must be documented as an Architecture Decision Record (ADR) under [`docs/decisions/`](docs/decisions/) (legacy decisions are also indexed in [`docs/desison/platform-decision-register.md`](docs/desison/platform-decision-register.md)).
+- **Cross-feature, schema, or security-boundary changes:** Must be documented as an Architecture Decision Record (ADR) under [`docs/decisions/`](docs/decisions/) (existing decisions are indexed in [`docs/decisions/README.md`](docs/decisions/README.md) and [`docs/decisions/platform-decision-register.md`](docs/decisions/platform-decision-register.md)).
 - **Numeric policy changes:** Limits, timeouts, and retry parameters changed in [`integration-policy.yml`](integration-policy.yml) or [`integrations.yml`](integrations.yml) require explicit rationale and source attribution in the PR.
 
 ---

@@ -32,6 +32,7 @@ type BuildSettings struct {
 	ServerExecutor        string
 	CIAllowed             bool
 	ImageRepositoryPrefix string
+	KeepImages            bool
 	AllowedRegistries     []string
 	BatchSize             int
 	ClaimLease            time.Duration

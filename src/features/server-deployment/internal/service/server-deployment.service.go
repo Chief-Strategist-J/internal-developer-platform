@@ -12,6 +12,7 @@ import (
 	"bytes"
 	"context"
 	"io"
+	"net"
 	"path"
 	"strconv"
 	"strings"
@@ -21,6 +22,8 @@ import (
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
 	"internal-developer-platform/src/features/server-deployment/internal/domain/rules"
 	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/ports"
+	"internal-developer-platform/src/infra/observability"
+	"internal-developer-platform/src/infra/observability/instrument"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
@@ -85,6 +88,9 @@ func (s *Service) RegisterServer(ctx context.Context, a contracts.Actor, req con
 	if err := rules.Server(req, s.cfg.MaxPrivateKeyBytes); err != nil {
 		return contracts.Server{}, err
 	}
+	if err := rules.ValidWebServer(s.cfg.DefaultWebServer); err != nil {
+		return contracts.Server{}, err
+	}
 	key := []byte(strings.TrimSpace(req.PrivateKey) + "\n")
 	defer clear(key)
 	if err := s.ssh.ValidateKey(key); err != nil {
@@ -94,7 +100,7 @@ func (s *Service) RegisterServer(ctx context.Context, a contracts.Actor, req con
 	if err != nil {
 		return contracts.Server{}, err
 	}
-	srv := contracts.Server{TenantID: a.TenantID, ID: id, Name: req.Name, Host: req.Host, Port: req.Port, User: req.User, WebServer: contracts.WebNginx, ActiveWeb: contracts.WebNginx, CreatedAt: time.Now().UTC()}
+	srv := contracts.Server{TenantID: a.TenantID, ID: id, Name: req.Name, Host: req.Host, Port: req.Port, User: req.User, WebServer: s.cfg.DefaultWebServer, ActiveWeb: contracts.WebNone, CreatedAt: time.Now().UTC()}
 	if srv.HostKey, srv.Fingerprint, err = s.ssh.HostKey(ctx, srv); err != nil {
 		return contracts.Server{}, err
 	}
@@ -152,21 +158,29 @@ func (s *Service) TestServer(ctx context.Context, a contracts.Actor, id string) 
 func (s *Service) check(ctx context.Context, conn ports.Remote, srv contracts.Server) contracts.TestResult {
 	res := contracts.TestResult{Server: srv, Ready: true}
 	web := srv.ActiveWeb
-	checks := []struct {
+	type probe = struct {
 		name string
 		argv []string
-	}{
+	}
+	checks := []probe{
 		{"docker", rules.Privileged(srv.User, "docker", "version", "--format", "{{.Server.Version}}")},
 		{"docker service", []string{"systemctl", "is-active", "docker"}},
-		{web, rules.Privileged(srv.User, rules.VersionCommand(web)...)},
-		{web + " service", rules.Privileged(srv.User, rules.HealthCommand(web)...)},
 		{"tar", []string{"tar", "--version"}},
 	}
-	if argv := rules.ValidateCommand(web); argv != nil {
-		checks = append(checks, struct {
-			name string
-			argv []string
-		}{web + " configuration", rules.Privileged(srv.User, argv...)})
+	switch {
+	case srv.Kubernetes:
+		checks = append(checks, probe{"kubernetes", []string{"systemctl", "is-active", "k3s"}})
+		if web != contracts.WebNone {
+			checks = append(checks, probe{web + " service", rules.Privileged(srv.User, rules.KubeRolloutStatus(s.cfg, rules.ContainerName(web))...)})
+		}
+	case web != contracts.WebNone:
+		checks = append(checks,
+			probe{web, rules.Privileged(srv.User, rules.VersionCommand(web)...)},
+			probe{web + " service", rules.Privileged(srv.User, rules.HealthCommand(web)...)})
+		cfg, err := s.effective(ctx, srv.TenantID)
+		if argv := rules.ValidateCommand(cfg, web); err == nil && argv != nil {
+			checks = append(checks, probe{web + " configuration", rules.Privileged(srv.User, argv...)})
+		}
 	}
 	for _, c := range checks {
 		var out bytes.Buffer
@@ -228,8 +242,15 @@ func (s *Service) newRelease(tenantID, appID, commit string) (contracts.Release,
 	id, err := contracts.NewID("rel_")
 	return contracts.Release{
 		TenantID: tenantID, ID: id, AppID: appID, CommitSHA: commit, Image: s.cfg.ImagePrefix + "/" + appID + ":" + id,
-		Status: contracts.StatusDeploying, Source: contracts.SourceCommit, CreatedAt: time.Now().UTC(),
+		Status: contracts.StatusDeploying, Source: contracts.SourceCommit, Runtime: contracts.RuntimeDocker, CreatedAt: time.Now().UTC(),
 	}, err
+}
+
+func runtimeOf(srv contracts.Server) string {
+	if srv.Kubernetes {
+		return contracts.RuntimeKubernetes
+	}
+	return contracts.RuntimeDocker
 }
 
 func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contracts.CreateAppRequest) (contracts.Release, error) {
@@ -240,9 +261,6 @@ func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contract
 	if !srv.Trusted {
 		return contracts.Release{}, sharedErrors.NewConflictError("confirm the server fingerprint first")
 	}
-	if err = s.notInSetup(ctx, a.TenantID, srv.ID); err != nil {
-		return contracts.Release{}, err
-	}
 	req.Name, req.Hostname, req.Dockerfile = strings.TrimSpace(req.Name), strings.ToLower(strings.TrimSpace(req.Hostname)), strings.TrimSpace(req.Dockerfile)
 	if req.Hostname == "" {
 		req.Hostname = strings.ToLower(srv.Host)
@@ -250,8 +268,23 @@ func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contract
 	if req.Dockerfile == "" {
 		req.Dockerfile = contracts.DefaultDockerfile
 	}
+	req.Image = strings.TrimSpace(req.Image)
 	if err = rules.App(req); err != nil {
 		return contracts.Release{}, err
+	}
+	commit := req.CommitSHA
+	if req.Source == contracts.SourceImage {
+		commit = ""
+	}
+	if req.Source == contracts.SourceImage && req.RunID != "" {
+		run, err := s.passedRun(ctx, a.TenantID, req.RunID)
+		if err != nil {
+			return contracts.Release{}, err
+		}
+		if _, err = s.builtImage(ctx, a.TenantID, req.RunID); err != nil {
+			return contracts.Release{}, err
+		}
+		commit = run.CommitSHA
 	}
 	id, err := contracts.NewID("app_")
 	if err != nil {
@@ -261,9 +294,13 @@ func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contract
 		TenantID: a.TenantID, ID: id, ServerID: req.ServerID, Name: req.Name, RepositoryID: req.RepositoryID,
 		Dockerfile: path.Clean(req.Dockerfile), ContainerPort: req.ContainerPort, Hostname: req.Hostname, CreatedAt: time.Now().UTC(),
 	}
-	rel, err := s.newRelease(a.TenantID, id, req.CommitSHA)
+	rel, err := s.newRelease(a.TenantID, id, commit)
 	if err != nil {
 		return contracts.Release{}, err
+	}
+	rel.Runtime = runtimeOf(srv)
+	if req.Source == contracts.SourceImage {
+		rel.Source, rel.RunID, rel.ImageRef = contracts.SourceImage, req.RunID, req.Image
 	}
 	if err = s.store.InsertApp(ctx, app, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, id)); err != nil {
 		return contracts.Release{}, err
@@ -284,13 +321,11 @@ func (s *Service) launch(ctx context.Context, a contracts.Actor, appID string, s
 	if err != nil {
 		return contracts.Release{}, err
 	}
-	if err = s.notInSetup(ctx, a.TenantID, srv.ID); err != nil {
-		return contracts.Release{}, err
-	}
 	rel, err := s.newRelease(a.TenantID, appID, commit)
 	if err != nil {
 		return contracts.Release{}, err
 	}
+	rel.Runtime = runtimeOf(srv)
 	if err = shape(&rel); err != nil {
 		return contracts.Release{}, err
 	}
@@ -307,8 +342,25 @@ func (s *Service) Deploy(ctx context.Context, a contracts.Actor, appID string, r
 		if err := rules.Commit(req.CommitSHA); err != nil {
 			return contracts.Release{}, err
 		}
+		app, err := s.store.App(ctx, a.TenantID, appID)
+		if err != nil {
+			return contracts.Release{}, err
+		}
+		if app.RepositoryID == "" {
+			return contracts.Release{}, sharedErrors.NewRuleViolationError("APP_HAS_NO_REPOSITORY", "this application runs an image, deploy it with source image")
+		}
 		return s.launch(ctx, a, appID, func(*contracts.Release) error { return nil }, req.CommitSHA)
 	case contracts.SourceImage:
+		req.Image = strings.TrimSpace(req.Image)
+		if err := rules.ImageSource(req.Image, req.RunID); err != nil {
+			return contracts.Release{}, err
+		}
+		if req.Image != "" {
+			return s.launch(ctx, a, appID, func(r *contracts.Release) error {
+				r.Source, r.ImageRef = contracts.SourceImage, req.Image
+				return nil
+			}, "")
+		}
 		run, err := s.passedRun(ctx, a.TenantID, req.RunID)
 		if err != nil {
 			return contracts.Release{}, err
@@ -352,7 +404,7 @@ func (s *Service) builtImage(ctx context.Context, tenantID, runID string) (strin
 	}
 	tag := rules.ImageTag(run.ImageRepository, run.RunID)
 	if _, err = s.images.Digest(ctx, tag); err != nil {
-		return "", sharedErrors.NewRuleViolationError("IMAGE_NOT_ON_BUILD_HOST", "the built image is not on the build host; enable build keep_images and rebuild")
+		return "", sharedErrors.NewRuleViolationError("IMAGE_NOT_ON_BUILD_HOST", "the built image is not on the build host; turn on Keep built images in the deployment settings and rebuild")
 	}
 	return tag, nil
 }
@@ -366,7 +418,7 @@ func (s *Service) Rollback(ctx context.Context, a contracts.Actor, appID string,
 		return contracts.Release{}, sharedErrors.NewConflictError("only a release that was live before can be restored")
 	}
 	return s.launch(ctx, a, appID, func(r *contracts.Release) error {
-		r.Image, r.Reuse, r.Source, r.RunID = target.Image, true, target.Source, target.RunID
+		r.Image, r.Reuse, r.Source, r.RunID, r.ImageRef = target.Image, true, target.Source, target.RunID, target.ImageRef
 		return nil
 	}, target.CommitSHA)
 }
@@ -387,22 +439,100 @@ func containerName(r contracts.Release) string { return r.AppID + "-" + r.ID }
 func appLabel(appID string) string { return "idp.app=" + appID }
 
 func (s *Service) url(app contracts.App) string {
+	// Without a web server the container's published port is the address.
+	if app.ActiveWeb == contracts.WebNone {
+		if app.LivePort == 0 {
+			return ""
+		}
+		return "http://" + net.JoinHostPort(app.ServerHost, strconv.Itoa(app.LivePort))
+	}
 	return rules.URL(app.Hostname, s.cfg.NginxListenPort, s.cfg.HTTPSListenPort, app.CertExpiresAt != nil)
 }
 
-// writeSite writes, validates and reloads one site of the given web server.
-func (s *Service) writeSite(ctx context.Context, conn ports.Remote, srv contracts.Server, web string, site rules.Site, out io.Writer) error {
-	content := strings.NewReader(rules.RenderSite(s.cfg, web, site))
-	if err := conn.Run(ctx, rules.Privileged(srv.User, "tee", rules.SitePath(s.cfg, web, site.AppID)), content, io.Discard); err != nil {
+// sites are the live sites of a server with one application replaced, or dropped when next is nil.
+func (s *Service) sites(ctx context.Context, srv contracts.Server, appID string, next *rules.Site) ([]rules.Site, error) {
+	live, err := s.store.LiveSites(ctx, srv.TenantID, srv.ID)
+	if err != nil {
+		return nil, err
+	}
+	var out []rules.Site
+	if next != nil {
+		out = append(out, *next)
+	}
+	for _, l := range live {
+		if l.AppID != appID {
+			out = append(out, rules.Site{AppID: l.AppID, Hostname: l.Hostname, Upstream: l.HostPort, TLS: l.HasCert})
+		}
+	}
+	return out, nil
+}
+
+// The previous file is kept beside the new one; no server includes a .bak file.
+const (
+	backupScript  = `if [ -f "$0" ]; then cp -p "$0" "$0.bak"; else rm -f "$0.bak"; fi`
+	restoreScript = `if [ -f "$0.bak" ]; then mv -f "$0.bak" "$0"; else rm -f "$0"; fi`
+)
+
+// apply puts one config file, validates, reloads and health checks; a failure restores the previous file.
+func (s *Service) apply(ctx context.Context, conn ports.Remote, srv contracts.Server, cfg contracts.Config, web, file, content string, out io.Writer) error {
+	validate, reload, health := rules.Commands(cfg, web, srv.Kubernetes)
+	run := func(ctx context.Context, argv []string) error {
+		if len(argv) == 0 {
+			return nil
+		}
+		return conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out)
+	}
+	if err := run(ctx, []string{"sh", "-c", backupScript, file}); err != nil {
 		return err
 	}
-	for _, argv := range [][]string{rules.ValidateCommand(web), rules.ReloadCommand(web)} {
-		if argv == nil {
-			continue
+	err := conn.Run(ctx, rules.Privileged(srv.User, "tee", file), strings.NewReader(content), io.Discard)
+	if err == nil {
+		err = run(ctx, validate)
+	}
+	if err == nil {
+		err = run(ctx, reload)
+	}
+	if err == nil {
+		err = run(ctx, health)
+	}
+	if err != nil {
+		undo := context.WithoutCancel(ctx)
+		if run(undo, []string{"sh", "-c", restoreScript, file}) == nil {
+			_ = run(undo, reload)
 		}
-		if err := conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out); err != nil {
+	}
+	return err
+}
+
+// writeSite writes one site of the given web server; callers hold the server's site lock.
+func (s *Service) writeSite(ctx context.Context, conn ports.Remote, srv contracts.Server, web string, site rules.Site, out io.Writer) error {
+	if web == contracts.WebNone {
+		return nil
+	}
+	cfg, err := s.effective(ctx, srv.TenantID)
+	if err != nil {
+		return err
+	}
+	if srv.Kubernetes {
+		cfg = rules.KubeConfig(cfg, web)
+	}
+	if web == contracts.WebHAProxy && site.TLS {
+		if err = conn.Run(ctx, rules.Privileged(srv.User, rules.KeyLink(cfg, site.AppID)...), nil, out); err != nil {
 			return err
 		}
+	}
+	var content string
+	if rules.SharedConfig(web) {
+		sites, err := s.sites(ctx, srv, site.AppID, &site)
+		if err != nil {
+			return err
+		}
+		content = rules.RenderShared(cfg, web, sites)
+	} else {
+		content = rules.RenderSite(cfg, web, site)
+	}
+	if err = s.apply(ctx, conn, srv, cfg, web, rules.SitePath(cfg, web, site.AppID), content, out); err != nil {
+		return err
 	}
 	if web != contracts.WebTraefik {
 		return nil
@@ -417,10 +547,28 @@ func (s *Service) writeSite(ctx context.Context, conn ports.Remote, srv contract
 }
 
 func (s *Service) removeSite(ctx context.Context, conn ports.Remote, srv contracts.Server, appID string, out io.Writer) error {
-	if err := conn.Run(ctx, rules.Privileged(srv.User, "rm", "-f", rules.SitePath(s.cfg, srv.ActiveWeb, appID)), nil, out); err != nil {
+	web := srv.ActiveWeb
+	if web == contracts.WebNone {
+		return nil
+	}
+	cfg, err := s.effective(ctx, srv.TenantID)
+	if err != nil {
 		return err
 	}
-	if argv := rules.ReloadCommand(srv.ActiveWeb); argv != nil {
+	if srv.Kubernetes {
+		cfg = rules.KubeConfig(cfg, web)
+	}
+	if rules.SharedConfig(web) {
+		sites, err := s.sites(ctx, srv, appID, nil)
+		if err != nil {
+			return err
+		}
+		return s.apply(ctx, conn, srv, cfg, web, rules.SitePath(cfg, web, appID), rules.RenderShared(cfg, web, sites), out)
+	}
+	if err = conn.Run(ctx, rules.Privileged(srv.User, "rm", "-f", rules.SitePath(cfg, web, appID)), nil, out); err != nil {
+		return err
+	}
+	if _, argv, _ := rules.Commands(cfg, web, srv.Kubernetes); argv != nil {
 		return conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out)
 	}
 	return nil
@@ -447,7 +595,11 @@ func (s *Service) RuntimeLog(ctx context.Context, tenantID, appID string) (contr
 	}
 	defer func() { _ = conn.Close() }()
 	out := &logSink{max: s.cfg.MaxLogBytes}
-	err = conn.Run(ctx, rules.Privileged(srv.User, "docker", "logs", "--tail", strconv.Itoa(s.cfg.RuntimeLogLines), containerName(rel)), nil, out)
+	logs := []string{"docker", "logs", "--tail", strconv.Itoa(s.cfg.RuntimeLogLines), containerName(rel)}
+	if rel.Runtime == contracts.RuntimeKubernetes {
+		logs = rules.KubeLogs(s.cfg, appID, s.cfg.RuntimeLogLines)
+	}
+	err = conn.Run(ctx, rules.Privileged(srv.User, logs...), nil, out)
 	if err != nil {
 		return contracts.RuntimeLog{}, sharedErrors.NewDownstreamUnavailableError("container logs could not be read")
 	}
@@ -465,6 +617,18 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 	if app.Status == contracts.StatusDeploying {
 		return sharedErrors.NewConflictError("wait for the running deployment to finish")
 	}
+	unlock, err := s.store.LockSites(ctx, a.TenantID, app.ServerID)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	// A deployment may have started while the lock was awaited.
+	if app, err = s.App(ctx, a.TenantID, appID); err != nil {
+		return err
+	}
+	if app.Status == contracts.StatusDeploying {
+		return sharedErrors.NewConflictError("wait for the running deployment to finish")
+	}
 	srv, err := s.store.Server(ctx, a.TenantID, app.ServerID)
 	if err != nil {
 		return err
@@ -477,6 +641,9 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 	out := &logSink{max: s.cfg.MaxLogBytes}
 	run := func(argv ...string) error { return conn.Run(ctx, rules.Privileged(srv.User, argv...), nil, out) }
 	err = s.removeSite(ctx, conn, srv, appID, out)
+	if err == nil && srv.Kubernetes {
+		err = run(rules.KubeRemove(s.cfg, appID)...)
+	}
 	var ids bytes.Buffer
 	if err == nil {
 		err = conn.Run(ctx, rules.Privileged(srv.User, "docker", "ps", "-aq", "--filter", "label="+appLabel(appID)), nil, &ids)
@@ -485,7 +652,8 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 		err = run(append([]string{"docker", "rm", "-f"}, strings.Fields(ids.String())...)...)
 	}
 	if err != nil {
-		return sharedErrors.NewDownstreamUnavailableError("the application could not be removed from the server: " + out.take())
+		instrument.Log(ctx, observability.LogLevelWarn, "application removal failed", observability.String("output", out.take()))
+		return sharedErrors.NewDownstreamUnavailableError("the application could not be removed from the server")
 	}
 	releases, err := s.store.Releases(ctx, a.TenantID, appID, s.cfg.MaxListLimit)
 	if err != nil {
@@ -493,6 +661,9 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 	}
 	for _, r := range releases {
 		_ = run("docker", "rmi", r.Image)
+		if srv.Kubernetes {
+			_ = run(rules.RemoveImage(r.Image)...)
+		}
 	}
 	if app.CertExpiresAt != nil {
 		_ = run("certbot", "delete", "--non-interactive", "--cert-name", rules.CertName(appID))

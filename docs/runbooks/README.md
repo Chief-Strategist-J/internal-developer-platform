@@ -8,7 +8,10 @@ Operator runbooks and troubleshooting playbooks for `internal-developer-platform
 |---|---|---|
 | Workload deployment | [`deployment-orchestrator.deploy-workload.md`](deployment-orchestrator.deploy-workload.md) | Workload orchestration troubleshooting and verification |
 | Environments & previews | [`environment-management.md`](environment-management.md) | Environment provisioning, preview teardown, and dual-control checks |
+| Service mesh | [`mesh.md`](mesh.md) | Istio enrollment, telemetry, and mesh-kubernetes/mesh-prometheus triage |
 | Local Kubernetes stack | [`../setup/local-kubernetes-setup-and-decisions.md`](../setup/local-kubernetes-setup-and-decisions.md) | Kind setup, Postgres/Redis/Observability port-forwards |
+
+For all other docs, see [`../README.md`](../README.md).
 
 ## Feature Failure Catalogs
 

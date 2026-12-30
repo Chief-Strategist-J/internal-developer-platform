@@ -51,7 +51,7 @@ Every container image was compiled and verified using Docker BuildKit. Below are
 
 | Service | Runtime Language | Multi-Stage Builder Image | Production Runtime Base | Exact Size (Bytes) | Size (Megabytes) | Artifacts Copied |
 |---|---|---|---|:---:|:---:|---|
-| **`platform-api`** | Go 1.24+ | `golang:1.27.3-bookworm` | `debian:bookworm-slim` | **91,555,914** | **87.31 MB** | Stripped binary `/app/platform-svc` (8.2 MB) + `tini` + CA certs |
+| **`platform-api`** | Go 1.27.0 | `golang:1.27.3-bookworm` | `debian:bookworm-slim` | **91,555,914** | **87.31 MB** | Stripped binary `/app/platform-svc` (8.2 MB) + `tini` + CA certs |
 | **`cpp-engine`** | C++20 (GCC) | `gcc:14-bookworm` | `debian:bookworm-slim` | **84,858,794** | **80.93 MB** | Optimized binary `/app/service-bin` (1.5 MB) + `tini` + libc6 |
 | **`rust-worker`** | Rust 2021 | `rust:1.80-slim-bookworm` | `debian:bookworm-slim` | **85,380,554** | **81.43 MB** | Release stripped binary `/app/service-bin` (2.1 MB) + `tini` |
 | **`developer-portal`** | TypeScript (Node) | `node:26.13.0-slim` | `node:26.13.0-slim` | **276,252,823** | **263.45 MB** | Transpiled `dist/`, production `node_modules/`, Node.js engine |

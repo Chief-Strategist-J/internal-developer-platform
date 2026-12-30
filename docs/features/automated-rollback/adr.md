@@ -13,7 +13,7 @@
 | **ADR-007** | Per-service SHA freeze and repeat-rollback breaker with human reset | `D-RB-FREEZE`, `RB-05`, `RB-06` | Accepted (known gap: approver from body) | Reversible |
 | **ADR-008** | One port per external system, one adapter per vendor, fail-closed composition root | `X-03`, `G-11` | Accepted | Reversible |
 | **ADR-009** | PostgreSQL ledger with version CAS, immutable-column triggers and forced tenant RLS | `DC-21`, `DC-71`, `DC-72` | Accepted | Costly |
-| **ADR-010** | Transactional outbox written with every ledger change | `DM-14` | Accepted for the write side; relay **Proposed** | Reversible |
+| **ADR-010** | Transactional outbox written with every ledger change | `DM-14` | Accepted (write side and relay lifecycle wired; no in-process consumer) | Reversible |
 | **ADR-011** | Centralised configuration: `rollback:` policy block, fail-closed validation, API-configurable critical sections | `cfg.rb.*` | Accepted for the file/env model; ConfigMap block partly complete, API configuration **Proposed** | Reversible |
 | **ADR-012** | Error contract for rollback routes: typed domain errors map to their own status, nothing else leaks | `v2.0-api-contract` | **Proposed** (current behaviour is a known gap) | Reversible |
 
@@ -201,9 +201,9 @@ ADR-004 to ADR-012 record decisions that exist in `src/features/automated-rollba
 
 ## ADR-010: Transactional Outbox Written with Every Ledger Change
 
-- **Status:** Write side Accepted; relay **Proposed**
-- **Decision:** `SaveRollbackAndFreeze`, `UpdateRollbackStatus` and `ResetServiceBreaker` insert an `automated_rollback.outbox` row in the same transaction. Event types: `automated_rollback.initiated`, `.aborted`, `.revert_pr_opened`, `.failed`, `.git_reconciled`, `.git_sync_page`, `.breaker_reset`, and `.platform_incident` (appended directly when the correlation rule fires). Payloads carry a `traceparent` for trace continuity.
-- **Consequences:** **Known gap:** nothing reads `outbox.published_at` for this feature, there is no relay and no handler (`EventHandlers()` returns nil), so rows accumulate unpublished. `context.yml` declares no produced events and the AsyncAPI document has no entry for them. Until a relay exists, no other service can react to a rollback and the outbox is an audit trail only.
+- **Status:** Accepted (write side and `OutboxRelayLifecycle` implemented; no in-process consumer)
+- **Decision:** `SaveRollbackAndFreeze`, `UpdateRollbackStatus` and `ResetServiceBreaker` insert an `automated_rollback.outbox` row in the same transaction. Event types: `automated_rollback.initiated`, `.aborted`, `.revert_pr_opened`, `.failed`, `.git_reconciled`, `.git_sync_page`, `.breaker_reset`, and `.platform_incident` (appended directly when the correlation rule fires). Payloads carry a `traceparent` for trace continuity. Migration `20261209151000` adds `attempts`, `parked_at` and `last_error` bookkeeping; `OutboxRelayLifecycle` (`automated-rollback-outbox-relay`, `automated-rollback.module.go:388-395`) calls `AutomatedRollbackService.RelayOutbox` under `db.NewExclusive` using the `rollbackEvents(mw.broker)` publisher (`src/app/compose.go:347`, `src/app/compose_messaging.go:77-82`).
+- **Consequences:** Relay runs only when `rollback.outbox.relay_interval_seconds > 0`, `batch_size > 0`, and `messaging.url` is configured (with no publisher wired, nothing is relayed or marked). **Remaining gap:** `context.yml` declares `events.produces: []`, the AsyncAPI document has no entry for these events, and `EventHandlers()` still returns `nil` (no consumer inside this module).
 
 ---
 

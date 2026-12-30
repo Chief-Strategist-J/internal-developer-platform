@@ -39,6 +39,20 @@ type SecretRefVerifierBridge interface {
 	SecretExists(ctx context.Context, tenantID, secretRef string) (bool, error)
 }
 
+type HostZone struct {
+	TenantID          string
+	Provider          string
+	ZoneRef           string
+	CloudConnectionID string
+}
+
+type HostRecord struct {
+	Name   string
+	Type   string
+	TTL    int
+	Values []string
+}
+
 func NewModule(deps ModuleDeps) *ServiceCatalogModule {
 	return BuildModule(deps)
 }

@@ -41,7 +41,13 @@ export interface DeploymentStageResultModel {
   duration_ms: number;
 }
 
+/** Live pod of a run, as the single-run read reports it. */
+export interface RunPod { name: string; phase: string; ready: boolean; restarts: number; reason?: string; image?: string; node?: string }
+
 export interface DeploymentRunModel {
+  /** Only on the single-run read. */
+  pods?: readonly RunPod[];
+  pods_unavailable?: boolean;
   id: string;
   tenant_id: string;
   service_name: string;
@@ -695,3 +701,7 @@ export function reasonCounts(reasons: readonly FailureReasonWire[]): Readonly<Re
 export function runFailureReasons(run: DeploymentRunModel): FailureReasonWire[] {
   return (run.stages ?? []).flatMap((s) => (s.status === "FAILED" || s.status === "BLOCKED" ? s.reasons ?? [] : []));
 }
+
+/** Build setting saved as a boolean; its options are on and off. */
+export const SETTING_KEEP_IMAGES = "keep_images";
+export const SETTING_ON = "on";

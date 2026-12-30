@@ -105,10 +105,11 @@ type PlatformServices struct {
 }
 
 type sharedMiddleware struct {
-	resCfg  resilience.ResilienceConfig
-	rbacMW  *middleware.RBACMiddleware
-	idempMW *middleware.IdempotencyMiddleware
-	broker  *messaging.Publisher
+	authorizer authz.Authorizer
+	resCfg     resilience.ResilienceConfig
+	rbacMW     *middleware.RBACMiddleware
+	idempMW    *middleware.IdempotencyMiddleware
+	broker     *messaging.Publisher
 }
 
 func newSharedMiddleware(c config.MessagingConfig, mw sharedMiddleware) (sharedMiddleware, error) {
@@ -126,7 +127,7 @@ func BuildPlatformServices(db *sql.DB, cfg *config.AppConfig) (*PlatformServices
 	rbacMod := rbac.BuildModule(rbac.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idempMW})
 	bindings := CapabilityBindings{Authorizer: rbacMod.Authorizer()}
 	rbacMW := middleware.NewRBACMiddleware(bindings.Authorizer).WithServerPolicy(cfg)
-	mw, err := newSharedMiddleware(cfg.Messaging, sharedMiddleware{resCfg: resilience.DefaultResilienceConfig(), rbacMW: rbacMW, idempMW: idempMW})
+	mw, err := newSharedMiddleware(cfg.Messaging, sharedMiddleware{resCfg: resilience.DefaultResilienceConfig(), rbacMW: rbacMW, idempMW: idempMW, authorizer: bindings.Authorizer})
 	if err != nil {
 		return nil, err
 	}

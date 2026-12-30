@@ -27,5 +27,20 @@ type ServerDeploymentConfig struct {
 	ACMEHTTPPort          int    `yaml:"acme_http_port"`
 	CertAlertWindowDays   int    `yaml:"cert_alert_window_days"`
 
+	DefaultWebServer    string   `yaml:"default_web_server"`
+	CaddyImage          string   `yaml:"caddy_image"`
+	HAProxyImage        string   `yaml:"haproxy_image"`
+	EnvoyImage          string   `yaml:"envoy_image"`
+	ProxyConfDir        string   `yaml:"proxy_conf_dir"`
+	LighttpdConfDir     string   `yaml:"lighttpd_conf_dir"`
+	ProxyTimeoutSeconds int      `yaml:"proxy_timeout_seconds"`
+	K3sVersion          string   `yaml:"k3s_version"`
+	K3sInstallURL       string   `yaml:"k3s_install_url"`
+	K3sInstallArgs      []string `yaml:"k3s_install_args"`
+
+	KubeNamespace string `yaml:"kube_namespace"`
+	NginxImage    string `yaml:"nginx_image"`
+	ApacheImage   string `yaml:"apache_image"`
+
 	OSFamilies map[string]map[string][]string `yaml:"os_families"`
 }

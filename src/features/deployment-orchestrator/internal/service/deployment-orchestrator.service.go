@@ -416,6 +416,33 @@ func (s *DeploymentOrchestratorService) awaitRollout(ctx context.Context, req co
 	return s.workloads.AwaitRollout(ctx, req, s.build.settings.RolloutPollInterval)
 }
 
+// DescribeRun is GetRun plus the run's application and live pods; a failed lookup never fails the read.
+func (s *DeploymentOrchestratorService) DescribeRun(ctx context.Context, tenantID, runID string) (*contracts.DeploymentRun, error) {
+	run, err := s.GetRun(ctx, tenantID, runID)
+	if err != nil {
+		return nil, err
+	}
+	s.linkRun(ctx, run)
+	return run, nil
+}
+
+func (s *DeploymentOrchestratorService) linkRun(ctx context.Context, run *contracts.DeploymentRun) {
+	if s.appRepo != nil {
+		appID, _, err := s.appRepo.FindAppIDByName(ctx, run.TenantID, run.ServiceName)
+		if err != nil {
+			instrument.AddEvent(ctx, "deployment.app_link.unavailable")
+		}
+		run.AppID = appID
+	}
+	if s.workloads == nil || run.Namespace == "" {
+		return
+	}
+	pods, err := s.workloads.ListWorkloadPods(ctx, contracts.DeployRequest{
+		TenantID: run.TenantID, ServiceName: run.ServiceName, Namespace: run.Namespace, RunID: run.ID,
+	})
+	run.Pods, run.PodsUnavailable = pods, err != nil
+}
+
 func (s *DeploymentOrchestratorService) GetRun(ctx context.Context, tenantID string, runID string) (*contracts.DeploymentRun, error) {
 	return instrument.SpanResult(ctx, "deployment-orchestrator.get_run.service", func(ctx context.Context) (*contracts.DeploymentRun, error) {
 		if strings.TrimSpace(tenantID) == "" {

@@ -85,8 +85,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     void controller.fetchSettings(token).then((next) => { if (live && next) setSettings(next); });
     return () => { live = false; };
   }, [controller, token]);
-  const saveSettings = async (prefix: string): Promise<string> => {
-    const res = await controller.saveSettings(prefix, settings?.version ?? 0, token);
+  const saveSettings = async (key: string, value: string): Promise<string> => {
+    const res = await controller.saveSettings(key, value, settings?.version ?? 0, token);
     if (res.settings) {
       setSettings(res.settings);
       const options = await controller.fetchBuildOptions(token);

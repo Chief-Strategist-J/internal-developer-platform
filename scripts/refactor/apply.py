@@ -22,6 +22,15 @@ def write(path, text):
         os.fsync(out.fileno())
     os.chmod(tmp, path.stat().st_mode)
     os.replace(tmp, path)
+    fsync_dir(path.parent)
+
+
+def fsync_dir(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def build(plan, root, only):
@@ -68,9 +77,14 @@ def main(argv):
         return
     if argv[argv.index("--apply") + 1] != manifest:
         sys.exit(f"manifest changed, review the dry run again: {manifest}")
-    journal.write_text(json.dumps({n: {"before": b, "after": sha(a)} for n, (b, a) in changes.items()}))
-    os.chmod(journal, 0o600)
-    for name, (_, after) in sorted(changes.items()):
+    with os.fdopen(os.open(journal, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w") as out:
+        json.dump({n: {"before": b, "after": sha(a)} for n, (b, a) in changes.items()}, out)
+        out.flush()
+        os.fsync(out.fileno())
+    fsync_dir(journal.resolve().parent)
+    for name, (before, after) in sorted(changes.items()):
+        if (root / name).read_bytes().decode() != before:
+            sys.exit(f"changed since the dry run, stopped: {name} (--rollback restores what was written)")
         write(root / name, after)
     print(f"applied files={len(changes)} second_run_edits={len(build(json.loads(plan_path.read_text()), root, only))}")
 

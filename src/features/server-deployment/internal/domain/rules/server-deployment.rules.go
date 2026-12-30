@@ -60,16 +60,39 @@ func App(r contracts.CreateAppRequest) error {
 		return invalid("name", "must be 2-63 lowercase letters, digits or hyphens, starting with a letter")
 	case r.ServerID == "":
 		return invalid("serverId", "is required")
-	case r.RepositoryID == "":
-		return invalid("repositoryId", "is required")
 	case !validPort(r.ContainerPort):
 		return invalid("containerPort", "must be between 1 and 65535")
 	case !validHost(r.Hostname):
 		return invalid("hostname", "must be an IP address or hostname")
+	// Checked for image apps too: a later commit deploy builds with this path.
 	case !dockerfilePattern.MatchString(r.Dockerfile) || strings.Contains(r.Dockerfile, "..") || path.IsAbs(r.Dockerfile):
 		return invalid("dockerfile", "must be a relative path inside the repository")
 	}
+	switch r.Source {
+	case contracts.SourceImage:
+		return ImageSource(r.Image, r.RunID)
+	case "", contracts.SourceCommit:
+	default:
+		return invalid("source", "must be commit or image")
+	}
+	switch {
+	case r.Image != "" || r.RunID != "":
+		return invalid("source", "must be image when image or runId is given")
+	case r.RepositoryID == "":
+		return invalid("repositoryId", "is required")
+	}
 	return Commit(r.CommitSHA)
+}
+
+// ImageSource wants exactly one of a tagged image reference or a run.
+func ImageSource(image, runID string) error {
+	if (image == "") == (runID == "") {
+		return invalid("image", "give exactly one of image or runId")
+	}
+	if image != "" && (!imageRefPattern.MatchString(image) || !strings.ContainsAny(image[strings.LastIndex(image, "/")+1:], ":@")) {
+		return invalid("image", "must be an image reference with a tag or digest, such as nginx:1.30")
+	}
+	return nil
 }
 
 func Commit(sha string) error {

@@ -101,6 +101,12 @@ func (rt *Router) handle(mux *http.ServeMux, path string, methods map[string]htt
 
 func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 	s := rt.svc
+	rt.handle(mux, contracts.PathSettings, map[string]http.HandlerFunc{
+		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.SettingsView, error) {
+			return s.Settings(ctx, a.TenantID)
+		}),
+		http.MethodPut: body(http.StatusOK, s.SaveSettings),
+	})
 	rt.handle(mux, contracts.PathServers, map[string]http.HandlerFunc{
 		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.Page[contracts.Server], error) {
 			return s.Servers(ctx, a.TenantID)
@@ -113,7 +119,15 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 		http.MethodDelete: remove(s.DeleteServer),
 		http.MethodPatch:  body(http.StatusOK, s.UpdateServer),
 	})
-	rt.handle(mux, contracts.PathServerSetup, map[string]http.HandlerFunc{http.MethodPost: reply(http.StatusAccepted, s.Setup)})
+	rt.handle(mux, contracts.PathServerSetup, map[string]http.HandlerFunc{http.MethodPost: func(w http.ResponseWriter, r *http.Request) {
+		if r.ContentLength != 0 {
+			body(http.StatusAccepted, s.Setup)(w, r)
+			return
+		}
+		reply(http.StatusAccepted, func(ctx context.Context, a contracts.Actor, id string) (contracts.SetupRun, error) {
+			return s.Setup(ctx, a, id, contracts.SetupRequest{})
+		})(w, r)
+	}})
 	rt.handle(mux, contracts.PathSetupRuns, map[string]http.HandlerFunc{
 		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Page[contracts.SetupRun], error) {
 			return s.SetupRuns(ctx, a.TenantID, id)

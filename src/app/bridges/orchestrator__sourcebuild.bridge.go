@@ -130,7 +130,11 @@ func (b *OrchestratorImageBuilder) Cleanup(ctx context.Context, workDir string, 
 	if workDir != "" {
 		_ = os.RemoveAll(workDir)
 	}
-	if img.Repository != "" && (dropImage || b.importedAndDisposable()) {
+	disposable := b.importedAndDisposable()
+	if img.Keep != nil {
+		disposable = b.Cfg.ClusterNodeContainer != "" && !*img.Keep
+	}
+	if img.Repository != "" && (dropImage || disposable) {
 		_ = instrument.ClientSpan(ctx, spanBuildRemove, func(ctx context.Context) error {
 			return imagebuild.Remove(ctx, img.Repository)
 		})

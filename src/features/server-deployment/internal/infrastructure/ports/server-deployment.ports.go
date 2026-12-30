@@ -38,9 +38,13 @@ type Store interface {
 	AppendSetupLog(ctx context.Context, tenantID, runID, chunk string, maxBytes int) error
 	FinishSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error
 	LiveSites(ctx context.Context, tenantID, serverID string) ([]contracts.LiveSite, error)
+	LockSites(ctx context.Context, tenantID, serverID string) (func(), error)
+	HasCertificates(ctx context.Context, tenantID string) (bool, error)
 	SetCertificate(ctx context.Context, tenantID, appID string, expires *time.Time, lastError string) error
 	SetDNS(ctx context.Context, tenantID, appID string, r contracts.DNSRecord, e contracts.Event) error
 	Audit(ctx context.Context, tenantID string, e contracts.Event) error
+	Settings(ctx context.Context, tenantID string) (contracts.SettingOverrides, int64, error)
+	SaveSettings(ctx context.Context, tenantID string, o contracts.SettingOverrides, version int64, e contracts.Event) error
 }
 
 type Remote interface {

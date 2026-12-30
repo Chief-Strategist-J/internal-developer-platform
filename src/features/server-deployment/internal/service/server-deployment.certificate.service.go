@@ -11,6 +11,8 @@ package service
 
 import (
 	"context"
+	"io"
+	"path"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,11 +26,11 @@ import (
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
-func (s *Service) certificateSettings() error {
+func certificateSettings(cfg contracts.Config) error {
 	var missing []string
 	for name, unset := range map[string]bool{
-		"acme_directory_url": s.cfg.ACMEDirectoryURL == "", "acme_email": s.cfg.ACMEEmail == "",
-		"acme_http_port": s.cfg.ACMEHTTPPort <= 0, "https_listen_port": s.cfg.HTTPSListenPort <= 0,
+		"acme_directory_url": cfg.ACMEDirectoryURL == "",
+		"acme_http_port":     cfg.ACMEHTTPPort <= 0, "https_listen_port": cfg.HTTPSListenPort <= 0,
 	} {
 		if unset {
 			missing = append(missing, "server_deployment."+name)
@@ -51,8 +53,8 @@ func (s *Service) pointsAt(ctx context.Context, name, server string) bool {
 	return err == nil && slices.ContainsFunc(got, func(ip string) bool { return slices.Contains(want, ip) })
 }
 
-func (s *Service) certificate(app contracts.App) contracts.Certificate {
-	window := time.Duration(s.cfg.CertAlertWindowDays) * 24 * time.Hour
+func certificate(cfg contracts.Config, app contracts.App) contracts.Certificate {
+	window := time.Duration(cfg.CertAlertWindowDays) * 24 * time.Hour
 	return contracts.Certificate{AppID: app.ID, State: rules.CertState(app.CertExpiresAt, app.CertError, window, time.Now()), ExpiresAt: app.CertExpiresAt, Error: app.CertError}
 }
 
@@ -64,13 +66,29 @@ func (s *Service) readExpiry(ctx context.Context, conn ports.Remote, srv contrac
 	return rules.NotAfter(out.take())
 }
 
+// installRenewHook writes the reload hook certbot runs after every renewal.
+func installRenewHook(ctx context.Context, conn ports.Remote, srv contracts.Server, cfg contracts.Config, out io.Writer) error {
+	file, script := rules.RenewHook(cfg)
+	if err := conn.Run(ctx, rules.Privileged(srv.User, "mkdir", "-p", path.Dir(file)), nil, out); err != nil {
+		return err
+	}
+	if err := conn.Run(ctx, rules.Privileged(srv.User, "tee", file), strings.NewReader(script), io.Discard); err != nil {
+		return err
+	}
+	return conn.Run(ctx, rules.Privileged(srv.User, "chmod", "0755", file), nil, out)
+}
+
 // Certificate returns the stored state, refreshed from the server because certbot renews there.
 func (s *Service) Certificate(ctx context.Context, tenantID, appID string) (contracts.Certificate, error) {
 	ctx, cancel := context.WithTimeout(ctx, seconds(s.cfg.CommandTimeoutSeconds))
 	defer cancel()
+	cfg, err := s.effective(ctx, tenantID)
+	if err != nil {
+		return contracts.Certificate{}, err
+	}
 	app, err := s.store.App(ctx, tenantID, appID)
 	if err != nil || app.CertExpiresAt == nil {
-		return s.certificate(app), err
+		return certificate(cfg, app), err
 	}
 	srv, err := s.store.Server(ctx, tenantID, app.ServerID)
 	if err != nil {
@@ -88,12 +106,16 @@ func (s *Service) Certificate(ctx context.Context, tenantID, appID string) (cont
 	if err != nil {
 		instrument.Log(ctx, observability.LogLevelWarn, "certificate expiry could not be refreshed", observability.String("error", err.Error()))
 	}
-	return s.certificate(app), nil
+	return certificate(cfg, app), nil
 }
 
 func (s *Service) IssueCertificate(ctx context.Context, a contracts.Actor, appID string) (contracts.Certificate, error) {
 	none := contracts.Certificate{}
-	if err := s.certificateSettings(); err != nil {
+	cfg, err := s.effective(ctx, a.TenantID)
+	if err == nil {
+		err = certificateSettings(cfg)
+	}
+	if err != nil {
 		return none, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, seconds(s.cfg.CommandTimeoutSeconds))
@@ -113,8 +135,16 @@ func (s *Service) IssueCertificate(ctx context.Context, a contracts.Actor, appID
 	if err != nil {
 		return none, err
 	}
+	unlock, err := s.store.LockSites(ctx, a.TenantID, srv.ID)
+	if err != nil {
+		return none, err
+	}
+	defer unlock()
 	if err = s.notInSetup(ctx, a.TenantID, srv.ID); err != nil {
 		return none, err
+	}
+	if srv.ActiveWeb == contracts.WebNone {
+		return none, sharedErrors.NewRuleViolationError("WEB_SERVER_REQUIRED", "set up a web server on this server first")
 	}
 	if rules.RecordType(app.Hostname) != "CNAME" || !s.pointsAt(ctx, app.Hostname, srv.Host) {
 		return none, sharedErrors.NewRuleViolationError("HOSTNAME_NOT_POINTED", "the hostname must be a DNS name that resolves to "+srv.Host)
@@ -132,15 +162,26 @@ func (s *Service) IssueCertificate(ctx context.Context, a contracts.Actor, appID
 	var expires time.Time
 	err = s.writeSite(ctx, conn, srv, srv.ActiveWeb, site, out)
 	if err == nil {
-		err = conn.Run(ctx, rules.Privileged(srv.User, "certbot", "certonly", "--standalone", "--non-interactive", "--agree-tos",
-			"-m", s.cfg.ACMEEmail, "--server", s.cfg.ACMEDirectoryURL, "--http-01-address", "127.0.0.1",
-			"--http-01-port", strconv.Itoa(s.cfg.ACMEHTTPPort), "--keep-until-expiring", "--cert-name", rules.CertName(appID),
-			"-d", app.Hostname, "--deploy-hook", rules.DeployHook(s.cfg, appID)), nil, out)
+		err = installRenewHook(ctx, conn, srv, cfg, out)
+	}
+	if err == nil {
+		account := []string{"--register-unsafely-without-email"}
+		if cfg.ACMEEmail != "" {
+			account = []string{"-m", cfg.ACMEEmail}
+		}
+		err = conn.Run(ctx, rules.Privileged(srv.User, append([]string{"certbot", "certonly", "--standalone", "--non-interactive", "--agree-tos",
+			"--server", cfg.ACMEDirectoryURL, "--http-01-address", "127.0.0.1",
+			"--http-01-port", strconv.Itoa(cfg.ACMEHTTPPort), "--keep-until-expiring", "--cert-name", rules.CertName(appID),
+			"-d", app.Hostname}, account...)...), nil, out)
 	}
 	if err == nil {
 		expires, err = s.readExpiry(ctx, conn, srv, appID)
 	}
 	if err == nil {
+		// A deployment may have replaced the container while certbot ran.
+		if current, ok, lErr := s.live(ctx, a.TenantID, appID); lErr == nil && ok {
+			site.Upstream = current.HostPort
+		}
 		site.TLS = true
 		err = s.writeSite(ctx, conn, srv, srv.ActiveWeb, site, out)
 		if err != nil {
@@ -157,11 +198,11 @@ func (s *Service) IssueCertificate(ctx context.Context, a contracts.Actor, appID
 		if sErr := s.store.SetCertificate(record, a.TenantID, appID, app.CertExpiresAt, app.CertError); sErr != nil {
 			return none, sErr
 		}
-		return none, sharedErrors.NewDownstreamUnavailableError("the certificate could not be issued: " + app.CertError)
+		return none, sharedErrors.NewDownstreamUnavailableError("the certificate could not be issued; read the certificate state for the log")
 	}
 	app.CertExpiresAt, app.CertError = &expires, ""
 	if err = s.store.SetCertificate(record, a.TenantID, appID, &expires, ""); err != nil {
 		return none, err
 	}
-	return s.certificate(app), nil
+	return certificate(cfg, app), nil
 }

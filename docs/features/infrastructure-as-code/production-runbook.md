@@ -62,6 +62,12 @@ The generate stage commits the rendered stack config through the SCM port. GitHu
 - The only server settings are the repository layout `iac.stack_root_path` and `iac.stack_file_name`; the file path is `<stack_root_path>/<tenantId>/<stackKey>/<stack_file_name>` and an empty `stack_file_name` keeps the port fail-closed.
 - The commit message ends with an `Idempotency-Key: <key>` trailer. A retry finds that trailer in the file's branch history and returns the existing commit without writing. Call deadlines come from the caller's context (pipeline step timeout) and the shared resilience executor.
 
+## Wired Cross-Feature Bridges
+
+In addition to `iac__source_control.bridge.go`, `src/app/compose.go` wires:
+- `src/app/bridges/iac__secrets.bridge.go` (`NewIaCSecretsBridge`): resolves and revokes tenant-scoped cloud connector tokens via `secrets-management` (fail-closed when nil; zeroizes retrieved secret values).
+- `src/app/bridges/iac__policy.bridge.go` (`NewPolicyTerraformPlanBridge`, `NewIaCPolicyCheckBridge`): exposes Terraform plans to `policy-as-code` for evaluation and invokes `CheckPlanPolicies` back from `infrastructure-as-code` (fail-closed on nil/disabled/deadline exhaustion).
+
 ## Roadmap and go-live gates
 
 Google Cloud first (the platform already lives there), AWS second once its organization guardrails exist; the template's Kubernetes-native claims phase is left out because Terraform is the single writer for cloud infrastructure.

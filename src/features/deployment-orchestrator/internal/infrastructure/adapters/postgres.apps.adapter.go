@@ -285,6 +285,20 @@ func (r *PostgresOrchestratorRepository) ResolveAppName(ctx context.Context, ten
 	return app.Name, true, nil
 }
 
+func (r *PostgresOrchestratorRepository) FindAppIDByName(ctx context.Context, tenantID, name string) (string, bool, error) {
+	id := ""
+	err := instrument.ClientSpan(ctx, "db.select application_by_name", func(ctx context.Context) error {
+		return r.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
+			err := tx.QueryRowContext(ctx, queries.SelectApplicationIDByName, tenantID, name).Scan(&id)
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return mapAppsDBError(err)
+		})
+	})
+	return id, id != "", err
+}
+
 type appRowScanner interface {
 	Scan(dest ...any) error
 }

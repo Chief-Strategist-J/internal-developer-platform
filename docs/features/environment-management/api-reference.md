@@ -46,6 +46,15 @@ ENVIRONMENT API
     └── 429 rate limit with Retry-After · 503 downstream unavailable (retryable)
 ```
 
+> **Additional routes wired in `environment-management.router.go` (not shown in the tree above):**
+> - `POST /api/v1/projects:initialize`, `GET /api/v1/projects`
+> - `POST /v1/environments/bootstrap:gcp`, `POST /v1/environments/{env_uid}:re-audit`, `GET /v1/environments/{env_uid}:download-config`, `GET /v1/flows/{id}`
+> - `GET/PUT /v1/preview-edge-settings` (platform admin: `ResourceAll`/`ActionAll`)
+> - `GET/PUT /api/v1/apps/{appId}/environments/{environment}/variables`
+> - `DELETE /api/v1/apps/{appId}/environments/{environment}/variables/{key}`
+> - `POST /api/v1/apps/{appId}/environments/{environment}/variables/rotate`
+> - `GET/PATCH /api/v1/apps/{appId}/environments/{environment}/config`
+
 ## REST call reference (curl only)
 
 No CLI is installed or assumed anywhere; every call below is plain HTTPS. Variables in capitals are resolved from the registry at runtime — none are typed by hand. Write calls on Terraform-owned resources appear only in the break-glass block, because using them in normal operation would create a second writer.
