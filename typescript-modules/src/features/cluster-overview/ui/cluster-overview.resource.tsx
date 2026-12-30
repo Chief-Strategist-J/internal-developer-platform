@@ -102,8 +102,8 @@ export function DataTable<R>({ caption, columns, rows, rowKey }: { caption: stri
             </Table.Tr>
           </Table.Thead>
           <Table.Tbody>
-            {paginate(rows, current, PAGE_SIZE).map((row) => (
-              <Table.Tr key={rowKey(row)}>{columns.map((c) => <Table.Td key={c.header} ta={c.align}>{c.cell(row)}</Table.Td>)}</Table.Tr>
+            {paginate(rows, current, PAGE_SIZE).map((row, index) => (
+              <Table.Tr key={`${rowKey(row)}#${index}`}>{columns.map((c) => <Table.Td key={c.header} ta={c.align}>{c.cell(row)}</Table.Td>)}</Table.Tr>
             ))}
           </Table.Tbody>
         </Table>
