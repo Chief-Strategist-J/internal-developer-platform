@@ -93,3 +93,13 @@ const (
 	InsertGitHost  = "INSERT INTO routing.gitops_allowed_hosts (host, created_by) VALUES ($1,$2) ON CONFLICT (host) DO NOTHING"
 	DeleteGitHost  = "DELETE FROM routing.gitops_allowed_hosts WHERE host = $1"
 )
+
+const (
+	RelayReadScope   = `SET LOCAL ROLE cdc_routing`
+	RelayResetScope  = `RESET ROLE`
+	RelayTenantScope = `SELECT set_config('role', 'svc_routing', true), set_config('app.tenant_id', $1, true)`
+	RelaySelect      = `SELECT id::text, tenant_id::text, event_type, aggregate_id, payload, occurred_at FROM routing.outbox
+	WHERE published_at IS NULL AND attempts < COALESCE(NULLIF(current_setting('app.outbox_max_attempts', true), '')::int, attempts + 1) ORDER BY attempts, occurred_at, id LIMIT $1`
+	RelayMark = `UPDATE routing.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2::uuid`
+	RelayFail = `UPDATE routing.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid RETURNING attempts`
+)

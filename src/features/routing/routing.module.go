@@ -9,6 +9,8 @@ package routing
 import (
 	"context"
 	"database/sql"
+	"internal-developer-platform/src/features/routing/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/messaging"
 	"net/http"
 	"time"
 
@@ -38,6 +40,7 @@ type ModuleDeps struct {
 	Clientset             k8s.Interface
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	Broker                *messaging.Publisher
 	Mesh                  MeshServices
 	Rollouts              RolloutHosts
 	Health                TrafficHealth
@@ -48,6 +51,7 @@ type RoutingModule struct {
 	service   *service.RoutingService
 	router    *restv1.RoutingRouter
 	lifecycle *changeApplyLifecycle
+	relays    []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) *RoutingModule {
@@ -57,7 +61,14 @@ func BuildModule(deps ModuleDeps) *RoutingModule {
 		IngressSelector: deps.Config.Mesh.GatewaySelector, OwnClusterIDs: deps.Config.Mesh.ClusterIDs,
 	})
 	router := restv1.NewRoutingRouter(restv1.NewRoutingHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &RoutingModule{service: svc, router: router, lifecycle: newChangeApplyLifecycle(svc, cfg.RequestTimeoutSeconds)}
+	m := &RoutingModule{service: svc, router: router, lifecycle: newChangeApplyLifecycle(svc, cfg.RequestTimeoutSeconds)}
+	if deps.Broker != nil {
+		m.relays = []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+			Source: "routing", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+			ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
+		})}
+	}
+	return m
 }
 
 func buildPorts(deps ModuleDeps) service.Ports {
@@ -103,8 +114,10 @@ func (m *RoutingModule) setHost(ctx context.Context, tenantID string, in service
 
 func (m *RoutingModule) Name() string                         { return "routing" }
 func (m *RoutingModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *RoutingModule) Lifecycles() []kernel.Lifecycle       { return []kernel.Lifecycle{m.lifecycle} }
-func (m *RoutingModule) Provides() []string                   { return nil }
+func (m *RoutingModule) Lifecycles() []kernel.Lifecycle {
+	return append([]kernel.Lifecycle{m.lifecycle}, m.relays...)
+}
+func (m *RoutingModule) Provides() []string { return nil }
 
 func (m *RoutingModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)

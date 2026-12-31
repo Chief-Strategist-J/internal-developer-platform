@@ -261,6 +261,7 @@ export const DESCRIPTIONS = {
   fieldSize: "The amount of space to request, written with a unit. Some storage can grow later, but none can shrink.",
   manage: "Read and change one cluster through the cluster management API. Pick the cluster by its identifier; every list below belongs to that cluster.",
   clusterDetail: "The registered record of this cluster: its name, environment, labels and connection state.",
+  clusterNetwork: "Network interface counters reported by each node's kubelet since the interface came up.",
   capabilities: "What the management API may do on this cluster. An action the cluster does not support will be refused.",
   endpointsList: "Endpoints are the pod addresses behind each service. A service with none receives no traffic.",
   configMaps: "A config map holds plain settings an application reads at start, such as file contents or flags. Do not put secrets in it.",

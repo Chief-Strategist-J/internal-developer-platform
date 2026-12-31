@@ -1,0 +1,75 @@
+feature: centralized-observability
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts:
+  - /api/v1/observability/logs
+  - /api/v1/observability/logs/fields
+  - /api/v1/observability/logs/tail
+  - /api/v1/observability/logs/sources
+  - /api/v1/observability/logs/sources/{id}
+  - /api/v1/observability/metrics/catalog
+  - /api/v1/observability/metrics/available-labels
+  - /api/v1/observability/metrics/recording-rules
+  - /api/v1/observability/metrics/targets/{targetId}
+  - /api/v1/observability/metrics/coverage
+  - /api/v1/observability/traces
+  - /api/v1/observability/traces/services
+  - /api/v1/observability/network/latency
+  - /api/v1/observability/network/probes
+  - /api/v1/observability/network/dns
+  - /api/v1/observability/network/errors
+  - /api/v1/deployments
+  - /api/v1/monitoring/connections
+  - /api/v1/monitoring/connections/{source}
+  - /api/v1/monitoring/catalog
+  - /api/v1/monitoring/sources/{source}/{operation}
+  - /api/v1/monitoring/overview
+  - /api/v1/monitoring/integrations
+  - /api/v1/monitoring/integrations/{id}/health
+  - /api/v1/monitoring/alerts
+  - /api/v1/monitoring/alerts/{id}
+  - /api/v1/monitoring/alerts/{id}/acknowledge
+  - /api/v1/monitoring/alerts/{id}/silence
+  - /api/v1/monitoring/query
+  - /api/v1/monitoring/dashboards
+  - /api/v1/monitoring/targets
+  - /api/v1/monitoring/networks
+  - /api/v1/monitoring/hosts/{id}/metrics
+  - /api/v1/monitoring/networks/{id}/metrics
+  - /api/v1/monitoring/cloud/{connectionId}/{kind}
+  - /api/v1/monitoring/data-retention
+  - /api/v1/monitoring/coverage
+  - /api/v1/monitoring/coverage/{id}
+  - /api/v1/monitoring/recommendations
+  - /api/v1/health-monitoring/checks
+  - /api/v1/health-monitoring/checks/{id}
+  - /api/v1/health-monitoring/checks/{id}/results
+  - /api/v1/health-monitoring/servers/{id}
+  - /api/v1/health-monitoring/services/{id}
+  - /api/v1/health-monitoring/dependencies/{id}
+  - /api/v1/diagnostics/investigate
+  - /api/v1/diagnostics/investigations
+  - /api/v1/diagnostics/investigations/{id}
+  - /api/v1/diagnostics/investigations/{id}/evidence
+  - /api/v1/diagnostics/investigations/{id}/timeline
+  - /api/v1/diagnostics/investigations/{id}/recommendations
+  - /api/v1/diagnostics/investigations/{id}/feedback
+  - /api/v1/diagnostics/investigations/{id}/recheck
+  - /api/v1/diagnostics/root-causes
+  - /api/v1/diagnostics/dependencies/{id}/impact
+  - /api/v1/dashboards
+  - /api/v1/dashboards:validate
+  - /api/v1/dashboards/{id}
+  - /api/v1/dashboards/{id}/delete-plan
+  - /api/v1/dashboards/{id}/duplicate
+  - /api/v1/alerts/rules
+  - /api/v1/alerts/rules:validate
+  - /api/v1/alerts/rules/{id}
+  - /api/v1/alerts/rules/{id}/delete-plan
+tiers: []
+deviations: []
+waivers: []

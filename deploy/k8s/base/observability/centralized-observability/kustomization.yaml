@@ -5,14 +5,22 @@ kind: Component
 resources:
   - otel-agent.yaml
   - prometheus-rbac.yaml
+  - kube-rbac-proxy-rbac.yaml
+  - node-exporter.yaml
+  - kube-state-metrics.yaml
+  - blackbox-exporter.yaml
+  - postgres-exporter.yaml
+  - redis-exporter.yaml
 configMapGenerator:
+  # One file per environment-specific scrape job, merged in by the environment that has it.
+  - name: prometheus-scrape-jobs
   - name: otel-agent-config
     files: [agent.yaml, redaction.yaml]
   - name: otel-gateway-dlp
     files: [gateway.yaml, redaction.yaml]
   - name: grafana-dashboards
     behavior: merge
-    files: [dashboards/cluster.json]
+    files: [dashboards/cluster.json, dashboards/integrations.json]
 patches:
   - path: gateway-patch.yaml
   - path: prometheus-patch.yaml

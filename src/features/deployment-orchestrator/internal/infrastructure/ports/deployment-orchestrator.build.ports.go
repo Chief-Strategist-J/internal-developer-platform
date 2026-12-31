@@ -28,6 +28,15 @@ type ImageBuilderPort interface {
 	Cleanup(ctx context.Context, workDir string, img contracts.BuiltImage, dropImage bool)
 }
 
+type ImageStorePort interface {
+	Present(ctx context.Context, images []contracts.NodeImage) ([]contracts.NodeImage, error)
+	Delete(ctx context.Context, img contracts.NodeImage, tag string) error
+}
+
+type WorkloadTeardownPort interface {
+	TeardownWorkload(ctx context.Context, tenantID, namespace, name string) error
+}
+
 type CIBuildPort interface {
 	Dispatch(ctx context.Context, in contracts.BuildInput) error
 	FindRun(ctx context.Context, in contracts.BuildInput) (contracts.CIRunRef, bool, error)

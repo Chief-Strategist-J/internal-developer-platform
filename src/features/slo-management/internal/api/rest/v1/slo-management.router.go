@@ -77,9 +77,18 @@ func (r *SLOManagementRouter) buildSLOSubresourceHandler() http.HandlerFunc {
 	crdH := r.withRBAC(authz.ActionRead, r.handler.ExportSLOCRD)
 	lifeH := r.withRBAC(authz.ActionUpdate, r.wrapIdem(contracts.RouteSLODefinitionsPrefix+":lifecycle", r.handler.TransitionSLOLifecycle))
 	evalH := r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteSLODefinitionsPrefix+":evaluate", r.handler.EvaluateSLO))
+	historyH := r.withRBAC(authz.ActionRead, r.handler.SLOHistory)
+	budgetH := r.withRBAC(authz.ActionRead, r.handler.SLOErrorBudget)
+	patchH := r.withRBAC(authz.ActionUpdate, r.wrapIdem(contracts.RouteSLODefinitionsPrefix+":patch", r.handler.PatchSLO))
 	return func(w http.ResponseWriter, req *http.Request) {
 		tail := strings.TrimPrefix(req.URL.Path, contracts.RouteSLODefinitionsPrefix)
 		switch {
+		case req.Method == http.MethodPatch && !strings.ContainsAny(tail, ":/"):
+			patchH(w, req)
+		case req.Method == http.MethodGet && strings.HasSuffix(tail, suffixHistory):
+			historyH(w, req)
+		case req.Method == http.MethodGet && strings.HasSuffix(tail, suffixErrorBudget):
+			budgetH(w, req)
 		case req.Method == http.MethodGet && strings.HasSuffix(tail, ":crd"):
 			crdH(w, req)
 		case req.Method == http.MethodGet && !strings.Contains(tail, ":"):
@@ -89,7 +98,7 @@ func (r *SLOManagementRouter) buildSLOSubresourceHandler() http.HandlerFunc {
 		case req.Method == http.MethodPost && strings.HasSuffix(tail, ":evaluate"):
 			evalH(w, req)
 		default:
-			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost, http.MethodPatch)
 		}
 	}
 }

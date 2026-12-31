@@ -2,9 +2,9 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: CENTRALIZED OBSERVABILITY MODULE (V.3 role 15, G-11, X-05, H-86)
 
  1. Role:
-    - Assembles the Loki and Tempo adapters, the service and the router; returns the kernel.Module surface.
+    - Assembles the Loki and Tempo adapters, the monitoring connections, the services and the routers; returns the kernel.Module surface.
  2. Invariants:
-    - No business logic, no lifecycles, no persistence of its own: telemetry lives in Loki and Tempo.
+    - No business logic and no lifecycles; the only persistence is the tenant monitoring connections, telemetry lives in the sources.
     - Starting enabled with any owner-declared value missing is a startup error that names every missing key.
     - HTTP clients arrive by injection, one per store, so a slow store cannot exhaust the other (I-92).
     - The kill switch starts from configuration and is flipped at runtime with SetEnabled; off answers 503 on every route.
@@ -14,6 +14,7 @@ package centralizedobservability
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"net/http"
 	"time"
@@ -24,9 +25,11 @@ import (
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/domain/rules"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -41,6 +44,17 @@ type ModuleDeps struct {
 	DockerMetrics    DockerHostMetricsBridge
 	Mesh             MeshDeps
 	Resilience       resilience.ResilienceConfig
+
+	DB                    *sql.DB
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	ConnectionSecrets     ports.ConnectionSecretStore
+	ConnectionAudit       ports.ConnectionAuditor
+	CloudSessions         CloudSessionBridge
+
+	Servers           ports.ServerDirectory
+	Changes           ports.ChangeHistory
+	Retention         ports.RetentionPlanner
+	ApplicationChecks ports.ApplicationCheckSource
 }
 
 type MeshLimits = contracts.MeshLimits
@@ -57,6 +71,12 @@ type CentralizedObservabilityModule struct {
 	router *restv1.ObservabilityRouter
 	kill   *contracts.KillSwitch
 	mesh   *service.MeshObservabilityService
+
+	connectionRouter *restv1.ConnectionRouter
+	monitoringRouter *restv1.MonitoringRouter
+
+	operations *restv1.OperationsHandler
+	lifecycles []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
@@ -66,6 +86,13 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	}
 	if cfg.Enabled && (deps.LokiClient == nil || deps.TempoClient == nil) {
 		return nil, fmt.Errorf("%s: store HTTP clients must be injected", contracts.FeatureName)
+	}
+	if cfg.Enabled && (deps.DB == nil || deps.ConnectionSecrets == nil || deps.ConnectionAudit == nil) {
+		return nil, fmt.Errorf("%s: database, secret store and audit recorder must be injected", contracts.FeatureName)
+	}
+	privateRanges, err := rules.PrivateRanges(cfg.AllowedPrivateCIDRs)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", contracts.FeatureName, err)
 	}
 	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes, Resilience: deps.Resilience}
 	svc := service.NewObservabilityService(
@@ -78,7 +105,25 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	handler := restv1.NewObservabilityHandler(svc, cfg.Limits())
 	meshSvc := buildMesh(svc, deps, opts)
 	router := restv1.NewObservabilityRouter(restv1.NewMeshObservabilityHandler(meshSvc, handler), deps.RBACMiddleware, kill)
-	return &CentralizedObservabilityModule{svc: svc, router: router, kill: kill, mesh: meshSvc}, nil
+	connections := service.NewConnectionService(adapters.NewConnectionPostgresAdapter(deps.DB), deps.ConnectionSecrets, deps.ConnectionAudit,
+		resilience.NewGuardedHTTPClient(cfg.RequestTimeout, privateRanges))
+	connectionRouter := restv1.NewConnectionRouter(restv1.NewConnectionHandler(connections), deps.RBACMiddleware, deps.IdempotencyMiddleware, kill)
+	monitoringRouter, monitor := buildMonitoring(deps, connections, deps.CloudSessions, kill)
+	module := &CentralizedObservabilityModule{svc: svc, router: router, kill: kill, mesh: meshSvc, connectionRouter: connectionRouter,
+		monitoringRouter: monitoringRouter}
+	if deps.DB != nil {
+		operations := service.NewOperationsService(service.OperationsDeps{
+			Store: adapters.NewOperationsPostgresAdapter(deps.DB), Monitor: monitor, Audit: deps.ConnectionAudit,
+			Servers: deps.Servers, Changes: deps.Changes, Planner: deps.Retention, AppChecks: deps.ApplicationChecks,
+			Settings: cfg.Operations,
+		})
+		module.operations = restv1.NewOperationsHandler(operations)
+		if interval := operations.Settings().WorkerInterval; interval > 0 {
+			adoption := db.NewExclusive(deps.DB, "centralized-observability.operations.adopt")
+			module.lifecycles = []kernel.Lifecycle{lifecycle.NewOperationsLifecycle(operations.RunDue, operations.AdoptApplicationChecks, adoption, kill.Enabled, interval)}
+		}
+	}
+	return module, nil
 }
 
 func buildMesh(svc *service.ObservabilityService, deps ModuleDeps, opts adapters.VendorOptions) *service.MeshObservabilityService {
@@ -168,10 +213,32 @@ func (m *CentralizedObservabilityModule) Name() string { return contracts.Featur
 
 func (m *CentralizedObservabilityModule) RegisterRoutes(mux *http.ServeMux) {
 	m.router.RegisterRoutes(mux)
+	m.connectionRouter.RegisterRoutes(mux)
+	m.monitoringRouter.RegisterRoutes(mux)
+	m.monitoringRouter.RegisterTelemetryRoutes(mux)
+	if m.operations != nil {
+		m.monitoringRouter.RegisterOperationsRoutes(mux, m.operations)
+	}
 }
 
 func (m *CentralizedObservabilityModule) EventHandlers() []kernel.EventHandler { return nil }
 
-func (m *CentralizedObservabilityModule) Lifecycles() []kernel.Lifecycle { return nil }
+func (m *CentralizedObservabilityModule) Lifecycles() []kernel.Lifecycle { return m.lifecycles }
 
 func (m *CentralizedObservabilityModule) Provides() []string { return nil }
+
+func buildMonitoring(deps ModuleDeps, resolver ports.ConnectionResolver, sessions CloudSessionBridge, kill *contracts.KillSwitch) (*restv1.MonitoringRouter, *service.MonitoringService) {
+	cfg := deps.Config
+	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes, Resilience: deps.Resilience}
+	svc := service.NewMonitoringService(service.MonitoringDeps{
+		Resolver: resolver, Upstream: adapters.NewMonitoringAdapter(resolver, opts),
+		Acks: adapters.NewAlertAckPostgresAdapter(deps.DB), Limits: cfg.Limits(), Credentials: sessions, Audit: deps.ConnectionAudit,
+		Clouds: map[string]ports.CloudMonitoring{
+			contracts.CloudProviderAWS: adapters.NewAWSMonitoringAdapter(opts),
+			contracts.CloudProviderGCP: adapters.NewGCPMonitoringAdapter(opts),
+		},
+	})
+	return restv1.NewMonitoringRouter(restv1.MonitoringRouterDeps{
+		Service: svc, RBAC: deps.RBACMiddleware, Idempotency: deps.IdempotencyMiddleware, Kill: kill,
+	}), svc
+}

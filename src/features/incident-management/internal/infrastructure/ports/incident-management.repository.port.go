@@ -35,6 +35,8 @@ type IncidentStore interface {
 	LockIncident(ctx context.Context, tenantID, id string) (contracts.Incident, error)
 	UpdateIncident(ctx context.Context, inc contracts.Incident) error
 	ListIncidents(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error)
+	GetIncident(ctx context.Context, tenantID, id string) (contracts.Incident, error)
+	ListTimeline(ctx context.Context, q contracts.TimelineQuery) ([]contracts.TimelineEntry, error)
 	AppendTimeline(ctx context.Context, entry contracts.TimelineEntry) error
 	AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error
 }

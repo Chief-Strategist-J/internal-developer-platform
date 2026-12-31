@@ -34,6 +34,7 @@ const (
 	migrationLockRetries     = 3
 	migrationLockBackoff     = 2 * time.Second
 	postgresSecretName       = "postgres-credentials"
+	monitorSecretName        = "postgres-monitor-credentials"
 	platformSecretName       = "platform-credentials"
 )
 
@@ -61,10 +62,14 @@ func applyDatabaseMigrations() error {
 	if err != nil {
 		return err
 	}
-	return runEmbeddedMigrations(conn, cmp.Or(config.DevGatewayPassword(), gatewayPassword))
+	monitorPassword, err := readClusterSecretKey(platformNamespace, monitorSecretName, "MONITOR_PASSWORD")
+	if err != nil {
+		return err
+	}
+	return runEmbeddedMigrations(conn, cmp.Or(config.DevGatewayPassword(), gatewayPassword), monitorPassword)
 }
 
-func runEmbeddedMigrations(conn *sql.DB, gatewayPassword string) error {
+func runEmbeddedMigrations(conn *sql.DB, gatewayPassword, monitorPassword string) error {
 	rolesSQL, err := idpassets.Assets.ReadFile("database/roles.sql")
 	if err != nil {
 		return err
@@ -75,7 +80,7 @@ func runEmbeddedMigrations(conn *sql.DB, gatewayPassword string) error {
 	}
 	runner := &db.Runner{DB: conn, FS: idpassets.Assets, Opts: db.RunnerOptions{
 		Env: db.EnvDevelopment, Operator: operator, LockRetries: migrationLockRetries, LockBackoff: migrationLockBackoff,
-		RolesSQL: string(rolesSQL), RolesConfig: map[string]string{"idp.gateway_password": gatewayPassword},
+		RolesSQL: string(rolesSQL), RolesConfig: map[string]string{"idp.gateway_password": gatewayPassword, "idp.monitor_password": monitorPassword},
 		Logf: func(format string, a ...any) { fmt.Printf(format+"\n", a...) },
 	}}
 	_, err = runner.Up(context.Background())

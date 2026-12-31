@@ -43,6 +43,10 @@ type IncidentPort interface {
 	Acknowledge(ctx context.Context, cmd contracts.Command) (contracts.Incident, error)
 	Resolve(ctx context.Context, cmd contracts.Command) (contracts.Incident, error)
 	List(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error)
+	Create(ctx context.Context, tenantID, actor string, req contracts.CreateIncident) (contracts.Incident, error)
+	Patch(ctx context.Context, cmd contracts.Command, req contracts.PatchIncident) (contracts.Incident, error)
+	Get(ctx context.Context, tenantID, id string) (contracts.Incident, error)
+	Timeline(ctx context.Context, q contracts.TimelineQuery) ([]contracts.TimelineEntry, error)
 }
 
 type IncidentHandler struct {
@@ -67,6 +71,7 @@ type incidentView struct {
 	Environment            string     `json:"environment"`
 	Severity               string     `json:"severity"`
 	State                  string     `json:"state"`
+	Source                 string     `json:"source"`
 	Version                int        `json:"version"`
 	OpenedAt               time.Time  `json:"openedAt"`
 	LastAlertAt            time.Time  `json:"lastAlertAt"`
@@ -78,7 +83,7 @@ type incidentView struct {
 func view(i contracts.Incident) incidentView {
 	return incidentView{
 		IncidentID: i.ID, Title: i.Title, Service: i.Service, Cluster: i.Cluster, Environment: i.Environment,
-		Severity: i.Severity, State: i.State, Version: i.Version, OpenedAt: i.OpenedAt, LastAlertAt: i.LastAlertAt,
+		Severity: i.Severity, State: i.State, Source: i.Source, Version: i.Version, OpenedAt: i.OpenedAt, LastAlertAt: i.LastAlertAt,
 		AcknowledgedBy: i.AcknowledgedBy, PostMortemReviewDueAt: i.PostMortemReviewDueAt, PostMortemActionsDueAt: i.PostMortemActionsDueAt,
 	}
 }
@@ -293,4 +298,66 @@ func (h *IncidentHandler) list(w http.ResponseWriter, r *http.Request) error {
 
 func (h *IncidentHandler) HandleList(w http.ResponseWriter, r *http.Request) {
 	traced(w, r, "list", func(req *http.Request) error { return h.list(w, req) })
+}
+
+func decodeBody(r *http.Request, into any) error {
+	if status, code, err := middleware.DecodeStrictJSON(r, into); err != nil {
+		appErr := &sharedErrors.ApplicationError{StatusCode: status, CanonicalCode: code, Message: "request body is invalid"}
+		return instrument.Originate("validation", stderrors.Join(appErr, err))
+	}
+	return nil
+}
+
+func (h *IncidentHandler) create(w http.ResponseWriter, r *http.Request) error {
+	subject := middleware.GetSubjectFromContext(r.Context())
+	if subject == nil {
+		return sharedErrors.NewUnauthorizedError("missing subject")
+	}
+	if err := onlyParams(r); err != nil {
+		return err
+	}
+	var req contracts.CreateIncident
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	inc, err := h.svc.Create(r.Context(), subject.TenantID, subject.ID, req)
+	if err != nil {
+		return err
+	}
+	w.Header().Set("Location", r.URL.Path+"/"+inc.ID)
+	middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusCreated, view(inc), int64(inc.Version))
+	return nil
+}
+
+func (h *IncidentHandler) patch(w http.ResponseWriter, r *http.Request) error {
+	subject := middleware.GetSubjectFromContext(r.Context())
+	if subject == nil {
+		return sharedErrors.NewUnauthorizedError("missing subject")
+	}
+	if err := onlyParams(r); err != nil {
+		return err
+	}
+	var req contracts.PatchIncident
+	if err := decodeBody(r, &req); err != nil {
+		return err
+	}
+	version, err := ifMatch(r)
+	if err != nil {
+		return err
+	}
+	cmd := contracts.Command{TenantID: subject.TenantID, Actor: subject.ID, IncidentID: r.PathValue("incidentId"), ExpectedVersion: version}
+	inc, err := h.svc.Patch(r.Context(), cmd, req)
+	if err != nil {
+		return err
+	}
+	middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, view(inc), int64(inc.Version))
+	return nil
+}
+
+func (h *IncidentHandler) HandleCreate(w http.ResponseWriter, r *http.Request) {
+	traced(w, r, "create", func(req *http.Request) error { return h.create(w, req) })
+}
+
+func (h *IncidentHandler) HandlePatch(w http.ResponseWriter, r *http.Request) {
+	traced(w, r, "patch", func(req *http.Request) error { return h.patch(w, req) })
 }

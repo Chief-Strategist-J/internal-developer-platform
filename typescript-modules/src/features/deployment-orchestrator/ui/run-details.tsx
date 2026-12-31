@@ -1,8 +1,8 @@
 "use client";
 
-import React from "react";
-import { Alert, Anchor, Badge, Box, Code, CopyButton, Group, ScrollArea, SimpleGrid, Stack, Table, Text, Tooltip, VisuallyHidden } from "@mantine/core";
-import { IconAlertTriangle, IconCheck, IconCopy, IconExternalLink, IconGitCommit, IconListDetails, IconPackage, IconRocket, IconTerminal2 } from "@tabler/icons-react";
+import React, { useState } from "react";
+import { Alert, Anchor, Badge, Box, Code, CopyButton, Group, ScrollArea, SimpleGrid, Stack, Table, Tabs, Text, Tooltip, VisuallyHidden } from "@mantine/core";
+import { IconAlertTriangle, IconCheck, IconChevronDown, IconChevronRight, IconCopy, IconExternalLink, IconListDetails, IconPackage } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
 import { InfoHint } from "../../../shared/ui/info-hint";
@@ -28,9 +28,9 @@ const LOG_HEADER_STYLE: React.CSSProperties = {
   background: "rgba(255, 255, 255, 0.03)"
 };
 const LOG_MAX_HEIGHT = 260;
-const BUILD_LOGS_TITLE = "Build logs";
-const CARD_COLUMNS = { base: 1, lg: 3 };
-const KEY_COLUMN_WIDTH = "38%";
+const STAGES_TITLE = "Stages and build logs";
+const SUMMARY_TITLE = "Source, build and deployment";
+const SUMMARY_COLUMNS = { base: 1, sm: 2, lg: 4 };
 
 function SafeLink({ url, text }: { url: string; text: string }) {
   const href = safeHttpUrl(url);
@@ -69,86 +69,104 @@ function Copyable({ value, label }: { value: string; label: string }) {
   );
 }
 
-function StageLogs({ stages }: { stages: DeploymentRunModel["stages"] }) {
-  const logged = stages.filter((s) => s.message && !isScanSkipped(s));
-  if (!logged.length) return null;
+type Stage = DeploymentRunModel["stages"][number];
+
+function StageLog({ stage }: { stage: Stage }) {
   return (
-    <OrchestratorSectionCard
-      title={BUILD_LOGS_TITLE}
-      count={logged.length}
-      icon={<IconTerminal2 size={14} aria-hidden="true" />}
+    <Box
+      style={{
+        background: "var(--bg-terminal)",
+        color: "var(--fg-terminal)",
+        borderRadius: "var(--mantine-radius-md)",
+        border: "1px solid var(--border-subtle)",
+        overflow: "hidden"
+      }}
     >
-      <Stack gap={UI_SPACE.sm}>
-        {logged.map((s, idx) => (
-          <Box
-            key={idx}
-            style={{
-              background: "var(--bg-terminal)",
-              color: "var(--fg-terminal)",
-              borderRadius: "var(--mantine-radius-md)",
-              border: "1px solid var(--border-subtle)",
-              overflow: "hidden"
-            }}
-          >
-            <Group justify="space-between" px={UI_SPACE.lg} py={UI_SPACE.sm} wrap="nowrap" style={LOG_HEADER_STYLE}>
-              <Group gap={UI_SPACE.sm} wrap="nowrap">
-                <Text size="xs" fw={600} c="var(--fg-terminal)">{word(s.stage)}</Text>
-                <Badge size="xs" variant="light" color={tone(s.status)}>{word(s.status)}</Badge>
-              </Group>
-              <CopyButton value={s.message ?? ""}>
-                {({ copied, copy }) => (
-                  <AppButton
-                    compact
-                    intent="ghost"
-                    c="var(--fg-terminal-muted)"
-                    leftSection={copied ? <IconCheck size={12} aria-hidden="true" /> : <IconCopy size={12} aria-hidden="true" />}
-                    aria-label={`Copy ${word(s.stage)} log`}
-                    onClick={copy}
-                  >
-                    {copied ? "Copied" : "Copy"}
-                  </AppButton>
-                )}
-              </CopyButton>
-            </Group>
-            <ScrollArea.Autosize mah={LOG_MAX_HEIGHT} type="auto">
-              <Code block style={LOG_STYLE}>{s.message}</Code>
-            </ScrollArea.Autosize>
-          </Box>
-        ))}
-      </Stack>
-    </OrchestratorSectionCard>
+      <Group justify="flex-end" px={UI_SPACE.lg} py={UI_SPACE.sm} wrap="nowrap" style={LOG_HEADER_STYLE}>
+        <CopyButton value={stage.message ?? ""}>
+          {({ copied, copy }) => (
+            <AppButton
+              compact
+              intent="ghost"
+              c="var(--fg-terminal-muted)"
+              leftSection={copied ? <IconCheck size={12} aria-hidden="true" /> : <IconCopy size={12} aria-hidden="true" />}
+              aria-label={`Copy ${word(stage.stage)} log`}
+              onClick={copy}
+            >
+              {copied ? "Copied" : "Copy"}
+            </AppButton>
+          )}
+        </CopyButton>
+      </Group>
+      <ScrollArea.Autosize mah={LOG_MAX_HEIGHT} type="auto">
+        <Code block style={LOG_STYLE}>{stage.message}</Code>
+      </ScrollArea.Autosize>
+    </Box>
   );
 }
 
-function DetailTableCard({ title, hint, icon, rows }: { title: string; hint: string; icon: React.ReactNode; rows: readonly Row[] }) {
-  if (!rows.length) return null;
+function StageRow({ stage: s }: { stage: Stage }) {
+  const logged = Boolean(s.message) && !isScanSkipped(s);
+  const [chosen, setChosen] = useState<boolean | null>(null);
+  // A failed stage starts open, also when it fails while the page is being watched.
+  const open = chosen ?? FAILED_STAGE_STATUSES.includes(s.status);
+  const Chevron = open ? IconChevronDown : IconChevronRight;
   return (
-    <OrchestratorSectionCard
-      title={title}
-      icon={icon}
-      badge={<InfoHint subject={title} text={hint} />}
-      paddedBody={false}
-      height="100%"
-    >
-      <Table.ScrollContainer minWidth={280}>
-        <Table>
-          <Table.Thead>
-            <Table.Tr>
-              <Table.Th w={KEY_COLUMN_WIDTH}>Property</Table.Th>
-              <Table.Th>Value</Table.Th>
-            </Table.Tr>
-          </Table.Thead>
-          <Table.Tbody>
-            {rows.map((r) => (
-              <Table.Tr key={r.label}>
-                <Table.Td c="dimmed" fw={500} style={{ verticalAlign: "top" }}>{r.label}</Table.Td>
-                <Table.Td fw={500} className="tabular-nums" style={{ overflowWrap: "anywhere", verticalAlign: "top" }}>{r.node}</Table.Td>
-              </Table.Tr>
+    <>
+      <Table.Tr>
+        <Table.Td fw={500}>
+          {logged
+            ? <AppButton compact intent="subtle" aria-expanded={open} leftSection={<Chevron size={14} aria-hidden="true" />} onClick={() => setChosen(!open)}>{word(s.stage)}</AppButton>
+            : word(s.stage)}
+        </Table.Td>
+        <Table.Td>
+          <Stack gap={2}>
+            <Group gap={6} wrap="nowrap">
+              <Badge size="xs" variant="light" color={tone(s.status)}>{word(s.status)}</Badge>
+              {isStageRunning(s) && <Text span size="xs" c="dimmed">{DEPLOYMENT_STAGE_NOTES.running}</Text>}
+            </Group>
+            {isScanSkipped(s) && <Text size="xs" c="dimmed" role="note">{s.message} {DEPLOYMENT_STAGE_NOTES.scanSkipped}</Text>}
+          </Stack>
+        </Table.Td>
+        <Table.Td className="tabular-nums">{s.started_at ? show(s.started_at, "started_at") : <Text span size="xs" c="dimmed">—</Text>}</Table.Td>
+        <Table.Td className="tabular-nums">{s.finished_at ? show(s.finished_at, "finished_at") : <Text span size="xs" c="dimmed">—</Text>}</Table.Td>
+        <Table.Td ta="right" className="tabular-nums">
+          {s.duration_ms > 0 || s.finished_at ? formatDurationMs(s.duration_ms) : <Text span size="xs" c="dimmed">—</Text>}
+        </Table.Td>
+      </Table.Tr>
+      {logged && open && (
+        <Table.Tr>
+          <Table.Td colSpan={5}><StageLog stage={s} /></Table.Td>
+        </Table.Tr>
+      )}
+    </>
+  );
+}
+
+type Section = { title: string; hint: string; rows: readonly Row[] };
+
+function SummaryTabs({ sections }: { sections: readonly Section[] }) {
+  const filled = sections.filter((s) => s.rows.length);
+  if (!filled.length) return null;
+  return (
+    <Tabs defaultValue={filled[0]!.title}>
+      <Tabs.List className="portal-tabs-list">
+        {filled.map((s) => <Tabs.Tab key={s.title} value={s.title}>{s.title}</Tabs.Tab>)}
+      </Tabs.List>
+      {filled.map((s) => (
+        <Tabs.Panel key={s.title} value={s.title} pt={UI_SPACE.sm}>
+          <InfoHint subject={s.title} text={s.hint} />
+          <SimpleGrid cols={SUMMARY_COLUMNS} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg} mt={UI_SPACE.sm}>
+            {s.rows.map((r) => (
+              <Box key={r.label} miw={0} className="tabular-nums" style={{ overflowWrap: "anywhere" }}>
+                <Text size="xs" c="dimmed" fw={500}>{r.label}</Text>
+                <Box fz="sm" fw={500}>{r.node}</Box>
+              </Box>
             ))}
-          </Table.Tbody>
-        </Table>
-      </Table.ScrollContainer>
-    </OrchestratorSectionCard>
+          </SimpleGrid>
+        </Tabs.Panel>
+      ))}
+    </Tabs>
   );
 }
 
@@ -278,15 +296,17 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
         </Alert>
       )}
 
-      <SimpleGrid cols={CARD_COLUMNS} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
-        <DetailTableCard title="Source" hint={DEPLOYMENT_HINTS.runSource} icon={<IconGitCommit size={14} aria-hidden="true" />} rows={source} />
-        <DetailTableCard title="Build" hint={DEPLOYMENT_HINTS.runBuild} icon={<IconPackage size={14} aria-hidden="true" />} rows={build} />
-        <DetailTableCard title="Deployment" hint={DEPLOYMENT_HINTS.runDeployment} icon={<IconRocket size={14} aria-hidden="true" />} rows={deployment} />
-      </SimpleGrid>
+      <OrchestratorSectionCard title={SUMMARY_TITLE} icon={<IconPackage size={14} aria-hidden="true" />}>
+        <SummaryTabs sections={[
+          { title: "Source", hint: DEPLOYMENT_HINTS.runSource, rows: source },
+          { title: "Build", hint: DEPLOYMENT_HINTS.runBuild, rows: build },
+          { title: "Deployment", hint: DEPLOYMENT_HINTS.runDeployment, rows: deployment }
+        ]} />
+      </OrchestratorSectionCard>
 
       {run.stages.length > 0 && (
         <OrchestratorSectionCard
-          title="Stages"
+          title={STAGES_TITLE}
           count={run.stages.length}
           icon={<IconListDetails size={14} aria-hidden="true" />}
           paddedBody={false}
@@ -303,32 +323,12 @@ export function RunDetails({ run: wireRun, guides = [] }: { run: DeploymentRunMo
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {run.stages.map((s, idx) => (
-                  <Table.Tr key={idx}>
-                    <Table.Td fw={500}>{word(s.stage)}</Table.Td>
-                    <Table.Td>
-                      <Stack gap={2}>
-                        <Group gap={6} wrap="nowrap">
-                          <Badge size="xs" variant="light" color={tone(s.status)}>{word(s.status)}</Badge>
-                          {isStageRunning(s) && <Text span size="xs" c="dimmed">{DEPLOYMENT_STAGE_NOTES.running}</Text>}
-                        </Group>
-                        {isScanSkipped(s) && <Text size="xs" c="dimmed" role="note">{s.message} {DEPLOYMENT_STAGE_NOTES.scanSkipped}</Text>}
-                      </Stack>
-                    </Table.Td>
-                    <Table.Td className="tabular-nums">{s.started_at ? show(s.started_at, "started_at") : <Text span size="xs" c="dimmed">—</Text>}</Table.Td>
-                    <Table.Td className="tabular-nums">{s.finished_at ? show(s.finished_at, "finished_at") : <Text span size="xs" c="dimmed">—</Text>}</Table.Td>
-                    <Table.Td ta="right" className="tabular-nums">
-                      {s.duration_ms > 0 || s.finished_at ? formatDurationMs(s.duration_ms) : <Text span size="xs" c="dimmed">—</Text>}
-                    </Table.Td>
-                  </Table.Tr>
-                ))}
+                {run.stages.map((s, idx) => <StageRow key={idx} stage={s} />)}
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
         </OrchestratorSectionCard>
       )}
-
-      <StageLogs stages={run.stages} />
     </Stack>
   );
 }

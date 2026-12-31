@@ -224,7 +224,8 @@ func isHealthProbePath(path string) bool {
 	return path == constants.EndpointHealthz ||
 		path == constants.EndpointReadyz ||
 		path == constants.EndpointHealthLive ||
-		path == constants.EndpointHealthReady
+		path == constants.EndpointHealthReady ||
+		path == constants.EndpointHealthStartup
 }
 
 func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter) bool {

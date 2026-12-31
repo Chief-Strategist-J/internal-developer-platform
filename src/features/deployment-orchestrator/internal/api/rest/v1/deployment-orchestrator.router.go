@@ -94,7 +94,19 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
 	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
 
-	mux.HandleFunc(constants.EndpointDeploymentWorkloads, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListWorkloads)))
+	listWorkloads := r.guard(authz.ActionRead, r.handler.HandleListWorkloads)
+	teardown := r.guard(authz.ActionWrite, r.handler.HandleTeardownWorkload)
+	mux.HandleFunc(constants.EndpointDeploymentWorkloads, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			listWorkloads(w, req)
+		case http.MethodDelete:
+			teardown(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodDelete)
+		}
+	})
+	mux.HandleFunc(constants.EndpointDeploymentImages, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListImages)))
 	mux.HandleFunc(constants.EndpointDeploymentBuildOptions, onlyGet(r.guard(authz.ActionRead, r.handler.HandleBuildOptions)))
 	r.registerSettings(mux)
 	mux.HandleFunc(constants.EndpointDeployments, func(w http.ResponseWriter, req *http.Request) {
@@ -109,7 +121,19 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	})
 	rollback := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleRollbackDeployment))
-	mux.HandleFunc(constants.EndpointDeploymentsPrefix, prefixHandler(rollback, getByID))
+	deleteImage := r.guard(authz.ActionWrite, r.handler.HandleDeleteRunImage)
+	byID := prefixHandler(rollback, getByID)
+	mux.HandleFunc(constants.EndpointDeploymentsPrefix, func(w http.ResponseWriter, req *http.Request) {
+		if !strings.HasSuffix(req.URL.Path, constants.EndpointDeploymentImageSuffix) {
+			byID(w, req)
+			return
+		}
+		if req.Method != http.MethodDelete {
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete)
+			return
+		}
+		deleteImage(w, req)
+	})
 	r.registerAppsAndDeployRoutes(mux)
 	r.registerBuildsAndComposeRoutes(mux)
 }

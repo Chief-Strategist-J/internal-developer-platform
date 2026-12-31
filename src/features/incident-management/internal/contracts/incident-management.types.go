@@ -65,6 +65,10 @@ const (
 	EntrySeverity     = "severity_raised"
 	EntryAcknowledged = "acknowledged"
 	EntryResolved     = "resolved"
+	EntryCreated      = "created"
+	EntryUpdated      = "updated"
+	EntryNote         = "note"
+	SourceManual      = "manual"
 
 	LabelAlertName   = "alertname"
 	LabelService     = "service"
@@ -353,6 +357,23 @@ type Incident struct {
 	ResolvedBy             string
 	PostMortemReviewDueAt  *time.Time
 	PostMortemActionsDueAt *time.Time
+	Source                 string
+}
+
+type CreateIncident struct {
+	Title       string `json:"title"`
+	Severity    string `json:"severity"`
+	Service     string `json:"service"`
+	Cluster     string `json:"cluster"`
+	Environment string `json:"environment"`
+	Note        string `json:"note"`
+}
+
+type PatchIncident struct {
+	Title    *string `json:"title"`
+	Severity *string `json:"severity"`
+	Status   *string `json:"status"`
+	Note     *string `json:"note"`
 }
 
 type OpenQuery struct {
@@ -363,6 +384,7 @@ type OpenQuery struct {
 }
 
 type TimelineEntry struct {
+	Tie        string
 	ID         string
 	TenantID   string
 	IncidentID string

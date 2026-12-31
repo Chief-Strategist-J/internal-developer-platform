@@ -14,9 +14,14 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
+	"internal-developer-platform/src/features/centralized-observability/internal/infrastructure/ports"
 )
 
 type Config = contracts.Config
+
+type CloudCredential = contracts.CloudCredential
+
+type CloudSessionBridge = ports.CloudCredentials
 
 type ObsAppLookupBridge interface {
 	ApplicationExists(ctx context.Context, tenantID, appID string) (bool, error)
@@ -36,3 +41,21 @@ type DockerMetricSeries struct {
 type DockerHostMetricsBridge interface {
 	GetDockerHostStats(ctx context.Context, tenantID, hostID string) ([]DockerMetricSeries, error)
 }
+
+type OperationsSettings = contracts.OperationsSettings
+
+type ServerInfo = contracts.ServerInfo
+
+type Change = contracts.Change
+
+type ApplicationCheck = contracts.ApplicationCheck
+
+type ServerDirectory = ports.ServerDirectory
+
+type ChangeHistory = ports.ChangeHistory
+
+type RetentionPlanner = ports.RetentionPlanner
+
+type ApplicationCheckSource = ports.ApplicationCheckSource
+
+type HealthCheckSpec = contracts.HealthCheckSpec

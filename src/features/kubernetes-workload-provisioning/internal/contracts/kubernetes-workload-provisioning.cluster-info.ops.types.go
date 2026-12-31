@@ -270,6 +270,7 @@ type NodeMetricsInfo struct {
 	Allocatable          ResourceAmounts `json:"allocatable"`
 	Requested            ResourceAmounts `json:"requested"`
 	Limits               ResourceAmounts `json:"limits"`
+	Usage                ResourceAmounts `json:"usage"`
 	CPUUtilizationPct    float64         `json:"cpuUtilizationPct"`
 	MemoryUtilizationPct float64         `json:"memoryUtilizationPct"`
 	PodCount             int             `json:"podCount"`
@@ -457,6 +458,7 @@ type PodMetricsInfo struct {
 	Namespace  string            `json:"namespace"`
 	PodName    string            `json:"podName"`
 	Phase      string            `json:"phase"`
+	Usage      map[string]string `json:"usage"`
 	Requests   map[string]string `json:"requests"`
 	Limits     map[string]string `json:"limits"`
 	Containers []ContainerInfo   `json:"containers"`

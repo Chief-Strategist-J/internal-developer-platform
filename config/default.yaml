@@ -639,6 +639,9 @@ messaging:
   consumer_backoff_multiplier: 2.0 # decision: messaging/policies/dlq_policy.yaml
   consumer_deadline_seconds: 30 # decision: provisional default, owner confirmation pending
   dead_letter_subject: internal-developer-platform.events.dlq # decision: messaging/policies/dlq_policy.yaml
+  outbox_relay_interval_ms: 5000 # decision: the relay's earlier fixed value
+  outbox_relay_batch: 50 # decision: the relay's earlier fixed value
+  outbox_max_attempts: 10 # decision: owner (0 retries forever)
 
 secrets_management:
   # Values are provisional until the owner confirms them (docs/features/secrets-management/decisions/ADR-D5-phase-1-dynamic-leases.md)
@@ -900,6 +903,14 @@ centralized_observability:
   max_attributes_per_span: 64
   max_attribute_value_bytes: 4096
   max_bottlenecks: 10
+  worker_interval_seconds: 2 # decision: proposed, to be confirmed by the owner
+  worker_batch: 50 # decision: proposed, to be confirmed by the owner
+  worker_lease_seconds: 300 # decision: proposed, to be confirmed by the owner
+  tail_interval_seconds: 2 # decision: proposed, to be confirmed by the owner
+  result_retention_hours: 720 # decision: proposed, to be confirmed by the owner
+  saturation_percent: 90 # decision: proposed, to be confirmed by the owner
+  error_rate_factor: 2.0 # decision: proposed, to be confirmed by the owner
+  allowed_private_cidrs: [] # operator only; private ranges a monitoring source may live in, empty refuses every private address; link-local is never allowed; env CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS
 
 # Saved copies of slow external reads (cluster workloads, repository lists).
 snapshot:

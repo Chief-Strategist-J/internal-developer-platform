@@ -37,6 +37,9 @@ type ModuleDeps struct {
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	TaskLeasePort         TaskLeaseBridge
 	Publisher             EventPublisher
+	// Both are needed for per-tenant webhook secrets; without them only the default tenant's secret works.
+	WebhookSecrets contracts.WebhookSecretStore
+	WebhookAudit   contracts.WebhookSecretAudit
 }
 
 type taskLeasePortAdapter struct {
@@ -78,6 +81,9 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	}
 	whCfg, apiCfg := resolveWebhookSettings(deps.Config)
 	handler := restv1.NewGitOpsReconciliationHandlerWithConfig(svc, whCfg, apiCfg)
+	if deps.DB != nil && deps.WebhookSecrets != nil && deps.WebhookAudit != nil {
+		handler.SetWebhookSecrets(service.NewWebhookSecretService(adapters.NewPostgresWebhookSecretAdapter(deps.DB), deps.WebhookSecrets, deps.WebhookAudit))
+	}
 	router := restv1.NewGitOpsReconciliationRouterWithConfig(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware, apiCfg)
 	return &GitOpsModule{svc: svc, handler: handler, router: router, lifecycles: buildGitOpsLifecycles(deps, svc, whCfg)}
 }

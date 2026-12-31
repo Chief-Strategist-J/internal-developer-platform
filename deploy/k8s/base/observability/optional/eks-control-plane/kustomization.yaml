@@ -1,0 +1,9 @@
+# Optional, EKS 1.28+ only: scheduler and controller manager metrics through the metrics.eks.amazonaws.com API.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - rbac.yaml
+configMapGenerator:
+  - name: prometheus-scrape-jobs
+    behavior: merge
+    files: [eks-control-plane.yaml]

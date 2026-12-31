@@ -2,8 +2,8 @@
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { FIELD_RULES } from "../../../shared/field-rules";
-import { Alert, Badge, Box, Code, CopyButton, Grid, Group, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
-import { IconActivityHeartbeat, IconChartBar, IconCheck, IconCopy, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
+import { Alert, Badge, Box, Code, CopyButton, Grid, Group, Modal, Paper, ScrollArea, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { IconActivityHeartbeat, IconChartBar, IconCheck, IconCopy, IconEdit, IconHistory, IconKey, IconRefresh, IconShieldCheck } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
 import { AppAutocomplete, AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -20,6 +20,7 @@ import {
   MonthlyScorecardResponseDTO,
   SLIKind,
   SLODefinitionResponseDTO,
+  SLOEvaluationHistoryItemDTO,
   SLOEvaluationResponseDTO,
   SLOStatus,
   SloManagementHttpAdapter
@@ -55,6 +56,16 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
 
   const [lastEvaluation, setLastEvaluation] = useState<SLOEvaluationResponseDTO | null>(null);
   const [exportedCrd, setExportedCrd] = useState<CRDExportResponseDTO | null>(null);
+
+  const [editingSlo, setEditingSlo] = useState<SLODefinitionResponseDTO | null>(null);
+  const [editTargetPpm, setEditTargetPpm] = useState<number>(999000);
+  const [editWindowDays, setEditWindowDays] = useState<number>(28);
+  const [editDescription, setEditDescription] = useState("");
+
+  const [budgetTarget, setBudgetTarget] = useState<SLODefinitionResponseDTO | null>(null);
+  const [errorBudget, setErrorBudget] = useState<SLOEvaluationHistoryItemDTO | null>(null);
+  const [historyItems, setHistoryItems] = useState<readonly SLOEvaluationHistoryItemDTO[]>([]);
+  const [historyCursor, setHistoryCursor] = useState("");
 
   const [gateService, setGateService] = useState("");
   const [gateType, setGateType] = useState<DeploymentType>("FEATURE");
@@ -153,6 +164,61 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
       return;
     }
     setExportedCrd(res.data);
+  };
+
+  const openEditSLO = (slo: SLODefinitionResponseDTO) => {
+    setEditingSlo(slo);
+    setEditTargetPpm(slo.targetPpm);
+    setEditWindowDays(slo.windowDays);
+    setEditDescription(slo.description ?? "");
+  };
+
+  const handlePatchSLO = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingSlo) return;
+    setBusy(true);
+    const res = await api.patchSLO(
+      token,
+      editingSlo.id,
+      {
+        targetPpm: editTargetPpm,
+        windowDays: editWindowDays,
+        description: editDescription.trim()
+      },
+      editingSlo.version
+    );
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setEditingSlo(null);
+    setNotice({ ok: true, text: `SLO ${res.data.name} updated.` });
+    await load();
+  };
+
+  const handleLoadHistory = async (slo: SLODefinitionResponseDTO, cursor = "") => {
+    setBusy(true);
+    const [budgetRes, historyRes] = await Promise.all([
+      cursor ? Promise.resolve(null) : api.getSLOErrorBudget(token, slo.id),
+      api.getSLOHistory(token, slo.id, { cursor: cursor || undefined })
+    ]);
+    setBusy(false);
+    setBudgetTarget(slo);
+    if (budgetRes) {
+      if (budgetRes.success) {
+        setErrorBudget(budgetRes.data);
+      } else {
+        setErrorBudget(null);
+        setNotice({ ok: false, text: budgetRes.error.message });
+      }
+    }
+    if (historyRes.success) {
+      setHistoryItems((current) => (cursor ? [...current, ...historyRes.data.items] : historyRes.data.items));
+      setHistoryCursor(historyRes.data.hasMore ? historyRes.data.nextCursor : "");
+    } else {
+      setNotice({ ok: false, text: historyRes.error.message });
+    }
   };
 
   const handleBudgetGate = async (enforce: boolean) => {
@@ -310,7 +376,11 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
                         {s.status === "ACTIVE" && (
                           <AppButton compact intent="secondary" loading={busy} onClick={() => void handleEvaluate(s)}>Evaluate</AppButton>
                         )}
+                        <AppButton compact intent="ghost" leftSection={<IconHistory size={12} aria-hidden="true" />} loading={busy} onClick={() => void handleLoadHistory(s)}>History</AppButton>
                         <AppButton compact intent="ghost" onClick={() => void handleExportCRD(s)}>CRD</AppButton>
+                        {s.status !== "RETIRED" && (
+                          <AppButton compact intent="secondary" leftSection={<IconEdit size={12} aria-hidden="true" />} onClick={() => openEditSLO(s)}>Edit</AppButton>
+                        )}
                         {s.status !== "RETIRED" && (
                           <AppButton
                             compact
@@ -376,6 +446,85 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
                 </Stack>
               </Paper>
             </SimpleGrid>
+          </Stack>
+        </Paper>
+      )}
+
+      {budgetTarget && (
+        <Paper withBorder w="100%" p={16} radius="lg" bg="var(--bg-surface)">
+          <Stack gap={12}>
+            <SectionHeader
+              title={`Error budget & history: ${budgetTarget.name}`}
+              badge={<Code className="tabular-nums">{budgetTarget.id}</Code>}
+              icon={<IconHistory size={15} aria-hidden="true" />}
+              actions={
+                <Group gap={8}>
+                  <AppButton compact intent="secondary" onClick={() => void handleLoadHistory(budgetTarget)}>Refresh</AppButton>
+                  <AppButton compact intent="ghost" onClick={() => { setBudgetTarget(null); setErrorBudget(null); setHistoryItems([]); setHistoryCursor(""); }}>Close</AppButton>
+                </Group>
+              }
+            />
+            {errorBudget && (
+              <SimpleGrid cols={{ base: 1, sm: 4 }} spacing={8} verticalSpacing={8}>
+                <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                  <Stack gap={4}>
+                    <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase">Budget state</Text>
+                    <Group gap={6}>
+                      <Badge size="xs" variant="dot" color={errorBudget.burnClassification === "OK" || errorBudget.burnClassification === "NONE" ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.warn}>{errorBudget.budgetState}</Badge>
+                      {errorBudget.lowVolumeDeferred && <Badge size="xs" variant="light" color={THEME_STATUS_COLOR.neutral}>Low volume</Badge>}
+                    </Group>
+                  </Stack>
+                </Paper>
+                <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                  <Stack gap={4}>
+                    <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase">SLI</Text>
+                    <Text fz={18} fw={600} className="tabular-nums">{errorBudget.sliPpm} ppm</Text>
+                  </Stack>
+                </Paper>
+                <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                  <Stack gap={4}>
+                    <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase">Remaining budget</Text>
+                    <Text fz={18} fw={600} className="tabular-nums">{errorBudget.remainingBudgetPpm} ppm</Text>
+                  </Stack>
+                </Paper>
+                <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
+                  <Stack gap={4}>
+                    <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase">Errors (consumed / allowed)</Text>
+                    <Text fz={18} fw={600} className="tabular-nums">{errorBudget.consumedErrors} / {errorBudget.allowableErrors}</Text>
+                  </Stack>
+                </Paper>
+              </SimpleGrid>
+            )}
+            <Table.ScrollContainer minWidth={680}>
+              <Table>
+                <Table.Thead>
+                  <Table.Tr>
+                    <Table.Th>Evaluated</Table.Th>
+                    <Table.Th>Evaluation ID</Table.Th>
+                    <Table.Th ta="right">Requests</Table.Th>
+                    <Table.Th ta="right">Errors / Allowed</Table.Th>
+                    <Table.Th ta="right">SLI (ppm)</Table.Th>
+                    <Table.Th ta="right">Remaining (ppm)</Table.Th>
+                    <Table.Th>Budget / Burn</Table.Th>
+                  </Table.Tr>
+                </Table.Thead>
+                <Table.Tbody>
+                  {historyItems.map((h) => (
+                    <Table.Tr key={h.evaluationId}>
+                      <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(h.evaluatedAt).toLocaleString()}</Table.Td>
+                      <Table.Td><Code>{h.evaluationId}</Code></Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">{h.totalRequests}</Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">{h.consumedErrors} / {h.allowableErrors}</Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">{h.sliPpm}</Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">{h.remainingBudgetPpm}</Table.Td>
+                      <Table.Td>{h.budgetState} / {h.burnClassification}{h.lowVolumeDeferred ? " (low volume)" : ""}</Table.Td>
+                    </Table.Tr>
+                  ))}
+                </Table.Tbody>
+              </Table>
+            </Table.ScrollContainer>
+            {!historyItems.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No evaluation history recorded yet.</Alert>}
+            {historyCursor && <AppButton compact intent="secondary" w="fit-content" onClick={() => void handleLoadHistory(budgetTarget, historyCursor)}>Load more history</AppButton>}
           </Stack>
         </Paper>
       )}
@@ -508,6 +657,20 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
           {!scorecards.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No monthly scorecards generated yet.</Alert>}
         </Stack>
       </Paper>
+
+      <Modal opened={editingSlo !== null} onClose={() => setEditingSlo(null)} title={editingSlo ? `Edit SLO: ${editingSlo.name}` : "Edit SLO"}>
+        <form onSubmit={(e) => void handlePatchSLO(e)}>
+          <Stack gap={12}>
+            <AppNumberInput showStepper label="Target (parts per million)" min={1} max={999999} value={editTargetPpm} onChange={(v) => setEditTargetPpm(typeof v === "number" ? v : 999000)} />
+            <AppNumberInput showStepper label="Window (days)" min={1} max={90} value={editWindowDays} onChange={(v) => setEditWindowDays(typeof v === "number" ? v : 28)} />
+            <AppTextInput clearable label="Description" value={editDescription} onChange={(e) => setEditDescription(e.currentTarget.value)} />
+            <Group justify="flex-end" gap={8}>
+              <AppButton intent="secondary" onClick={() => setEditingSlo(null)}>Cancel</AppButton>
+              <AppButton type="submit" loading={busy}>Save changes</AppButton>
+            </Group>
+          </Stack>
+        </form>
+      </Modal>
     </Stack>
   );
 }

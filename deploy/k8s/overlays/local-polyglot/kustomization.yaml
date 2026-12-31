@@ -83,6 +83,12 @@ patches:
       apiVersion: external-secrets.io/v1beta1
       kind: ExternalSecret
       metadata:
+        name: postgres-monitor-credentials
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
         name: platform-credentials
   - patch: |-
       $patch: delete

@@ -68,6 +68,100 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/incidents:
+    post:
+      summary: "Create an incident by hand"
+      description: "Declares an incident marked manual. Severities with an escalation policy are paged."
+      operationId: "createIncident"
+      parameters:
+        - name: "Idempotency-Key"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                title:
+                  type: "string"
+                severity:
+                  type: "string"
+                  enum:
+                    - "sev1"
+                    - "sev2"
+                    - "sev3"
+                    - "sev4"
+                service:
+                  type: "string"
+                cluster:
+                  type: "string"
+                environment:
+                  type: "string"
+                note:
+                  type: "string"
+              required:
+                - "title"
+                - "severity"
+                - "service"
+            example:
+              title: "Checkout errors"
+              severity: "sev3"
+              service: "checkout"
+              cluster: ""
+              environment: "prod"
+              note: "Reported by support"
+      responses:
+        '201':
+          description: "Create an incident by hand"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                properties:
+                  data:
+                    type: "object"
+                  meta:
+                    type: "object"
+        '400':
+          description: "Invalid request"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '401':
+          description: "Not authenticated"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '403':
+          description: "Forbidden"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '409':
+          description: "Conflict or duplicate request"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '422':
+          description: "Rule violated"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '503':
+          description: "Dependency unavailable"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
     get:
       operationId: listIncidents
       summary: List incidents
@@ -585,6 +679,430 @@ paths:
               $ref: '#/components/headers/Traceparent'
           x-problem-codes:
           - DEADLINE_EXCEEDED
+  /api/v1/incidents/{incidentId}:
+    patch:
+      summary: "Edit an incident"
+      description: "Changes title, severity, status or adds a note. A resolved incident answers 422."
+      operationId: "patchIncident"
+      parameters:
+        - name: "incidentId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+        - name: "If-Match"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+          description: "ETag of the version being changed"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                title:
+                  type: "string"
+                severity:
+                  type: "string"
+                  enum:
+                    - "sev1"
+                    - "sev2"
+                    - "sev3"
+                    - "sev4"
+                status:
+                  type: "string"
+                  enum:
+                    - "acknowledged"
+                    - "resolved"
+                note:
+                  type: "string"
+            example:
+              title: "Checkout errors"
+              severity: "sev2"
+              status: "acknowledged"
+              note: "Rolled back"
+      responses:
+        '200':
+          description: "Edit an incident"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                properties:
+                  data:
+                    type: "object"
+                  meta:
+                    type: "object"
+        '400':
+          description: "Invalid request"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '401':
+          description: "Not authenticated"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '403':
+          description: "Forbidden"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '404':
+          description: "Not found"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '409':
+          description: "Conflict or duplicate request"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '412':
+          description: "If-Match does not match"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '422':
+          description: "Rule violated"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '428':
+          description: "If-Match required"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '503':
+          description: "Dependency unavailable"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+    get:
+      operationId: getIncident
+      summary: Get an incident
+      description: One incident of the caller tenant with its ETag; send that value as If-Match to acknowledge or
+        resolve.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: incidentId
+        in: path
+        required: true
+        description: Public incident id.
+        schema:
+          type: string
+        example: inc_01
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    description: True when the request worked.
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status.
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - incidentId
+                    - title
+                    - service
+                    - cluster
+                    - environment
+                    - severity
+                    - state
+                    - version
+                    - openedAt
+                    - lastAlertAt
+                    properties:
+                      incidentId:
+                        type: string
+                        description: Public incident id.
+                        example: inc_01
+                      title:
+                        type: string
+                        description: Title.
+                        example: High error rate
+                        x-untrusted-content: true
+                      service:
+                        type: string
+                        description: Service.
+                        example: api
+                      cluster:
+                        type: string
+                        description: Cluster.
+                        example: dev
+                      environment:
+                        type: string
+                        description: Environment.
+                        example: staging
+                      severity:
+                        type: string
+                        description: Severity.
+                        example: sev2
+                      state:
+                        type: string
+                        description: Lifecycle state.
+                        example: acknowledged
+                      version:
+                        type: integer
+                        description: Version, also the ETag.
+                        example: 3
+                      openedAt:
+                        type: string
+                        description: Opened.
+                        example: '2026-12-31T00:00:00Z'
+                        format: date-time
+                      lastAlertAt:
+                        type: string
+                        description: Last alert.
+                        example: '2026-12-31T00:00:00Z'
+                        format: date-time
+                      acknowledgedBy:
+                        type: string
+                        description: Responder.
+                        example: user_1
+                      postMortemReviewDueAt:
+                        type: string
+                        description: Review due.
+                        example: '2026-12-31T00:00:00Z'
+                        format: date-time
+                      postMortemActionsDueAt:
+                        type: string
+                        description: Actions due.
+                        example: '2026-12-31T00:00:00Z'
+                        format: date-time
+                    description: The result.
+                  meta:
+                    type: object
+                    description: Trace id and, on lists, the next cursor.
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '405':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/incidents/{incidentId}/timeline:
+    get:
+      operationId: listIncidentTimeline
+      summary: List incident timeline
+      description: Timeline entries, oldest first.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: incidentId
+        in: path
+        required: true
+        description: Public incident id.
+        schema:
+          type: string
+        example: inc_01
+      - name: limit
+        in: query
+        required: false
+        description: Page size; above the maximum is 400.
+        schema:
+          type: integer
+          minimum: 1
+        example: 20
+      - name: cursor
+        in: query
+        required: false
+        description: Signed cursor from meta.nextCursor.
+        schema:
+          type: string
+        example: opaque-cursor
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    description: True when the request worked.
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status.
+                    example: 200
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - kind
+                      - detail
+                      - occurredAt
+                      properties:
+                        kind:
+                          type: string
+                          description: What happened.
+                          example: paged
+                        alertKey:
+                          type: string
+                          description: Alert key.
+                          example: abc
+                        detail:
+                          type: object
+                          description: Entry details.
+                          additionalProperties:
+                            type: string
+                          example: {}
+                          x-untrusted-content: true
+                        occurredAt:
+                          type: string
+                          description: When.
+                          example: '2026-12-31T00:00:00Z'
+                          format: date-time
+                      description: One item.
+                      example: {}
+                    description: The result.
+                  meta:
+                    type: object
+                    description: Trace id and, on lists, the next cursor.
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '405':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     bearerAuth:

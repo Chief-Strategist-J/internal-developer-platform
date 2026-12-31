@@ -2739,7 +2739,7 @@ integrations:
     degradation: fail-closed
     user_effect: "Returns 503 when Loki is unreachable or when enable_centralized_observability is false (I-15, I-172)."
     kill_switch: "centralized_observability.enable_centralized_observability"
-    runbook: "docs/features/centralized-observability/overview.md"
+    runbook: "docs/runbooks/centralized-observability-loki.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-15"
 
@@ -2772,7 +2772,7 @@ integrations:
     degradation: fail-closed
     user_effect: "Returns 503 when Tempo is unreachable or when enable_centralized_observability is false (I-15, I-172)."
     kill_switch: "centralized_observability.enable_centralized_observability"
-    runbook: "docs/features/centralized-observability/overview.md"
+    runbook: "docs/runbooks/centralized-observability-tempo.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-15"
 
@@ -3801,7 +3801,7 @@ integrations:
     idempotency: "read-only:<tenant_id>:<target_id>"
     degradation: fail-closed
     kill_switch: "enable_centralized_observability"
-    runbook: "docs/features/centralized-observability/overview.md"
+    runbook: "docs/runbooks/centralized-observability-prometheus.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
@@ -3830,7 +3830,7 @@ integrations:
     degradation: fail-closed
     user_effect: "Mesh telemetry pages answer 503."
     kill_switch: "enable_centralized_observability"
-    runbook: "docs/features/centralized-observability/overview.md"
+    runbook: "docs/runbooks/centralized-observability-kubernetes.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
@@ -3856,7 +3856,7 @@ integrations:
     idempotency: "read-only:<tenant_id>:<app_id>"
     degradation: fail-closed
     kill_switch: "enable_centralized_observability"
-    runbook: "docs/features/centralized-observability/overview.md"
+    runbook: "docs/runbooks/centralized-observability-deployment-orchestrator.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
@@ -3882,7 +3882,7 @@ integrations:
     idempotency: "read-only:<tenant_id>:<host_id>"
     degradation: fail-closed
     kill_switch: "enable_centralized_observability"
-    runbook: "docs/features/centralized-observability/overview.md"
+    runbook: "docs/runbooks/centralized-observability-workload-provisioning.md"
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-03-14"
 
@@ -4290,6 +4290,785 @@ integrations:
     - networking.istio.io/v1/VirtualService
     - networking.istio.io/v1/DestinationRule
     - networking.istio.io/v1/ServiceEntry
+
+  - id: server-deployment-ssh
+    class: control-plane
+    status: proposed
+    owner_feature: server-deployment
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Discovers and configures servers the user registered, on operator request and after plan approval.
+    port: server-deployment.ssh.port
+    adapters:
+    - ssh
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    - secret
+    identity: user-supplied private key, host key pinned
+    secrets:
+    - per-server key held by the feature key port
+    egress_hosts: []
+    has_external_state: true
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 60s
+        formula: M-42
+        source: 'decision: config/default.yaml (server_deployment.command_timeout_seconds)'
+    idempotency: plan:<tenant_id>:<server_id>:<plan_id>
+    degradation: fail-closed
+    kill_switch: server-deployment-ssh
+    runbook: null
+    exit_plan: null
+    review_due: null
+
+  - id: centralized-observability-server-deployment
+    class: cross-feature
+    status: proposed
+    owner_feature: centralized-observability
+    provider_feature: server-deployment
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads server facts and saved health checks and drafts retention plans.
+    bridge: src/app/bridges/observability__server_deployment.bridge.go
+    adapters:
+    - bridge
+    trust_zone: Z0
+    data_classes_sent:
+    - internal
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-server-deployment
+    runbook: "docs/runbooks/centralized-observability-server-deployment.md"
+    exit_plan: "docs/exit/centralized-observability-server-deployment.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-platform-audit-trail
+    class: cross-feature
+    status: proposed
+    owner_feature: centralized-observability
+    provider_feature: platform-audit-trail
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Records monitoring changes; a change is refused if it cannot be recorded.
+    bridge: src/app/bridges/observability__audit.bridge.go
+    adapters:
+    - bridge
+    trust_zone: Z0
+    data_classes_sent:
+    - internal
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: audit:<tenant_id>:<event_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-platform-audit-trail
+    runbook: "docs/runbooks/centralized-observability-platform-audit-trail.md"
+    exit_plan: "docs/exit/centralized-observability-platform-audit-trail.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-secrets-management
+    class: cross-feature
+    status: proposed
+    owner_feature: centralized-observability
+    provider_feature: secrets-management
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Resolves the token of a user-saved monitoring connection.
+    bridge: src/app/bridges/observability__secrets.bridge.go
+    adapters:
+    - bridge
+    trust_zone: Z0
+    data_classes_sent:
+    - secret
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-secrets-management
+    runbook: "docs/runbooks/centralized-observability-secrets-management.md"
+    exit_plan: "docs/exit/centralized-observability-secrets-management.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-grafana
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads and writes dashboards and alert rules in the Grafana the user connected.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied API token
+    secrets:
+    - encrypted token on the connection row
+    egress_hosts: []
+    has_external_state: true
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: dashboard:<tenant_id>:<uid>:<version>
+    degradation: fail-closed
+    kill_switch: centralized-observability-grafana
+    runbook: "docs/runbooks/centralized-observability-grafana.md"
+    exit_plan: "docs/exit/centralized-observability-grafana.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-blackbox
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Runs health checks through the Blackbox exporter the user connected.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-blackbox
+    runbook: "docs/runbooks/centralized-observability-blackbox.md"
+    exit_plan: "docs/exit/centralized-observability-blackbox.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-aws
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads monitoring data from the AWS account the user connected.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - aws
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: cloud session from infrastructure-as-code
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-aws
+    runbook: "docs/runbooks/centralized-observability-aws.md"
+    exit_plan: "docs/exit/centralized-observability-aws.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-gcp
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads monitoring data from the GCP project the user connected.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - gcp
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: cloud session from infrastructure-as-code
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-gcp
+    runbook: "docs/runbooks/centralized-observability-gcp.md"
+    exit_plan: "docs/exit/centralized-observability-gcp.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-otel
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the otel endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-otel
+    runbook: "docs/runbooks/centralized-observability-otel.md"
+    exit_plan: "docs/exit/centralized-observability-otel.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-alertmanager
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the alertmanager endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-alertmanager
+    runbook: "docs/runbooks/centralized-observability-alertmanager.md"
+    exit_plan: "docs/exit/centralized-observability-alertmanager.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-node_exporter
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the node_exporter endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-node_exporter
+    runbook: "docs/runbooks/centralized-observability-node_exporter.md"
+    exit_plan: "docs/exit/centralized-observability-node_exporter.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-snmp
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the snmp endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-snmp
+    runbook: "docs/runbooks/centralized-observability-snmp.md"
+    exit_plan: "docs/exit/centralized-observability-snmp.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-cadvisor
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the cadvisor endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-cadvisor
+    runbook: "docs/runbooks/centralized-observability-cadvisor.md"
+    exit_plan: "docs/exit/centralized-observability-cadvisor.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-hubble
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the hubble endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-hubble
+    runbook: "docs/runbooks/centralized-observability-hubble.md"
+    exit_plan: "docs/exit/centralized-observability-hubble.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-calico
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the calico endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-calico
+    runbook: "docs/runbooks/centralized-observability-calico.md"
+    exit_plan: "docs/exit/centralized-observability-calico.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-apiserver
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the apiserver endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-apiserver
+    runbook: "docs/runbooks/centralized-observability-apiserver.md"
+    exit_plan: "docs/exit/centralized-observability-apiserver.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-kubelet
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the kubelet endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-kubelet
+    runbook: "docs/runbooks/centralized-observability-kubelet.md"
+    exit_plan: "docs/exit/centralized-observability-kubelet.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-scheduler
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the scheduler endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-scheduler
+    runbook: "docs/runbooks/centralized-observability-scheduler.md"
+    exit_plan: "docs/exit/centralized-observability-scheduler.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-controller_manager
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the controller_manager endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-controller_manager
+    runbook: "docs/runbooks/centralized-observability-controller_manager.md"
+    exit_plan: "docs/exit/centralized-observability-controller_manager.md"
+    review_due: "2027-03-31"
+
+  - id: centralized-observability-etcd
+    class: outbound
+    status: proposed
+    owner_feature: centralized-observability
+    owner_team: '@platform-core'
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: Reads from the etcd endpoint the user connected, on request.
+    port: centralized-observability.monitoring.port
+    adapters:
+    - http
+    trust_zone: Z2
+    data_classes_sent:
+    - internal
+    identity: user-supplied connection
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      slo.success:
+        value: 0.999
+        formula: M-10
+        source: 'decision: integration-policy.yml (slo.success)'
+      slo.latency:
+        value: 15s
+        formula: M-119a
+        source: 'decision: integration-policy.yml (slo.latency)'
+      timeout.request:
+        value: 15s
+        formula: M-42
+        source: 'decision: config/default.yaml (centralized_observability.request_timeout_seconds)'
+    idempotency: read-only:<tenant_id>:<resource_id>
+    degradation: fail-closed
+    kill_switch: centralized-observability-etcd
+    runbook: "docs/runbooks/centralized-observability-etcd.md"
+    exit_plan: "docs/exit/centralized-observability-etcd.md"
+    review_due: "2027-03-31"
+
+
 processes:
   - id: "deployment-orchestrator.deploy-workload"
     status: active

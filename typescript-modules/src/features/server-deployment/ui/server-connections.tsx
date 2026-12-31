@@ -12,8 +12,12 @@ import { ServerDeploymentHttpAdapter } from "../adapter/server-deployment.adapte
 import { ServerDeploymentController } from "../controller/server-deployment.controller";
 import { EMPTY_SERVER, TRUNCATED, RUNTIME_LABELS, WEB_SERVERS, serverErrors, type WebServer } from "../models/server-deployment.model";
 import { ServerDeploymentState } from "../state/server-deployment.state";
+import { ServerApplicationsPanel } from "./server-applications-panel";
+import { ServerConnectionsPanel } from "./server-connections-panel";
+import { ServerDiscoveryPanel } from "./server-discovery-panel";
 import { ServerSettings } from "./server-settings";
 import { SetupRuns } from "./setup-runs";
+import { useOpsAdapter } from "./use-ops";
 
 /** One state and controller per mounted screen; a new token or base URL starts clean. */
 export function useServerDeployment(baseUrl: string, token: string) {
@@ -27,6 +31,7 @@ export function useServerDeployment(baseUrl: string, token: string) {
 /** Register, confirm the fingerprint of, set up, test and remove SSH servers. Self-contained so any screen can mount it. */
 export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ token: string; baseUrl: string; onChanged?: () => void }>) {
   const { state, controller } = useServerDeployment(baseUrl, token);
+  const ops = useOpsAdapter(baseUrl, token);
   const { servers, serverForm: form } = state;
 
   useEffect(() => {
@@ -91,10 +96,17 @@ export function ServerConnections({ token, baseUrl, onChanged }: Readonly<{ toke
                   <Text size="sm">{c.detail}</Text>
                 </Group>
               ))}
+              {s.trusted && (
+                <>
+                  <ServerDiscoveryPanel ops={ops} serverId={s.id} serverName={s.name} onRotated={() => void controller.loadServers()} />
+                  <ServerApplicationsPanel ops={ops} serverId={s.id} />
+                </>
+              )}
             </Stack>
           </Paper>
         );
       })}
+      {servers.length > 0 && <ServerConnectionsPanel ops={ops} servers={servers} onChanged={() => void controller.loadServers()} />}
       <ServerSettings state={state} controller={controller} />
       <FormPage opened={Boolean(form)} onClose={() => controller.editServer(null)} centered trapFocus closeOnEscape size="lg" title="Add a server">
         {form && (

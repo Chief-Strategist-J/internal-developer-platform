@@ -1,0 +1,2 @@
+DROP POLICY IF EXISTS application_health_checks_platform_read ON server_deployment.application_health_checks;
+REVOKE SELECT ON server_deployment.application_health_checks FROM svc_platform_worker;

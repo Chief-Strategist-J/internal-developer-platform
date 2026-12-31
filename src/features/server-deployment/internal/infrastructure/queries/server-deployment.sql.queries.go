@@ -15,7 +15,6 @@ const (
 	TrustServer   = `UPDATE server_deployment.servers SET trusted = true WHERE tenant_id = $1 AND id = $2`
 	DeleteServer  = `DELETE FROM server_deployment.servers WHERE tenant_id = $1 AND id = $2
 		AND NOT EXISTS (SELECT 1 FROM server_deployment.setup_runs r WHERE r.tenant_id = $1 AND r.server_id = $2 AND r.status = 'RUNNING')`
-	SetWebServer = `UPDATE server_deployment.servers SET web_server = $3 WHERE tenant_id = $1 AND id = $2`
 	SetActiveWeb = `UPDATE server_deployment.servers SET active_web_server = $3, kubernetes = kubernetes OR $4 WHERE tenant_id = $1 AND id = $2`
 )
 
@@ -88,4 +87,100 @@ const (
 		FROM server_deployment.outbox_events WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayMark = `UPDATE server_deployment.outbox_events SET published_at = now() WHERE tenant_id = $1 AND id = $2`
 	RelayFail = `UPDATE server_deployment.outbox_events SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
+)
+
+const (
+	discoveryCols = `tenant_id, id, server_id, status, failure, created_at`
+
+	InsertDiscovery = `INSERT INTO server_deployment.discovery_jobs (` + discoveryCols + `) VALUES ($1,$2,$3,$4,$5,$6)
+		ON CONFLICT (tenant_id, server_id) WHERE status = 'RUNNING' DO NOTHING`
+	FinishDiscovery  = `UPDATE server_deployment.discovery_jobs SET status = $3, failure = $4, sections = $5, finished_at = now() WHERE tenant_id = $1 AND id = $2 AND status = 'RUNNING'`
+	SelectDiscovery  = `SELECT ` + discoveryCols + `, sections FROM server_deployment.discovery_jobs WHERE tenant_id = $1 AND server_id = $2 AND id = $3`
+	LatestDiscovery  = `SELECT ` + discoveryCols + `, sections FROM server_deployment.discovery_jobs WHERE tenant_id = $1 AND server_id = $2 AND status = 'SUCCEEDED' ORDER BY created_at DESC, id DESC LIMIT 1`
+	SelectDiscovered = `SELECT ` + discoveryCols + `, '[]'::jsonb FROM server_deployment.discovery_jobs WHERE tenant_id = $1 AND server_id = $2
+		AND ($3 = '' OR (created_at, id) < (SELECT created_at, id FROM server_deployment.discovery_jobs WHERE tenant_id = $1 AND id = $3))
+		ORDER BY created_at DESC, id DESC LIMIT $4`
+	ExpireStaleDiscoveries = `UPDATE server_deployment.discovery_jobs SET status = 'FAILED', failure = 'the discovery did not finish in time', finished_at = now() WHERE tenant_id = $1 AND status = 'RUNNING' AND created_at < now() - make_interval(secs => $2)`
+)
+
+const (
+	SelectActivity = `SELECT id, event_type, COALESCE(payload_json->>'actorId', ''), occurred_at FROM server_deployment.outbox_events
+		WHERE tenant_id = $1 AND aggregate_type = 'server' AND aggregate_id = $2
+		AND ($3 = '' OR (occurred_at, id) < (SELECT occurred_at, id FROM server_deployment.outbox_events WHERE tenant_id = $1 AND id = $3))
+		ORDER BY occurred_at DESC, id DESC LIMIT $4`
+
+	jobs = `WITH jobs AS (
+		SELECT id, 'discovery' AS kind, server_id AS resource_id, status, failure, created_at, '' AS log FROM server_deployment.discovery_jobs WHERE tenant_id = $1
+		UNION ALL SELECT id, 'setup', server_id, status, failure, created_at, log FROM server_deployment.setup_runs WHERE tenant_id = $1
+		UNION ALL SELECT id, 'deployment', app_id, CASE status WHEN 'DEPLOYING' THEN 'RUNNING' WHEN 'FAILED' THEN 'FAILED' ELSE 'SUCCEEDED' END, failure, created_at, log
+			FROM server_deployment.releases WHERE tenant_id = $1
+		UNION ALL SELECT id, 'monitoring', server_id, CASE WHEN status IN ('EXECUTING', 'ROLLING_BACK') THEN 'RUNNING' WHEN status = 'FAILED' THEN 'FAILED' ELSE 'SUCCEEDED' END, failure, created_at, ''
+			FROM server_deployment.monitoring_plans WHERE tenant_id = $1 AND status IN ('EXECUTING', 'EXECUTED', 'FAILED', 'ROLLING_BACK', 'ROLLED_BACK')) `
+	jobCols = `id, kind, resource_id, status, failure, created_at`
+
+	SelectJobs = jobs + `SELECT ` + jobCols + ` FROM jobs
+		WHERE ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM jobs WHERE id = $2))
+		ORDER BY created_at DESC, id DESC LIMIT $3`
+	SelectJob    = jobs + `SELECT ` + jobCols + ` FROM jobs WHERE id = $2`
+	SelectJobLog = jobs + `SELECT log FROM jobs WHERE id = $2`
+
+	RenameServer = `UPDATE server_deployment.servers SET name = COALESCE(NULLIF($3, ''), name), web_server = COALESCE(NULLIF($4, ''), web_server) WHERE tenant_id = $1 AND id = $2`
+)
+
+const (
+	integrationCols    = `name, kind, monitors, spec, version`
+	SelectIntegrations = `SELECT ` + integrationCols + ` FROM server_deployment.monitoring_integrations WHERE tenant_id = $1 AND name > $2 ORDER BY name LIMIT $3`
+	SelectIntegration  = `SELECT ` + integrationCols + ` FROM server_deployment.monitoring_integrations WHERE tenant_id = $1 AND name = $2`
+	InsertIntegration  = `INSERT INTO server_deployment.monitoring_integrations (tenant_id, name, kind, monitors, spec) VALUES ($1,$2,$3,$4,$5) ON CONFLICT (tenant_id, name) DO NOTHING`
+	UpdateIntegration  = `UPDATE server_deployment.monitoring_integrations SET kind = $3, monitors = $4, spec = $5 WHERE tenant_id = $1 AND name = $2 AND version = $6`
+	DeleteIntegration  = `DELETE FROM server_deployment.monitoring_integrations WHERE tenant_id = $1 AND name = $2 AND version = $3`
+
+	planCols    = `id, server_id, discovery_id, status, items, warnings, failure, approved_by, version, created_at`
+	InsertPlan  = `INSERT INTO server_deployment.monitoring_plans (tenant_id, id, server_id, discovery_id, status, items, warnings) VALUES ($1,$2,$3,$4,$5,$6,$7)`
+	SelectPlan  = `SELECT ` + planCols + ` FROM server_deployment.monitoring_plans WHERE tenant_id = $1 AND id = $2`
+	SelectPlans = `SELECT ` + planCols + ` FROM server_deployment.monitoring_plans WHERE tenant_id = $1
+		AND ($2 = '' OR (created_at, id) < (SELECT created_at, id FROM server_deployment.monitoring_plans WHERE tenant_id = $1 AND id = $2))
+		ORDER BY created_at DESC, id DESC LIMIT $3`
+	UpdatePlan       = `UPDATE server_deployment.monitoring_plans SET status = $3, items = $4, failure = $5, approved_by = $6 WHERE tenant_id = $1 AND id = $2 AND version = $7`
+	ExpireStalePlans = `UPDATE server_deployment.monitoring_plans SET status = 'FAILED', failure = 'execution was interrupted or timed out'
+		WHERE tenant_id = $1 AND status IN ('EXECUTING', 'ROLLING_BACK') AND updated_at < now() - make_interval(secs => $2)`
+
+	componentCols    = `id, server_id, plan_id, name, kind, spec, created_at`
+	SelectComponents = `SELECT ` + componentCols + ` FROM server_deployment.monitoring_components WHERE tenant_id = $1 AND kind = $2 AND id > $3 ORDER BY id LIMIT $4`
+	SelectComponent  = `SELECT ` + componentCols + ` FROM server_deployment.monitoring_components WHERE tenant_id = $1 AND kind = $2 AND id = $3`
+	ServerComponents = `SELECT ` + componentCols + ` FROM server_deployment.monitoring_components WHERE tenant_id = $1 AND server_id = $2 ORDER BY name`
+	UpsertComponent  = `INSERT INTO server_deployment.monitoring_components (tenant_id, id, server_id, plan_id, name, kind, spec) VALUES ($1,$2,$3,$4,$5,$6,$7)
+		ON CONFLICT (tenant_id, server_id, name) DO UPDATE SET plan_id = EXCLUDED.plan_id, kind = EXCLUDED.kind, spec = EXCLUDED.spec`
+	InsertComponent = `INSERT INTO server_deployment.monitoring_components (tenant_id, id, server_id, plan_id, name, kind, spec) VALUES ($1,$2,$3,$4,$5,$6,$7)
+		ON CONFLICT (tenant_id, server_id, name) DO NOTHING`
+	DeleteComponent = `DELETE FROM server_deployment.monitoring_components WHERE tenant_id = $1 AND server_id = $2 AND name = $3`
+
+	InsertToken  = `INSERT INTO server_deployment.enrollment_tokens (tenant_id, id, server_id, token_hash, expires_at) VALUES ($1,$2,$3,$4,$5)`
+	SelectToken  = `SELECT server_id FROM server_deployment.enrollment_tokens WHERE tenant_id = $1 AND token_hash = $2 AND used_at IS NULL AND expires_at > now()`
+	ConsumeToken = `UPDATE server_deployment.enrollment_tokens SET used_at = now() WHERE tenant_id = $1 AND token_hash = $2 AND used_at IS NULL AND expires_at > now()`
+
+	checkCols    = `id, server_id, application_id, type, target, period_seconds, timeout_seconds, failure_threshold, success_threshold, created_at`
+	SelectChecks = `SELECT ` + checkCols + ` FROM server_deployment.application_health_checks WHERE tenant_id = $1 AND server_id = $2 AND application_id = $3 AND id > $4 ORDER BY id LIMIT $5`
+
+	commandCols    = `id, server_id, plan_id, target, actor_id, command, succeeded, created_at`
+	InsertCommand  = `INSERT INTO server_deployment.remote_commands (tenant_id, ` + commandCols + `) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+	SelectCommands = `SELECT ` + commandCols + ` FROM server_deployment.remote_commands WHERE tenant_id = $1
+		AND ($2 = '' OR server_id = $2) AND ($3 = '' OR target = $3)
+		AND ($4 = '' OR (created_at, id) < (SELECT created_at, id FROM server_deployment.remote_commands WHERE tenant_id = $1 AND id = $4))
+		ORDER BY created_at DESC, id DESC LIMIT $5`
+
+	SelectEvents = `SELECT id, event_type, COALESCE(payload_json->>'actorId', ''), occurred_at FROM server_deployment.outbox_events
+		WHERE tenant_id = $1 AND ($2 = '' OR aggregate_type = $2) AND ($3 = '' OR payload_json->>'subjectId' = $3)
+		AND ($4 = '' OR (occurred_at, id) < (SELECT occurred_at, id FROM server_deployment.outbox_events WHERE tenant_id = $1 AND id = $4))
+		ORDER BY occurred_at DESC, id DESC LIMIT $5`
+
+	UntrustServer = `UPDATE server_deployment.servers SET trusted = false WHERE tenant_id = $1 AND id = $2`
+)
+
+const (
+	DeleteCheck       = `DELETE FROM server_deployment.application_health_checks WHERE tenant_id = $1 AND server_id = $2 AND application_id = $3 AND id = $4`
+	InsertCheck       = `INSERT INTO server_deployment.application_health_checks (tenant_id, id, server_id, application_id, type, target, period_seconds, timeout_seconds, failure_threshold, success_threshold, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)`
+	SelectCheck       = `SELECT tenant_id, ` + checkCols + ` FROM server_deployment.application_health_checks WHERE tenant_id = $1 AND id = $2`
+	PlatformReadScope = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
+	SelectAllChecks   = `SELECT tenant_id, ` + checkCols + ` FROM server_deployment.application_health_checks WHERE tenant_id || '/' || id > $1 ORDER BY tenant_id || '/' || id LIMIT $2`
 )

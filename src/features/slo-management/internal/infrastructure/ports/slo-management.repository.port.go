@@ -38,8 +38,11 @@ type SLORepositoryPort interface {
 	ListSLODefinitions(ctx context.Context, filter contracts.SLOFilter) ([]contracts.SLODefinition, error)
 	UpdateSLOLifecycleWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error
 
+	UpdateSLOSpecWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error
+
 	PersistEvaluationWithFreezeAndOutbox(ctx context.Context, in PersistEvaluationInput) error
 	GetLatestEvaluationBySLO(ctx context.Context, tenantID string, sloID string) (*contracts.SLOEvaluation, error)
+	ListEvaluationsBySLO(ctx context.Context, tenantID, sloID, afterID string, limit int) ([]contracts.SLOEvaluation, error)
 
 	CreateAlertDispatchIntent(ctx context.Context, d contracts.AlertDispatch) (*contracts.AlertDispatch, error)
 	UpdateAlertDispatchWithOutbox(ctx context.Context, d contracts.AlertDispatch, expectedVer int64, evt *contracts.OutboxEvent) error

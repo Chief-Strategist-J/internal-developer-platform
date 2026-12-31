@@ -250,7 +250,7 @@ func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 	if err != nil {
 		return err
 	}
-	return buildObservabilityModule(cfg, mw, out)
+	return buildObservabilityModule(db, cfg, mw, out)
 }
 
 func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -317,6 +317,8 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 		TaskLeasePort: bridges.NewGitopsRBACBridge(out.RBACModule.BridgeProvider()),
 		Publisher:     gitopsEvents(mw.broker),
+		WebhookSecrets: bridges.NewGitOpsSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
+		WebhookAudit:   bridges.NewGitOpsAuditBridge(out.AuditTrailModule, time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 	})
 	out.WorkloadModule = kubernetesworkloadprovisioning.BuildModule(kubernetesworkloadprovisioning.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
@@ -386,6 +388,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 		AppSource:      bridges.NewOrchestratorAppSourceBridge(sourceBuildProvider(out), cfg.Build.MaxArchiveBytes, hop),
 		RegistryLookup: bridges.NewOrchestratorRegistryLookupBridge(out.ImageSecModule.RegistryLookup(), hop),
 		AppAudit:       bridges.OrchestratorAppAuditBridge{},
+		OperationAudit: bridges.NewOrchestratorAuditBridge(out.AuditTrailModule, hop),
 	})
 }
 

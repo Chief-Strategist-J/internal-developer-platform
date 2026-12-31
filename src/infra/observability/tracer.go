@@ -40,22 +40,30 @@ func InitTracer(serviceName string, otlpEndpoint ...string) (*sdktrace.TracerPro
 		sdktrace.WithResource(res),
 	)
 	configureGlobalTracer(tp, serviceName)
+	stopLogs, err := initLogExport(ctx, res, otlpEndpoint...)
+	if err != nil {
+		return nil, nil, err
+	}
 	return tp, func(shutdownCtx context.Context) error {
+		_ = stopLogs(shutdownCtx)
 		_ = tp.ForceFlush(shutdownCtx)
 		return tp.Shutdown(shutdownCtx)
 	}, nil
 }
 
-func buildOTLPExporter(ctx context.Context, otlpEndpoint ...string) (sdktrace.SpanExporter, error) {
+func otlpHost(otlpEndpoint ...string) string {
 	endpoint := "127.0.0.1:4318"
 	if len(otlpEndpoint) > 0 && otlpEndpoint[0] != "" {
 		endpoint = otlpEndpoint[0]
 	}
-	endpoint = strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
+	return strings.TrimPrefix(strings.TrimPrefix(endpoint, "http://"), "https://")
+}
+
+func buildOTLPExporter(ctx context.Context, otlpEndpoint ...string) (sdktrace.SpanExporter, error) {
 	exporter, err := otlptracehttp.New(ctx,
-		otlptracehttp.WithEndpoint(endpoint),
+		otlptracehttp.WithEndpoint(otlpHost(otlpEndpoint...)),
 		otlptracehttp.WithInsecure(),
-		otlptracehttp.WithTimeout(2*time.Second),
+		otlptracehttp.WithTimeout(otlpExportTimeout),
 	)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create otlp trace exporter: %w", err)

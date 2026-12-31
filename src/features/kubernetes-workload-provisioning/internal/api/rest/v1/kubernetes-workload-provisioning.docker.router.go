@@ -89,6 +89,9 @@ func (r *DockerRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.handle(mux, constants.EndpointDockerHostInfo, dockerGet(h.HostInfo))
 	r.handle(mux, constants.EndpointDockerHostVersion, dockerGet(h.HostVersion))
 	r.handle(mux, constants.EndpointDockerHostStats, dockerGet(h.HostStats))
+	r.handle(mux, constants.EndpointDockerHostPing, dockerGet(h.Ping))
+	r.handle(mux, constants.EndpointDockerHostDiskUsage, dockerGet(h.DiskUsage))
+	r.handle(mux, constants.EndpointDockerContainerChanges, dockerGet(h.ContainerChanges))
 	r.handle(mux, constants.EndpointDockerHostEvents, dockerGet(h.HostEvents))
 	r.handle(mux, constants.EndpointDockerSettings, dockerGet(h.GetSettings), dockerPut(h.PutSettings), dockerDel(h.ResetSettings))
 	r.registerContainerRoutes(mux)
@@ -120,5 +123,5 @@ func (r *DockerRouter) registerResourceRoutes(mux *http.ServeMux) {
 	r.handle(mux, constants.EndpointDockerVolumeByID, dockerGet(h.GetVolume), dockerDel(h.DeleteVolume))
 	r.handle(mux, constants.EndpointDockerImages, dockerGet(h.ListImages))
 	r.handle(mux, constants.EndpointDockerImagePull, dockerPost(h.PullImage))
-	r.handle(mux, constants.EndpointDockerImageByID, dockerDel(h.DeleteImage))
+	r.handle(mux, constants.EndpointDockerImageByID, dockerGet(h.GetImage), dockerDel(h.DeleteImage))
 }

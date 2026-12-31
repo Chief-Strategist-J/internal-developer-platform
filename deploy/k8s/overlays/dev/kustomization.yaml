@@ -6,6 +6,11 @@ resources:
   - ../../base/security-secrets/dev
   - keycloak.yaml
   - pgbouncer.yaml
+  - control-plane-proxy.yaml
+configMapGenerator:
+  - name: prometheus-scrape-jobs
+    behavior: merge
+    files: [kind-control-plane.yaml]
 secretGenerator:
   - name: platform-credentials
     literals:
@@ -18,6 +23,23 @@ secretGenerator:
 generatorOptions:
   disableNameSuffixHash: true
 patches:
+  # The dev database runs with TLS on; the base one does not.
+  - target:
+      kind: Deployment
+      name: postgres-exporter
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: postgres-exporter
+      spec:
+        template:
+          spec:
+            containers:
+              - name: postgres-exporter
+                env:
+                  - name: DATA_SOURCE_URI
+                    value: postgres:5432/$(POSTGRES_DB)?sslmode=require
   - target:
       kind: Deployment
       name: otel-collector
@@ -60,6 +82,12 @@ patches:
       kind: ExternalSecret
       metadata:
         name: postgres-credentials
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: postgres-monitor-credentials
   - patch: |-
       $patch: delete
       apiVersion: external-secrets.io/v1beta1

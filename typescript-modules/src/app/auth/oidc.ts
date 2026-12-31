@@ -12,6 +12,7 @@ import {
 } from "../../infra/observability/instrument/index";
 import { injectHeaders } from "../../infra/observability/instrument/server";
 import { OIDC_CONSTANTS } from "../../shared/constants/system.constants";
+import { jwtExpiryMs } from "../session";
 
 export const FLOW_COOKIE = "oidc_flow";
 export const TOKEN_COOKIE = "oidc_token";
@@ -49,6 +50,22 @@ export function backToPortal(req: NextRequest, outcome: "ok" | "pending" | "fail
   const res = NextResponse.redirect(`${publicOrigin(req).origin}/?auth=${outcome}`, 303);
   res.cookies.delete({ name: FLOW_COOKIE, path: "/auth" });
   return res;
+}
+
+/** The page's copy of an access token: header and claims, without the signature. */
+export function pageToken(token: string): string {
+  return [...token.split(".").slice(0, 2), OIDC_CONSTANTS.PAGE_TOKEN_MARK].join(".");
+}
+
+export function setTokenCookie(res: NextResponse, token: string, secure: boolean): void {
+  const expiry = jwtExpiryMs(token, Infinity);
+  res.cookies.set(TOKEN_COOKIE, token, {
+    httpOnly: true,
+    secure,
+    sameSite: "strict",
+    path: "/",
+    ...(Number.isFinite(expiry) ? { expires: new Date(expiry) } : {}),
+  });
 }
 
 export function traceHeaders(req: NextRequest): Record<string, string> {

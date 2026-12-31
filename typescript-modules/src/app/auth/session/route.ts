@@ -1,12 +1,12 @@
 /**
- * Role: One-time OIDC token handoff route delivering the access token cookie to the portal page.
+ * Role: OIDC handoff route giving the portal page the claims of the access token held in its cookie.
  * Blueprint: IF-02 / OB-03 / OB-60 (wrapped in `withServerRequestSpan`; never logs token values).
- * Invariants: Returns `cache-control: no-store`; clears the handoff cookie immediately upon read.
+ * Invariants: Returns `cache-control: no-store`; the token itself never reaches the page.
  */
 
 import { NextResponse, type NextRequest } from "next/server";
 import { log, withServerRequestSpan } from "../../../infra/observability/instrument/server";
-import { NO_STORE, TOKEN_COOKIE } from "../oidc";
+import { NO_STORE, pageToken, TOKEN_COOKIE } from "../oidc";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withServerRequestSpan(
@@ -17,9 +17,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         log("WARN", "oidc_handoff_token_missing", { status: 404 });
         return new NextResponse(null, { status: 404, headers: NO_STORE });
       }
-      const res = NextResponse.json({ data: { accessToken } }, { headers: NO_STORE });
-      res.cookies.set(TOKEN_COOKIE, "", { path: "/auth", maxAge: 0 });
-      return res;
+      return NextResponse.json({ data: { accessToken: pageToken(accessToken) } }, { headers: NO_STORE });
     },
   );
 }

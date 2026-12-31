@@ -239,8 +239,17 @@ func (a *ClusterInfoAdapter) PodMetrics(ctx context.Context, namespace, podName 
 	if err != nil {
 		return contracts.PodMetricsInfo{}, err
 	}
+	var live podUsage
+	if err := a.readUsage(ctx, &live, "namespaces", namespace, "pods", podName); err != nil {
+		return contracts.PodMetricsInfo{}, err
+	}
+	used := corev1.ResourceList{}
+	for _, c := range live.Containers {
+		addResources(used, c.Usage)
+	}
 	reqs, lims := podResources(p.Spec.Containers)
 	return contracts.PodMetricsInfo{
+		Usage:     quantities(used),
 		Namespace: p.Namespace, PodName: p.Name, Phase: string(p.Status.Phase),
 		Requests: reqs, Limits: lims, Containers: extractAllContainers(*p),
 	}, nil

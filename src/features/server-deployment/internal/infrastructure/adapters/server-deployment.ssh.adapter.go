@@ -13,6 +13,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"io"
 	"net"
 	"strconv"
@@ -28,6 +29,8 @@ import (
 )
 
 var errProbed = errors.New("host key captured")
+
+const sshIntegrationID = "server-deployment-ssh"
 
 type SSHAdapter struct {
 	dialTimeout   time.Duration
@@ -46,6 +49,9 @@ func (a *SSHAdapter) ValidateKey(privateKey []byte) error {
 }
 
 func (a *SSHAdapter) connect(ctx context.Context, s contracts.Server, cfg *ssh.ClientConfig) (*ssh.Client, error) {
+	if resilience.IsIntegrationDisabled(sshIntegrationID, "") {
+		return nil, sharedErrors.NewDownstreamUnavailableError("server access over SSH is disabled by its kill switch")
+	}
 	addr := net.JoinHostPort(s.Host, strconv.Itoa(s.Port))
 	dialer := net.Dialer{Timeout: a.dialTimeout, Control: func(_, address string, _ syscall.RawConn) error {
 		host, _, err := net.SplitHostPort(address)

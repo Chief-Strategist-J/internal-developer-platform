@@ -879,14 +879,14 @@ apply_cluster_argocd() {
 }
 
 # Pods log in with the secret's password; a database that drifted from it crash-loops every new pod.
-sync_gateway_password() {
-  local password
+sync_role_password() {
+  local role="$1" password
   # A new cluster has no database yet.
   kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
   kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout="${ROLLOUT_TIMEOUT:-180s}" >/dev/null
-  password="$(credential GATEWAY_PASSWORD postgres-credentials)"
-  kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- psql -U postgres -q -v ON_ERROR_STOP=1 -v pw="${password}" >/dev/null <<'SQL'
-SELECT format('ALTER ROLE idp_gateway PASSWORD %L', :'pw') FROM pg_roles WHERE rolname = 'idp_gateway' \gexec
+  password="$(credential "$2" "$3")"
+  kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- psql -U postgres -q -v ON_ERROR_STOP=1 -v role="${role}" -v pw="${password}" >/dev/null <<'SQL'
+SELECT format('ALTER ROLE %I PASSWORD %L', :'role', :'pw') FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
 }
 
@@ -991,13 +991,15 @@ apply_dev_cluster() {
   cd "${REPO_ROOT}"
   stop_argocd_sync
   migrate_cluster_db
-  sync_gateway_password
+  sync_role_password idp_gateway GATEWAY_PASSWORD postgres-credentials
   prepare_cluster_sign_in
   prepare_pgbouncer
   # Old pods go first, so two copies never run side by side.
   kubectl -n "${NAMESPACE}" delete "${deployments[@]/#/deployment/}" --ignore-not-found --cascade=foreground >/dev/null
   kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
   kubectl apply -f deploy/k8s/overlays/dev/kms-rbac.yaml >/dev/null
+  # Its secret comes with the manifests above.
+  sync_role_password idp_monitor MONITOR_PASSWORD postgres-monitor-credentials
   # It reads its settings and password only at start.
   kubectl -n "${NAMESPACE}" rollout restart deployment/pgbouncer >/dev/null
   kubectl -n "${NAMESPACE}" rollout status deployment/pgbouncer --timeout="${ROLLOUT_TIMEOUT:-300s}"
@@ -1092,8 +1094,55 @@ prepare_cloud_dependencies() {
   require_external "OTEL_EXPORTER_OTLP_ENDPOINT" OTEL_EXPORTER_OTLP_ENDPOINT "blank to skip" 0
 }
 
+choose_reload() {
+  local answer="${DEV_RELOAD:-}"
+  if [[ -z "${answer}" ]]; then
+    [[ -t 0 ]] || { echo "no"; return 0; }
+    read -r -p "Reload the backend automatically when you save? [Y/n]: " answer
+  fi
+  case "${answer,,}" in
+    ""|y|yes) echo "yes" ;;
+    *) echo "no" ;;
+  esac
+}
+
+backend_sources() {
+  find src config go.mod go.sum -type f \( -name '*.go' -o -name '*.yaml' -o -name '*.yml' -o -name '*.json' -o -name env.schema -o -name 'go.*' \) -printf '%p %T@\n' | sort
+}
+
+# Runs the backend; with reload on, a save rebuilds and restarts it, and a failed build leaves the old one running.
+# Migrations are not watched: a half-written one must not reach the database, so they apply on the next start.
+serve_backend() {
+  [[ "${DEV_RELOAD}" == "yes" ]] || exec "${BINARY}" > >(ship_logs)
+  local pid seen now next="${BINARY}.next"
+  seen="$(backend_sources)"
+  "${BINARY}" > >(ship_logs) &
+  pid=$!
+  trap 'kill "${pid}" 2>/dev/null || true' EXIT
+  trap 'exit 0' INT TERM
+  log_info "Backend reload is on: save a file under src/ or config/."
+  while sleep "${DEV_RELOAD_SECONDS}"; do
+    now="$(backend_sources)"
+    [[ "${now}" != "${seen}" ]] || continue
+    seen="${now}"
+    log_info "Change detected, rebuilding the backend..."
+    if ! go build -o "${next}" ./src; then
+      log_error "Build failed; the previous backend is still running."
+      continue
+    fi
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" || true
+    mv "${next}" "${BINARY}"
+    "${BINARY}" > >(ship_logs) &
+    pid=$!
+    log_info "Backend restarted."
+  done
+}
+
 prepare_backend() {
   DEPS="$(choose_deps)"
+  load_tool_defaults reload
+  DEV_RELOAD="$(choose_reload)"
   case "${DEPS}" in
     local) prepare_local_dependencies ;;
     cloud) prepare_cloud_dependencies ;;
@@ -1514,7 +1563,9 @@ elif [[ "${MODE}" == "seed" ]]; then
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
   { ensure_tenant_key; seed_platform || true; } &
-  exec "${BINARY}" > >(ship_logs)
+  serve_backend &
+  CHILD_PIDS+=("$!")
+  wait "$!"
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
@@ -1522,7 +1573,7 @@ elif [[ "${MODE}" == "portal" ]]; then
 else
   export BACKEND_URL="http://127.0.0.1:${LOCAL_API_PORT:-8090}"
   prepare_backend
-  "${BINARY}" > >(ship_logs) &
+  serve_backend &
   CHILD_PIDS+=("$!")
   ensure_tenant_key
   seed_platform || true

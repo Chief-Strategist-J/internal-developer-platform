@@ -121,7 +121,7 @@ func (s *Service) start(ctx context.Context, a contracts.Actor, srv contracts.Se
 		}
 		p.step("FAILED: " + err.Error())
 		p.rel.Failure = err.Error()
-		if fErr := s.store.Fail(base, p.rel, event(a, contracts.EventDeployFailed, contracts.AggregateApp, rel.AppID)); fErr != nil {
+		if fErr := s.store.Fail(base, p.rel, event(a, contracts.EventDeployFailed, contracts.AggregateApp, rel.AppID).About(rel.ID)); fErr != nil {
 			instrument.Log(base, observability.LogLevelError, "release failure could not be recorded", observability.String("error", fErr.Error()))
 		}
 	})
@@ -177,7 +177,7 @@ func (p *pipeline) deploy() (err error) {
 		return err
 	}
 	a := contracts.Actor{TenantID: p.rel.TenantID, ID: contracts.FeatureName}
-	if err = p.s.store.Promote(p.ctx, p.rel, event(a, contracts.EventDeploySucceeded, contracts.AggregateApp, p.rel.AppID)); err != nil {
+	if err = p.s.store.Promote(p.ctx, p.rel, event(a, contracts.EventDeploySucceeded, contracts.AggregateApp, p.rel.AppID).About(p.rel.ID)); err != nil {
 		p.restoreSite(previous, hasPrevious)
 		return err
 	}

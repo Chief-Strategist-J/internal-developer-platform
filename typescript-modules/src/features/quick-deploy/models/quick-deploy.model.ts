@@ -37,7 +37,8 @@ export const EMPTY_FORM: Form = { repositoryId: "", branch: "", commitSha: "", s
 
 export type StepId = "register" | "environment" | "deploy" | "rollout" | "autoscaling" | "exposure";
 export type StepStatus = "pending" | "running" | "done" | "blocked";
-export interface Step { status: StepStatus; note: string }
+// The times are when this page saw the step start and end; the platform does not record them.
+export interface Step { status: StepStatus; note: string; startedAt?: number; finishedAt?: number }
 export type Steps = Record<StepId, Step>;
 export const STEP_TITLES: Record<StepId, string> = {
   register: "Register application", environment: "Add environment", deploy: "Build and deploy",

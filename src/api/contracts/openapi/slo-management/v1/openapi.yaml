@@ -94,6 +94,111 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/slo-management/slos/{sloId}:
+    patch:
+      summary: "Update an SLO definition"
+      description: "Changes the objective, window or description. Identity and service are fixed; a retired SLO answers 422."
+      operationId: "patchSLODefinition"
+      parameters:
+        - name: "sloId"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+        - name: "Idempotency-Key"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+        - name: "If-Match"
+          in: "header"
+          required: true
+          schema:
+            type: "string"
+          description: "ETag of the version being changed"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: "object"
+              additionalProperties: false
+              properties:
+                targetPpm:
+                  type: "integer"
+                windowDays:
+                  type: "integer"
+                description:
+                  type: "string"
+            example:
+              targetPpm: 999000
+              windowDays: 30
+              description: "Checkout availability"
+      responses:
+        '200':
+          description: "Update an SLO definition"
+          content:
+            application/json:
+              schema:
+                type: "object"
+                properties:
+                  data:
+                    type: "object"
+                  meta:
+                    type: "object"
+        '400':
+          description: "Invalid request"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '401':
+          description: "Not authenticated"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '403':
+          description: "Forbidden"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '404':
+          description: "Not found"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '409':
+          description: "Conflict or duplicate request"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '412':
+          description: "If-Match does not match"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '422':
+          description: "Rule violated"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '428':
+          description: "If-Match required"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
+        '503':
+          description: "Dependency unavailable"
+          content:
+            application/problem+json:
+              schema:
+                $ref: "#/components/schemas/ProblemDetails"
     get:
       summary: Get an SLO definition by ID
       description: Fetches a single SLO definition by internal or public ID for the verified caller tenant.
@@ -545,6 +650,335 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{sloId}/history:
+    get:
+      operationId: listSLOHistory
+      summary: List SLO history
+      description: Past evaluations, newest first.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: sloId
+        in: path
+        required: true
+        description: SLO id.
+        schema:
+          type: string
+        example: slo_01
+      - name: limit
+        in: query
+        required: false
+        description: Page size; above the maximum is 400.
+        schema:
+          type: integer
+          minimum: 1
+        example: 20
+      - name: cursor
+        in: query
+        required: false
+        description: Signed cursor from meta.nextCursor.
+        schema:
+          type: string
+        example: opaque-cursor
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    description: True when the request worked.
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status.
+                    example: 200
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - evaluationId
+                      - serviceName
+                      - totalRequests
+                      - consumedErrors
+                      - allowableErrors
+                      - sliPpm
+                      - remainingBudgetPpm
+                      - lowVolumeDeferred
+                      - budgetState
+                      - burnClassification
+                      - evaluatedAt
+                      properties:
+                        evaluationId:
+                          type: string
+                          description: Public evaluation id.
+                          example: eval_01
+                        serviceName:
+                          type: string
+                          description: Service.
+                          example: api
+                        totalRequests:
+                          type: string
+                          description: Requests.
+                          example: '1000'
+                        consumedErrors:
+                          type: string
+                          description: Errors consumed.
+                          example: '1000'
+                        allowableErrors:
+                          type: string
+                          description: Errors allowed.
+                          example: '1000'
+                        sliPpm:
+                          type: integer
+                          description: SLI in ppm.
+                          example: 999000
+                        remainingBudgetPpm:
+                          type: integer
+                          description: Budget left in ppm.
+                          example: 500000
+                        lowVolumeDeferred:
+                          type: boolean
+                          description: Too little traffic to judge.
+                          example: false
+                        budgetState:
+                          type: string
+                          description: Budget state.
+                          example: HEALTHY
+                        burnClassification:
+                          type: string
+                          description: Burn class.
+                          example: NONE
+                        evaluatedAt:
+                          type: string
+                          description: Evaluated.
+                          example: '2026-12-31T00:00:00Z'
+                          format: date-time
+                      description: One item.
+                      example: {}
+                    description: The result.
+                  meta:
+                    type: object
+                    description: Trace id and, on lists, the next cursor.
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '405':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '429':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '500':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '504':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+  /api/v1/slo-management/slos/{sloId}/error-budget:
+    get:
+      operationId: getSLOErrorBudget
+      summary: Get SLO error budget
+      description: The latest evaluation; 404 when the SLO has none yet.
+      security:
+      - BearerAuth: []
+      parameters:
+      - name: sloId
+        in: path
+        required: true
+        description: SLO id.
+        schema:
+          type: string
+        example: slo_01
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    description: True when the request worked.
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status.
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - evaluationId
+                    - serviceName
+                    - totalRequests
+                    - consumedErrors
+                    - allowableErrors
+                    - sliPpm
+                    - remainingBudgetPpm
+                    - lowVolumeDeferred
+                    - budgetState
+                    - burnClassification
+                    - evaluatedAt
+                    properties:
+                      evaluationId:
+                        type: string
+                        description: Public evaluation id.
+                        example: eval_01
+                      serviceName:
+                        type: string
+                        description: Service.
+                        example: api
+                      totalRequests:
+                        type: string
+                        description: Requests.
+                        example: '1000'
+                      consumedErrors:
+                        type: string
+                        description: Errors consumed.
+                        example: '1000'
+                      allowableErrors:
+                        type: string
+                        description: Errors allowed.
+                        example: '1000'
+                      sliPpm:
+                        type: integer
+                        description: SLI in ppm.
+                        example: 999000
+                      remainingBudgetPpm:
+                        type: integer
+                        description: Budget left in ppm.
+                        example: 500000
+                      lowVolumeDeferred:
+                        type: boolean
+                        description: Too little traffic to judge.
+                        example: false
+                      budgetState:
+                        type: string
+                        description: Budget state.
+                        example: HEALTHY
+                      burnClassification:
+                        type: string
+                        description: Burn class.
+                        example: NONE
+                      evaluatedAt:
+                        type: string
+                        description: Evaluated.
+                        example: '2026-12-31T00:00:00Z'
+                        format: date-time
+                    description: The result.
+                  meta:
+                    type: object
+                    description: Trace id and, on lists, the next cursor.
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '405':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '429':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '500':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
+        '504':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemFieldError'
 components:
   securitySchemes:
     BearerAuth:

@@ -74,6 +74,7 @@ type SLODefinitionResponseDTO struct {
 	Version               int64     `json:"version"`
 	CreatedAt             time.Time `json:"createdAt"`
 	UpdatedAt             time.Time `json:"updatedAt"`
+	Description           string    `json:"description,omitempty"`
 }
 
 type LifecycleTransitionRequestDTO struct {
@@ -228,7 +229,7 @@ func SLODefinitionToDTO(s SLODefinition) SLODefinitionResponseDTO {
 		TotalEventsQuery: s.TotalEventsQuery, LatencyThresholdMs: s.LatencyThresholdMs,
 		MinTrafficFloor: s.MinTrafficFloor, MinAbsoluteErrorCount: s.MinAbsoluteErrorCount,
 		FreezeMode: string(s.FreezeMode), CRDFamily: string(s.CRDFamily), Status: string(s.Status),
-		Version: s.Version, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt,
+		Version: s.Version, CreatedAt: s.CreatedAt, UpdatedAt: s.UpdatedAt, Description: s.Description,
 	}
 }
 

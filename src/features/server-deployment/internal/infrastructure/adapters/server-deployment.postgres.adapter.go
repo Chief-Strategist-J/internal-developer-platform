@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/lib/pq"
-
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
 	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/queries"
 	"internal-developer-platform/src/infra/db"
@@ -75,7 +74,11 @@ func outbox(ctx context.Context, tx *sql.Tx, tenantID string, e contracts.Event)
 	if err != nil {
 		return err
 	}
-	payload, err := json.Marshal(map[string]string{"actorId": e.ActorID, "aggregateId": e.AggregateID})
+	fields := map[string]string{"actorId": e.ActorID, "aggregateId": e.AggregateID}
+	if e.Subject != "" {
+		fields["subjectId"] = e.Subject
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return err
 	}
@@ -245,13 +248,19 @@ func (p *PostgresStore) ExpireStale(ctx context.Context, t string, olderThan tim
 		if _, err := tx.ExecContext(ctx, queries.ExpireStale, t, olderThan.Seconds()); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, queries.ExpireStaleSetups, t, olderThan.Seconds())
+		if _, err := tx.ExecContext(ctx, queries.ExpireStaleSetups, t, olderThan.Seconds()); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, queries.ExpireStaleDiscoveries, t, olderThan.Seconds()); err != nil {
+			return err
+		}
+		_, err := tx.ExecContext(ctx, queries.ExpireStalePlans, t, olderThan.Seconds())
 		return err
 	})
 }
 
-func (p *PostgresStore) SetWebServer(ctx context.Context, t, id, web string, e contracts.Event) error {
-	return p.change(ctx, t, "set_web_server", e, queries.SetWebServer, t, id, web)
+func (p *PostgresStore) UpdateServer(ctx context.Context, t, id, name, web string, e contracts.Event) error {
+	return p.change(ctx, t, "update_server", e, queries.RenameServer, t, id, name, web)
 }
 
 func scanSetupRun(row scanner) (r contracts.SetupRun, err error) {
@@ -405,4 +414,344 @@ func idleServer(ctx context.Context, tx *sql.Tx, lock, tenantID, id string) erro
 		return sharedErrors.NewConflictError("wait for the running server setup to finish")
 	}
 	return nil
+}
+
+func (p *PostgresStore) InsertDiscovery(ctx context.Context, j contracts.DiscoveryJob, e contracts.Event) error {
+	return p.tx(ctx, j.TenantID, "insert_discovery", func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, queries.InsertDiscovery, j.TenantID, j.ID, j.ServerID, j.Status, j.Failure, j.CreatedAt)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return sharedErrors.NewConflictError("a discovery of this server is already running")
+		}
+		return outbox(ctx, tx, j.TenantID, e)
+	})
+}
+
+func (p *PostgresStore) FinishDiscovery(ctx context.Context, j contracts.DiscoveryJob, e contracts.Event) error {
+	sections, err := json.Marshal(j.Sections)
+	if err != nil {
+		return err
+	}
+	return p.tx(ctx, j.TenantID, "finish_discovery", func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, queries.FinishDiscovery, j.TenantID, j.ID, j.Status, j.Failure, string(sections))
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return sharedErrors.NewConflictError("the discovery is no longer running")
+		}
+		return outbox(ctx, tx, j.TenantID, e)
+	})
+}
+
+func (p *PostgresStore) Discovery(ctx context.Context, tenantID, serverID, id string) (contracts.DiscoveryJob, error) {
+	return one(ctx, p, tenantID, "get_discovery", scanDiscovery, queries.SelectDiscovery, tenantID, serverID, id)
+}
+
+func (p *PostgresStore) LatestDiscovery(ctx context.Context, tenantID, serverID string) (contracts.DiscoveryJob, error) {
+	return one(ctx, p, tenantID, "get_latest_discovery", scanDiscovery, queries.LatestDiscovery, tenantID, serverID)
+}
+
+func (p *PostgresStore) Discoveries(ctx context.Context, tenantID, serverID, after string, limit int) ([]contracts.DiscoveryJob, error) {
+	return list(ctx, p, tenantID, "list_discoveries", scanDiscovery, queries.SelectDiscovered, tenantID, serverID, after, limit)
+}
+
+func scanDiscovery(row scanner) (j contracts.DiscoveryJob, err error) {
+	var sections []byte
+	if err = row.Scan(&j.TenantID, &j.ID, &j.ServerID, &j.Status, &j.Failure, &j.CreatedAt, &sections); err != nil {
+		return j, err
+	}
+	j.CreatedAt = j.CreatedAt.UTC()
+	err = json.Unmarshal(sections, &j.Sections)
+	return j, err
+}
+
+func (p *PostgresStore) Activity(ctx context.Context, tenantID, serverID, after string, limit int) ([]contracts.Activity, error) {
+	return list(ctx, p, tenantID, "list_activity", func(row scanner) (a contracts.Activity, err error) {
+		err = row.Scan(&a.ID, &a.Type, &a.ActorID, &a.OccurredAt)
+		a.OccurredAt = a.OccurredAt.UTC()
+		return a, err
+	}, queries.SelectActivity, tenantID, serverID, after, limit)
+}
+
+func (p *PostgresStore) Jobs(ctx context.Context, tenantID, after string, limit int) ([]contracts.Job, error) {
+	return list(ctx, p, tenantID, "list_jobs", scanJob, queries.SelectJobs, tenantID, after, limit)
+}
+
+func (p *PostgresStore) Job(ctx context.Context, tenantID, id string) (contracts.Job, error) {
+	return one(ctx, p, tenantID, "get_job", scanJob, queries.SelectJob, tenantID, id)
+}
+
+func (p *PostgresStore) JobLog(ctx context.Context, tenantID, id string) (contracts.RuntimeLog, error) {
+	return one(ctx, p, tenantID, "get_job_log", func(row scanner) (l contracts.RuntimeLog, err error) {
+		return l, row.Scan(&l.Log)
+	}, queries.SelectJobLog, tenantID, id)
+}
+
+func scanJob(row scanner) (j contracts.Job, err error) {
+	err = row.Scan(&j.ID, &j.Kind, &j.ResourceID, &j.Status, &j.Failure, &j.CreatedAt)
+	j.CreatedAt = j.CreatedAt.UTC()
+	return j, err
+}
+
+// guarded commits a conditional write with its event; no row means refused.
+func (p *PostgresStore) guarded(ctx context.Context, tenantID, op string, refused error, e contracts.Event, query string, args ...any) error {
+	return p.tx(ctx, tenantID, op, func(ctx context.Context, tx *sql.Tx) error {
+		res, err := tx.ExecContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return refused
+		}
+		return outbox(ctx, tx, tenantID, e)
+	})
+}
+
+func stale() error {
+	return sharedErrors.NewPreconditionFailedError("the resource changed since it was read")
+}
+
+func scanIntegration(row scanner) (i contracts.Integration, err error) {
+	var spec []byte
+	if err = row.Scan(&i.Name, &i.Kind, &i.Monitors, &spec, &i.Version); err != nil {
+		return i, err
+	}
+	return i, json.Unmarshal(spec, &i.Spec)
+}
+
+func (p *PostgresStore) Integrations(ctx context.Context, t, after string, limit int) ([]contracts.Integration, error) {
+	return list(ctx, p, t, "list_integrations", scanIntegration, queries.SelectIntegrations, t, after, limit)
+}
+
+func (p *PostgresStore) Integration(ctx context.Context, t, name string) (contracts.Integration, error) {
+	return one(ctx, p, t, "get_integration", scanIntegration, queries.SelectIntegration, t, name)
+}
+
+// SaveIntegration creates when the version is zero and otherwise updates that version.
+func (p *PostgresStore) SaveIntegration(ctx context.Context, t string, i contracts.Integration, e contracts.Event) error {
+	spec, err := json.Marshal(i.Spec)
+	if err != nil {
+		return err
+	}
+	if i.Version == 0 {
+		return p.guarded(ctx, t, "create_integration", stale(), e, queries.InsertIntegration, t, i.Name, i.Kind, i.Monitors, string(spec))
+	}
+	return p.guarded(ctx, t, "update_integration", stale(), e, queries.UpdateIntegration, t, i.Name, i.Kind, i.Monitors, string(spec), i.Version)
+}
+
+func (p *PostgresStore) DeleteIntegration(ctx context.Context, t, name string, version int64, e contracts.Event) error {
+	return p.guarded(ctx, t, "delete_integration", stale(), e, queries.DeleteIntegration, t, name, version)
+}
+
+func scanPlan(row scanner) (pl contracts.Plan, err error) {
+	var items, warnings []byte
+	if err = row.Scan(&pl.ID, &pl.ServerID, &pl.DiscoveryID, &pl.Status, &items, &warnings, &pl.Failure, &pl.ApprovedBy, &pl.Version, &pl.CreatedAt); err != nil {
+		return pl, err
+	}
+	pl.CreatedAt = pl.CreatedAt.UTC()
+	if err = json.Unmarshal(items, &pl.Items); err != nil {
+		return pl, err
+	}
+	return pl, json.Unmarshal(warnings, &pl.Warnings)
+}
+
+func (p *PostgresStore) InsertPlan(ctx context.Context, t string, pl contracts.Plan, e contracts.Event) error {
+	items, err := json.Marshal(pl.Items)
+	if err != nil {
+		return err
+	}
+	warnings, err := json.Marshal(pl.Warnings)
+	if err != nil {
+		return err
+	}
+	return p.change(ctx, t, "insert_plan", e, queries.InsertPlan, t, pl.ID, pl.ServerID, pl.DiscoveryID, pl.Status, string(items), string(warnings))
+}
+
+func (p *PostgresStore) Plan(ctx context.Context, t, id string) (contracts.Plan, error) {
+	return one(ctx, p, t, "get_plan", scanPlan, queries.SelectPlan, t, id)
+}
+
+func (p *PostgresStore) Plans(ctx context.Context, t, after string, limit int) ([]contracts.Plan, error) {
+	return list(ctx, p, t, "list_plans", scanPlan, queries.SelectPlans, t, after, limit)
+}
+
+func (p *PostgresStore) UpdatePlan(ctx context.Context, t string, pl contracts.Plan, e contracts.Event) error {
+	items, err := json.Marshal(pl.Items)
+	if err != nil {
+		return err
+	}
+	return p.guarded(ctx, t, "update_plan", stale(), e, queries.UpdatePlan, t, pl.ID, pl.Status, string(items), pl.Failure, pl.ApprovedBy, pl.Version)
+}
+
+func scanComponent(row scanner) (c contracts.Component, err error) {
+	var spec []byte
+	if err = row.Scan(&c.ID, &c.ServerID, &c.PlanID, &c.Name, &c.Kind, &spec, &c.CreatedAt); err != nil {
+		return c, err
+	}
+	c.CreatedAt = c.CreatedAt.UTC()
+	return c, json.Unmarshal(spec, &c.Spec)
+}
+
+func (p *PostgresStore) Components(ctx context.Context, t, kind, after string, limit int) ([]contracts.Component, error) {
+	return list(ctx, p, t, "list_components", scanComponent, queries.SelectComponents, t, kind, after, limit)
+}
+
+func (p *PostgresStore) Component(ctx context.Context, t, kind, id string) (contracts.Component, error) {
+	return one(ctx, p, t, "get_component", scanComponent, queries.SelectComponent, t, kind, id)
+}
+
+func (p *PostgresStore) ServerComponents(ctx context.Context, t, serverID string) ([]contracts.Component, error) {
+	return list(ctx, p, t, "list_server_components", scanComponent, queries.ServerComponents, t, serverID)
+}
+
+// SaveComponent records the outcome of a finished plan item.
+func (p *PostgresStore) SaveComponent(ctx context.Context, t string, c contracts.Component, removed bool) error {
+	spec, err := json.Marshal(c.Spec)
+	if err != nil {
+		return err
+	}
+	return p.tx(ctx, t, "save_component", func(ctx context.Context, tx *sql.Tx) error {
+		if removed {
+			_, err = tx.ExecContext(ctx, queries.DeleteComponent, t, c.ServerID, c.Name)
+		} else {
+			_, err = tx.ExecContext(ctx, queries.UpsertComponent, t, c.ID, c.ServerID, c.PlanID, c.Name, c.Kind, string(spec))
+		}
+		return err
+	})
+}
+
+// AdoptComponent records an existing container, spending the enrollment token when one is given.
+func (p *PostgresStore) AdoptComponent(ctx context.Context, t string, c contracts.Component, tokenHash string, e contracts.Event) error {
+	spec, err := json.Marshal(c.Spec)
+	if err != nil {
+		return err
+	}
+	return p.tx(ctx, t, "adopt_component", func(ctx context.Context, tx *sql.Tx) error {
+		if tokenHash != "" {
+			res, err := tx.ExecContext(ctx, queries.ConsumeToken, t, tokenHash)
+			if err != nil {
+				return err
+			}
+			if n, err := res.RowsAffected(); err != nil || n == 0 {
+				return sharedErrors.NewRuleViolationError("ENROLLMENT_TOKEN", "the token is unknown, used or expired")
+			}
+		}
+		res, err := tx.ExecContext(ctx, queries.InsertComponent, t, c.ID, c.ServerID, c.PlanID, c.Name, c.Kind, string(spec))
+		if err != nil {
+			return err
+		}
+		if n, err := res.RowsAffected(); err != nil || n == 0 {
+			return sharedErrors.NewConflictError("a component of this name is already on the server")
+		}
+		return outbox(ctx, tx, t, e)
+	})
+}
+
+func (p *PostgresStore) RevokeComponent(ctx context.Context, t string, c contracts.Component, e contracts.Event) error {
+	return p.change(ctx, t, "revoke_component", e, queries.DeleteComponent, t, c.ServerID, c.Name)
+}
+
+func (p *PostgresStore) InsertToken(ctx context.Context, t, id, serverID, hash string, expires time.Time, e contracts.Event) error {
+	return p.change(ctx, t, "insert_token", e, queries.InsertToken, t, id, serverID, hash, expires)
+}
+
+// TokenServer names the server an unspent token was issued for.
+func (p *PostgresStore) TokenServer(ctx context.Context, t, hash string) (serverID string, err error) {
+	err = p.tx(ctx, t, "token_server", func(ctx context.Context, tx *sql.Tx) error {
+		scanErr := tx.QueryRowContext(ctx, queries.SelectToken, t, hash).Scan(&serverID)
+		if errors.Is(scanErr, sql.ErrNoRows) {
+			return sharedErrors.NewRuleViolationError("ENROLLMENT_TOKEN", "the token is unknown, used or expired")
+		}
+		return scanErr
+	})
+	return serverID, err
+}
+
+func (p *PostgresStore) Checks(ctx context.Context, t, serverID, appID, after string, limit int) ([]contracts.HealthCheck, error) {
+	return list(ctx, p, t, "list_checks", func(row scanner) (c contracts.HealthCheck, err error) {
+		err = row.Scan(&c.ID, &c.ServerID, &c.ApplicationID, &c.Type, &c.Target, &c.PeriodSeconds, &c.TimeoutSeconds, &c.FailureThreshold, &c.SuccessThreshold, &c.CreatedAt)
+		c.CreatedAt = c.CreatedAt.UTC()
+		return c, err
+	}, queries.SelectChecks, t, serverID, appID, after, limit)
+}
+
+func (p *PostgresStore) Disconnect(ctx context.Context, t, serverID string, e contracts.Event) error {
+	return p.change(ctx, t, "disconnect", e, queries.UntrustServer, t, serverID)
+}
+
+func (p *PostgresStore) InsertCommand(ctx context.Context, t string, c contracts.RemoteCommand) error {
+	return p.tx(ctx, t, "insert_command", func(ctx context.Context, tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, queries.InsertCommand, t, c.ID, c.ServerID, c.PlanID, c.Target, c.ActorID, c.Command, c.Succeeded, c.CreatedAt)
+		return err
+	})
+}
+
+func (p *PostgresStore) Commands(ctx context.Context, t, serverID, target, after string, limit int) ([]contracts.RemoteCommand, error) {
+	return list(ctx, p, t, "list_commands", func(row scanner) (c contracts.RemoteCommand, err error) {
+		err = row.Scan(&c.ID, &c.ServerID, &c.PlanID, &c.Target, &c.ActorID, &c.Command, &c.Succeeded, &c.CreatedAt)
+		c.CreatedAt = c.CreatedAt.UTC()
+		return c, err
+	}, queries.SelectCommands, t, serverID, target, after, limit)
+}
+
+// Events reads audit events by aggregate type, subject or both.
+func (p *PostgresStore) Events(ctx context.Context, t, aggregate, subject, after string, limit int) ([]contracts.Activity, error) {
+	return list(ctx, p, t, "list_events", func(row scanner) (a contracts.Activity, err error) {
+		err = row.Scan(&a.ID, &a.Type, &a.ActorID, &a.OccurredAt)
+		a.OccurredAt = a.OccurredAt.UTC()
+		return a, err
+	}, queries.SelectEvents, t, aggregate, subject, after, limit)
+}
+
+func scanTenantCheck(row scanner) (c contracts.HealthCheck, err error) {
+	err = row.Scan(&c.TenantID, &c.ID, &c.ServerID, &c.ApplicationID, &c.Type, &c.Target, &c.PeriodSeconds, &c.TimeoutSeconds, &c.FailureThreshold, &c.SuccessThreshold, &c.CreatedAt)
+	c.CreatedAt = c.CreatedAt.UTC()
+	return c, err
+}
+
+func (p *PostgresStore) InsertCheck(ctx context.Context, t string, c contracts.HealthCheck, e contracts.Event) error {
+	return p.change(ctx, t, "insert_check", e, queries.InsertCheck, t, c.ID, c.ServerID, c.ApplicationID, c.Type, c.Target, c.PeriodSeconds, c.TimeoutSeconds, c.FailureThreshold, c.SuccessThreshold, c.CreatedAt)
+}
+
+func (p *PostgresStore) DeleteCheck(ctx context.Context, t, serverID, appID, id string, e contracts.Event) error {
+	return p.guarded(ctx, t, "delete_check", sharedErrors.NewNotFoundError("health check not found"), e, queries.DeleteCheck, t, serverID, appID, id)
+}
+
+func (p *PostgresStore) Check(ctx context.Context, t, id string) (c contracts.HealthCheck, err error) {
+	err = p.tx(ctx, t, "get_check", func(ctx context.Context, tx *sql.Tx) (e error) {
+		c, e = scanTenantCheck(tx.QueryRowContext(ctx, queries.SelectCheck, t, id))
+		return e
+	})
+	return c, err
+}
+
+func (p *PostgresStore) AllChecks(ctx context.Context, afterKey string, limit int) ([]contracts.HealthCheck, error) {
+	out := []contracts.HealthCheck{}
+	err := instrument.ClientSpan(ctx, contracts.FeatureName+".store.all_checks", func(ctx context.Context) error {
+		tx, err := p.db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
+		if err != nil {
+			return storeError(err)
+		}
+		defer func() { _ = tx.Rollback() }()
+		if _, err = tx.ExecContext(ctx, queries.PlatformReadScope); err != nil {
+			return storeError(err)
+		}
+		rows, err := tx.QueryContext(ctx, queries.SelectAllChecks, afterKey, limit)
+		if err != nil {
+			return storeError(err)
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			c, err := scanTenantCheck(rows)
+			if err != nil {
+				return storeError(err)
+			}
+			out = append(out, c)
+		}
+		return rows.Err()
+	})
+	return out, err
 }

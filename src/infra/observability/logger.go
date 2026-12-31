@@ -137,6 +137,7 @@ func (l *Logger) emit(ctx context.Context, level LogLevel, msg string, fields ..
 		return
 	}
 	payload = append(payload, '\n')
+	exportLogRecord(ctx, level, msg, fields)
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	_, _ = l.writer.Write(payload)

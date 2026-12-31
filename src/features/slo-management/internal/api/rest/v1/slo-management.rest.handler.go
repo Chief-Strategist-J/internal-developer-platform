@@ -82,6 +82,34 @@ func (h *SLOManagementHandler) GetSLO(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (h *SLOManagementHandler) PatchSLO(w http.ResponseWriter, r *http.Request) {
+	instrument.RecordRoute(r)
+	_ = instrument.Span(r.Context(), "slo_management.api.patch_slo", func(ctx context.Context) error {
+		if len(r.URL.Query()) > 0 {
+			return writeMappedErr(ctx, w, r, sharedErrors.NewValidationError("unknown query parameter"))
+		}
+		tenantID, err := resolveTenant(r, "")
+		if err != nil {
+			return writeMappedErr(ctx, w, r, err)
+		}
+		var patch contracts.SLOSpecPatch
+		if status, code, err := middleware.DecodeStrictJSON(r, &patch); err != nil {
+			middleware.WriteProblem(w, r, status, code, "request body is invalid")
+			return instrument.FromExternal(err)
+		}
+		expected, err := resolveExpectedVersion(r, 0)
+		if err != nil {
+			return writeMappedErr(ctx, w, r, err)
+		}
+		updated, err := h.svc.PatchSLODefinition(ctx, tenantID, strings.TrimPrefix(r.URL.Path, contracts.RouteSLODefinitionsPrefix), expected, patch)
+		if err != nil {
+			return writeMappedErr(ctx, w, r, err)
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, r, http.StatusOK, contracts.SLODefinitionToDTO(*updated), updated.Version)
+		return nil
+	})
+}
+
 func (h *SLOManagementHandler) ListSLOs(w http.ResponseWriter, r *http.Request) {
 	instrument.RecordRoute(r)
 	_ = instrument.Span(r.Context(), "slo_management.api.list_slos", func(ctx context.Context) error {

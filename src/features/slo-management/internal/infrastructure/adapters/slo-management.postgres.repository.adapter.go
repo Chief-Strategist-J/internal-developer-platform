@@ -185,6 +185,21 @@ func (a *PostgresSLORepositoryAdapter) UpdateSLOLifecycleWithOutbox(
 	}, attribute.String("tenant.id", slo.TenantID), attribute.String("slo.id", slo.ID))
 }
 
+func (a *PostgresSLORepositoryAdapter) UpdateSLOSpecWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error {
+	return instrument.ClientSpan(ctx, "db.slo_management.update_slo_spec", func(c context.Context) error {
+		return a.withTenantTx(c, slo.TenantID, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(c, queries.FlowUpdateSLOSpec, slo.TargetPpm, slo.WindowDays, slo.Description, slo.UpdatedAt, slo.TenantID, slo.ID, expectedVer)
+			if err != nil {
+				return mapPGError("update slo spec", err)
+			}
+			if rErr := requireOneRowAffected(res, "slo definition optimistic version conflict"); rErr != nil {
+				return rErr
+			}
+			return execInsertOutbox(c, tx, evt)
+		})
+	}, attribute.String("tenant.id", slo.TenantID), attribute.String("slo.id", slo.ID))
+}
+
 func (a *PostgresSLORepositoryAdapter) PersistEvaluationWithFreezeAndOutbox(ctx context.Context, in ports.PersistEvaluationInput) error {
 	return instrument.ClientSpan(ctx, "db.slo_management.persist_evaluation", func(c context.Context) error {
 		return a.withTenantTx(c, in.Evaluation.TenantID, func(tx *sql.Tx) error {
@@ -493,7 +508,7 @@ func scanSLODefinition(s rowScanner) (contracts.SLODefinition, error) {
 		&rec.TenantID, &rec.ID, &rec.PublicID, &rec.ServiceName, &rec.Namespace, &rec.OwnerGroup,
 		&rec.Name, &kindStr, &rec.TargetPpm, &rec.WindowDays, &rec.GoodEventsQuery, &rec.TotalEventsQuery,
 		&rec.LatencyThresholdMs, &rec.MinTrafficFloor, &rec.MinAbsoluteErrorCount,
-		&freezeStr, &crdStr, &statusStr, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt,
+		&freezeStr, &crdStr, &statusStr, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt, &rec.Description,
 	)
 	if err != nil {
 		return rec, err

@@ -1,8 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Alert, Fieldset, Group, SimpleGrid, Stack } from "@mantine/core";
-import { IconAlertTriangle } from "@tabler/icons-react";
+import { Alert, Fieldset, Group, SimpleGrid, Stack, Text, Title } from "@mantine/core";
+import { IconAlertTriangle, IconChevronLeft, IconChevronRight } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { ClusterSelect } from "../../../shared/ui/cluster-select";
@@ -11,6 +11,8 @@ import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { useAppSources, type Choices } from "./app-sources";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
 import { applicationBody, deploymentBody, environmentBody, type AppEnvironmentRow, type AppSummary, type FormValues } from "../models/deployment-orchestrator.app-deployment.model";
+import { PickList, StepHeader } from "./app-deployment-steps";
+import { word } from "../../../shared/utils.plain";
 
 type Kind = "text" | "lines" | readonly string[];
 type Field = readonly [key: string, label: string, kind?: Kind, required?: boolean];
@@ -52,12 +54,21 @@ function useForm(initial: FormValues) {
   return [form, set] as const;
 }
 
+const STEPS = [
+  { label: "Choose application", title: "Which application?", text: "Pick one you already registered. Register a new one only if it is not in the list.", add: "Register a new application" },
+  { label: "Choose environment", title: "Where should it run?", text: "Pick an environment. Each one runs on Kubernetes or Docker.", add: "Add another environment" },
+  { label: "Deploy", title: "Deploy an image", text: "Give the image that is already built, then deploy it.", add: "" }
+] as const;
+
 export function AppDeploymentForms({ controller, token, onCreated, environmentNames }: Readonly<{ controller: DeploymentOrchestratorController; token: string; onCreated: () => void; environmentNames: readonly { value: string; label: string }[] }>) {
   const [apps, setApps] = useState<AppSummary[]>([]);
   const [envs, setEnvs] = useState<AppEnvironmentRow[]>([]);
   const [appId, setAppId] = useState("");
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [all, setAll] = useState(false);
+  const [step, setStep] = useState(0);
+  const [adding, setAdding] = useState(false);
+  const [deployed, setDeployed] = useState(false);
   const [app, setApp] = useForm({});
   const [env, setEnv] = useForm({ targetType: "KUBERNETES" });
   const [dep, setDep] = useForm({ strategy: "ROLLING" });
@@ -105,6 +116,10 @@ export function AppDeploymentForms({ controller, token, onCreated, environmentNa
   useEffect(() => { if (token) void loadApps(); }, [loadApps, token]);
   useEffect(() => { if (token) void loadEnvs(); }, [loadEnvs, token]);
 
+  const go = (next: number) => {
+    setStep(next);
+    setAdding(false);
+  };
   const submit = (path: string, body: () => Record<string, unknown>, done: string) => async (event: FormEvent) => {
     event.preventDefault();
     const sent = body();
@@ -114,29 +129,62 @@ export function AppDeploymentForms({ controller, token, onCreated, environmentNa
     // Re-read only what changed, then move on to what was just created.
     if (path === "/api/v1/apps") {
       const listed = await loadApps();
-      setAppId(listed.find((a) => a.name === sent.name)?.id ?? appId);
+      const created = listed.find((a) => a.name === sent.name)?.id;
+      setAppId(created ?? appId);
+      if (created) go(1);
     } else if (path.endsWith("/environments")) {
       await loadEnvs();
       setDep("environment", String(sent.name));
+      go(2);
     }
+    if (path.endsWith("/deployments")) setDeployed(true);
     onCreated();
   };
   const appPath = `/api/v1/apps/${encodeURIComponent(appId)}`;
   const approval = selected?.requiresApproval;
+  // A step opens only when the one before it is complete; earlier steps stay open.
+  const reached = !appId ? 0 : envs.length === 0 ? 1 : 2;
+  const active = Math.min(step, reached);
+  const done = [Boolean(appId), envs.length > 0, deployed];
+  const intro = STEPS[active]!;
+  // A form shows when there is nothing to pick, or when a new one is asked for.
+  const hasChoices = active === 0 ? apps.length > 0 : envs.length > 0;
+  const showForm = active === 2 || adding || !hasChoices;
+  const chosenApp = apps.find((a) => a.id === appId);
+  const list = active === 0
+    ? <PickList title="Your applications" empty="None yet. Register your first one below." selected={appId} onPick={setAppId}
+        rows={apps.map((a) => ({ id: a.id, name: a.name, detail: a.source?.imageRepository ?? "" }))} />
+    : active === 1
+      ? <PickList title="Environments" empty="None yet. Add one below." selected={dep.environment ?? ""} onPick={(v) => setDep("environment", v)}
+          rows={envs.map((e) => ({ id: e.name, name: e.name, detail: word(e.target.type) }))} />
+      : <PickList title="You are deploying" empty="" selected=""
+          rows={[{ id: "app", name: chosenApp?.name ?? "", detail: "Application" }, ...(selected ? [{ id: "env", name: selected.name, detail: word(selected.target.type) }] : [])]} />;
 
   return (
     <Stack gap={UI_SPACE.lg}>
       {message && <NoticeAlert notice={message} onClose={() => setMessage(null)} />}
-      <Fieldset legend="1. Register an application">
+      <StepHeader labels={STEPS.map((v) => v.label)} active={active} reached={reached} done={done} onSelect={go} />
+      <SimpleGrid cols={{ base: 1, md: 2 }} spacing={UI_SPACE.lg}>
+        <Stack gap={UI_SPACE.sm} align="flex-start">
+          <Title order={4}>{intro.title}</Title>
+          <Text size="sm" c="dimmed">{intro.text}</Text>
+          {active < 2 && hasChoices && (
+            <AppButton compact intent="subtle" aria-expanded={adding} onClick={() => setAdding(!adding)}>{adding ? "Close the form" : intro.add}</AppButton>
+          )}
+        </Stack>
+        {list}
+      </SimpleGrid>
+      {active === 0 && showForm && (
+      <Fieldset legend="New application">
         <form onSubmit={(e) => void submit("/api/v1/apps", () => applicationBody(app), "Application registered. Next: add an environment.")(e)}>
           <Inputs fields={visible(APP_FIELDS)} form={app} set={setFromRepository} choices={sources.application} />
           {moreToggle}
           <Group justify="flex-end" mt="sm" wrap="wrap"><AppButton type="submit">Register application</AppButton></Group>
         </form>
       </Fieldset>
-      <AppSelect label="Application" data={apps.map((a) => ({ value: a.id, label: a.name }))} value={appId || null} onChange={(v) => setAppId(v ?? "")} />
-      {appId && (
-        <Fieldset legend="2. Add an environment">
+      )}
+      {active === 1 && showForm && (
+        <Fieldset legend="New environment">
           <form onSubmit={(e) => void submit(`${appPath}/environments`, () => environmentBody(env), "Environment added. Next: deploy.")(e)}>
             <Inputs fields={[...ENV_FIELDS, ...(TARGET_FIELDS[env.targetType ?? ""] ?? [])]} form={env} set={setEnvironmentField} choices={sources.environment} />
             <AppCheckbox mt="sm" label="Deployments here require approval" checked={env.requiresApproval === "true"} onChange={(e) => setEnv("requiresApproval", String(e.currentTarget.checked))} />
@@ -144,8 +192,8 @@ export function AppDeploymentForms({ controller, token, onCreated, environmentNa
           </form>
         </Fieldset>
       )}
-      {appId && envs.length > 0 && (
-        <Fieldset legend="3. Deploy">
+      {active === 2 && (
+        <Fieldset legend="Deploy an image">
           <form onSubmit={(e) => void submit(`${appPath}/deployments`, () => deploymentBody(onKubernetes ? dep : { ...dep, meshEnabled: "", domainId: "", path: "", gatewayId: "" }), "Deployment requested.")(e)}>
             <AppSelect mb="sm" label="Environment" required data={envs.map((e) => e.name)} value={dep.environment || null} onChange={(v) => setDep("environment", v ?? "")} />
             {approval && (
@@ -165,6 +213,10 @@ export function AppDeploymentForms({ controller, token, onCreated, environmentNa
           </form>
         </Fieldset>
       )}
+      <Group gap="sm">
+        <AppButton intent="secondary" disabled={active === 0} leftSection={<IconChevronLeft size={14} aria-hidden="true" />} onClick={() => go(active - 1)}>Previous</AppButton>
+        {active < 2 && <AppButton disabled={active >= reached} rightSection={<IconChevronRight size={14} aria-hidden="true" />} onClick={() => go(active + 1)}>Next step</AppButton>}
+      </Group>
     </Stack>
   );
 }

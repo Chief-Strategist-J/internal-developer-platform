@@ -27,6 +27,10 @@ func podTargetFromReq(r *http.Request) service.PodTarget {
 }
 
 func (h *ClusterInfoHandler) ListClusterPods(w http.ResponseWriter, r *http.Request) {
+	if wantsWatch(r) {
+		h.watch(w, r, contracts.WatchResourcePods)
+		return
+	}
 	tenant, ok := clusterTenant(w, r)
 	if !ok {
 		return

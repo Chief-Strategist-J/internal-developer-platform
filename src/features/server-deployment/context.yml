@@ -1,0 +1,75 @@
+feature: server-deployment
+type: backend
+schema: server_deployment
+owners: "@platform-core"
+status: active
+provides:
+  - server-deployment
+exposes: []
+asks:
+  - capability: authz
+    reason: "Authorizes every HTTP route through middleware"
+    fallback: fail-closed
+events:
+  produces:
+    - server-deployment.audit.agent_enrollment_token_issued.v1
+    - server-deployment.audit.app_removed.v1
+    - server-deployment.audit.certificate_requested.v1
+    - server-deployment.audit.deploy_failed.v1
+    - server-deployment.audit.deploy_requested.v1
+    - server-deployment.audit.deploy_succeeded.v1
+    - server-deployment.audit.dns_record_requested.v1
+    - server-deployment.audit.health_check_deleted.v1
+    - server-deployment.audit.monitoring_component_adopted.v1
+    - server-deployment.audit.monitoring_component_revoked.v1
+    - server-deployment.audit.monitoring_integration_deleted.v1
+    - server-deployment.audit.monitoring_integration_saved.v1
+    - server-deployment.audit.monitoring_plan_approved.v1
+    - server-deployment.audit.monitoring_plan_created.v1
+    - server-deployment.audit.monitoring_plan_executed.v1
+    - server-deployment.audit.monitoring_plan_execution_requested.v1
+    - server-deployment.audit.monitoring_plan_failed.v1
+    - server-deployment.audit.monitoring_plan_modified.v1
+    - server-deployment.audit.monitoring_plan_rejected.v1
+    - server-deployment.audit.monitoring_plan_rollback_requested.v1
+    - server-deployment.audit.monitoring_plan_rolled_back.v1
+    - server-deployment.audit.server_connection_revoked.v1
+    - server-deployment.audit.server_credentials_rotated.v1
+    - server-deployment.audit.server_discovery_cancelled.v1
+    - server-deployment.audit.server_discovery_failed.v1
+    - server-deployment.audit.server_discovery_requested.v1
+    - server-deployment.audit.server_discovery_succeeded.v1
+    - server-deployment.audit.server_host_key_trusted.v1
+    - server-deployment.audit.server_registered.v1
+    - server-deployment.audit.server_removed.v1
+    - server-deployment.audit.server_setup_failed.v1
+    - server-deployment.audit.server_setup_requested.v1
+    - server-deployment.audit.server_setup_succeeded.v1
+    - server-deployment.audit.server_web_server_changed.v1
+    - server-deployment.audit.settings_saved.v1
+  consumes: []
+projections: []
+ports:
+  - name: repository
+    adapters: [postgres]
+  - name: ssh
+    adapters: [ssh]
+  - name: keys
+    adapters: [bridge]
+  - name: source
+    adapters: [bridge]
+  - name: images
+    adapters: [docker]
+  - name: runs
+    adapters: [bridge]
+  - name: dns
+    adapters: [bridge]
+roles:
+  - rules
+  - queries
+lifecycles: []
+ingress:
+  rest: src/api/contracts/openapi/server-deployment/v1/openapi.yaml
+tiers: [rules]
+deviations: []
+waivers: []

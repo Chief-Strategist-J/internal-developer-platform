@@ -2,8 +2,8 @@
 
 import { FormPage } from "../../../shared/ui/form-page";
 import React, { useEffect, useRef, useState } from "react";
-import { Alert, Anchor, Badge, Box, Code, Fieldset, Group, Input, Paper, SimpleGrid, Stack, Table, Tabs, Text, ThemeIcon, VisuallyHidden } from "@mantine/core";
-import { IconAlertTriangle, IconExternalLink, IconHistory, IconLock, IconRefresh, IconRocket, IconTimeline } from "@tabler/icons-react";
+import { Alert, Anchor, Badge, Box, Code, Fieldset, Group, Input, Paper, SimpleGrid, Stack, Table, Tabs, Text, ThemeIcon, VisuallyHidden, Title } from "@mantine/core";
+import { IconAlertTriangle, IconExternalLink, IconChevronLeft, IconChevronRight, IconHistory, IconLock, IconRefresh, IconRocket, IconTimeline } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { useBackendList } from "../../../shared/use-backend-list";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -29,7 +29,7 @@ import { RunDetails } from "./run-details";
 import { RunRuntime } from "./run-runtime";
 import { BuildSettingsPanel } from "./build-settings-panel";
 import { AppDeploymentsPanel } from "./app-deployments-panel";
-import { Disclosure } from "../../../shared/ui/disclosure";
+import { PickList, StepHeader } from "./app-deployment-steps";
 
 const DEPLOY_ATTEMPT = "deploy";
 const DIGEST_PREVIEW_LENGTH = 19;
@@ -95,6 +95,17 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     return res.error;
   };
   const unavailableReason = buildModeUnavailableReason(buildOptions, buildMode);
+  const [formStep, setFormStep] = useState(0);
+  // A step opens only when the ones before it are complete.
+  const formSteps = [
+    ...(sourcePicker ? [{ id: "source", label: "Source & Service", text: "Pick the repository and the code to build.", complete: Boolean(source.repositoryId) }] : []),
+    { id: "build", label: "Build & Artifact", text: "Choose how the image is built.", complete: isPlatformBuild(buildMode) ? !unavailableReason : Boolean(imageRepo && imageDigest) },
+    { id: "target", label: "Target & Rollout", text: "Choose where it runs and how it is rolled out, then deploy.", complete: false }
+  ];
+  const reached = Math.min(formSteps.findIndex((v) => !v.complete), formSteps.length - 1);
+  const activeStep = Math.min(formStep, reached);
+  const current = formSteps[activeStep]!;
+  const shownIn = (id: string) => ({ display: current.id === id ? undefined : "none" });
   const pickSource = (next: Source) => {
     if (next.suggestedServiceName !== source.suggestedServiceName || next.detectedPorts !== source.detectedPorts) {
       const fill = prefillFromDockerfile({ serviceName, port }, next);
@@ -115,7 +126,8 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
   const watchStart = useRef(Date.now());
   const attemptKeys = useRef(new Map<string, string>());
   const activeRun = live ?? state.activeRun;
-  const inspectedRun = (selectedRunId ? (live?.id === selectedRunId ? live : state.runs.find((r) => r.id === selectedRunId)) : null) ?? activeRun;
+  const inspectedRun = (selectedRunId ? (live?.id === selectedRunId ? live : state.runs.find((r) => r.id === selectedRunId)) : null) ?? activeRun
+    ?? [...state.runs].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
   const liveTerminal = live ? isTerminalRunStatus(live.status) : false;
   useEffect(() => {
     const onVisibility = () => setHidden(document.hidden);
@@ -258,6 +270,17 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
 
   return (
     <Stack gap={UI_SPACE.lg} w="100%">
+      {/* Two separate ways to deploy; each keeps its own screens inside it. */}
+      <Tabs defaultValue="code" variant="pills" w="100%">
+        <Tabs.List aria-label="What you deploy from">
+          <Tabs.Tab value="code">{DEPLOYMENT_TABS.fromCode}</Tabs.Tab>
+          <Tabs.Tab value="image">{DEPLOYMENT_TABS.fromImage}</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="image" pt={UI_SPACE.lg}>
+          <AppDeploymentsPanel controller={controller} token={token} environmentNames={environmentList.options} />
+        </Tabs.Panel>
+        <Tabs.Panel value="code" pt={UI_SPACE.lg}>
+      <Text size="sm" c="dimmed" mb="sm">You have code in a repository. The platform builds the image, then deploys it.</Text>
       <Tabs value={activeTab} onChange={(v) => v && setActiveTab(v as OrchestratorTab)} keepMounted={false} w="100%">
         <Paper withBorder p={0} px={UI_SPACE.lg} radius="lg" bg="var(--bg-surface)">
           <Tabs.List className="portal-tabs-list" aria-label="Deployment orchestrator sections">
@@ -289,7 +312,6 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               </Alert>
             )}
 
-            <Disclosure label="Advanced: deploy with your own image and build settings">
             <OrchestratorSectionCard
               title="Deploy a service"
               subtitle="Configure source revision, build target, and rollout policy for a new deployment."
@@ -300,15 +322,28 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
               <form onSubmit={handleDeploy}>
                   <Stack gap={UI_SPACE.lg}>
                     <BuildSettingsPanel settings={settings} onSave={saveSettings} />
+                    <StepHeader labels={formSteps.map((v) => v.label)} active={activeStep} reached={reached} done={formSteps.map((_, i) => i < activeStep)} onSelect={setFormStep} />
+                    <SimpleGrid cols={{ base: 1, md: 2 }} spacing={UI_SPACE.lg}>
+                      <Stack gap={UI_SPACE.sm}>
+                        <Title order={4}>{current.label}</Title>
+                        <Text size="sm" c="dimmed">{current.text}</Text>
+                      </Stack>
+                      <PickList title="Your deployment" empty="" selected="" rows={[
+                        { id: "branch", name: source.ref || "Not chosen", detail: "Branch" },
+                        { id: "build", name: word(buildMode), detail: "Build mode" },
+                        { id: "service", name: serviceName || "Not chosen", detail: "Service" },
+                        { id: "environment", name: environment ? word(environment) : "Not chosen", detail: "Environment" }
+                      ]} />
+                    </SimpleGrid>
                     {sourcePicker && (
-                      <Fieldset legend="1. Source & Service">
+                      <Fieldset legend="Source & Service" style={shownIn("source")}>
                         <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
                           {sourcePicker(source, pickSource)}
                         </SimpleGrid>
                       </Fieldset>
                     )}
 
-                    <Fieldset legend={sourcePicker ? "2. Build & Artifact" : "1. Build & Artifact"}>
+                    <Fieldset legend="Build & Artifact" style={shownIn("build")}>
                       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
                         <AppSelect
                           label={
@@ -332,7 +367,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                       </SimpleGrid>
                     </Fieldset>
 
-                    <Fieldset legend={sourcePicker ? "3. Target & Rollout" : "2. Target & Rollout"}>
+                    <Fieldset legend="Target & Rollout" style={shownIn("target")}>
                       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
                         <AppSelect searchable clearable label={<LabelWithHint label="Service" hint={DEPLOYMENT_HINTS.service} />} description="Registered service receiving the new deployment" data={withCreateOption(serviceList.options, DEPLOYMENT_CREATE_LABELS.service)} emptyMessage={serviceList.error || DEPLOYMENT_CREATE_LABELS.noServices} value={serviceName || null} onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("service") : setServiceName(v ?? ""))} required />
                         <AppSelect searchable label={<LabelWithHint label="Environment" hint={DEPLOYMENT_HINTS.environment} />} description="Target deployment environment and namespace" data={withCreateOption(environmentList.options.map((o) => ({ value: o.value, label: word(o.label) })), DEPLOYMENT_CREATE_LABELS.environment)} emptyMessage={environmentList.error || DEPLOYMENT_CREATE_LABELS.noEnvironments} value={environment || null} onChange={(v) => (v === CREATE_OPTION_VALUE ? setCreating("environment") : setEnvironment(v ?? ""))} allowDeselect={false} required />
@@ -361,7 +396,13 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                       <Text size="xs" c="dimmed">
                         {!token ? "Sign in to deploy." : `${BUILD_MODE_NOTES[buildMode]} Local (idp CLI): ${BUILD_MODE_NOTES.local}`}
                       </Text>
+                      <Group gap={UI_SPACE.sm}>
+                      <AppButton intent="secondary" disabled={activeStep === 0} leftSection={<IconChevronLeft size={14} aria-hidden="true" />} onClick={() => setFormStep(activeStep - 1)}>Previous</AppButton>
+                      {current.id !== "target" ? (
+                        <AppButton key="next" disabled={!current.complete} rightSection={<IconChevronRight size={14} aria-hidden="true" />} onClick={() => setFormStep(activeStep + 1)}>Next step</AppButton>
+                      ) : (
                       <AppButton
+                        key="deploy"
                         type="submit"
                         leftSection={<IconRocket size={14} aria-hidden="true" />}
                         lifecycle={state.isLoading ? "loading" : state.hasError ? "error" : "idle"}
@@ -370,11 +411,12 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
                       >
                         Deploy service
                       </AppButton>
+                      )}
+                      </Group>
                     </Group>
                   </Stack>
                 </form>
             </OrchestratorSectionCard>
-            </Disclosure>
 
             {source.repositoryId && serviceName && environment && (
               <RepositoryApproval token={token} serviceName={serviceName} environment={environment} repositoryId={source.repositoryId} />
@@ -607,8 +649,9 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
           </OrchestratorSectionCard>
         </Tabs.Panel>
       </Tabs>
+        </Tabs.Panel>
+      </Tabs>
 
-      <AppDeploymentsPanel controller={controller} token={token} environmentNames={environmentList.options} />
 
       <CreateRecordDialog
         opened={creating === "service"}

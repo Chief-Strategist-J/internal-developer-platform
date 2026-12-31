@@ -7,6 +7,8 @@ export interface FeatureDef {
   name: string;
   category: string;
   summary: string;
+  /** The console already does everything, so there is no separate "Create & Run" tab. */
+  noCreateRun?: boolean;
   planned?: boolean;
   settings: C[];
 }
@@ -21,7 +23,7 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: []
   },
   {
-    id: "deployment-orchestrator", name: "Deployments", category: "Delivery", summary: "One command turns a container image into a running service.",
+    id: "deployment-orchestrator", name: "Deployments", category: "Delivery", summary: "One command turns a container image into a running service.", noCreateRun: true,
     settings: [["Defaults", "strategy", "Rollout strategy", "Used when a request does not pick one.", ""], ["Defaults", "replicas", "Replicas", "Copies of the service to run.", ""]]
   },
   {

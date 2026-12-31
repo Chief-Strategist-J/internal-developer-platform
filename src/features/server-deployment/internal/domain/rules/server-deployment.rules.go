@@ -154,3 +154,10 @@ func DialAllowed(ip net.IP, allowLoopback bool) bool {
 	}
 	return allowLoopback || !ip.IsLoopback()
 }
+
+func ServerName(name string) error {
+	if !namePattern.MatchString(name) {
+		return invalid("name", "must be 2-63 lowercase letters, digits or hyphens, starting with a letter")
+	}
+	return nil
+}

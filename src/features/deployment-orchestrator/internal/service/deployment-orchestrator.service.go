@@ -39,6 +39,8 @@ type DeploymentOrchestratorService struct {
 	repo            ports.OrchestratorRepositoryPort
 	gates           ports.GateRunnerPort
 	ecosystem       ports.EcosystemGovernancePort
+	images          ports.ImageStorePort
+	operationAudit  ports.OperationAuditPort
 	rollout         ports.RolloutExecutorPort
 	inventory       ports.WorkloadInventoryPort
 	engine          ProcessExecutor

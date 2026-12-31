@@ -70,6 +70,7 @@ type ModuleDeps struct {
 	Broker                *messaging.Publisher
 	RegistryLookup        RegistryLookupBridge
 	AppAudit              AppAuditBridge
+	OperationAudit        ports.OperationAuditPort
 	AllowImageTags        bool
 }
 
@@ -96,6 +97,10 @@ func wireService(svc *service.DeploymentOrchestratorService, repo ports.Orchestr
 		svc.WithInventory(inventory)
 	}
 	wireBuild(svc, deps)
+	svc.WithOperationAudit(deps.OperationAudit)
+	if store, ok := deps.ImageBuilder.(ports.ImageStorePort); ok {
+		svc.WithImageStore(store)
+	}
 	if deps.Config != nil {
 		svc.WithOwnClusters(deps.Config.Mesh.ClusterIDs)
 	}
@@ -423,6 +428,11 @@ func (m *DeploymentOrchestratorModule) AppCatalogProvider() AppCatalogBridgeProv
 
 func (m *DeploymentOrchestratorModule) RegistryUsageProvider() RegistryUsageProvider {
 	return &registryUsageBridge{svc: m.svc}
+}
+
+// Runs pages the tenant's deployment runs for another feature.
+func (m *DeploymentOrchestratorModule) Runs(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.DeploymentRun, error) {
+	return m.svc.ListRuns(ctx, tenantID, afterID, limit)
 }
 
 func (m *DeploymentOrchestratorModule) SetAppNetworkBridge(b AppNetworkBridge) {

@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { DockerHostHttpAdapter } from "../adapter/docker-host.adapter";
 import type { DockerSettingsWire } from "../models/docker-host.model";
 import {
   imageRefOf, imageText, isConnected, labelLines, omitEmpty, parseContainerEnv, parseMounts, parsePortMappings, portText, pullOutcome, settingsBody, settingsForm
@@ -64,4 +65,63 @@ test("settings body sends only changed or already overridden fields and rejects 
   assert.equal(settingsBody(settingsWire, { ...form, appIdLabelKey: "App Id" }), null);
   const tenant: DockerSettingsWire = { ...settingsWire, source: { ...settingsWire.source, defaultLogTail: "tenant" }, version: 3 };
   assert.deepEqual(settingsBody(tenant, settingsForm(tenant)), { defaultLogTail: 200 });
+});
+
+test("docker diagnostic endpoints hit exact routes without query parameters", async () => {
+  const seen: string[] = [];
+  const original = globalThis.fetch;
+  globalThis.fetch = (async (input: URL | RequestInfo) => {
+    const url = String(input);
+    seen.push(url);
+    let data: unknown = {};
+    if (url.endsWith("/ping")) data = { hostId: "host_1", status: "OK" };
+    if (url.endsWith("/system/df")) {
+      data = {
+        hostId: "host_1",
+        layersSizeBytes: 1024,
+        images: { count: 2, sizeBytes: 512 },
+        containers: { count: 3, sizeBytes: 256 },
+        volumes: { count: 1, sizeBytes: 128 },
+        buildCache: { count: 0, sizeBytes: 0 }
+      };
+    }
+    if (url.endsWith("/changes")) data = { changes: [{ path: "/tmp/a", kind: "ADDED" }] };
+    if (url.includes("/images/")) {
+      data = {
+        id: "sha256:abc",
+        hostId: "host_1",
+        repoTags: ["nginx:1.27"],
+        repoDigests: ["nginx@sha256:abc"],
+        sizeBytes: 2048,
+        architecture: "amd64",
+        os: "linux",
+        createdAt: "2026-12-31T00:00:00Z",
+        labels: { tier: "edge" }
+      };
+    }
+    return new Response(JSON.stringify({ success: true, statusCode: 200, data, meta: {} }), {
+      status: 200,
+      headers: { "Content-Type": "application/json" }
+    });
+  }) as typeof fetch;
+  try {
+    const adapter = new DockerHostHttpAdapter("https://api.example", "tok");
+    const ping = await adapter.pingHost("host_1");
+    const df = await adapter.hostDiskUsage("host_1");
+    const changes = await adapter.containerChanges("host_1", "ctr_1");
+    const img = await adapter.image("host_1", "sha256:abc");
+
+    assert.deepEqual(seen, [
+      "https://api.example/api/v1/docker/hosts/host_1/ping",
+      "https://api.example/api/v1/docker/hosts/host_1/system/df",
+      "https://api.example/api/v1/docker/hosts/host_1/containers/ctr_1/changes",
+      "https://api.example/api/v1/docker/hosts/host_1/images/sha256%3Aabc"
+    ]);
+    assert.equal(ping.ok && ping.data.status, "OK");
+    assert.equal(df.ok && df.data.layersSizeBytes, 1024);
+    assert.equal(changes.ok && changes.data.changes[0]?.path, "/tmp/a");
+    assert.equal(img.ok && img.data.architecture, "amd64");
+  } finally {
+    globalThis.fetch = original;
+  }
 });

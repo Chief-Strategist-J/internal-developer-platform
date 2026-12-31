@@ -302,7 +302,7 @@ func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contract
 	if req.Source == contracts.SourceImage {
 		rel.Source, rel.RunID, rel.ImageRef = contracts.SourceImage, req.RunID, req.Image
 	}
-	if err = s.store.InsertApp(ctx, app, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, id)); err != nil {
+	if err = s.store.InsertApp(ctx, app, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, id).About(rel.ID)); err != nil {
 		return contracts.Release{}, err
 	}
 	s.start(ctx, a, srv, app, rel)
@@ -329,7 +329,7 @@ func (s *Service) launch(ctx context.Context, a contracts.Actor, appID string, s
 	if err = shape(&rel); err != nil {
 		return contracts.Release{}, err
 	}
-	if err = s.store.InsertRelease(ctx, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, appID)); err != nil {
+	if err = s.store.InsertRelease(ctx, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, appID).About(rel.ID)); err != nil {
 		return contracts.Release{}, err
 	}
 	s.start(ctx, a, srv, app, rel)
@@ -603,7 +603,7 @@ func (s *Service) RuntimeLog(ctx context.Context, tenantID, appID string) (contr
 	if err != nil {
 		return contracts.RuntimeLog{}, sharedErrors.NewDownstreamUnavailableError("container logs could not be read")
 	}
-	return contracts.RuntimeLog{Log: out.take()}, nil
+	return contracts.RuntimeLog{Log: rules.Redact(out.take())}, nil
 }
 
 // DeleteApp removes the site, containers and images from the server, then the records.

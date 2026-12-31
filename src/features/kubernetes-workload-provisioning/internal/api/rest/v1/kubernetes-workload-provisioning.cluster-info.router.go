@@ -184,6 +184,7 @@ func (r *ClusterInfoRouter) registerClusterAndNodeRoutes(mux *http.ServeMux) {
 	r.readOnly(mux, constants.EndpointClusterByIDVersion, h.ClusterVersion)
 	r.readOnly(mux, constants.EndpointClusterByIDCapabilities, h.ClusterCapabilities)
 	r.readOnly(mux, constants.EndpointClusterByIDEvents, h.ClusterEvents)
+	r.readOnly(mux, constants.EndpointClusterByIDNetwork, h.ClusterNetwork)
 	r.readOnly(mux, constants.EndpointClusterByIDNodes, h.ClusterNodes)
 	r.readWrite(mux, constants.EndpointClusterByIDNamespaces, h.ClusterNamespaces, h.CreateClusterNamespace)
 	r.postOnly(mux, constants.EndpointClusterByIDRefresh, h.RefreshCluster)

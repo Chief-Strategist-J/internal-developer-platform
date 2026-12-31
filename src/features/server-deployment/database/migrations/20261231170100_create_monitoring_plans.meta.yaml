@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20261231170100"
+feature: server-deployment
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: server_deployment.monitoring_plans
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: server_deployment.servers
+    mode: SHARE_ROW_EXCLUSIVE
+    note: foreign key added
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "create versioned monitoring plans"
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

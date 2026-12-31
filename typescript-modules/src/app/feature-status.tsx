@@ -100,6 +100,7 @@ export function FeatureStatus({
   token,
   unset,
   hasConsole,
+  hasFlow = true,
   goTo,
   onSignIn,
   checks: checksProp,
@@ -112,6 +113,7 @@ export function FeatureStatus({
   token: string;
   unset: number;
   hasConsole: boolean;
+  hasFlow?: boolean;
   goTo: (tab: string) => void;
   onSignIn: () => void;
   checks?: readonly FeatureCheck[] | null;
@@ -161,5 +163,7 @@ export function FeatureStatus({
   );
 
   const headline = planned ? `${name}: not built yet` : failed.length ? `${name} needs attention` : items.every((i) => i.state === "done") ? `${name} is ready` : `${name}: setup in progress`;
-  return <StatusTimeline headline={headline} items={items} loading={loading} />;
+  // Without a "Create & Run" tab, the links that open it go nowhere.
+  const shown = hasFlow ? items : items.map((item) => ({ ...item, actions: item.actions?.filter((a) => !a.label.endsWith("Create & Run")) }));
+  return <StatusTimeline headline={headline} items={shown} loading={loading} />;
 }

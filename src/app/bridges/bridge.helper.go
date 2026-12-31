@@ -48,7 +48,7 @@ func runBridgeCall[T any](ctx context.Context, spec bridgeCallSpec, fallback T, 
 }
 
 func executeGuardedBridgeFn[T any](ctx context.Context, spec bridgeCallSpec, out *T, call func(context.Context) (T, error)) error {
-	if spec.disabled != nil && spec.disabled.Load() {
+	if (spec.disabled != nil && spec.disabled.Load()) || resilience.IsIntegrationDisabled(spec.integrationID, "") {
 		return errors.NewDownstreamUnavailableError(spec.providerName + " bridge disabled by runtime kill switch: fail-closed")
 	}
 	if spec.providerNil {

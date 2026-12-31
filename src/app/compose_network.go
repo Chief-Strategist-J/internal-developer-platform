@@ -23,6 +23,7 @@ func buildNetworkModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware,
 	out.MeshModule, err = mesh.BuildModule(mesh.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, Clientset: clientset,
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Broker: mw.broker,
 	})
 	if err != nil {
 		return err
@@ -30,6 +31,7 @@ func buildNetworkModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware,
 	out.RoutingModule = routing.BuildModule(routing.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, Clientset: clientset,
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
+		Broker:   mw.broker,
 		Mesh:     bridges.NewRoutingMeshServices(out.MeshModule),
 		Rollouts: bridges.NewRoutingRolloutHosts(out.DeploymentStrategiesModule.RolloutHosts()),
 		Health:   bridges.NewRoutingTrafficHealth(out.ObservabilityModule),

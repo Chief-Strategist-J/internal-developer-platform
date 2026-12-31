@@ -94,6 +94,7 @@ export const MANAGE_TEXT = {
   fieldLabels: "Labels (key=value, one per line)",
   health: "Health",
   version: "Version",
+  network: "Network",
   nodeEvents: "Events",
   nodePods: "Pods",
   nodeMetrics: "Metrics",

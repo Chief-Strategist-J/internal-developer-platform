@@ -11,7 +11,7 @@ package queries
 
 const incidentColumns = `id, tenant_id, fingerprint, service, cluster, environment, title, severity, state, tier, attempts, version,
 	next_escalation_at, opened_at, last_alert_at, acknowledged_at, acknowledged_by, resolved_at, resolved_by,
-	postmortem_review_due_at, postmortem_actions_due_at`
+	postmortem_review_due_at, postmortem_actions_due_at, source`
 
 const (
 	FlowSaveDelivery = `INSERT INTO incident_management.webhook_inbox AS i
@@ -51,7 +51,7 @@ const (
 	FOR UPDATE`
 
 	FlowInsertIncident = `INSERT INTO incident_management.incidents (` + incidentColumns + `)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, COALESCE(NULLIF($22, ''), 'alertmanager'))`
 
 	FlowLockIncident = `SELECT ` + incidentColumns + `
 	FROM incident_management.incidents
@@ -131,9 +131,9 @@ const (
 	RelayResetScope = `RESET ROLE`
 	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at, headers::text
 	FROM incident_management.outbox
-	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	WHERE published_at IS NULL AND attempts < COALESCE(NULLIF(current_setting('app.outbox_max_attempts', true), '')::int, attempts + 1) ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_incident_management_worker', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE incident_management.outbox SET published_at = now() WHERE tenant_id = $1 AND id::text = $2`
 
-	RelayFail = `UPDATE incident_management.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2`
+	RelayFail = `UPDATE incident_management.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id::text = $2 RETURNING attempts`
 )

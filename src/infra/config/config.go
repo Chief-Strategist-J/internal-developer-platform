@@ -782,6 +782,16 @@ type CentralizedObservabilityConfig struct {
 	MaxAttributesPerSpan   int    `yaml:"max_attributes_per_span"`
 	MaxAttributeValueBytes int    `yaml:"max_attribute_value_bytes"`
 	MaxBottlenecks         int    `yaml:"max_bottlenecks"`
+
+	AllowedPrivateCIDRs []string `yaml:"allowed_private_cidrs"`
+
+	WorkerIntervalSeconds int     `yaml:"worker_interval_seconds"`
+	WorkerBatch           int     `yaml:"worker_batch"`
+	WorkerLeaseSeconds    int     `yaml:"worker_lease_seconds"`
+	TailIntervalSeconds   int     `yaml:"tail_interval_seconds"`
+	ResultRetentionHours  int     `yaml:"result_retention_hours"`
+	SaturationPercent     float64 `yaml:"saturation_percent"`
+	ErrorRateFactor       float64 `yaml:"error_rate_factor"`
 }
 
 type MessagingConfig struct {
@@ -794,6 +804,9 @@ type MessagingConfig struct {
 	BackoffMultiplier      float64 `yaml:"consumer_backoff_multiplier"`
 	ProcessingDeadlineSecs int     `yaml:"consumer_deadline_seconds"`
 	DeadLetterSubject      string  `yaml:"dead_letter_subject"`
+	OutboxRelayIntervalMs  int     `yaml:"outbox_relay_interval_ms"`
+	OutboxRelayBatch       int     `yaml:"outbox_relay_batch"`
+	OutboxMaxAttempts      int     `yaml:"outbox_max_attempts"`
 }
 
 type AppConfig struct {
@@ -1009,6 +1022,9 @@ func applyBuildEnvOverrides(cfg *AppConfig) {
 }
 
 func applySecurityEnvOverrides(cfg *AppConfig) {
+	if v := strings.TrimSpace(os.Getenv("CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS")); v != "" {
+		cfg.CentralizedObservability.AllowedPrivateCIDRs = strings.Split(v, ",")
+	}
 	if v := strings.TrimSpace(os.Getenv("IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS")); v != "" {
 		cfg.Identity.HTTPAllowedPrivateCIDRs = strings.Split(v, ",")
 	}

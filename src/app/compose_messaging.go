@@ -59,6 +59,9 @@ func payloadTraceparent(payload []byte) string {
 }
 
 func connectBroker(c config.MessagingConfig) (*messaging.Publisher, error) {
+	messaging.ConfigureRelay(messaging.RelaySettings{
+		Interval: time.Duration(c.OutboxRelayIntervalMs) * time.Millisecond, Batch: c.OutboxRelayBatch, MaxAttempts: c.OutboxMaxAttempts,
+	})
 	if c.URL == "" {
 		return nil, nil
 	}

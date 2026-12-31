@@ -14,6 +14,8 @@ import {
   parseTraceparent,
 } from "./infra/observability/instrument/index";
 import { injectHeaders } from "./infra/observability/instrument/server";
+import { TOKEN_COOKIE } from "./app/auth/oidc";
+import { OIDC_CONSTANTS } from "./shared/constants/system.constants";
 
 export function proxy(request: NextRequest): NextResponse {
   const requestHeaders = new Headers(request.headers);
@@ -34,6 +36,12 @@ export function proxy(request: NextRequest): NextResponse {
     requestHeaders.set(HEADER_CANONICAL_NAMES.TRACEPARENT, traceparent);
     requestHeaders.set(HEADER_CANONICAL_NAMES.X_TRACE_ID, traceId);
     requestHeaders.set(HEADER_CANONICAL_NAMES.X_SPAN_ID, spanId);
+  }
+
+  // WHY: only the page can set this header cross-origin rules allow, so a forged request never gets the cookie token (CSRF).
+  const token = request.cookies.get(TOKEN_COOKIE)?.value;
+  if (token && !request.nextUrl.pathname.startsWith("/auth/") && request.headers.get("authorization")?.endsWith(`.${OIDC_CONSTANTS.PAGE_TOKEN_MARK}`)) {
+    requestHeaders.set("authorization", `Bearer ${token}`);
   }
 
   const response = NextResponse.next({ request: { headers: requestHeaders } });

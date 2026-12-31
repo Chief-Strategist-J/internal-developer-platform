@@ -71,6 +71,7 @@ var namedConstraints = map[string]constraintClass{
 	"incident_outbox_payload_ck":    constraintValidation,
 	"incidents_tenant_ck":           constraintValidation,
 	"incidents_severity_ck":         constraintValidation,
+	"incidents_source_ck":           constraintValidation,
 	"incidents_state_ck":            constraintValidation,
 	"incidents_counters_ck":         constraintValidation,
 	"incidents_resolved_ck":         constraintValidation,
@@ -260,7 +261,7 @@ func scanDelivery(row scanner) (d contracts.Delivery, err error) {
 func scanIncident(row scanner) (i contracts.Incident, err error) {
 	err = row.Scan(&i.ID, &i.TenantID, &i.Fingerprint, &i.Service, &i.Cluster, &i.Environment, &i.Title, &i.Severity, &i.State,
 		&i.Tier, &i.Attempts, &i.Version, &i.NextEscalationAt, &i.OpenedAt, &i.LastAlertAt, &i.AcknowledgedAt, &i.AcknowledgedBy,
-		&i.ResolvedAt, &i.ResolvedBy, &i.PostMortemReviewDueAt, &i.PostMortemActionsDueAt)
+		&i.ResolvedAt, &i.ResolvedBy, &i.PostMortemReviewDueAt, &i.PostMortemActionsDueAt, &i.Source)
 	return i, err
 }
 
@@ -296,7 +297,7 @@ func (a *PostgresAdapter) InsertIncident(ctx context.Context, i contracts.Incide
 	return exec(ctx, "db.insert incidents", queries.FlowInsertIncident,
 		i.ID, i.TenantID, i.Fingerprint, i.Service, i.Cluster, i.Environment, i.Title, i.Severity, i.State, i.Tier, i.Attempts, i.Version,
 		i.NextEscalationAt, i.OpenedAt, i.LastAlertAt, i.AcknowledgedAt, i.AcknowledgedBy, i.ResolvedAt, i.ResolvedBy,
-		i.PostMortemReviewDueAt, i.PostMortemActionsDueAt)
+		i.PostMortemReviewDueAt, i.PostMortemActionsDueAt, i.Source)
 }
 
 func (a *PostgresAdapter) LockIncident(ctx context.Context, tenantID, id string) (contracts.Incident, error) {

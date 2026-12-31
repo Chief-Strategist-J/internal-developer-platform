@@ -122,6 +122,9 @@ export interface ClusterHealthReportWire {
 }
 export interface ClusterVersionInfoWire { clusterId: string; gitVersion: string; major: string; minor: string; platform: string; provider: string; goVersion: string; compiler: string; buildDate: string }
 export interface ClusterCapabilitiesWire { clusterId: string; groups: { groupVersion: string; resources: { name: string; kind: string; namespaced: boolean; verbs: string[] }[] }[]; truncated: boolean; partial: boolean }
+export interface InterfaceCountersWire { name: string; rxBytes: number; txBytes: number; rxErrors: number; txErrors: number }
+export interface NodeNetworkWire { node: string; observedAt: string; interfaces: InterfaceCountersWire[] }
+export interface ClusterNetworkWire { clusterId: string; nodes: NodeNetworkWire[]; partial: boolean }
 export interface ClusterRefreshResultWire { clusterId: string; reachable: boolean; serverVersion: string; nodeCount: number; namespaceCount: number; refreshedAt: string }
 export interface NodeDetailWire extends NodeWire { labels: StringMap; annotations: StringMap; addresses: { type: string; address: string }[]; podCidr: string; containerRuntime: string; kernelVersion: string; createdAt: string }
 export interface NodeMetricsWire { nodeName: string; capacity: AmountsWire; allocatable: AmountsWire; requested: AmountsWire; limits: AmountsWire; cpuUtilizationPct: number; memoryUtilizationPct: number; podCount: number }

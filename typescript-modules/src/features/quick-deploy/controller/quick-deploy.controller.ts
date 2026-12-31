@@ -22,7 +22,11 @@ export class QuickDeployController {
   }
 
   private step(id: StepId, status: StepStatus, note = "") {
-    this.state.steps = { ...this.state.steps, [id]: { status, note } };
+    const before = this.state.steps[id];
+    const now = Date.now();
+    const startedAt = status === "pending" ? undefined : before.startedAt ?? now;
+    const finishedAt = status === "done" || status === "blocked" ? before.finishedAt ?? now : undefined;
+    this.state.steps = { ...this.state.steps, [id]: { status, note, startedAt, finishedAt } };
     this.changed();
   }
 

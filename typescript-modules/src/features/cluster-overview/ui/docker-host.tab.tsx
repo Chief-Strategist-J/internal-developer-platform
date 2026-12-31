@@ -63,7 +63,8 @@ function HostsPanel(c: Common & { version: number; onChanged: () => void; onMana
         actionsFor={(h) => [
           { label: T.manage, run: () => onManage(h.id) },
           show(c, T.details, "dockerHostDetail", () => api.host(h.id)), show(c, T.info, "dockerHostInfo", () => api.hostInfo(h.id)), show(c, T.version, "dockerHostVersion", () => api.hostVersion(h.id)),
-          show(c, T.stats, "dockerHostStats", () => api.hostStats(h.id)), show(c, T.events, "dockerHostEvents", () => api.hostEvents(h.id)),
+          show(c, T.stats, "dockerHostStats", () => api.hostStats(h.id)), show(c, T.ping, "dockerHostPing", () => api.pingHost(h.id)),
+          show(c, T.diskUsage, "dockerHostDiskUsage", () => api.hostDiskUsage(h.id)), show(c, T.events, "dockerHostEvents", () => api.hostEvents(h.id)),
           { label: T.connect, run: () => onConnect(h.id) }, { label: T.editHost, run: () => setEditing(h) },
           { label: T.deleteHost, danger: true, confirm: T.deleteHostConfirm, run: () => remove(h) }
         ]} />
@@ -106,6 +107,7 @@ function ContainersPanel(c: HostCommon) {
         actionsFor={(r) => [
           show(c, T.details, "dockerContainers", () => api.container(host.id, r.id)), show(c, T.inspect, "dockerContainerInspect", () => api.inspectContainer(host.id, r.id)),
           show(c, T.stats, "dockerContainerStats", () => api.containerStats(host.id, r.id)), show(c, T.top, "dockerContainerTop", () => api.containerTop(host.id, r.id)),
+          show(c, T.changes, "dockerContainerChanges", () => api.containerChanges(host.id, r.id)),
           { label: T.logs, run: () => setLogs(r.id) },
           { label: T.start, run: () => void act.run((k) => api.startContainer(host.id, r.id, k)) },
           { label: T.stop, run: () => setTimeoutFor({ id: r.id, mode: "stop" }) }, { label: T.restart, run: () => setTimeoutFor({ id: r.id, mode: "restart" }) },
@@ -201,6 +203,7 @@ function ImagesPanel(c: HostCommon) {
           { header: C.size, align: "right", cell: (i) => formatBytes(i.sizeBytes) }, { header: C.usedBy, align: "right", cell: (i) => String(i.containerCount ?? 0) }, { header: C.created, cell: (i) => i.createdAt }
         ]}
         actionsFor={(i) => [
+          show(c, T.details, "dockerImageDetail", () => api.image(host.id, i.id)),
           { label: T.deleteLabel, danger: true, confirm: T.deleteImageConfirm, run: () => void act.run((k) => api.deleteImage(host.id, i.id, k)) },
           { label: T.forceDelete, danger: true, confirm: T.forceDeleteImageConfirm, run: () => void act.run((k) => api.deleteImage(host.id, i.id, k, true)) }
         ]} />

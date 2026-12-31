@@ -7,7 +7,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { fromExternal, log, withServerRequestSpan } from "../../../infra/observability/instrument/server";
 import { OIDC_CONSTANTS } from "../../../shared/constants/system.constants";
-import { HINT_COOKIE, NO_STORE, oidcSettings, publicOrigin, REFRESH_COOKIE, REFRESH_PATH, SESSION_COOKIE, traceHeaders } from "../oidc";
+import { HINT_COOKIE, NO_STORE, oidcSettings, publicOrigin, REFRESH_COOKIE, REFRESH_PATH, SESSION_COOKIE, pageToken, setTokenCookie, traceHeaders } from "../oidc";
 
 export const dynamic = "force-dynamic";
 
@@ -40,7 +40,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         const { data } = await answer.json() as {
           data: { accessToken: string; idToken?: string; refreshToken: string; session: { expiresAt: string } };
         };
-        const res = NextResponse.json({ data: { accessToken: data.accessToken } }, { headers: NO_STORE });
+        const res = NextResponse.json({ data: { accessToken: pageToken(data.accessToken) } }, { headers: NO_STORE });
+        setTokenCookie(res, data.accessToken, publicOrigin(req).secure);
         const cookie = {
           httpOnly: true,
           secure: publicOrigin(req).secure,

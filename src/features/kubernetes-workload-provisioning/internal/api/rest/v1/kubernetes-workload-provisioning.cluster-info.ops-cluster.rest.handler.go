@@ -137,6 +137,10 @@ func (h *ClusterInfoHandler) ClusterCapabilities(w http.ResponseWriter, r *http.
 }
 
 func (h *ClusterInfoHandler) ClusterEvents(w http.ResponseWriter, r *http.Request) {
+	if wantsWatch(r) {
+		h.watch(w, r, contracts.WatchResourceEvents)
+		return
+	}
 	tenant, ok := clusterTenant(w, r)
 	if !ok {
 		return

@@ -386,6 +386,126 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
       description: Configure destination-cluster secret mechanism (D-SEC)
+  /api/v1/gitops/webhook-secret:
+    get:
+      summary: Get the tenant webhook secret status
+      operationId: getGitOpsWebhookSecret
+      description: Get the tenant webhook secret status
+      responses:
+        '200':
+          description: Whether the tenant has a secret; the value is never returned
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+    put:
+      summary: Save the tenant webhook secret
+      operationId: saveGitOpsWebhookSecret
+      description: Save the tenant webhook secret, encrypted at rest
+      parameters:
+      - name: If-Match
+        in: header
+        required: false
+        description: ETag of the saved secret
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - secret
+              properties:
+                secret:
+                  type: string
+      responses:
+        '200':
+          description: Whether the tenant has a secret; the value is never returned
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '400':
+          description: Validation failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Stale If-Match
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Secret store or audit trail unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      summary: Remove the tenant webhook secret
+      operationId: deleteGitOpsWebhookSecret
+      description: Remove the tenant webhook secret
+      parameters:
+      - name: If-Match
+        in: header
+        required: true
+        description: ETag of the saved secret
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Whether the tenant has a secret; the value is never returned
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApiResponse'
+        '404':
+          description: No secret saved
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Stale If-Match
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Audit trail unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     BearerAuth:

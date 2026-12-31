@@ -10,7 +10,7 @@ import { DeploymentOrchestratorController } from "../controller/deployment-orche
 import { AppDeploymentRow, deploymentNote } from "../models/deployment-orchestrator.app-deployment.model";
 import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-panel";
 import { AppDeploymentForms } from "./app-deployment-forms";
-import { Disclosure } from "../../../shared/ui/disclosure";
+import { DEPLOYMENT_TABS } from "../models/deployment-orchestrator.descriptions";
 import { AppDeploymentApprovals } from "./app-deployment-approvals";
 
 const COLUMNS = ["Application", "Environment", "Target", "Image", "Status", "Failure reason"];
@@ -34,9 +34,8 @@ export function AppDeploymentsPanel({ controller, token, environmentNames }: Rea
       {loaded && <AppDeploymentApprovals controller={controller} token={token} rows={rows} onDecided={() => void reload()} />}
       <OrchestratorSectionCard title="Application deployments" count={rows.length} actions={<AppButton compact intent="secondary" onClick={() => void reload()}>Refresh</AppButton>}>
         {error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
-        <Disclosure label="Register an application step by step">
-          <AppDeploymentForms controller={controller} token={token} environmentNames={environmentNames} onCreated={() => void reload()} />
-        </Disclosure>
+        <Text size="sm" c="dimmed">Register an application, choose where it runs (Kubernetes or Docker), then deploy an image that is already built. To build from your code, use {DEPLOYMENT_TABS.fromCode}.</Text>
+        <AppDeploymentForms controller={controller} token={token} environmentNames={environmentNames} onCreated={() => void reload()} />
         {rows.length === 0 ? (
           <Text size="sm" c="dimmed">No application deployments yet.</Text>
         ) : (

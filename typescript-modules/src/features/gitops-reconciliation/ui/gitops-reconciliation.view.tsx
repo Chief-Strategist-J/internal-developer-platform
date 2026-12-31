@@ -18,6 +18,7 @@ import {
   ReconciliationRecordModel,
   SyncPhase
 } from "../adapter/gitops-reconciliation.adapter";
+import { GitOpsWebhookSecretPanel } from "./gitops-webhook-secret";
 
 const PHASE_COLORS: Record<SyncPhase, string> = {
   PENDING: "gray",
@@ -135,6 +136,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
+      <GitOpsWebhookSecretPanel api={api} token={token} />
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
           <Stack gap={16} style={{ flex: 1 }}>

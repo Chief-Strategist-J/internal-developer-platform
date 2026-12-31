@@ -23,6 +23,7 @@ func ValidImageRepository(repository string) bool { return rules.ValidImageRepos
 type (
 	BuildInput  = contracts.BuildInput
 	BuiltImage  = contracts.BuiltImage
+	NodeImage   = contracts.NodeImage
 	CIRunRef    = contracts.CIRunRef
 	BuildOutput = contracts.BuiltImage
 

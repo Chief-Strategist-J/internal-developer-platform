@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL MODULE (V.3 role 15, G-
 package platformaudittrail
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"internal-developer-platform/src/features/platform-audit-trail/internal/domain/rules"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/adapters"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/lifecycle"
+	"internal-developer-platform/src/features/platform-audit-trail/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/platform-audit-trail/internal/service"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/db"
@@ -39,6 +41,8 @@ type ModuleDeps struct {
 type PlatformAuditTrailModule struct {
 	router     *restv1.AuditRouter
 	lifecycles []kernel.Lifecycle
+	svc        *service.AuditService
+	inbox      ports.InboxPort
 }
 
 func BuildModule(deps ModuleDeps) *PlatformAuditTrailModule {
@@ -52,7 +56,11 @@ func BuildModule(deps ModuleDeps) *PlatformAuditTrailModule {
 	relay := lifecycle.NewOutboxRelayLifecycle(svc, relayInterval(c), relayBatchSize(c), retention)
 	relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
 	router := restv1.NewAuditRouter(restv1.NewAuditHandler(svc), deps.RBACMiddleware)
-	return &PlatformAuditTrailModule{router: router, lifecycles: withConsumer(relay, deps.Events, svc, c.IsStoreEnabled())}
+	return &PlatformAuditTrailModule{router: router, lifecycles: withConsumer(relay, deps.Events, svc, c.IsStoreEnabled()), svc: svc, inbox: adapter}
+}
+
+func (m *PlatformAuditTrailModule) Record(ctx context.Context, ev AuditEvent) error {
+	return m.inbox.RunTenant(ctx, ev.TenantID, func(tx *sql.Tx) error { return m.svc.Record(ctx, tx, ev) })
 }
 
 func withConsumer(relay kernel.Lifecycle, source EventSource, consumer eventsv1.Consumer, enabled bool) []kernel.Lifecycle {

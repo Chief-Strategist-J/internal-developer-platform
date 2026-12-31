@@ -31,7 +31,7 @@ type Store interface {
 	Promote(ctx context.Context, r contracts.Release, e contracts.Event) error
 	Fail(ctx context.Context, r contracts.Release, e contracts.Event) error
 	ExpireStale(ctx context.Context, tenantID string, olderThan time.Duration) error
-	SetWebServer(ctx context.Context, tenantID, id, web string, e contracts.Event) error
+	UpdateServer(ctx context.Context, tenantID, id, name, web string, e contracts.Event) error
 	SetupRuns(ctx context.Context, tenantID, serverID string, limit int) ([]contracts.SetupRun, error)
 	SetupRun(ctx context.Context, tenantID, serverID, id string) (contracts.SetupRun, error)
 	InsertSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error
@@ -43,6 +43,41 @@ type Store interface {
 	SetCertificate(ctx context.Context, tenantID, appID string, expires *time.Time, lastError string) error
 	SetDNS(ctx context.Context, tenantID, appID string, r contracts.DNSRecord, e contracts.Event) error
 	Audit(ctx context.Context, tenantID string, e contracts.Event) error
+	Activity(ctx context.Context, tenantID, serverID, after string, limit int) ([]contracts.Activity, error)
+	Jobs(ctx context.Context, tenantID, after string, limit int) ([]contracts.Job, error)
+	Job(ctx context.Context, tenantID, id string) (contracts.Job, error)
+	JobLog(ctx context.Context, tenantID, id string) (contracts.RuntimeLog, error)
+	Integrations(ctx context.Context, tenantID, after string, limit int) ([]contracts.Integration, error)
+	Integration(ctx context.Context, tenantID, name string) (contracts.Integration, error)
+	SaveIntegration(ctx context.Context, tenantID string, i contracts.Integration, e contracts.Event) error
+	DeleteIntegration(ctx context.Context, tenantID, name string, version int64, e contracts.Event) error
+	InsertPlan(ctx context.Context, tenantID string, p contracts.Plan, e contracts.Event) error
+	Plan(ctx context.Context, tenantID, id string) (contracts.Plan, error)
+	Plans(ctx context.Context, tenantID, after string, limit int) ([]contracts.Plan, error)
+	UpdatePlan(ctx context.Context, tenantID string, p contracts.Plan, e contracts.Event) error
+	Components(ctx context.Context, tenantID, kind, after string, limit int) ([]contracts.Component, error)
+	Component(ctx context.Context, tenantID, kind, id string) (contracts.Component, error)
+	ServerComponents(ctx context.Context, tenantID, serverID string) ([]contracts.Component, error)
+	SaveComponent(ctx context.Context, tenantID string, c contracts.Component, removed bool) error
+	AdoptComponent(ctx context.Context, tenantID string, c contracts.Component, tokenHash string, e contracts.Event) error
+	RevokeComponent(ctx context.Context, tenantID string, c contracts.Component, e contracts.Event) error
+	InsertToken(ctx context.Context, tenantID, id, serverID, hash string, expires time.Time, e contracts.Event) error
+	TokenServer(ctx context.Context, tenantID, hash string) (string, error)
+	Checks(ctx context.Context, tenantID, serverID, appID, after string, limit int) ([]contracts.HealthCheck, error)
+	InsertCheck(ctx context.Context, tenantID string, c contracts.HealthCheck, e contracts.Event) error
+	DeleteCheck(ctx context.Context, tenantID, serverID, appID, id string, e contracts.Event) error
+	Check(ctx context.Context, tenantID, id string) (contracts.HealthCheck, error)
+	// AllChecks reads every tenant's checks, ordered by "tenantID/id", for the probe worker.
+	AllChecks(ctx context.Context, afterKey string, limit int) ([]contracts.HealthCheck, error)
+	Disconnect(ctx context.Context, tenantID, serverID string, e contracts.Event) error
+	InsertCommand(ctx context.Context, tenantID string, c contracts.RemoteCommand) error
+	Commands(ctx context.Context, tenantID, serverID, target, after string, limit int) ([]contracts.RemoteCommand, error)
+	Events(ctx context.Context, tenantID, aggregate, subject, after string, limit int) ([]contracts.Activity, error)
+	InsertDiscovery(ctx context.Context, j contracts.DiscoveryJob, e contracts.Event) error
+	FinishDiscovery(ctx context.Context, j contracts.DiscoveryJob, e contracts.Event) error
+	Discovery(ctx context.Context, tenantID, serverID, id string) (contracts.DiscoveryJob, error)
+	LatestDiscovery(ctx context.Context, tenantID, serverID string) (contracts.DiscoveryJob, error)
+	Discoveries(ctx context.Context, tenantID, serverID, after string, limit int) ([]contracts.DiscoveryJob, error)
 	Settings(ctx context.Context, tenantID string) (contracts.SettingOverrides, int64, error)
 	SaveSettings(ctx context.Context, tenantID string, o contracts.SettingOverrides, version int64, e contracts.Event) error
 }

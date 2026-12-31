@@ -43,15 +43,26 @@ func (s *Service) webServerAllowed(ctx context.Context, tenantID, web string) er
 	return err
 }
 
-// UpdateServer records the chosen web server; a setup run switches the server to it.
+// UpdateServer renames a server or records the chosen web server; a setup run switches the server to it.
 func (s *Service) UpdateServer(ctx context.Context, a contracts.Actor, id string, req contracts.UpdateServerRequest) (contracts.Server, error) {
-	if err := s.webServerAllowed(ctx, a.TenantID, req.WebServer); err != nil {
-		return contracts.Server{}, err
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" && req.WebServer == "" {
+		return contracts.Server{}, sharedErrors.NewValidationError("name or webServer is required")
+	}
+	if req.Name != "" {
+		if err := rules.ServerName(req.Name); err != nil {
+			return contracts.Server{}, err
+		}
+	}
+	if req.WebServer != "" {
+		if err := s.webServerAllowed(ctx, a.TenantID, req.WebServer); err != nil {
+			return contracts.Server{}, err
+		}
 	}
 	if _, err := s.store.Server(ctx, a.TenantID, id); err != nil {
 		return contracts.Server{}, err
 	}
-	if err := s.store.SetWebServer(ctx, a.TenantID, id, req.WebServer, event(a, contracts.EventWebServerSet, contracts.AggregateServer, id)); err != nil {
+	if err := s.store.UpdateServer(ctx, a.TenantID, id, req.Name, req.WebServer, event(a, contracts.EventWebServerSet, contracts.AggregateServer, id)); err != nil {
 		return contracts.Server{}, err
 	}
 	return s.store.Server(ctx, a.TenantID, id)
@@ -111,7 +122,7 @@ func (s *Service) Setup(ctx context.Context, a contracts.Actor, serverID string,
 		return contracts.SetupRun{}, sharedErrors.NewRuleViolationError("KUBERNETES_SETTINGS_MISSING", "set server_deployment.k3s_version and k3s_install_url")
 	}
 	if req.WebServer != "" {
-		if err = s.store.SetWebServer(ctx, a.TenantID, serverID, req.WebServer, event(a, contracts.EventWebServerSet, contracts.AggregateServer, serverID)); err != nil {
+		if err = s.store.UpdateServer(ctx, a.TenantID, serverID, "", req.WebServer, event(a, contracts.EventWebServerSet, contracts.AggregateServer, serverID)); err != nil {
 			return contracts.SetupRun{}, err
 		}
 	}
@@ -120,7 +131,7 @@ func (s *Service) Setup(ctx context.Context, a contracts.Actor, serverID string,
 		return contracts.SetupRun{}, err
 	}
 	run := contracts.SetupRun{TenantID: a.TenantID, ID: id, ServerID: serverID, WebServer: srv.WebServer, InstallKubernetes: req.InstallKubernetes, Status: contracts.SetupRunning, CreatedAt: time.Now().UTC()}
-	if err = s.store.InsertSetupRun(ctx, run, event(a, contracts.EventSetupRequested, contracts.AggregateServer, serverID)); err != nil {
+	if err = s.store.InsertSetupRun(ctx, run, event(a, contracts.EventSetupRequested, contracts.AggregateServer, serverID).About(run.ID)); err != nil {
 		return contracts.SetupRun{}, err
 	}
 	s.startSetup(ctx, a, srv, run)
@@ -154,7 +165,7 @@ func (s *Service) startSetup(ctx context.Context, a contracts.Actor, srv contrac
 			run.Status, run.Failure, eventType = contracts.SetupFailed, err.Error(), contracts.EventSetupFailed
 		}
 		log.drain()
-		if err := s.store.FinishSetupRun(base, run, event(a, eventType, contracts.AggregateServer, srv.ID)); err != nil {
+		if err := s.store.FinishSetupRun(base, run, event(a, eventType, contracts.AggregateServer, srv.ID).About(run.ID)); err != nil {
 			instrument.Log(base, observability.LogLevelError, "setup outcome could not be recorded", observability.String("error", err.Error()))
 		}
 	})

@@ -417,6 +417,59 @@ paths:
           - INTERNAL_ERROR
       security:
       - bearerAuth: []
+    delete:
+      summary: Tear down a running application
+      tags:
+      - deployment-orchestrator
+      operationId: deleteApiV1DeploymentsWorkloads
+      description: Deletes the application's autoscaler, deployment and service. The namespace, image and run history stay.
+      parameters:
+      - name: namespace
+        in: query
+        required: true
+        schema:
+          type: string
+      - name: name
+        in: query
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Torn down
+        '404':
+          description: No running application of this tenant
+        '503':
+          description: Cluster unavailable
+  /api/v1/deployments/images:
+    get:
+      summary: List built images still on this machine
+      tags:
+      - deployment-orchestrator
+      operationId: getApiV1DeploymentsImages
+      description: Images of this tenant's runs that are present on the local cluster node.
+      responses:
+        '200':
+          description: Present images
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    properties:
+                      images:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            repository:
+                              type: string
+                            digest:
+                              type: string
+        '503':
+          description: Cluster node unavailable
   /api/v1/deployments/build-options:
     get:
       summary: Which build modes work on this platform now
@@ -1057,6 +1110,28 @@ paths:
           - INTERNAL_ERROR
       security:
       - bearerAuth: []
+  /api/v1/deployments/{id}/image:
+    delete:
+      summary: Delete the image a run built
+      tags:
+      - deployment-orchestrator
+      operationId: deleteApiV1DeploymentsIdImage
+      description: Removes the image from the local cluster node and host. Run history stays.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Deleted
+        '404':
+          description: No such run or image
+        '409':
+          description: The image is running
+        '503':
+          description: Cluster node unavailable
   /api/v1/deployments/{id}:
     get:
       summary: Get deployment orchestration run status and stage results

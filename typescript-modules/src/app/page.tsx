@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, Tooltip, useComputedColorScheme, useMantineColorScheme, Tabs } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
@@ -13,6 +13,8 @@ import { ConnectorsViewComponent } from "../features/infrastructure-as-code/inde
 import { ServerConnections, ServerDeploymentsView } from "../features/server-deployment/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { QuickDeployView } from "../features/quick-deploy";
+import { LogExplorerView } from "../features/centralized-observability";
+import { DeployedNow } from "../features/deployment-orchestrator";
 import { nextPollDelayMs, pollDecision } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import { DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorState, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlState, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
@@ -40,6 +42,7 @@ import { MasterDataPage } from "./master-data";
 import { buildNetworkConsoles, createNetworkApps, NETWORK_NAV } from "./network-consoles";
 import { observe } from "./observe";
 import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, RENEW_URL, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
+import { OIDC_CONSTANTS } from "../shared/constants/system.constants";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { AuthNotice } from "./auth-notice";
@@ -59,6 +62,8 @@ function savedSession(): Session | null {
   if (!saved) return null;
   try {
     const session = JSON.parse(saved) as Session;
+    // WHY: a session saved by an earlier version holds the real token; remove it and sign in again.
+    if (!session.token.endsWith(`.${OIDC_CONSTANTS.PAGE_TOKEN_MARK}`)) throw new Error("stale session");
     return { ...session, until: jwtExpiryMs(session.token, session.until) };
   } catch {
     window.localStorage.removeItem(SESSION_KEY);
@@ -112,10 +117,11 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
   return (
     <FeaturePage
       featureId={def.id}
+      flowVisible={!def.noCreateRun}
       token={token}
       console={consoleView}
       history={<LiveData sources={sources} token={token} onSignIn={onSignIn} />}
-      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={sources} token={token} unset={unset} hasConsole={hasConsole} goTo={setTab} onSignIn={onSignIn} checks={checks} loading={loading} onReload={reload} />}
+      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={sources} token={token} unset={unset} hasConsole={hasConsole} hasFlow={!def.noCreateRun} goTo={setTab} onSignIn={onSignIn} checks={checks} loading={loading} onReload={reload} />}
       crumb={`${def.category} / ${def.name}`}
       title={def.name}
       subtitle={def.summary}
@@ -263,8 +269,8 @@ export default function DeveloperPortalPage() {
   const signOut = useCallback(async () => {
     const held = savedSession();
     endSession();
+    const res = await tracedFetch("/auth/logout", { method: "POST", headers: held ? { authorization: `Bearer ${held.token}` } : {} }).catch(() => null);
     if (!held?.provider) return;
-    const res = await tracedFetch("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${held.token}` } }).catch(() => null);
     const body = res?.ok ? await res.json().catch(() => null) as { url?: string; revoked?: boolean } | null : null;
     if (!body?.revoked) window.sessionStorage.setItem(NOTICE_KEY, "unrevoked");
     window.location.assign(body?.url ?? "/?auth=signout");
@@ -344,9 +350,19 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <><QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} /><DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} /></>,
+    "deployment-orchestrator": <>
+    <DeployedNow state={apps.deployState} controller={apps.deploy} token={token} baseUrl={backendUrl} />
+    <Tabs defaultValue="quick" mt="md">
+      <Tabs.List className="portal-tabs-list" aria-label="Ways to deploy" mb="md">
+        <Tabs.Tab value="quick">Quick deploy</Tabs.Tab>
+        <Tabs.Tab value="manual">Manual deploy</Tabs.Tab>
+      </Tabs.List>
+      <Tabs.Panel value="quick"><QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} /></Tabs.Panel>
+      <Tabs.Panel value="manual"><DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} /></Tabs.Panel>
+    </Tabs></>,
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
     "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
+    "centralized-observability": <LogExplorerView token={token} baseUrl={backendUrl} />,
     [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} onSignIn={handleSignIn} />,
     ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
     ...buildSecurityOpsConsoles(consoleProps)

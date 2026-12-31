@@ -50,10 +50,24 @@ func only(method string, next http.HandlerFunc) http.HandlerFunc {
 	}
 }
 
+func byMethod(method string, matched, other http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == method {
+			matched(w, req)
+			return
+		}
+		other(w, req)
+	}
+}
+
 func (r *IncidentRouter) KernelRoutes() []kernel.Route {
 	return []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointAlertmanagerWebhook, Handler: only(http.MethodPost, r.handler.HandleWebhook)},
-		{Method: http.MethodGet, Pattern: constants.EndpointIncidents, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleList))},
+		{Method: http.MethodGet, Pattern: constants.EndpointIncidents, Handler: byMethod(http.MethodPost, r.unsafe(constants.EndpointIncidents, r.handler.HandleCreate),
+			r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleList)))},
+		{Method: http.MethodGet, Pattern: RouteIncidentByID, Handler: byMethod(http.MethodPatch, r.unsafe(RouteIncidentByID, r.handler.HandlePatch),
+			r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleGet)))},
+		{Method: http.MethodGet, Pattern: RouteIncidentTimeline, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleTimeline))},
 		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsAcknowledge, Handler: r.unsafe(constants.EndpointIncidentsAcknowledge, only(http.MethodPost, r.handler.HandleAcknowledge))},
 		{Method: http.MethodPost, Pattern: constants.EndpointIncidentsResolve, Handler: r.unsafe(constants.EndpointIncidentsResolve, only(http.MethodPost, r.handler.HandleResolve))},
 		{Method: http.MethodGet, Pattern: constants.EndpointAppIncidents, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListAppIncidents))},

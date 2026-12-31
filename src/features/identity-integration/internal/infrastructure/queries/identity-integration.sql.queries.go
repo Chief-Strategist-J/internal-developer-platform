@@ -190,11 +190,11 @@ const (
 
 	RelayReadScope   = `SET LOCAL ROLE svc_platform_worker; SELECT set_config('app.statement_scope', 'platform', true)`
 	RelayResetScope  = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
-	RelaySelect      = `SELECT id, tenant_id, topic, id, (payload::jsonb - 'traceparent')::text, created_at, json_build_object('traceparent', payload::jsonb->>'traceparent')::text FROM identity_integration.identity_outbox WHERE published = FALSE ORDER BY attempts, created_at, id LIMIT $1`
+	RelaySelect      = `SELECT id, tenant_id, topic, id, (payload::jsonb - 'traceparent')::text, created_at, json_build_object('traceparent', payload::jsonb->>'traceparent')::text FROM identity_integration.identity_outbox WHERE published = FALSE AND attempts < COALESCE(NULLIF(current_setting('app.outbox_max_attempts', true), '')::int, attempts + 1) ORDER BY attempts, created_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_identity_integration', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE identity_integration.identity_outbox SET published = TRUE WHERE tenant_id = $1 AND id = $2`
 
-	RelayFail = `UPDATE identity_integration.identity_outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
+	RelayFail = `UPDATE identity_integration.identity_outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2 RETURNING attempts`
 
 	UpsertRevocationMarker = `
 		INSERT INTO identity_integration.identity_revocation_markers (

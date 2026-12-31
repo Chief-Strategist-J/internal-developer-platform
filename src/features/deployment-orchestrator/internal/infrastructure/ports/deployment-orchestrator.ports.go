@@ -69,6 +69,12 @@ type RolloutExecutorPort interface {
 
 type WorkloadInventoryPort interface {
 	ListWorkloads(ctx context.Context, tenantID string) (contracts.WorkloadInventory, error)
+	ClusterImages(ctx context.Context) (images []string, truncated bool, err error)
+}
+
+// OperationAuditPort records a destructive operation; an error means it must not happen.
+type OperationAuditPort interface {
+	Record(ctx context.Context, tenantID, actorID, verb, targetType, targetID string) error
 }
 
 type GateRunnerPort interface {

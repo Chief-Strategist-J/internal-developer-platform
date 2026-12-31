@@ -180,9 +180,9 @@ const (
 	RelayResetScope = `RESET ROLE; SELECT set_config('app.statement_scope', '', true)`
 	RelaySelect     = `SELECT id::text, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM policy_as_code.outbox
-	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	WHERE published_at IS NULL AND attempts < COALESCE(NULLIF(current_setting('app.outbox_max_attempts', true), '')::int, attempts + 1) ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayTenantScope = `SELECT set_config('role', 'svc_policy_as_code', true), set_config('app.current_tenant_id', $1, true)`
 	RelayMark        = `UPDATE policy_as_code.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2::uuid`
 
-	RelayFail = `UPDATE policy_as_code.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid`
+	RelayFail = `UPDATE policy_as_code.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2::uuid RETURNING attempts`
 )
