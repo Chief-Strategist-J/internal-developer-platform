@@ -315,8 +315,8 @@ func serviceTemplatesPolicy(c config.ServiceTemplatesConfig) servicetemplates.Po
 func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
 	out.GitOpsModule = gitopsreconciliation.BuildModule(gitopsreconciliation.ModuleDeps{
 		DB: db, Config: cfg, ResilienceCfg: mw.resCfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
-		TaskLeasePort: bridges.NewGitopsRBACBridge(out.RBACModule.BridgeProvider()),
-		Publisher:     gitopsEvents(mw.broker),
+		TaskLeasePort:  bridges.NewGitopsRBACBridge(out.RBACModule.BridgeProvider()),
+		Publisher:      gitopsEvents(mw.broker),
 		WebhookSecrets: bridges.NewGitOpsSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		WebhookAudit:   bridges.NewGitOpsAuditBridge(out.AuditTrailModule, time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 	})

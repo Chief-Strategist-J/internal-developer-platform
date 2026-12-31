@@ -1,6 +1,6 @@
 {
     "version": "3.0.0",
-    "last_migration": "20261231210000",
+    "last_migration": "20270101000001",
     "legacy_until": "20261212130000",
     "checksums": {
         "automated-rollback/20261208120000_create_automated_rollback_schema.down.sql": "305833387887426acc637b298ffcab55ac7e9f9f151c5d584c6794afa7f2972d",
@@ -998,6 +998,10 @@
         "source-control-integration/20261222150000_relax_sci_outbox_relay_select.check.sql": "04a90a8ee97a0d4879aab11186c8914479d7ffb08a3b741dea1f63e8c720eec0",
         "source-control-integration/20261222150000_relax_sci_outbox_relay_select.down.sql": "bb475f1fcc7e2b85c29038cabd10c2959a730a8a3cc7aa2de22e3c084681352a",
         "source-control-integration/20261222150000_relax_sci_outbox_relay_select.meta.yaml": "101b6837d89390e9d0fca4311b37bc28bee52498274289f2f5a3ff2fccea6f60",
-        "source-control-integration/20261222150000_relax_sci_outbox_relay_select.up.sql": "25cfb70abd2e0b08b1f8389c80ca7ae14d94fe44da572cb5b6cb5943d5eba512"
+        "source-control-integration/20261222150000_relax_sci_outbox_relay_select.up.sql": "25cfb70abd2e0b08b1f8389c80ca7ae14d94fe44da572cb5b6cb5943d5eba512",
+        "gitops-reconciliation/20270101000001_create_gitops_webhook_secrets.check.sql": "51228bbc3b4f762195761277f1a1e96cfd39ba6cfb478965f34028f472251249",
+        "gitops-reconciliation/20270101000001_create_gitops_webhook_secrets.down.sql": "97b6f4f4c72e684a55bda08609ef61fe24ddb30fb4f878669532629429637565",
+        "gitops-reconciliation/20270101000001_create_gitops_webhook_secrets.meta.yaml": "4e080a3c08aae50dabd0ae3e6e6f79e466aa7ed12c026880309e683afbe72561",
+        "gitops-reconciliation/20270101000001_create_gitops_webhook_secrets.up.sql": "f452e92ee0876d4b6a59bdcdceec4a942ce7fac3c3e1ab2634907462f0b8adec"
     }
 }

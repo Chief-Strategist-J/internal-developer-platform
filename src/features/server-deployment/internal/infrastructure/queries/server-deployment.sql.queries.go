@@ -84,9 +84,9 @@ const (
 	RelayResetScope  = `RESET ROLE`
 	RelayTenantScope = `SELECT set_config('role', 'svc_server_deployment', true), set_config('app.current_tenant_id', $1, true)`
 	RelaySelect      = `SELECT id, tenant_id, event_type, aggregate_type || '/' || aggregate_id, payload_json::text, occurred_at
-		FROM server_deployment.outbox_events WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+		FROM server_deployment.outbox_events WHERE published_at IS NULL AND attempts < COALESCE(NULLIF(current_setting('app.outbox_max_attempts', true), '')::int, attempts + 1) ORDER BY attempts, occurred_at, id LIMIT $1`
 	RelayMark = `UPDATE server_deployment.outbox_events SET published_at = now() WHERE tenant_id = $1 AND id = $2`
-	RelayFail = `UPDATE server_deployment.outbox_events SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
+	RelayFail = `UPDATE server_deployment.outbox_events SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2 RETURNING attempts`
 )
 
 const (

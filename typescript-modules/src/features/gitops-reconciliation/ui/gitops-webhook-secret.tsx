@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Group, Paper, Stack, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
