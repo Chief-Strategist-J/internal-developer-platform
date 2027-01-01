@@ -24,7 +24,7 @@ flowchart LR
 | `orchestration-worker` | [`src/cmd/orchestration-worker/`](src/cmd/orchestration-worker/) | Temporal durable workflow worker |
 | `local-git-worker` | [`src/cmd/local-git-worker/`](src/cmd/local-git-worker/) | Git repository/build execution worker |
 | `replay-dead-letters` | [`src/cmd/replay-dead-letters/`](src/cmd/replay-dead-letters/) | Dead-letter queue replay operational command |
-| Developer Portal | [`typescript-modules/`](typescript-modules/) | Next.js 16 (`^16.5.3`), React 19 (`^19.3.1`), Mantine 8 (`^8.3.18`), TypeScript (`^7.1.2`) web UI communicating with `platform-api` |
+| Developer Portal | [`typescript-modules/`](typescript-modules/) | Next.js 16 (`^16.5.3`), React 19 (`^19.3.1`), Mantine 9 (`^9.9.2`), TypeScript (`^7.1.2`) web UI communicating with `platform-api` |
 
 ---
 
@@ -48,7 +48,7 @@ Cross-feature interactions happen strictly through typed interfaces and bridges 
 
 | Concern | Implementation | Reference |
 |---|---|---|
-| Relational data & tenant isolation | PostgreSQL 16 with per-feature schemas, migrations (`277` `.up.sql` files: `218` feature + `59` shared), `schema.lock`, and row-level security | [`database/`](database/) |
+| Relational data & tenant isolation | PostgreSQL 16 with per-feature schemas, migrations (`313` `.up.sql` files: `253` feature + `60` shared), `schema.lock`, and row-level security | [`database/`](database/) |
 | Cache & HTTP idempotency | Redis + transactional idempotency middleware (`Idempotency-Key` enforcement and replay headers) | [`src/infra/middleware/`](src/infra/middleware/) |
 | Async messaging | NATS JetStream + transactional outbox + topic registry (`topics.lock`) + dead-letter replay | [`messaging/`](messaging/) |
 | Durable workflows | Temporal SDK (`go.temporal.io/sdk`) and step bindings | [`src/infra/orchestration/`](src/infra/orchestration/) |
@@ -68,4 +68,4 @@ Cross-feature interactions happen strictly through typed interfaces and bridges 
 | Security, Access & Governance | `role-based-access-control`, `identity-integration`, `secrets-management`, `image-security`, `policy-as-code`, `platform-regime`, `platform-audit-trail` |
 | Catalog, Reliability & Cost | `service-catalog`, `service-templates`, `centralized-observability`, `slo-management`, `incident-management`, `health-checks`, `disaster-recovery`, `cost-allocation` |
 
-Per-feature docs live in [`docs/features/`](docs/features/) (all 28 backend modules, plus portal-only [`cluster-overview`](docs/features/cluster-overview/README.md) and [`quick-deploy`](docs/features/quick-deploy/README.md)). See [`docs/portal.md`](docs/portal.md) for the Next.js UI and [`docs/README.md`](docs/README.md) for the full map. Cross-cutting ADRs and the decision register live in [`docs/decisions/`](docs/decisions/) (see [`docs/decisions/README.md`](docs/decisions/README.md)). Note: `src/features/server-deployment/` is wired in `src/app/compose.go` (via `src/app/compose_server_deployment.go`) and does not yet have a `context.yml`.
+Per-feature docs live in [`docs/features/`](docs/features/) (all 28 backend modules, plus portal-only [`cluster-overview`](docs/features/cluster-overview/README.md) and [`quick-deploy`](docs/features/quick-deploy/README.md)). See [`docs/portal.md`](docs/portal.md) for the Next.js UI and [`docs/README.md`](docs/README.md) for the full map. Cross-cutting ADRs and the decision register live in [`docs/decisions/`](docs/decisions/) (see [`docs/decisions/README.md`](docs/decisions/README.md)).
