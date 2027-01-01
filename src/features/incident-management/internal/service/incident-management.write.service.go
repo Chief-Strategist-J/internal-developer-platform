@@ -12,7 +12,6 @@ package service
 import (
 	"context"
 	"strings"
-	"time"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
@@ -42,8 +41,7 @@ func (s *IncidentService) Create(ctx context.Context, tenantID, actor string, re
 		if err != nil {
 			return instrument.FromExternal(err)
 		}
-		now := s.rt.Clock.Now()
-		out = s.manualIncident(tenantID, id, now, req)
+		out = s.manualIncident(tenantID, id, req)
 		return s.repo.RunTenant(ctx, tenantID, func(ctx context.Context) error {
 			if err := s.repo.InsertIncident(ctx, out); err != nil {
 				return err
@@ -123,7 +121,8 @@ func (s *IncidentService) applyStatus(ctx context.Context, inc *contracts.Incide
 	return nil
 }
 
-func (s *IncidentService) manualIncident(tenantID, id string, now time.Time, req contracts.CreateIncident) contracts.Incident {
+func (s *IncidentService) manualIncident(tenantID, id string, req contracts.CreateIncident) contracts.Incident {
+	now := s.rt.Clock.Now()
 	out := contracts.Incident{
 		ID: id, TenantID: tenantID, Fingerprint: contracts.Hash(contracts.SourceManual, id), Source: contracts.SourceManual,
 		Title: strings.TrimSpace(req.Title), Service: strings.TrimSpace(req.Service), Cluster: req.Cluster, Environment: req.Environment,

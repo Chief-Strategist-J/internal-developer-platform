@@ -775,55 +775,55 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '401':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '403':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '405':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '429':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '500':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '504':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/slo-management/slos/{sloId}/error-budget:
     get:
       operationId: getSLOErrorBudget
@@ -930,55 +930,55 @@ paths:
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '401':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '403':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '404':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '405':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '429':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '500':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
         '504':
           description: Problem details
           content:
             application/problem+json:
               schema:
-                $ref: '#/components/schemas/ProblemFieldError'
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     BearerAuth:

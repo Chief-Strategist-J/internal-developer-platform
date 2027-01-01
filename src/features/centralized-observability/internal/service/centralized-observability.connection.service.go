@@ -12,7 +12,6 @@ package service
 import (
 	"context"
 	"encoding/hex"
-	"net/http"
 
 	"github.com/google/uuid"
 
@@ -28,16 +27,16 @@ type ConnectionService struct {
 	repo    ports.ConnectionRepository
 	secrets ports.ConnectionSecretStore
 	audit   ports.ConnectionAuditor
-	client  *http.Client
+	client  ports.GuardedClient
 }
 
 var _ ports.ConnectionResolver = (*ConnectionService)(nil)
 
-func NewConnectionService(repo ports.ConnectionRepository, secrets ports.ConnectionSecretStore, audit ports.ConnectionAuditor, client *http.Client) *ConnectionService {
+func NewConnectionService(repo ports.ConnectionRepository, secrets ports.ConnectionSecretStore, audit ports.ConnectionAuditor, client ports.GuardedClient) *ConnectionService {
 	return &ConnectionService{repo: repo, secrets: secrets, audit: audit, client: client}
 }
 
-func (s *ConnectionService) Client() *http.Client { return s.client }
+func (s *ConnectionService) Client() ports.GuardedClient { return s.client }
 
 func (s *ConnectionService) Resolve(ctx context.Context, tenantID, source string) (contracts.SourceEndpoint, error) {
 	rec, found, err := s.repo.Find(ctx, tenantID, source)

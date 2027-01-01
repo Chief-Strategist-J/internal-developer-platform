@@ -145,6 +145,33 @@ argo_rollouts_install() (
   kubectl -n "${ARGO_ROLLOUTS_NAMESPACE}" wait --for=condition=Available deployment --all --timeout="${ISTIO_READY_TIMEOUT}"
 )
 
+# Downloads a pinned release file once and refuses it when its checksum differs.
+pinned_download() {
+  local url="$1" sum="$2" out="$3"
+  [[ -f "${out}" ]] && echo "${sum}  ${out}" | sha256sum -c --quiet - 2>/dev/null && return 0
+  mkdir -p "$(dirname "${out}")"
+  curl -fsSL -o "${out}" "${url}"
+  echo "${sum}  ${out}" | sha256sum -c --quiet - || die "checksum mismatch for ${out}"
+}
+
+# A local cluster whose network is Cilium with Hubble Relay. Other clusters are left as they are.
+cluster_create() (
+  load_tool_defaults cluster
+  local dir="${REPO_ROOT}/bin/cluster" kind_bin cilium_bin
+  kind_bin="${dir}/kind-${KIND_VERSION}" cilium_bin="${dir}/cilium-${CILIUM_CLI_VERSION}"
+  pinned_download "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64" "${KIND_SHA256}" "${kind_bin}"
+  pinned_download "https://github.com/cilium/cilium-cli/releases/download/${CILIUM_CLI_VERSION}/cilium-linux-amd64.tar.gz" "${CILIUM_CLI_SHA256}" "${cilium_bin}.tar.gz"
+  chmod +x "${kind_bin}"
+  tar -xzf "${cilium_bin}.tar.gz" -C "${dir}" cilium && mv "${dir}/cilium" "${cilium_bin}"
+  "${kind_bin}" get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}" ||
+    "${kind_bin}" create cluster --name "${CLUSTER_NAME}" --image "${KIND_NODE_IMAGE}" --config "${REPO_ROOT}/deploy/kind/cluster.yaml"
+  kubectl config use-context "kind-${CLUSTER_NAME}"
+  kubectl -n kube-system get daemonset/cilium >/dev/null 2>&1 ||
+    "${cilium_bin}" install --version "${CILIUM_VERSION}" \
+      --set cni.exclusive=false --set socketLB.hostNamespaceOnly=true --set hubble.relay.enabled=true
+  "${cilium_bin}" status --wait --wait-duration "${CILIUM_READY_TIMEOUT}"
+)
+
 mesh_install() (
   local operator="${REPO_ROOT}/deploy/mesh/istio-operator.yaml"
   load_tool_defaults mesh
@@ -473,6 +500,7 @@ keycloak_uninstall() (
 )
 
 case "${1:-}" in
+  cluster-create) cluster_create; exit 0 ;;
   mesh-install) mesh_install; exit 0 ;;
   mesh-status) mesh_status; exit 0 ;;
   mesh-uninstall) mesh_uninstall; exit 0 ;;

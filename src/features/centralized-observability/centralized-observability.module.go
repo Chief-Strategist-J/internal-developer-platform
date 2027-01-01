@@ -95,9 +95,8 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	)
 	configurePromAndBridges(svc, cfg, deps, opts)
 	kill := contracts.NewKillSwitch(cfg.Enabled)
-	handler := restv1.NewObservabilityHandler(svc, cfg.Limits())
 	meshSvc := buildMesh(svc, deps, opts)
-	router := restv1.NewObservabilityRouter(restv1.NewMeshObservabilityHandler(meshSvc, handler), deps.RBACMiddleware, kill)
+	router := restv1.NewObservabilityRouter(restv1.NewMeshObservabilityHandler(meshSvc, restv1.NewObservabilityHandler(svc, cfg.Limits())), deps.RBACMiddleware, kill)
 	connections, connectionRouter, err := buildConnections(deps, kill)
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", contracts.FeatureName, err)

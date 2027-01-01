@@ -27,10 +27,7 @@ func (h *GitOpsReconciliationHandler) HandleWebhookSecret(w http.ResponseWriter,
 		fail(err)
 		return
 	}
-	write := contracts.WebhookSecretWrite{
-		TenantID: meta.TenantID, ActorID: middleware.GetSubjectFromContext(r.Context()).ID,
-		IfMatch: strings.TrimSpace(r.Header.Get(constants.HeaderIfMatch)),
-	}
+	write := webhookSecretWrite(r, meta.TenantID)
 	if !slices.Contains([]string{http.MethodGet, http.MethodPut, http.MethodDelete}, r.Method) {
 		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPut, http.MethodDelete)
 		return
@@ -69,4 +66,11 @@ func (h *GitOpsReconciliationHandler) applyWebhookSecret(ctx context.Context, r 
 	}
 	view, err := h.webhookSecrets.Get(ctx, write.TenantID)
 	return view, 0, err
+}
+
+func webhookSecretWrite(r *http.Request, tenantID string) contracts.WebhookSecretWrite {
+	return contracts.WebhookSecretWrite{
+		TenantID: tenantID, ActorID: middleware.GetSubjectFromContext(r.Context()).ID,
+		IfMatch: strings.TrimSpace(r.Header.Get(constants.HeaderIfMatch)),
+	}
 }
