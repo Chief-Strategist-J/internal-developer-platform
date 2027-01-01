@@ -84,15 +84,8 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, fmt.Errorf("%s: %w", contracts.FeatureName, err)
 	}
-	if cfg.Enabled && (deps.LokiClient == nil || deps.TempoClient == nil) {
-		return nil, fmt.Errorf("%s: store HTTP clients must be injected", contracts.FeatureName)
-	}
-	if cfg.Enabled && (deps.DB == nil || deps.ConnectionSecrets == nil || deps.ConnectionAudit == nil) {
-		return nil, fmt.Errorf("%s: database, secret store and audit recorder must be injected", contracts.FeatureName)
-	}
-	privateRanges, err := rules.PrivateRanges(cfg.AllowedPrivateCIDRs)
-	if err != nil {
-		return nil, fmt.Errorf("%s: %w", contracts.FeatureName, err)
+	if err := checkInjected(deps, cfg.Enabled); err != nil {
+		return nil, err
 	}
 	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes, Resilience: deps.Resilience}
 	svc := service.NewObservabilityService(
@@ -105,23 +98,15 @@ func BuildModule(deps ModuleDeps) (*CentralizedObservabilityModule, error) {
 	handler := restv1.NewObservabilityHandler(svc, cfg.Limits())
 	meshSvc := buildMesh(svc, deps, opts)
 	router := restv1.NewObservabilityRouter(restv1.NewMeshObservabilityHandler(meshSvc, handler), deps.RBACMiddleware, kill)
-	connections := service.NewConnectionService(adapters.NewConnectionPostgresAdapter(deps.DB), deps.ConnectionSecrets, deps.ConnectionAudit,
-		resilience.NewGuardedHTTPClient(cfg.RequestTimeout, privateRanges))
-	connectionRouter := restv1.NewConnectionRouter(restv1.NewConnectionHandler(connections), deps.RBACMiddleware, deps.IdempotencyMiddleware, kill)
+	connections, connectionRouter, err := buildConnections(deps, kill)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", contracts.FeatureName, err)
+	}
 	monitoringRouter, monitor := buildMonitoring(deps, connections, deps.CloudSessions, kill)
 	module := &CentralizedObservabilityModule{svc: svc, router: router, kill: kill, mesh: meshSvc, connectionRouter: connectionRouter,
 		monitoringRouter: monitoringRouter}
 	if deps.DB != nil {
-		operations := service.NewOperationsService(service.OperationsDeps{
-			Store: adapters.NewOperationsPostgresAdapter(deps.DB), Monitor: monitor, Audit: deps.ConnectionAudit,
-			Servers: deps.Servers, Changes: deps.Changes, Planner: deps.Retention, AppChecks: deps.ApplicationChecks,
-			Settings: cfg.Operations,
-		})
-		module.operations = restv1.NewOperationsHandler(operations)
-		if interval := operations.Settings().WorkerInterval; interval > 0 {
-			adoption := db.NewExclusive(deps.DB, "centralized-observability.operations.adopt")
-			module.lifecycles = []kernel.Lifecycle{lifecycle.NewOperationsLifecycle(operations.RunDue, operations.AdoptApplicationChecks, adoption, kill.Enabled, interval)}
-		}
+		attachOperations(module, deps, monitor)
 	}
 	return module, nil
 }
@@ -241,4 +226,38 @@ func buildMonitoring(deps ModuleDeps, resolver ports.ConnectionResolver, session
 	return restv1.NewMonitoringRouter(restv1.MonitoringRouterDeps{
 		Service: svc, RBAC: deps.RBACMiddleware, Idempotency: deps.IdempotencyMiddleware, Kill: kill,
 	}), svc
+}
+
+func checkInjected(deps ModuleDeps, enabled bool) error {
+	if enabled && (deps.LokiClient == nil || deps.TempoClient == nil) {
+		return fmt.Errorf("%s: store HTTP clients must be injected", contracts.FeatureName)
+	}
+	if enabled && (deps.DB == nil || deps.ConnectionSecrets == nil || deps.ConnectionAudit == nil) {
+		return fmt.Errorf("%s: database, secret store and audit recorder must be injected", contracts.FeatureName)
+	}
+	return nil
+}
+
+func attachOperations(module *CentralizedObservabilityModule, deps ModuleDeps, monitor *service.MonitoringService) {
+	operations := service.NewOperationsService(service.OperationsDeps{
+		Store: adapters.NewOperationsPostgresAdapter(deps.DB), Monitor: monitor, Audit: deps.ConnectionAudit,
+		Servers: deps.Servers, Changes: deps.Changes, Planner: deps.Retention, AppChecks: deps.ApplicationChecks,
+		Settings: deps.Config.Operations,
+	})
+	module.operations = restv1.NewOperationsHandler(operations)
+	if interval := operations.Settings().WorkerInterval; interval > 0 {
+		adoption := db.NewExclusive(deps.DB, "centralized-observability.operations.adopt")
+		module.lifecycles = []kernel.Lifecycle{lifecycle.NewOperationsLifecycle(operations.RunDue, operations.AdoptApplicationChecks, adoption, module.kill.Enabled, interval)}
+	}
+}
+
+func buildConnections(deps ModuleDeps, kill *contracts.KillSwitch) (*service.ConnectionService, *restv1.ConnectionRouter, error) {
+	privateRanges, err := rules.PrivateRanges(deps.Config.AllowedPrivateCIDRs)
+	if err != nil {
+		return nil, nil, err
+	}
+	connections := service.NewConnectionService(adapters.NewConnectionPostgresAdapter(deps.DB), deps.ConnectionSecrets, deps.ConnectionAudit,
+		resilience.NewGuardedHTTPClient(deps.Config.RequestTimeout, privateRanges))
+	router := restv1.NewConnectionRouter(restv1.NewConnectionHandler(connections), deps.RBACMiddleware, deps.IdempotencyMiddleware, kill)
+	return connections, router, nil
 }

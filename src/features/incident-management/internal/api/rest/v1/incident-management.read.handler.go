@@ -68,24 +68,13 @@ func (h *IncidentHandler) timeline(w http.ResponseWriter, r *http.Request) error
 		return err
 	}
 	id := r.PathValue("incidentId")
-	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(RouteIncidentTimeline, id))
+	req, err := h.timelineRequest(r, id)
 	if err != nil {
-		return pageLimitError(err, h.maxPage)
+		return err
 	}
-	if h.maxPage > 0 && req.Limit > h.maxPage {
-		if r.URL.Query().Get("limit") != "" {
-			return limitExceedsMaxError(h.maxPage)
-		}
-		req.Limit = h.maxPage
-	}
-	query := contracts.TimelineQuery{TenantID: subject.TenantID, IncidentID: id, Limit: req.Limit + 1}
-	if req.LastID != "" {
-		at, tie, _ := strings.Cut(req.LastID, cursorSeparator)
-		parsed, err := time.Parse(time.RFC3339Nano, at)
-		if err != nil {
-			return sharedErrors.NewCursorInvalidError("restart the listing without a cursor")
-		}
-		query.AfterAt, query.AfterTie = &parsed, tie
+	query, err := timelineQuery(subject.TenantID, id, req.Limit, req.LastID)
+	if err != nil {
+		return err
 	}
 	found, err := h.svc.Timeline(r.Context(), query)
 	if err != nil {
@@ -96,12 +85,8 @@ func (h *IncidentHandler) timeline(w http.ResponseWriter, r *http.Request) error
 		found = found[:req.Limit]
 		page.NextCursor = middleware.EncodeCursor(req.Tenant, req.FilterHash, req.SortKey, found[len(found)-1].OccurredAt.UTC().Format(time.RFC3339Nano)+cursorSeparator+found[len(found)-1].Tie)
 	}
-	views := make([]timelineView, 0, len(found))
-	for _, e := range found {
-		views = append(views, timelineView{Kind: e.Kind, AlertKey: e.AlertKey, Detail: e.Detail, OccurredAt: e.OccurredAt.UTC()})
-	}
 	w.Header().Set("Cache-Control", "no-store")
-	middleware.WriteSuccessEnvelope(w, middleware.WithPageMeta(r, page), http.StatusOK, views)
+	middleware.WriteSuccessEnvelope(w, middleware.WithPageMeta(r, page), http.StatusOK, timelineViews(found))
 	return nil
 }
 
@@ -111,4 +96,40 @@ func (h *IncidentHandler) HandleGet(w http.ResponseWriter, r *http.Request) {
 
 func (h *IncidentHandler) HandleTimeline(w http.ResponseWriter, r *http.Request) {
 	traced(w, r, "timeline", func(req *http.Request) error { return h.timeline(w, req) })
+}
+
+func timelineQuery(tenantID, incidentID string, limit int, lastID string) (contracts.TimelineQuery, error) {
+	query := contracts.TimelineQuery{TenantID: tenantID, IncidentID: incidentID, Limit: limit + 1}
+	if lastID == "" {
+		return query, nil
+	}
+	at, tie, _ := strings.Cut(lastID, cursorSeparator)
+	parsed, err := time.Parse(time.RFC3339Nano, at)
+	if err != nil {
+		return query, sharedErrors.NewCursorInvalidError("restart the listing without a cursor")
+	}
+	query.AfterAt, query.AfterTie = &parsed, tie
+	return query, nil
+}
+
+func timelineViews(entries []contracts.TimelineEntry) []timelineView {
+	views := make([]timelineView, 0, len(entries))
+	for _, e := range entries {
+		views = append(views, timelineView{Kind: e.Kind, AlertKey: e.AlertKey, Detail: e.Detail, OccurredAt: e.OccurredAt.UTC()})
+	}
+	return views
+}
+
+func (h *IncidentHandler) timelineRequest(r *http.Request, incidentID string) (*middleware.PageRequest, error) {
+	req, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(RouteIncidentTimeline, incidentID))
+	if err != nil {
+		return nil, pageLimitError(err, h.maxPage)
+	}
+	if h.maxPage > 0 && req.Limit > h.maxPage {
+		if r.URL.Query().Get("limit") != "" {
+			return nil, limitExceedsMaxError(h.maxPage)
+		}
+		req.Limit = h.maxPage
+	}
+	return &req, nil
 }

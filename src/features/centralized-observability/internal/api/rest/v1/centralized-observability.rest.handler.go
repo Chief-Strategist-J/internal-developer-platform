@@ -354,7 +354,7 @@ func (h *OperationsHandler) remove(kind string) http.HandlerFunc {
 			return
 		}
 		opsReply(w, r, http.StatusNoContent, func(ctx context.Context, tenantID, actorID string) (any, error) {
-			return nil, h.svc.Delete(ctx, tenantID, actorID, kind, r.PathValue("id"), version)
+			return nil, h.svc.Delete(ctx, service.Actor{TenantID: tenantID, ActorID: actorID}, kind, r.PathValue("id"), version)
 		})
 	}
 }
@@ -443,39 +443,50 @@ func (h *OperationsHandler) tail(w http.ResponseWriter, r *http.Request) {
 		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("query is required"))
 		return
 	}
-	limit, since := middleware.CurrentAPIConfig().Page.MaxLimit, time.Now().UTC()
-	lines, since, err := h.svc.TailSince(r.Context(), tenantID, query, since, limit)
+	limit := middleware.CurrentAPIConfig().Page.MaxLimit
+	next := func(since time.Time) ([]service.LogLineEvent, time.Time, error) {
+		return h.svc.TailSince(r.Context(), tenantID, query, since, limit)
+	}
+	lines, since, err := next(time.Now().UTC())
 	if err != nil {
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
+	h.streamLogs(w, r, lines, since, next)
+}
+
+type logPage func(since time.Time) ([]service.LogLineEvent, time.Time, error)
+
+func (h *OperationsHandler) streamLogs(w http.ResponseWriter, r *http.Request, lines []service.LogLineEvent, since time.Time, next logPage) {
 	stream := http.NewResponseController(w)
 	_ = stream.SetWriteDeadline(time.Time{})
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-store")
 	ticker := time.NewTicker(h.svc.Settings().TailInterval)
 	defer ticker.Stop()
-	for {
-		for _, line := range lines {
-			raw, err := json.Marshal(line)
-			if err != nil {
-				return
-			}
-			if _, err = fmt.Fprintf(w, "event: line\ndata: %s\n\n", raw); err != nil {
-				return
-			}
-		}
-		if err := stream.Flush(); err != nil {
-			return
-		}
+	for writeLogEvents(w, lines) && stream.Flush() == nil {
 		select {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
 		}
-		if lines, since, err = h.svc.TailSince(r.Context(), tenantID, query, since, limit); err != nil {
+		var err error
+		if lines, since, err = next(since); err != nil {
 			_, _ = fmt.Fprint(w, "event: error\ndata: {}\n\n")
 			return
 		}
 	}
+}
+
+func writeLogEvents(w http.ResponseWriter, lines []service.LogLineEvent) bool {
+	for _, line := range lines {
+		raw, err := json.Marshal(line)
+		if err != nil {
+			return false
+		}
+		if _, err = fmt.Fprintf(w, "event: line\ndata: %s\n\n", raw); err != nil {
+			return false
+		}
+	}
+	return true
 }

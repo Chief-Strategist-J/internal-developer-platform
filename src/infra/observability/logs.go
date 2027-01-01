@@ -12,7 +12,6 @@ package observability
 import (
 	"context"
 	"fmt"
-	"os"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -24,11 +23,14 @@ import (
 )
 
 const (
-	envLogsExporter   = "OTEL_LOGS_EXPORTER"
 	logsExporterOTLP  = "otlp"
 	logScopeName      = "internal-developer-platform"
 	otlpExportTimeout = 2 * time.Second
 )
+
+var logsExporter string
+
+func SetLogsExporter(name string) { logsExporter = name }
 
 var logSeverities = map[LogLevel]otellog.Severity{
 	LogLevelDebug: otellog.SeverityDebug,
@@ -38,7 +40,7 @@ var logSeverities = map[LogLevel]otellog.Severity{
 }
 
 func initLogExport(ctx context.Context, res *resource.Resource, otlpEndpoint ...string) (func(context.Context) error, error) {
-	if os.Getenv(envLogsExporter) != logsExporterOTLP {
+	if logsExporter != logsExporterOTLP {
 		return func(context.Context) error { return nil }, nil
 	}
 	exporter, err := otlploghttp.New(ctx,

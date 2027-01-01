@@ -27,16 +27,7 @@ func (s *SLOManagementService) PatchSLODefinition(ctx context.Context, tenantID,
 	if slo.Status == contracts.SLOStatusRetired {
 		return nil, instrument.FromExternal(contracts.NewDomainError(contracts.DomainErrRuleViolated, "SLO-PATCH-01", "a retired SLO cannot be changed"))
 	}
-	next := *slo
-	if patch.TargetPpm != nil {
-		next.TargetPpm = *patch.TargetPpm
-	}
-	if patch.WindowDays != nil {
-		next.WindowDays = *patch.WindowDays
-	}
-	if patch.Description != nil {
-		next.Description = *patch.Description
-	}
+	next := patchedSLO(*slo, patch)
 	if err := s.validateSLOInRole(ctx, next); err != nil {
 		return nil, err
 	}
@@ -49,4 +40,17 @@ func (s *SLOManagementService) PatchSLODefinition(ctx context.Context, tenantID,
 		return nil, mapPortErr(err)
 	}
 	return &next, nil
+}
+
+func patchedSLO(next contracts.SLODefinition, patch contracts.SLOSpecPatch) contracts.SLODefinition {
+	if patch.TargetPpm != nil {
+		next.TargetPpm = *patch.TargetPpm
+	}
+	if patch.WindowDays != nil {
+		next.WindowDays = *patch.WindowDays
+	}
+	if patch.Description != nil {
+		next.Description = *patch.Description
+	}
+	return next
 }

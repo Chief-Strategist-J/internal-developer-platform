@@ -96,10 +96,21 @@ func validStoreURL(raw string) bool {
 
 func (c Config) missing() []string {
 	var out []string
-	checks := []struct {
-		key string
-		ok  bool
-	}{
+	for _, check := range c.checks() {
+		if !check.ok {
+			out = append(out, check.key)
+		}
+	}
+	return out
+}
+
+type configCheck struct {
+	key string
+	ok  bool
+}
+
+func (c Config) checks() []configCheck {
+	return []configCheck{
 		{"loki_url (env LOKI_URL, an http(s) URL)", validStoreURL(c.LokiURL)},
 		{"tempo_url (env TEMPO_URL, an http(s) URL)", validStoreURL(c.TempoURL)},
 		{"request_timeout_seconds", c.RequestTimeout > 0},
@@ -120,12 +131,6 @@ func (c Config) missing() []string {
 		{"saturation_percent", c.Operations.SaturationPercent > 0 && c.Operations.SaturationPercent <= 100},
 		{"error_rate_factor", c.Operations.ErrorRateFactor > 0},
 	}
-	for _, check := range checks {
-		if !check.ok {
-			out = append(out, check.key)
-		}
-	}
-	return out
 }
 
 func (c Config) Validate() error {

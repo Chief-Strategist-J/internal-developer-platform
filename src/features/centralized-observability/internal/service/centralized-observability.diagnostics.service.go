@@ -26,7 +26,7 @@ func (s *OperationsService) Investigate(ctx context.Context, tenantID, actorID s
 	}
 	spec.From, spec.To, spec.Feedback = spec.From.UTC(), spec.To.UTC(), nil
 	now := time.Now().UTC()
-	return s.create(ctx, tenantID, actorID, contracts.KindInvestigation, spec, contracts.InvestigationStatus{State: contracts.InvestigationQueued}, &now)
+	return s.create(ctx, Actor{tenantID, actorID}, contracts.KindInvestigation, document{spec, contracts.InvestigationStatus{State: contracts.InvestigationQueued}, &now})
 }
 
 func (s *OperationsService) Investigation(ctx context.Context, tenantID, id string) (contracts.InvestigationSpec, contracts.InvestigationStatus, contracts.Resource, error) {

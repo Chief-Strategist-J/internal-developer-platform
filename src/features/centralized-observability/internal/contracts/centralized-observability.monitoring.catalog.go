@@ -47,12 +47,13 @@ type catalogRow struct {
 	group, title, source, id, method, path, query string
 }
 
-func get(group, title, source, id, path, query string) catalogRow {
+func get(group, title, source, id, target string) catalogRow {
+	path, query, _ := strings.Cut(target, "?")
 	return catalogRow{group: group, title: title, source: source, id: id, method: http.MethodGet, path: path, query: query}
 }
 
 func served(group, title, path, query string) catalogRow {
-	return get(group, title, sourcePlatform, "", path, query)
+	return get(group, title, sourcePlatform, "", path+"?"+query)
 }
 
 func posted(title, path string) catalogRow {
@@ -119,19 +120,19 @@ func dockerRows() []catalogRow {
 func sourceRows() []catalogRow {
 	l, t, m, v := groupLoki, groupTempo, groupAlertmanager, "/loki/api/v1"
 	return []catalogRow{
-		get(m, "status", SourceAlertmanager, "status", "/api/v2/status", ""),
-		get(m, "receivers", SourceAlertmanager, "receivers", "/api/v2/receivers", ""),
-		get(l, "query", "loki", "query", v+"/query", "query*,time,limit,direction"),
-		get(l, "labels", "loki", "labels", v+"/labels", "start,end,query"),
-		get(l, "label values", "loki", "label-values", v+"/label/{name}/values", "start,end,query"),
-		get(l, "series", "loki", "series", v+"/series", "match[]*,start,end"),
-		get(l, "ready", "loki", "ready", "/ready", ""),
+		get(m, "status", SourceAlertmanager, "status", "/api/v2/status"),
+		get(m, "receivers", SourceAlertmanager, "receivers", "/api/v2/receivers"),
+		get(l, "query", "loki", "query", v+"/query?query*,time,limit,direction"),
+		get(l, "labels", "loki", "labels", v+"/labels?start,end,query"),
+		get(l, "label values", "loki", "label-values", v+"/label/{name}/values?start,end,query"),
+		get(l, "series", "loki", "series", v+"/series?match[]*,start,end"),
+		get(l, "ready", "loki", "ready", "/ready"),
 		served("Cloud monitoring", "AWS and GCP data", RouteMonitoringCloud,
 			"region,namespace,metric,dimension,filter,logGroup,targetGroupArn,pageToken,from,to,stepSeconds"),
 		served(t, "trace by id", constants.EndpointObservabilityTrace, ""),
-		get(t, "search tags", "tempo", "search-tags", "/api/search/tags", "scope,start,end"),
-		get(t, "tag values", "tempo", "tag-values", "/api/search/tag/{tag}/values", "start,end,q"),
-		get(t, "ready", "tempo", "ready", "/ready", ""),
+		get(t, "search tags", "tempo", "search-tags", "/api/search/tags?scope,start,end"),
+		get(t, "tag values", "tempo", "tag-values", "/api/search/tag/{tag}/values?start,end,q"),
+		get(t, "ready", "tempo", "ready", "/ready"),
 	}
 }
 

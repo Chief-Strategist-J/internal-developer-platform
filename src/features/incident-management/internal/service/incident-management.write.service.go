@@ -12,6 +12,7 @@ package service
 import (
 	"context"
 	"strings"
+	"time"
 
 	"internal-developer-platform/src/features/incident-management/internal/contracts"
 	"internal-developer-platform/src/features/incident-management/internal/domain/rules"
@@ -42,25 +43,13 @@ func (s *IncidentService) Create(ctx context.Context, tenantID, actor string, re
 			return instrument.FromExternal(err)
 		}
 		now := s.rt.Clock.Now()
-		out = contracts.Incident{
-			ID: id, TenantID: tenantID, Fingerprint: contracts.Hash(contracts.SourceManual, id), Source: contracts.SourceManual,
-			Title: strings.TrimSpace(req.Title), Service: strings.TrimSpace(req.Service), Cluster: req.Cluster, Environment: req.Environment,
-			Severity: req.Severity, State: contracts.StateDeclared, Version: 1, OpenedAt: now, LastAlertAt: now,
-		}
-		if rules.PagingRequired(out.Severity, s.cfg.Policy) {
-			out.NextEscalationAt = &now
-		}
+		out = s.manualIncident(tenantID, id, now, req)
 		return s.repo.RunTenant(ctx, tenantID, func(ctx context.Context) error {
 			if err := s.repo.InsertIncident(ctx, out); err != nil {
 				return err
 			}
-			if err := s.record(ctx, out, contracts.EntryCreated, map[string]string{"actor": actor, "source": contracts.SourceManual}); err != nil {
+			if err := s.recordDeclared(ctx, out, actor, req.Note); err != nil {
 				return err
-			}
-			if req.Note != "" {
-				if err := s.record(ctx, out, contracts.EntryNote, map[string]string{"actor": actor, "note": req.Note}); err != nil {
-					return err
-				}
 			}
 			return s.emitOutbox(ctx, tenantID, "incident", out.ID, "incident-management.incident.declared.v1")
 		})
@@ -99,31 +88,15 @@ func (s *IncidentService) applyPatch(ctx context.Context, cmd contracts.Command,
 		return inc, contracts.ErrTransition
 	}
 	inc.Version++
-	detail := map[string]string{"actor": cmd.Actor}
-	if req.Title != nil {
-		inc.Title, detail["title"] = strings.TrimSpace(*req.Title), strings.TrimSpace(*req.Title)
-	}
-	if req.Severity != nil {
-		inc.Severity, detail["severity"] = *req.Severity, *req.Severity
-	}
-	if req.Status != nil && *req.Status != inc.State {
-		if err = s.applyStatus(ctx, &inc, *req.Status, cmd.Actor); err != nil {
-			return inc, err
-		}
-		detail["status"] = inc.State
+	detail, err := s.mergePatch(ctx, &inc, cmd.Actor, req)
+	if err != nil {
+		return inc, err
 	}
 	if err = s.repo.UpdateIncident(ctx, inc); err != nil {
 		return inc, err
 	}
-	if len(detail) > 1 {
-		if err = s.record(ctx, inc, contracts.EntryUpdated, detail); err != nil {
-			return inc, err
-		}
-	}
-	if req.Note != nil {
-		if err = s.record(ctx, inc, contracts.EntryNote, map[string]string{"actor": cmd.Actor, "note": *req.Note}); err != nil {
-			return inc, err
-		}
+	if err = s.recordPatch(ctx, inc, cmd.Actor, req.Note, detail); err != nil {
+		return inc, err
 	}
 	return inc, s.emitOutbox(ctx, inc.TenantID, "incident", inc.ID, "incident-management.incident."+contracts.EntryUpdated+".v1")
 }
@@ -148,4 +121,55 @@ func (s *IncidentService) applyStatus(ctx context.Context, inc *contracts.Incide
 		inc.PostMortemReviewDueAt, inc.PostMortemActionsDueAt = &review, &actions
 	}
 	return nil
+}
+
+func (s *IncidentService) manualIncident(tenantID, id string, now time.Time, req contracts.CreateIncident) contracts.Incident {
+	out := contracts.Incident{
+		ID: id, TenantID: tenantID, Fingerprint: contracts.Hash(contracts.SourceManual, id), Source: contracts.SourceManual,
+		Title: strings.TrimSpace(req.Title), Service: strings.TrimSpace(req.Service), Cluster: req.Cluster, Environment: req.Environment,
+		Severity: req.Severity, State: contracts.StateDeclared, Version: 1, OpenedAt: now, LastAlertAt: now,
+	}
+	if rules.PagingRequired(out.Severity, s.cfg.Policy) {
+		out.NextEscalationAt = &now
+	}
+	return out
+}
+
+func (s *IncidentService) recordDeclared(ctx context.Context, inc contracts.Incident, actor, note string) error {
+	if err := s.record(ctx, inc, contracts.EntryCreated, map[string]string{"actor": actor, "source": contracts.SourceManual}); err != nil {
+		return err
+	}
+	if note == "" {
+		return nil
+	}
+	return s.record(ctx, inc, contracts.EntryNote, map[string]string{"actor": actor, "note": note})
+}
+
+func (s *IncidentService) mergePatch(ctx context.Context, inc *contracts.Incident, actor string, req contracts.PatchIncident) (map[string]string, error) {
+	detail := map[string]string{"actor": actor}
+	if req.Title != nil {
+		inc.Title, detail["title"] = strings.TrimSpace(*req.Title), strings.TrimSpace(*req.Title)
+	}
+	if req.Severity != nil {
+		inc.Severity, detail["severity"] = *req.Severity, *req.Severity
+	}
+	if req.Status != nil && *req.Status != inc.State {
+		if err := s.applyStatus(ctx, inc, *req.Status, actor); err != nil {
+			return nil, err
+		}
+		detail["status"] = inc.State
+	}
+	return detail, nil
+}
+
+func (s *IncidentService) recordPatch(ctx context.Context, inc contracts.Incident, actor string, note *string, detail map[string]string) error {
+	if len(detail) > 1 {
+		if err := s.record(ctx, inc, contracts.EntryUpdated, detail); err != nil {
+			return err
+		}
+	}
+	if note == nil {
+		return nil
+	}
+	return s.record(ctx, inc, contracts.EntryNote, map[string]string{"actor": actor, "note": *note})
 }

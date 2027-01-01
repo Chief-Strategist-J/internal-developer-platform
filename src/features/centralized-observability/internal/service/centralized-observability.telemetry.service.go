@@ -117,15 +117,7 @@ func walkItems(raw json.RawMessage, path []string) ([]json.RawMessage, error) {
 	if err := json.Unmarshal(next, &parents); err != nil {
 		return walkItems(next, path[1:])
 	}
-	out := []json.RawMessage{}
-	for _, parent := range parents {
-		children, err := walkItems(parent, path[1:])
-		if err != nil {
-			return nil, err
-		}
-		out = append(out, children...)
-	}
-	return out, nil
+	return walkEach(parents, path[1:])
 }
 
 func itemKey(value json.RawMessage, keys []string) string {
@@ -153,4 +145,16 @@ func keyItems(values []json.RawMessage, keys []string) []KeyedItem {
 		seen[key]++
 	}
 	return out
+}
+
+func walkEach(parents []json.RawMessage, path []string) ([]json.RawMessage, error) {
+	out := []json.RawMessage{}
+	for _, parent := range parents {
+		children, err := walkItems(parent, path)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, children...)
+	}
+	return out, nil
 }

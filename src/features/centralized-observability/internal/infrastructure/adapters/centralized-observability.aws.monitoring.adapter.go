@@ -15,6 +15,7 @@ import (
 	"internal-developer-platform/src/infra/clients/resilience"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	awshttp "github.com/aws/aws-sdk-go-v2/aws/transport/http"
@@ -63,12 +64,7 @@ func (a *AWSMonitoringAdapter) Read(ctx context.Context, cred contracts.CloudCre
 	}
 	ctx, cancel := context.WithTimeout(ctx, a.opts.Timeout)
 	defer cancel()
-	cfg := aws.Config{
-		Region:           q.Region,
-		Credentials:      credentials.NewStaticCredentialsProvider(cred.AccessKey, cred.SecretKey, cred.Token),
-		HTTPClient:       awshttp.NewBuildableClient().WithTimeout(a.opts.Timeout),
-		RetryMaxAttempts: 1,
-	}
+	cfg := staticAWSConfig(cred, q.Region, a.opts.Timeout)
 	var items any
 	var next *string
 	if err := measured(integrationPrefix+"aws", q.Kind, func() (err error) {
@@ -223,4 +219,13 @@ func (a *AWSMonitoringAdapter) databases(ctx context.Context, cfg aws.Config, q 
 		})
 	}
 	return items, out.Marker, nil
+}
+
+func staticAWSConfig(cred contracts.CloudCredential, region string, timeout time.Duration) aws.Config {
+	return aws.Config{
+		Region:           region,
+		Credentials:      credentials.NewStaticCredentialsProvider(cred.AccessKey, cred.SecretKey, cred.Token),
+		HTTPClient:       awshttp.NewBuildableClient().WithTimeout(timeout),
+		RetryMaxAttempts: 1,
+	}
 }

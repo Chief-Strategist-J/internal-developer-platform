@@ -1,7 +1,10 @@
 package restv1
 
 import (
+	"context"
+	"errors"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,31 +31,42 @@ func (h *GitOpsReconciliationHandler) HandleWebhookSecret(w http.ResponseWriter,
 		TenantID: meta.TenantID, ActorID: middleware.GetSubjectFromContext(r.Context()).ID,
 		IfMatch: strings.TrimSpace(r.Header.Get(constants.HeaderIfMatch)),
 	}
-	var view contracts.WebhookSecretView
-	var err error
-	switch r.Method {
-	case http.MethodGet:
-		view, err = h.webhookSecrets.Get(ctx, meta.TenantID)
-	case http.MethodPut:
-		var req contracts.SaveWebhookSecretRequest
-		if status, code, derr := middleware.DecodeStrictJSON(r, &req); derr != nil {
-			h.writeError(ctx, w, r, newHandlerErr(status, code, contracts.MsgWebhookSecretRequired, start, meta))
-			return
-		}
-		view, err = h.webhookSecrets.Save(ctx, write, req.Secret)
-	case http.MethodDelete:
-		err = h.webhookSecrets.Delete(ctx, write)
-	default:
+	if !slices.Contains([]string{http.MethodGet, http.MethodPut, http.MethodDelete}, r.Method) {
 		middleware.WriteMethodNotAllowed(w, r, http.MethodGet, http.MethodPut, http.MethodDelete)
+		return
+	}
+	view, bad, err := h.applyWebhookSecret(ctx, r, write)
+	if bad != 0 {
+		h.writeError(ctx, w, r, newHandlerErr(bad, err.Error(), contracts.MsgWebhookSecretRequired, start, meta))
 		return
 	}
 	if err != nil {
 		fail(err)
 		return
 	}
+	writeWebhookSecretView(w, r.WithContext(ctx), view)
+}
+
+func writeWebhookSecretView(w http.ResponseWriter, r *http.Request, view contracts.WebhookSecretView) {
 	if view.Configured {
 		w.Header().Set(constants.HeaderETag, contracts.WebhookSecretETag(view.Version))
 	}
 	w.Header().Set(constants.HeaderCacheControl, constants.CacheControlNoStore)
-	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, view)
+	middleware.WriteSuccessEnvelope(w, r, http.StatusOK, view)
+}
+
+func (h *GitOpsReconciliationHandler) applyWebhookSecret(ctx context.Context, r *http.Request, write contracts.WebhookSecretWrite) (contracts.WebhookSecretView, int, error) {
+	switch r.Method {
+	case http.MethodPut:
+		var req contracts.SaveWebhookSecretRequest
+		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
+			return contracts.WebhookSecretView{}, status, errors.New(code)
+		}
+		view, err := h.webhookSecrets.Save(ctx, write, req.Secret)
+		return view, 0, err
+	case http.MethodDelete:
+		return contracts.WebhookSecretView{}, 0, h.webhookSecrets.Delete(ctx, write)
+	}
+	view, err := h.webhookSecrets.Get(ctx, write.TenantID)
+	return view, 0, err
 }

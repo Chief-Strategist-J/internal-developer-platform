@@ -40,8 +40,15 @@ func NewOperationsService(d OperationsDeps) *OperationsService {
 
 func (s *OperationsService) Settings() contracts.OperationsSettings { return s.d.Settings }
 
-func (s *OperationsService) audit(ctx context.Context, tenantID, actorID, verb, targetType, id string) error {
-	if err := s.d.Audit.Record(ctx, tenantID, actorID, verb, targetType, id); err != nil {
+type Actor struct{ TenantID, ActorID string }
+
+type document struct {
+	body, status any
+	runAt        *time.Time
+}
+
+func (s *OperationsService) audit(ctx context.Context, who Actor, verb, targetType, id string) error {
+	if err := s.d.Audit.Record(ctx, who.TenantID, who.ActorID, verb, targetType, id); err != nil {
 		return sharedErrors.NewDownstreamUnavailableError(contracts.MsgConnectionAudit)
 	}
 	return nil
@@ -70,25 +77,25 @@ func (s *OperationsService) all(ctx context.Context, tenantID, kind string) ([]c
 	}
 }
 
-func (s *OperationsService) create(ctx context.Context, tenantID, actorID, kind string, body, status any, runAt *time.Time) (contracts.Resource, error) {
+func (s *OperationsService) create(ctx context.Context, who Actor, kind string, doc document) (contracts.Resource, error) {
 	id, err := uuid.NewV7()
 	if err != nil {
 		return contracts.Resource{}, err
 	}
-	res := contracts.Resource{ID: id.String(), TenantID: tenantID, Kind: kind, Version: 1}
-	if res.Body, err = json.Marshal(body); err != nil {
+	res := contracts.Resource{ID: id.String(), TenantID: who.TenantID, Kind: kind, Version: 1}
+	if res.Body, err = json.Marshal(doc.body); err != nil {
 		return res, err
 	}
-	if res.Status, err = json.Marshal(status); err != nil {
+	if res.Status, err = json.Marshal(doc.status); err != nil {
 		return res, err
 	}
-	if err = s.audit(ctx, tenantID, actorID, kind+"_create_requested", kind, res.ID); err != nil {
+	if err = s.audit(ctx, who, kind+"_create_requested", kind, res.ID); err != nil {
 		return res, err
 	}
-	if err = s.d.Store.Insert(ctx, res, runAt); err != nil {
+	if err = s.d.Store.Insert(ctx, res, doc.runAt); err != nil {
 		return res, err
 	}
-	return s.d.Store.Get(ctx, tenantID, kind, res.ID)
+	return s.d.Store.Get(ctx, who.TenantID, kind, res.ID)
 }
 
 func (s *OperationsService) replace(ctx context.Context, actorID string, res contracts.Resource, body any, expected int64) (contracts.Resource, error) {
@@ -96,7 +103,7 @@ func (s *OperationsService) replace(ctx context.Context, actorID string, res con
 	if res.Body, err = json.Marshal(body); err != nil {
 		return res, err
 	}
-	if err = s.audit(ctx, res.TenantID, actorID, res.Kind+"_update_requested", res.Kind, res.ID); err != nil {
+	if err = s.audit(ctx, Actor{res.TenantID, actorID}, res.Kind+"_update_requested", res.Kind, res.ID); err != nil {
 		return res, err
 	}
 	if err = s.d.Store.Update(ctx, res, expected); err != nil {
@@ -109,7 +116,7 @@ func (s *OperationsService) CreateLogSource(ctx context.Context, tenantID, actor
 	if err := rules.CheckLogSource(spec); err != nil {
 		return contracts.Resource{}, err
 	}
-	return s.create(ctx, tenantID, actorID, contracts.KindLogSource, spec, map[string]any{}, nil)
+	return s.create(ctx, Actor{tenantID, actorID}, contracts.KindLogSource, document{spec, map[string]any{}, nil})
 }
 
 func set[T any](dst *T, src *T) {
@@ -118,8 +125,8 @@ func set[T any](dst *T, src *T) {
 	}
 }
 
-func (s *OperationsService) PatchLogSource(ctx context.Context, tenantID, actorID, id string, expected int64, p contracts.LogSourcePatch) (contracts.Resource, error) {
-	res, err := s.d.Store.Get(ctx, tenantID, contracts.KindLogSource, id)
+func (s *OperationsService) PatchLogSource(ctx context.Context, who Actor, id string, expected int64, p contracts.LogSourcePatch) (contracts.Resource, error) {
+	res, err := s.d.Store.Get(ctx, who.TenantID, contracts.KindLogSource, id)
 	if err != nil {
 		return res, err
 	}
@@ -134,17 +141,17 @@ func (s *OperationsService) PatchLogSource(ctx context.Context, tenantID, actorI
 	if err = rules.CheckLogSource(spec); err != nil {
 		return res, err
 	}
-	return s.replace(ctx, actorID, res, spec, expected)
+	return s.replace(ctx, who.ActorID, res, spec, expected)
 }
 
-func (s *OperationsService) Delete(ctx context.Context, tenantID, actorID, kind, id string, expected int64) error {
-	if _, err := s.d.Store.Get(ctx, tenantID, kind, id); err != nil {
+func (s *OperationsService) Delete(ctx context.Context, who Actor, kind, id string, expected int64) error {
+	if _, err := s.d.Store.Get(ctx, who.TenantID, kind, id); err != nil {
 		return err
 	}
-	if err := s.audit(ctx, tenantID, actorID, kind+"_delete_requested", kind, id); err != nil {
+	if err := s.audit(ctx, who, kind+"_delete_requested", kind, id); err != nil {
 		return err
 	}
-	return s.d.Store.Delete(ctx, tenantID, kind, id, expected)
+	return s.d.Store.Delete(ctx, who.TenantID, kind, id, expected)
 }
 
 func (s *OperationsService) CreateCheck(ctx context.Context, tenantID, actorID string, spec contracts.HealthCheckSpec) (contracts.Resource, error) {
@@ -165,11 +172,11 @@ func (s *OperationsService) CreateCheck(ctx context.Context, tenantID, actorID s
 		return contracts.Resource{}, err
 	}
 	now := time.Now().UTC()
-	return s.create(ctx, tenantID, actorID, contracts.KindHealthCheck, spec, contracts.CheckStatus{State: contracts.StateUnknown}, &now)
+	return s.create(ctx, Actor{tenantID, actorID}, contracts.KindHealthCheck, document{spec, contracts.CheckStatus{State: contracts.StateUnknown}, &now})
 }
 
-func (s *OperationsService) PatchCheck(ctx context.Context, tenantID, actorID, id string, expected int64, p contracts.HealthCheckPatch) (contracts.Resource, error) {
-	res, err := s.d.Store.Get(ctx, tenantID, contracts.KindHealthCheck, id)
+func (s *OperationsService) PatchCheck(ctx context.Context, who Actor, id string, expected int64, p contracts.HealthCheckPatch) (contracts.Resource, error) {
+	res, err := s.d.Store.Get(ctx, who.TenantID, contracts.KindHealthCheck, id)
 	if err != nil {
 		return res, err
 	}
@@ -190,7 +197,7 @@ func (s *OperationsService) PatchCheck(ctx context.Context, tenantID, actorID, i
 	if err = rules.CheckHealthCheck(spec); err != nil {
 		return res, err
 	}
-	return s.replace(ctx, actorID, res, spec, expected)
+	return s.replace(ctx, who.ActorID, res, spec, expected)
 }
 
 func (s *OperationsService) CheckResults(ctx context.Context, tenantID, checkID, beforeID string, limit int) ([]contracts.CheckResult, error) {

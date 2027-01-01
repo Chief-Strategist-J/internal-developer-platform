@@ -11,6 +11,7 @@ package adapters
 
 import (
 	"context"
+	"golang.org/x/sync/errgroup"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -71,12 +72,16 @@ func (a *ClusterInfoAdapter) Watch(ctx context.Context, resource string, namespa
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	merged := make(chan watch.Event)
+	var forwards errgroup.Group
 	for _, ns := range namespaces {
 		w, err := a.openWatch(ctx, resource, ns)
 		if err != nil {
 			return err
 		}
-		go forwardWatch(ctx, w, merged, cancel)
+		forwards.Go(func() error {
+			forwardWatch(ctx, w, merged, cancel)
+			return nil
+		})
 	}
 	for {
 		select {

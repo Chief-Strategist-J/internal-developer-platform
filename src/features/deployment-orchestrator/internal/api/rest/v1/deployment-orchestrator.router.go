@@ -90,10 +90,15 @@ func allowMethod(method string, next http.HandlerFunc) http.HandlerFunc {
 }
 
 func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
-	create := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateDeployment))
-	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
-	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
+	r.registerInventory(mux)
+	r.registerSettings(mux)
+	r.registerDeploymentCollection(mux)
+	r.registerDeploymentByID(mux)
+	r.registerAppsAndDeployRoutes(mux)
+	r.registerBuildsAndComposeRoutes(mux)
+}
 
+func (r *DeploymentOrchestratorRouter) registerInventory(mux *http.ServeMux) {
 	listWorkloads := r.guard(authz.ActionRead, r.handler.HandleListWorkloads)
 	teardown := r.guard(authz.ActionWrite, r.handler.HandleTeardownWorkload)
 	mux.HandleFunc(constants.EndpointDeploymentWorkloads, func(w http.ResponseWriter, req *http.Request) {
@@ -108,7 +113,11 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 	})
 	mux.HandleFunc(constants.EndpointDeploymentImages, onlyGet(r.guard(authz.ActionRead, r.handler.HandleListImages)))
 	mux.HandleFunc(constants.EndpointDeploymentBuildOptions, onlyGet(r.guard(authz.ActionRead, r.handler.HandleBuildOptions)))
-	r.registerSettings(mux)
+}
+
+func (r *DeploymentOrchestratorRouter) registerDeploymentCollection(mux *http.ServeMux) {
+	create := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleCreateDeployment))
+	list := r.guard(authz.ActionRead, r.handler.HandleListDeployments)
 	mux.HandleFunc(constants.EndpointDeployments, func(w http.ResponseWriter, req *http.Request) {
 		if req.Method == http.MethodPost {
 			create(w, req)
@@ -120,6 +129,10 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 	})
+}
+
+func (r *DeploymentOrchestratorRouter) registerDeploymentByID(mux *http.ServeMux) {
+	getByID := r.guard(authz.ActionRead, r.handler.HandleGetDeploymentByID)
 	rollback := r.guard(authz.ActionWrite, r.wrapUnsafe(r.handler.HandleRollbackDeployment))
 	deleteImage := r.guard(authz.ActionWrite, r.handler.HandleDeleteRunImage)
 	byID := prefixHandler(rollback, getByID)
@@ -134,8 +147,6 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 		}
 		deleteImage(w, req)
 	})
-	r.registerAppsAndDeployRoutes(mux)
-	r.registerBuildsAndComposeRoutes(mux)
 }
 
 func (r *DeploymentOrchestratorRouter) registerAppsAndDeployRoutes(mux *http.ServeMux) {

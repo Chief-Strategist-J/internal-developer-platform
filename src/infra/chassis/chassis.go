@@ -135,6 +135,7 @@ func configure[S any](bootCtx *bootContext, spec ServiceSpec[S], logger *observa
 
 func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec[S], logger *observability.Logger) (*composedApp[S], int) {
 	observability.SetBuildInfo(spec.Identity().Version, config.BuildRevision())
+	observability.SetLogsExporter(cfg.Observability.LogsExporter)
 	_, tpShutdown, err := observability.InitTracer(spec.Identity().Name, cfg.Observability.OTLPEndpoint)
 	if err != nil {
 		logger.Error(ctx, "failed to initialize tracer provider", observability.String("error", err.Error()))

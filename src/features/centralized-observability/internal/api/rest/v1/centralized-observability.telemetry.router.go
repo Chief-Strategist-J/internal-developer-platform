@@ -12,6 +12,7 @@ package restv1
 import (
 	"context"
 	"net/http"
+	"net/url"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 	"internal-developer-platform/src/features/centralized-observability/internal/service"
@@ -69,9 +70,7 @@ func (h *MonitoringHandler) telemetryList(route contracts.TelemetryRoute) http.H
 		if !ok {
 			return
 		}
-		filters := r.URL.Query()
-		filters.Del("limit")
-		filters.Del("cursor")
+		filters := unpagedQuery(r)
 		hash := middleware.BuildFilterHash(r.URL.Path, filters.Encode())
 		if _, err := middleware.ParsePageRequest(r, hash); err != nil {
 			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
@@ -93,4 +92,11 @@ func (h *MonitoringHandler) telemetryList(route contracts.TelemetryRoute) http.H
 		}
 		middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, out)
 	}
+}
+
+func unpagedQuery(r *http.Request) url.Values {
+	filters := r.URL.Query()
+	filters.Del("limit")
+	filters.Del("cursor")
+	return filters
 }

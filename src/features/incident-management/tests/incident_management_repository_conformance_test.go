@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -170,7 +171,7 @@ func TestTS20_MigrationsRunTwiceAreIdempotent(t *testing.T) {
 		for _, file := range files {
 			raw, readErr := os.ReadFile(file)
 			imtMust(t, readErr)
-			_, execErr := tx.Exec(string(raw))
+			_, execErr := tx.Exec(strings.ReplaceAll(string(raw), " CONCURRENTLY", ""))
 			imtMust(t, execErr)
 		}
 	}

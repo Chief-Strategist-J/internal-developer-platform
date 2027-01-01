@@ -439,8 +439,16 @@ paths:
           description: Torn down
         '404':
           description: No running application of this tenant
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Cluster unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/images:
     get:
       summary: List built images still on this machine
@@ -470,6 +478,10 @@ paths:
                               type: string
         '503':
           description: Cluster node unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/build-options:
     get:
       summary: Which build modes work on this platform now
@@ -1128,10 +1140,22 @@ paths:
           description: Deleted
         '404':
           description: No such run or image
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '409':
           description: The image is running
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '503':
           description: Cluster node unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/deployments/{id}:
     get:
       summary: Get deployment orchestration run status and stage results

@@ -280,6 +280,7 @@ type GCPConfig struct {
 
 type ObservabilityConfig struct {
 	OTLPEndpoint  string `yaml:"otlp_endpoint"`
+	LogsExporter  string `yaml:"logs_exporter"`
 	PrometheusURL string `yaml:"prometheus_url"`
 	// SnapshotHMACKey hashes personal values in span snapshots.
 	SnapshotHMACKey string `yaml:"snapshot_hmac_key"`
@@ -1065,6 +1066,7 @@ func applyCoreStringEnvOverrides(cfg *AppConfig) {
 		{"ARGOCD_TOKEN", &cfg.ArgoCD.Token},
 		{"GITOPS_WEBHOOK_SECRET", &cfg.ArgoCD.WebhookSecret},
 		{"OTEL_EXPORTER_OTLP_ENDPOINT", &cfg.Observability.OTLPEndpoint},
+		{"OTEL_LOGS_EXPORTER", &cfg.Observability.LogsExporter},
 		{"PROMETHEUS_URL", &cfg.Observability.PrometheusURL},
 		{"OBSERVABILITY_SNAPSHOT_HMAC_KEY", &cfg.Observability.SnapshotHMACKey},
 		{"GOOGLE_CLOUD_PROJECT", &cfg.GCP.ProjectID},

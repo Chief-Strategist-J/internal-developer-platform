@@ -49,11 +49,12 @@ type TelemetryRoute struct {
 
 type TelemetryItem = json.RawMessage
 
-func telemetryRoute(route, source, upstream string, fixed url.Values, items, keys []string, params ...MonitoringParam) TelemetryRoute {
-	return TelemetryRoute{
-		Route: route, Fixed: fixed, Items: items, Keys: keys,
-		Operation: MonitoringOperation{Source: source, Upstream: upstream, Params: params},
-	}
+func telemetryRoute(route string, op MonitoringOperation, items, keys []string) TelemetryRoute {
+	return TelemetryRoute{Route: route, Items: items, Keys: keys, Operation: op}
+}
+
+func upstreamOf(source, upstream string, params ...MonitoringParam) MonitoringOperation {
+	return MonitoringOperation{Source: source, Upstream: upstream, Params: params}
 }
 
 func optional(names ...string) []MonitoringParam {
@@ -65,41 +66,40 @@ func optional(names ...string) []MonitoringParam {
 }
 
 func instantRoute(route, promQL string) TelemetryRoute {
-	return telemetryRoute(route, SourcePrometheus, "/api/v1/query", url.Values{"query": {promQL}},
-		[]string{"data", "result"}, []string{"metric"})
+	out := telemetryRoute(route, upstreamOf(SourcePrometheus, "/api/v1/query"), []string{"data", "result"}, []string{"metric"})
+	out.Fixed = url.Values{"query": {promQL}}
+	return out
 }
 
 func rulesRoute(route, kind string) TelemetryRoute {
-	return telemetryRoute(route, SourcePrometheus, "/api/v1/rules", url.Values{"type": {kind}},
-		[]string{"data", "groups", "rules"}, []string{"name", "query", "labels"})
+	out := telemetryRoute(route, upstreamOf(SourcePrometheus, "/api/v1/rules"), []string{"data", "groups", "rules"}, []string{"name", "query", "labels"})
+	out.Fixed = url.Values{"type": {kind}}
+	return out
 }
 
 func TelemetryRoutes(latency, probes, dns, failures string) []TelemetryRoute {
 	data := []string{"data"}
-	traces := telemetryRoute(RouteTelemetryTraces, sourceTempo, "/api/search", nil,
-		[]string{"traces"}, []string{"traceID"}, optional("q", "tags", "start", "end", "minDuration", "maxDuration")...)
+	traces := telemetryRoute(RouteTelemetryTraces, upstreamOf(sourceTempo, "/api/search", optional("q", "tags", "start", "end", "minDuration", "maxDuration")...),
+		[]string{"traces"}, []string{"traceID"})
 	traces.PageLimit = true
-	retention := telemetryRoute(RouteTelemetryRetention, SourcePrometheus, "/api/v1/status/flags", nil, nil, nil)
+	retention := telemetryRoute(RouteTelemetryRetention, upstreamOf(SourcePrometheus, "/api/v1/status/flags"), nil, nil)
 	retention.Pick = []string{"storage.tsdb.retention.time", "storage.tsdb.retention.size"}
 	return []TelemetryRoute{
 		retention,
-		telemetryRoute(RouteTelemetryLogFields, sourceLoki, "/loki/api/v1/detected_fields", nil,
-			[]string{"fields"}, []string{"label"},
+		telemetryRoute(RouteTelemetryLogFields, upstreamOf(sourceLoki, "/loki/api/v1/detected_fields",
 			append([]MonitoringParam{{Name: "query", Required: true}}, optional("start", "end")...)...),
-		telemetryRoute(RouteTelemetryMetricCatalog, SourcePrometheus, "/api/v1/label/__name__/values", nil,
-			data, nil, optional("start", "end")...),
-		telemetryRoute(RouteTelemetryMetricLabels, SourcePrometheus, "/api/v1/labels", nil,
-			data, nil, optional("start", "end")...),
+			[]string{"fields"}, []string{"label"}),
+		telemetryRoute(RouteTelemetryMetricCatalog, upstreamOf(SourcePrometheus, "/api/v1/label/__name__/values", optional("start", "end")...), data, nil),
+		telemetryRoute(RouteTelemetryMetricLabels, upstreamOf(SourcePrometheus, "/api/v1/labels", optional("start", "end")...), data, nil),
 		rulesRoute(RouteTelemetryRecordingRules, "record"),
 		rulesRoute(RouteTelemetryAlertRules, "alert"),
 		traces,
-		telemetryRoute(RouteTelemetryTraceServices, sourceTempo, "/api/search/tag/service.name/values", nil,
-			[]string{"tagValues"}, nil, optional("start", "end")...),
+		telemetryRoute(RouteTelemetryTraceServices, upstreamOf(sourceTempo, "/api/search/tag/service.name/values", optional("start", "end")...),
+			[]string{"tagValues"}, nil),
 		instantRoute(RouteTelemetryNetworkLatency, latency),
 		instantRoute(RouteTelemetryNetworkProbes, probes),
 		instantRoute(RouteTelemetryNetworkDNS, dns),
 		instantRoute(RouteTelemetryNetworkErrors, failures),
-		telemetryRoute(RouteTelemetryDashboard, SourceGrafana, "/api/dashboards/uid/{id}", nil,
-			nil, nil, MonitoringParam{Name: "id", Required: true}),
+		telemetryRoute(RouteTelemetryDashboard, upstreamOf(SourceGrafana, "/api/dashboards/uid/{id}", MonitoringParam{Name: "id", Required: true}), nil, nil),
 	}
 }

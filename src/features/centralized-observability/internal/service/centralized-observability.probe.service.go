@@ -171,12 +171,8 @@ func (s *OperationsService) probe(ctx context.Context, tenantID string, spec con
 }
 
 func (s *OperationsService) runCheck(ctx context.Context, res contracts.Resource) error {
-	var spec contracts.HealthCheckSpec
-	var status contracts.CheckStatus
-	if err := json.Unmarshal(res.Body, &spec); err != nil {
-		return err
-	}
-	if err := json.Unmarshal(res.Status, &status); err != nil {
+	spec, status, err := decodeCheck(res)
+	if err != nil {
 		return err
 	}
 	spec, live, err := s.currentSpec(ctx, res, spec)
@@ -211,4 +207,12 @@ func (s *OperationsService) saveStatus(ctx context.Context, res contracts.Resour
 		return err
 	}
 	return cause
+}
+
+func decodeCheck(res contracts.Resource) (spec contracts.HealthCheckSpec, status contracts.CheckStatus, err error) {
+	if err = json.Unmarshal(res.Body, &spec); err != nil {
+		return
+	}
+	err = json.Unmarshal(res.Status, &status)
+	return
 }

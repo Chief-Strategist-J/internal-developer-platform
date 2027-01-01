@@ -10,6 +10,7 @@ package adapters
 
 import (
 	"context"
+	"k8s.io/client-go/kubernetes"
 	"time"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
@@ -61,71 +62,95 @@ func (a *KubernetesInventoryAdapter) ListWorkloads(ctx context.Context, tenantID
 	})
 }
 
-// ClusterImages lists the images of every tenant's pods and pod templates; only references are returned.
 func (a *KubernetesInventoryAdapter) ClusterImages(ctx context.Context) ([]string, bool, error) {
 	if a.client == nil {
 		return nil, false, sharedErrors.NewDownstreamUnavailableError("kubernetes inventory unavailable: fail-closed")
 	}
 	ctx, cancel := context.WithTimeout(ctx, a.timeout)
 	defer cancel()
-	var images []string
-	truncated := false
+	var scan imageScan
 	err := a.client.Resilience().Execute(ctx, true, func(opCtx context.Context) error {
 		return instrument.ClientSpan(opCtx, "GET kubernetes list_images", func(c context.Context) error {
-			images, truncated = images[:0], false
-			add := func(spec corev1.PodSpec) {
-				for _, container := range append(append([]corev1.Container{}, spec.InitContainers...), spec.Containers...) {
-					images = append(images, container.Image)
+			scan = imageScan{}
+			set, opts := a.client.Clientset(), metav1.ListOptions{Limit: int64(a.limit)}
+			for _, step := range []func(context.Context, kubernetes.Interface, metav1.ListOptions) error{
+				scan.pods, scan.replicated, scan.scheduled,
+			} {
+				if err := step(c, set, opts); err != nil {
+					return instrument.FromExternal(err)
 				}
 			}
-			opts := metav1.ListOptions{Limit: int64(a.limit)}
-			set := a.client.Clientset()
-			pods, err := set.CoreV1().Pods(metav1.NamespaceAll).List(c, opts)
-			if err != nil {
-				return instrument.FromExternal(err)
-			}
-			for _, pod := range pods.Items {
-				add(pod.Spec)
-				for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
-					images = append(images, status.ImageID)
-				}
-			}
-			deployments, err := set.AppsV1().Deployments(metav1.NamespaceAll).List(c, opts)
-			if err != nil {
-				return instrument.FromExternal(err)
-			}
-			for _, d := range deployments.Items {
-				add(d.Spec.Template.Spec)
-			}
-			stateful, err := set.AppsV1().StatefulSets(metav1.NamespaceAll).List(c, opts)
-			if err != nil {
-				return instrument.FromExternal(err)
-			}
-			for _, d := range stateful.Items {
-				add(d.Spec.Template.Spec)
-			}
-			daemons, err := set.AppsV1().DaemonSets(metav1.NamespaceAll).List(c, opts)
-			if err != nil {
-				return instrument.FromExternal(err)
-			}
-			for _, d := range daemons.Items {
-				add(d.Spec.Template.Spec)
-			}
-			crons, err := set.BatchV1().CronJobs(metav1.NamespaceAll).List(c, opts)
-			if err != nil {
-				return instrument.FromExternal(err)
-			}
-			for _, d := range crons.Items {
-				add(d.Spec.JobTemplate.Spec.Template.Spec)
-			}
-			truncated = pods.Continue != "" || deployments.Continue != "" || stateful.Continue != "" || daemons.Continue != "" || crons.Continue != ""
 			return nil
 		})
 	})
 	if err != nil {
 		return nil, false, atBoundary(sharedErrors.NewDownstreamUnavailableError("kubernetes images could not be read"), err)
 	}
-	return images, truncated, nil
+	return scan.images, scan.truncated, nil
+}
+
+type imageScan struct {
+	images    []string
+	truncated bool
+}
+
+func (s *imageScan) add(spec corev1.PodSpec) {
+	for _, container := range append(append([]corev1.Container{}, spec.InitContainers...), spec.Containers...) {
+		s.images = append(s.images, container.Image)
+	}
+}
+
+func (s *imageScan) pods(ctx context.Context, set kubernetes.Interface, opts metav1.ListOptions) error {
+	pods, err := set.CoreV1().Pods(metav1.NamespaceAll).List(ctx, opts)
+	if err != nil {
+		return err
+	}
+	for _, pod := range pods.Items {
+		s.add(pod.Spec)
+		for _, status := range append(append([]corev1.ContainerStatus{}, pod.Status.InitContainerStatuses...), pod.Status.ContainerStatuses...) {
+			s.images = append(s.images, status.ImageID)
+		}
+	}
+	s.truncated = s.truncated || pods.Continue != ""
+	return nil
+}
+
+func (s *imageScan) replicated(ctx context.Context, set kubernetes.Interface, opts metav1.ListOptions) error {
+	deployments, err := set.AppsV1().Deployments(metav1.NamespaceAll).List(ctx, opts)
+	if err != nil {
+		return err
+	}
+	for _, d := range deployments.Items {
+		s.add(d.Spec.Template.Spec)
+	}
+	stateful, err := set.AppsV1().StatefulSets(metav1.NamespaceAll).List(ctx, opts)
+	if err != nil {
+		return err
+	}
+	for _, d := range stateful.Items {
+		s.add(d.Spec.Template.Spec)
+	}
+	s.truncated = s.truncated || deployments.Continue != "" || stateful.Continue != ""
+	return nil
+}
+
+func (s *imageScan) scheduled(ctx context.Context, set kubernetes.Interface, opts metav1.ListOptions) error {
+	daemons, err := set.AppsV1().DaemonSets(metav1.NamespaceAll).List(ctx, opts)
+	if err != nil {
+		return err
+	}
+	for _, d := range daemons.Items {
+		s.add(d.Spec.Template.Spec)
+	}
+	crons, err := set.BatchV1().CronJobs(metav1.NamespaceAll).List(ctx, opts)
+	if err != nil {
+		return err
+	}
+	for _, d := range crons.Items {
+		s.add(d.Spec.JobTemplate.Spec.Template.Spec)
+	}
+	s.truncated = s.truncated || daemons.Continue != "" || crons.Continue != ""
+	return nil
 }
 
 func toWorkload(d appsv1.Deployment) contracts.Workload {

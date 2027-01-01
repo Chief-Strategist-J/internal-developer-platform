@@ -69,21 +69,8 @@ func (s *ConnectionService) List(ctx context.Context, tenantID string) ([]contra
 }
 
 func (s *ConnectionService) Save(ctx context.Context, w contracts.ConnectionWrite, req contracts.SaveConnectionRequest) (contracts.ConnectionView, error) {
-	base, err := rules.NormalizeConnection(w.Source, req)
+	base, prev, found, err := s.prepareSave(ctx, w, req)
 	if err != nil {
-		return contracts.ConnectionView{}, err
-	}
-	prev, found, err := s.repo.Find(ctx, w.TenantID, w.Source)
-	if err != nil {
-		return contracts.ConnectionView{}, err
-	}
-	if err = rules.CheckIfMatch(found, prev.Version, w.IfMatch); err != nil {
-		return contracts.ConnectionView{}, err
-	}
-	if err = rules.CheckKeptToken(prev, base, req.Token); err != nil {
-		return contracts.ConnectionView{}, err
-	}
-	if err = s.record(ctx, w, contracts.VerbConnectionSave); err != nil {
 		return contracts.ConnectionView{}, err
 	}
 	next := prev
@@ -169,4 +156,21 @@ func (s *ConnectionService) revoke(ctx context.Context, tenantID, ref string) {
 	if err := s.secrets.Revoke(context.WithoutCancel(ctx), tenantID, ref); err != nil {
 		instrument.Log(ctx, observability.LogLevelError, "monitoring connection token was not revoked", observability.Field{Key: "secret_ref", Value: ref})
 	}
+}
+
+func (s *ConnectionService) prepareSave(ctx context.Context, w contracts.ConnectionWrite, req contracts.SaveConnectionRequest) (base string, prev contracts.ConnectionRecord, found bool, err error) {
+	if base, err = rules.NormalizeConnection(w.Source, req); err != nil {
+		return
+	}
+	if prev, found, err = s.repo.Find(ctx, w.TenantID, w.Source); err != nil {
+		return
+	}
+	if err = rules.CheckIfMatch(found, prev.Version, w.IfMatch); err != nil {
+		return
+	}
+	if err = rules.CheckKeptToken(prev, base, req.Token); err != nil {
+		return
+	}
+	err = s.record(ctx, w, contracts.VerbConnectionSave)
+	return
 }

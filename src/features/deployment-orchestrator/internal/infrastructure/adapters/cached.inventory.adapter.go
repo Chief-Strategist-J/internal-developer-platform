@@ -37,7 +37,6 @@ func (a *CachedInventoryAdapter) listWorkloads(ctx context.Context, tenantID str
 	return inventory, err
 }
 
-// ClusterImages is never cached: it guards a deletion.
 func (a *CachedInventoryAdapter) ClusterImages(ctx context.Context) ([]string, bool, error) {
 	return a.next.ClusterImages(ctx)
 }

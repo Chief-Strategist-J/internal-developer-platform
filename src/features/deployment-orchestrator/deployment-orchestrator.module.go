@@ -430,7 +430,6 @@ func (m *DeploymentOrchestratorModule) RegistryUsageProvider() RegistryUsageProv
 	return &registryUsageBridge{svc: m.svc}
 }
 
-// Runs pages the tenant's deployment runs for another feature.
 func (m *DeploymentOrchestratorModule) Runs(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.DeploymentRun, error) {
 	return m.svc.ListRuns(ctx, tenantID, afterID, limit)
 }

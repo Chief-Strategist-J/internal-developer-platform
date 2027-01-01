@@ -80,7 +80,7 @@ func CheckDashboard(in contracts.GrafanaDashboardRequest) error {
 }
 
 func (s *OperationsService) saveDashboard(ctx context.Context, tenantID, actorID, target string, in contracts.GrafanaDashboardRequest) (json.RawMessage, error) {
-	if err := s.audit(ctx, tenantID, actorID, verbDashboardSave, targetDashboard, target); err != nil {
+	if err := s.audit(ctx, Actor{tenantID, actorID}, verbDashboardSave, targetDashboard, target); err != nil {
 		return nil, err
 	}
 	return s.grafana(ctx, tenantID, methodPost, pathDashboardSave, map[string]any{
@@ -98,8 +98,8 @@ func (s *OperationsService) CreateDashboard(ctx context.Context, tenantID, actor
 	return s.saveDashboard(ctx, tenantID, actorID, title, in)
 }
 
-func (s *OperationsService) PatchDashboard(ctx context.Context, tenantID, actorID, uid, ifMatch string, in contracts.GrafanaDashboardRequest) (json.RawMessage, error) {
-	doc, err := s.Dashboard(ctx, tenantID, uid)
+func (s *OperationsService) PatchDashboard(ctx context.Context, who Actor, uid, ifMatch string, in contracts.GrafanaDashboardRequest) (json.RawMessage, error) {
+	doc, err := s.Dashboard(ctx, who.TenantID, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +113,7 @@ func (s *OperationsService) PatchDashboard(ctx context.Context, tenantID, actorI
 		in.FolderUID = doc.Meta.FolderUID
 	}
 	in.Dashboard = merged
-	return s.saveDashboard(ctx, tenantID, actorID, uid, in)
+	return s.saveDashboard(ctx, who.TenantID, who.ActorID, uid, in)
 }
 
 func (s *OperationsService) DuplicateDashboard(ctx context.Context, tenantID, actorID, uid, title string) (json.RawMessage, error) {
@@ -155,14 +155,14 @@ func (s *OperationsService) CreateAlertRule(ctx context.Context, tenantID, actor
 		return nil, err
 	}
 	title, _ := in.Rule["title"].(string)
-	if err := s.audit(ctx, tenantID, actorID, verbRuleSave, targetAlertRule, title); err != nil {
+	if err := s.audit(ctx, Actor{tenantID, actorID}, verbRuleSave, targetAlertRule, title); err != nil {
 		return nil, err
 	}
 	return s.grafana(ctx, tenantID, methodPost, pathAlertRules, in.Rule)
 }
 
-func (s *OperationsService) PatchAlertRule(ctx context.Context, tenantID, actorID, uid, ifMatch string, in contracts.AlertRuleRequest) (json.RawMessage, error) {
-	rule, etag, err := s.AlertRule(ctx, tenantID, uid)
+func (s *OperationsService) PatchAlertRule(ctx context.Context, who Actor, uid, ifMatch string, in contracts.AlertRuleRequest) (json.RawMessage, error) {
+	rule, etag, err := s.AlertRule(ctx, who.TenantID, uid)
 	if err != nil {
 		return nil, err
 	}
@@ -171,10 +171,10 @@ func (s *OperationsService) PatchAlertRule(ctx context.Context, tenantID, actorI
 	}
 	maps.Copy(rule, in.Rule)
 	rule["uid"] = uid
-	if err = s.audit(ctx, tenantID, actorID, verbRuleSave, targetAlertRule, uid); err != nil {
+	if err = s.audit(ctx, who, verbRuleSave, targetAlertRule, uid); err != nil {
 		return nil, err
 	}
-	return s.grafana(ctx, tenantID, methodPut, pathAlertRules+"/"+url.PathEscape(uid), rule)
+	return s.grafana(ctx, who.TenantID, methodPut, pathAlertRules+"/"+url.PathEscape(uid), rule)
 }
 
 func (s *OperationsService) currentETag(ctx context.Context, tenantID, target, uid string) (string, error) {
@@ -191,29 +191,31 @@ func (s *OperationsService) planDelete(ctx context.Context, tenantID, actorID, t
 	if err != nil {
 		return contracts.Resource{}, err
 	}
-	return s.create(ctx, tenantID, actorID, contracts.KindDeletePlan, contracts.DeletePlan{Target: target + "/" + uid, ETag: etag}, map[string]any{}, nil)
+	return s.create(ctx, Actor{tenantID, actorID}, contracts.KindDeletePlan, document{contracts.DeletePlan{Target: target + "/" + uid, ETag: etag}, map[string]any{}, nil})
 }
 
-func (s *OperationsService) applyDelete(ctx context.Context, tenantID, actorID, target, uid, planID, verb, path string) error {
-	res, err := s.d.Store.Get(ctx, tenantID, contracts.KindDeletePlan, planID)
+type deletion struct{ target, uid, planID, verb, path string }
+
+func (s *OperationsService) applyDelete(ctx context.Context, who Actor, d deletion) error {
+	res, err := s.d.Store.Get(ctx, who.TenantID, contracts.KindDeletePlan, d.planID)
 	var plan contracts.DeletePlan
-	if err != nil || json.Unmarshal(res.Body, &plan) != nil || plan.Target != target+"/"+uid {
+	if err != nil || json.Unmarshal(res.Body, &plan) != nil || plan.Target != d.target+"/"+d.uid {
 		return sharedErrors.NewRuleViolationError(contracts.RulePlanMismatch, contracts.MsgPlanMismatch)
 	}
-	etag, err := s.currentETag(ctx, tenantID, target, uid)
+	etag, err := s.currentETag(ctx, who.TenantID, d.target, d.uid)
 	if err != nil {
 		return err
 	}
 	if etag != plan.ETag {
 		return sharedErrors.NewPreconditionFailedError(contracts.MsgResourceStale)
 	}
-	if err = s.audit(ctx, tenantID, actorID, verb, target, uid); err != nil {
+	if err = s.audit(ctx, who, d.verb, d.target, d.uid); err != nil {
 		return err
 	}
-	if _, err = s.grafana(ctx, tenantID, methodDelete, path, nil); err != nil {
+	if _, err = s.grafana(ctx, who.TenantID, methodDelete, d.path, nil); err != nil {
 		return err
 	}
-	return s.d.Store.Delete(ctx, tenantID, contracts.KindDeletePlan, planID, res.Version)
+	return s.d.Store.Delete(ctx, who.TenantID, contracts.KindDeletePlan, d.planID, res.Version)
 }
 
 func (s *OperationsService) PlanDashboardDelete(ctx context.Context, tenantID, actorID, uid string) (contracts.Resource, error) {
@@ -221,7 +223,7 @@ func (s *OperationsService) PlanDashboardDelete(ctx context.Context, tenantID, a
 }
 
 func (s *OperationsService) DeleteDashboard(ctx context.Context, tenantID, actorID, uid, planID string) error {
-	return s.applyDelete(ctx, tenantID, actorID, targetDashboard, uid, planID, verbDashboardDelete, pathDashboardByUID+url.PathEscape(uid))
+	return s.applyDelete(ctx, Actor{tenantID, actorID}, deletion{targetDashboard, uid, planID, verbDashboardDelete, pathDashboardByUID + url.PathEscape(uid)})
 }
 
 func (s *OperationsService) PlanRuleDelete(ctx context.Context, tenantID, actorID, uid string) (contracts.Resource, error) {
@@ -229,7 +231,7 @@ func (s *OperationsService) PlanRuleDelete(ctx context.Context, tenantID, actorI
 }
 
 func (s *OperationsService) DeleteAlertRule(ctx context.Context, tenantID, actorID, uid, planID string) error {
-	return s.applyDelete(ctx, tenantID, actorID, targetAlertRule, uid, planID, verbRuleDelete, pathAlertRules+"/"+url.PathEscape(uid))
+	return s.applyDelete(ctx, Actor{tenantID, actorID}, deletion{targetAlertRule, uid, planID, verbRuleDelete, pathAlertRules + "/" + url.PathEscape(uid)})
 }
 
 func (s *OperationsService) PlanRetention(ctx context.Context, tenantID, actorID string, in contracts.RetentionRequest) (contracts.Resource, error) {
@@ -244,7 +246,7 @@ func (s *OperationsService) PlanRetention(ctx context.Context, tenantID, actorID
 		return contracts.Resource{}, err
 	}
 	in.PlanID = planID
-	return s.create(ctx, tenantID, actorID, contracts.KindRetention, in, map[string]any{}, nil)
+	return s.create(ctx, Actor{tenantID, actorID}, contracts.KindRetention, document{in, map[string]any{}, nil})
 }
 
 type LogLineEvent struct {
@@ -257,10 +259,7 @@ type LogLineEvent struct {
 func (s *OperationsService) TailSince(ctx context.Context, tenantID, query string, since time.Time, limit int) ([]LogLineEvent, time.Time, error) {
 	var body struct {
 		Data struct {
-			Result []struct {
-				Stream map[string]string `json:"stream"`
-				Values [][]string        `json:"values"`
-			} `json:"result"`
+			Result []lokiStream `json:"result"`
 		} `json:"data"`
 	}
 	err := s.d.Monitor.read(ctx, tenantID, contracts.SourceLoki, contracts.SourceRequest{Path: "/loki/api/v1/query_range", Query: url.Values{
@@ -269,8 +268,18 @@ func (s *OperationsService) TailSince(ctx context.Context, tenantID, query strin
 	if err != nil {
 		return nil, since, err
 	}
+	lines, next := logLines(body.Data.Result, since)
+	return lines, next, nil
+}
+
+type lokiStream struct {
+	Stream map[string]string `json:"stream"`
+	Values [][]string        `json:"values"`
+}
+
+func logLines(streams []lokiStream, since time.Time) ([]LogLineEvent, time.Time) {
 	out, next := []LogLineEvent{}, since
-	for _, stream := range body.Data.Result {
+	for _, stream := range streams {
 		for _, v := range stream.Values {
 			if len(v) < 2 {
 				continue
@@ -287,5 +296,5 @@ func (s *OperationsService) TailSince(ctx context.Context, tenantID, query strin
 		}
 	}
 	slices.SortStableFunc(out, func(a, b LogLineEvent) int { return a.Timestamp.Compare(b.Timestamp) })
-	return out, next, nil
+	return out, next
 }
