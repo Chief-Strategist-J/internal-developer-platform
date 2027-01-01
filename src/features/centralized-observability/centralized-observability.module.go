@@ -215,7 +215,9 @@ func (m *CentralizedObservabilityModule) Provides() []string { return nil }
 func buildMonitoring(deps ModuleDeps, resolver ports.ConnectionResolver, sessions CloudSessionBridge, kill *contracts.KillSwitch) (*restv1.MonitoringRouter, *service.MonitoringService) {
 	cfg := deps.Config
 	opts := adapters.VendorOptions{Timeout: cfg.RequestTimeout, MaxBytes: cfg.MaxResponseBytes, Resilience: deps.Resilience}
+	privateRanges, _ := rules.PrivateRanges(cfg.AllowedPrivateCIDRs)
 	svc := service.NewMonitoringService(service.MonitoringDeps{
+		Flows:    adapters.NewHubbleFlowAdapter(resilience.NewGuardedDialer(privateRanges), opts),
 		Resolver: resolver, Upstream: adapters.NewMonitoringAdapter(resolver, opts),
 		Acks: adapters.NewAlertAckPostgresAdapter(deps.DB), Limits: cfg.Limits(), Credentials: sessions, Audit: deps.ConnectionAudit,
 		Clouds: map[string]ports.CloudMonitoring{

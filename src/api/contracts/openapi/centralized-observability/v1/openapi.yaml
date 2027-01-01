@@ -7274,6 +7274,119 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/observability/network/flows:
+    get:
+      operationId: listNetworkFlows
+      summary: List network flows
+      description: Newest flows from the Hubble Relay saved as the hubble connection. Needs observability:read. Without a
+        saved connection it is 422 SOURCE_NOT_CONFIGURED.
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        description: Page size; above the maximum is 400.
+        schema:
+          type: integer
+          minimum: 1
+        example: 20
+      - name: cursor
+        in: query
+        required: false
+        description: Signed cursor from meta.nextCursor.
+        schema:
+          type: string
+        example: opaque-cursor
+      responses:
+        '200':
+          description: Success envelope
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                properties:
+                  success:
+                    type: boolean
+                    description: True when the request worked.
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status.
+                    example: 200
+                  data:
+                    type: array
+                    description: One page of items as the source reports them.
+                    items:
+                      type: object
+                      additionalProperties: true
+                      x-untrusted-content: true
+                      description: One item.
+                      example: {}
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '405':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          description: Problem details
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
   /api/v1/observability/network/probes:
     post:
       summary: "Create a connectivity probe"

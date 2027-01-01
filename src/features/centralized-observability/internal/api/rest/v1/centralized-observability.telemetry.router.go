@@ -28,6 +28,7 @@ func (m *MonitoringRouter) RegisterTelemetryRoutes(mux *http.ServeMux) {
 		}
 		m.mount(mux, route.Route, http.MethodGet, authz.ActionRead, noStore(handler))
 	}
+	m.mount(mux, contracts.RouteTelemetryNetworkFlows, http.MethodGet, authz.ActionRead, noStore(m.handler.networkFlows))
 	m.mount(mux, contracts.RouteTelemetryTarget, http.MethodGet, authz.ActionRead, noStore(m.handler.telemetryTarget))
 }
 
@@ -66,32 +67,48 @@ func (h *MonitoringHandler) telemetryObject(route contracts.TelemetryRoute) http
 
 func (h *MonitoringHandler) telemetryList(route contracts.TelemetryRoute) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		tenantID, ok := resolveObsPrincipal(w, r)
-		if !ok {
-			return
-		}
-		filters := unpagedQuery(r)
-		hash := middleware.BuildFilterHash(r.URL.Path, filters.Encode())
-		if _, err := middleware.ParsePageRequest(r, hash); err != nil {
-			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
-			return
-		}
-		items, err := h.svc.TelemetryItems(r.Context(), tenantID, route, filters, middleware.CurrentAPIConfig().Page.MaxLimit)
-		if err != nil {
-			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
-			return
-		}
-		paged, pagedReq, err := paginate(r, items, func(i service.KeyedItem) string { return i.Key }, hash)
-		if err != nil {
-			middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
-			return
-		}
-		out := make([]contracts.TelemetryItem, 0, len(paged))
-		for _, item := range paged {
-			out = append(out, item.Value)
-		}
-		middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, out)
+		writeItemPage(w, r, func(tenantID string, filters url.Values, limit int) ([]service.KeyedItem, error) {
+			return h.svc.TelemetryItems(r.Context(), tenantID, route, filters, limit)
+		})
 	}
+}
+
+func (h *MonitoringHandler) networkFlows(w http.ResponseWriter, r *http.Request) {
+	if len(unpagedQuery(r)) > 0 {
+		middleware.WriteProblem(w, r, http.StatusBadRequest, "VALIDATION_FAILED", contracts.MsgInvalidQuery)
+		return
+	}
+	writeItemPage(w, r, func(tenantID string, _ url.Values, limit int) ([]service.KeyedItem, error) {
+		return h.svc.NetworkFlows(r.Context(), tenantID, limit)
+	})
+}
+
+func writeItemPage(w http.ResponseWriter, r *http.Request, fetch func(string, url.Values, int) ([]service.KeyedItem, error)) {
+	tenantID, ok := resolveObsPrincipal(w, r)
+	if !ok {
+		return
+	}
+	filters := unpagedQuery(r)
+	hash := middleware.BuildFilterHash(r.URL.Path, filters.Encode())
+	if _, err := middleware.ParsePageRequest(r, hash); err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return
+	}
+	items, err := fetch(tenantID, filters, middleware.CurrentAPIConfig().Page.MaxLimit)
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pagedReq, err := paginate(r, items, func(i service.KeyedItem) string { return i.Key }, hash)
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return
+	}
+	out := make([]contracts.TelemetryItem, 0, len(paged))
+	for _, item := range paged {
+		out = append(out, item.Value)
+	}
+	middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, out)
 }
 
 func unpagedQuery(r *http.Request) url.Values {

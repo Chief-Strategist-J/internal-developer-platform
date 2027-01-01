@@ -198,7 +198,7 @@ Endpoints listed in the spec tables: 203.
 | [~] | GET | `/observability/network/dns` | DNS checks → `GET /api/v1/observability/network/dns` (new, needs wiring) |
 | [~] | GET | `/observability/network/probes` | Connectivity probes → `GET /api/v1/observability/network/probes` (new, needs wiring) |
 | [~] | POST | `/observability/network/probes` | Create probe → `POST /api/v1/observability/network/probes` (saved as a health check; the GET list reads Prometheus and does not show it) |
-| [ ] | GET | `/observability/network/flows` | Network flow data (blocked: Hubble Relay is gRPC; needs github.com/cilium/cilium/api/v1/observer, and adding it needs go commands) |
+| [~] | GET | `/observability/network/flows` | Network flow data (from Hubble Relay; not run against a live relay) |
 | [~] | GET | `/observability/network/errors` | Network errors and drops → `GET /api/v1/observability/network/errors` (new, needs wiring) |
 | [~] | GET | `/observability/network/latency` | Network latency → `GET /api/v1/observability/network/latency` (new, needs wiring) |
 | [~] | GET | `/observability/network/routes` | Route information → `server-deployment inventory/routes` |

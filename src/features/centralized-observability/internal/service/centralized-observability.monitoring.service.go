@@ -38,6 +38,7 @@ type MonitoringDeps struct {
 	Audit       ports.ConnectionAuditor
 	Credentials ports.CloudCredentials
 	Clouds      map[string]ports.CloudMonitoring
+	Flows       ports.FlowSource
 }
 
 type MonitoringService struct {
@@ -49,11 +50,12 @@ type MonitoringService struct {
 	audit       ports.ConnectionAuditor
 	credentials ports.CloudCredentials
 	clouds      map[string]ports.CloudMonitoring
+	flows       ports.FlowSource
 }
 
 func NewMonitoringService(deps MonitoringDeps) *MonitoringService {
 	return &MonitoringService{resolver: deps.Resolver, upstream: deps.Upstream, acks: deps.Acks, limits: deps.Limits,
-		audit: deps.Audit, credentials: deps.Credentials, clouds: deps.Clouds}
+		audit: deps.Audit, credentials: deps.Credentials, clouds: deps.Clouds, flows: deps.Flows}
 }
 
 func (s *MonitoringService) Limits() contracts.Limits { return s.limits }

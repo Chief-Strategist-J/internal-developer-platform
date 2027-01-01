@@ -4806,7 +4806,7 @@ integrations:
     ask_justification: Reads from the hubble endpoint the user connected, on request.
     port: centralized-observability.monitoring.port
     adapters:
-    - http
+    - grpc
     trust_zone: Z2
     data_classes_sent:
     - internal

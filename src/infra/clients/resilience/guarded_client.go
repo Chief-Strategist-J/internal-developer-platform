@@ -23,15 +23,18 @@ var ErrBlockedAddress = errors.New("target address is not allowed")
 var cgnatPrefix = netip.MustParsePrefix("100.64.0.0/10")
 
 func NewGuardedHTTPClient(timeout time.Duration, allowedPrivateCIDRs []string) *http.Client {
+	transport := &http.Transport{DialContext: NewGuardedDialer(allowedPrivateCIDRs).DialContext, DisableKeepAlives: true}
+	return NewHTTPClient(HTTPClientConfig{Timeout: timeout, BlockRedirects: true, Transport: transport})
+}
+
+func NewGuardedDialer(allowedPrivateCIDRs []string) *net.Dialer {
 	allowed := make([]netip.Prefix, 0, len(allowedPrivateCIDRs))
 	for _, raw := range allowedPrivateCIDRs {
 		if p, err := netip.ParsePrefix(raw); err == nil {
 			allowed = append(allowed, p)
 		}
 	}
-	dialer := &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error { return guardAddress(address, allowed) }}
-	transport := &http.Transport{DialContext: dialer.DialContext, DisableKeepAlives: true}
-	return NewHTTPClient(HTTPClientConfig{Timeout: timeout, BlockRedirects: true, Transport: transport})
+	return &net.Dialer{Control: func(_, address string, _ syscall.RawConn) error { return guardAddress(address, allowed) }}
 }
 
 func guardAddress(address string, allowed []netip.Prefix) error {
