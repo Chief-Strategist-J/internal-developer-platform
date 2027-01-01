@@ -6,13 +6,12 @@ import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
 import { AppTextInput } from "../../../shared/ui/inputs";
-import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { RichTable, StatusPill, TwoLine } from "../../../shared/ui/rich-table";
 import { ServerDeploymentOpsAdapter } from "../adapter/server-deployment.ops.adapter";
 import {
   discoveryCanCancel,
   discoveryCanRetry,
-  rotationKeyError,
   type Activity,
   type DiscoveryJob,
   type DiscoverySection,
@@ -23,32 +22,31 @@ import { statusColor } from "./status";
 import { useOpsFeedback } from "./use-ops";
 
 function SummaryBadges({ title, items }: Readonly<{ title: string; items: readonly SectionSummary[] }>) {
-  if (items.length === 0) return <Text size="sm" c="dimmed">No {title.toLowerCase()} reported.</Text>;
   return (
-    <Stack gap={UI_SPACE.sm}>
-      <Text size="sm" fw={600}>{title}</Text>
-      {items.map((item) => (
-        <Group key={`${title}:${item.name}`} gap={UI_SPACE.sm} wrap="wrap">
-          <Badge color={statusColor(item.state)}>{item.state}</Badge>
-          <Text size="sm">{item.name}</Text>
-          <Text size="xs" c="dimmed">{item.count} items{item.truncated ? " (partial)" : ""}</Text>
-        </Group>
-      ))}
-    </Stack>
+    <RichTable
+      title={title}
+      rows={items}
+      rowKey={(item) => item.name}
+      group={(item) => ({ label: item.state, color: statusColor(item.state) })}
+      empty={`No ${title.toLowerCase()} reported.`}
+      columns={[
+        { header: "Name", cell: (item) => <TwoLine title={item.name} sub={item.truncated ? "partial" : undefined} />, sort: (item) => item.name },
+        { header: "Status", cell: (item) => <StatusPill label={item.state} color={statusColor(item.state)} /> },
+        { header: "Items", align: "right", cell: (item) => <Text size="sm">{item.count}</Text>, sort: (item) => item.count }
+      ]}
+    />
   );
 }
 
-/** Discovery jobs, inventory sections, runtimes, activity log, and SSH key rotation for one server. */
+/** Discovery jobs, inventory sections, runtimes, and activity log for one server. */
 export function ServerDiscoveryPanel({
   ops,
   serverId,
-  serverName,
-  onRotated
+  serverName
 }: Readonly<{
   ops: ServerDeploymentOpsAdapter;
   serverId: string;
   serverName: string;
-  onRotated?: () => void;
 }>) {
   const fb = useOpsFeedback();
   const [jobs, setJobs] = useState<readonly DiscoveryJob[]>([]);
@@ -62,9 +60,6 @@ export function ServerDiscoveryPanel({
   const [sectionName, setSectionName] = useState("");
   const [sectionData, setSectionData] = useState<DiscoverySection | null>(null);
   const [activity, setActivity] = useState<readonly Activity[]>([]);
-  const [privateKey, setPrivateKey] = useState("");
-
-  const keyErr = privateKey ? rotationKeyError(privateKey) : undefined;
 
   const loadJobs = () => fb.run("disc-list", async () => {
     const page = await ops.listDiscoveries(serverId);
@@ -80,64 +75,7 @@ export function ServerDiscoveryPanel({
     setJobAudit([]);
   });
 
-  return (
-    <Disclosure label="Discovery, inventory & credentials">
-      <Paper withBorder p={UI_SPACE.lg}>
-        <Stack gap={UI_SPACE.sm}>
-          {fb.error && <NoticeAlert notice={{ ok: false, text: fb.error }} onClose={fb.clear} />}
-          {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
-          <Tabs defaultValue="discovery">
-            <Tabs.List>
-              <Tabs.Tab value="discovery">Discovery</Tabs.Tab>
-              <Tabs.Tab value="inventory">Inventory &amp; runtimes</Tabs.Tab>
-              <Tabs.Tab value="activity">Activity</Tabs.Tab>
-              <Tabs.Tab value="credentials">Rotate SSH key</Tabs.Tab>
-            </Tabs.List>
-
-            <Tabs.Panel value="discovery" pt={UI_SPACE.sm}>
-              <Stack gap={UI_SPACE.sm}>
-                <Group gap={UI_SPACE.sm} wrap="wrap">
-                  <AppButton compact intent="secondary" loading={fb.busy["disc-list"]} onClick={() => void loadJobs()}>Load discovery jobs</AppButton>
-                  <AppButton compact intent="secondary" loading={fb.busy["disc-val"]} onClick={() => void fb.run("disc-val", async () => {
-                    const res = await ops.validateDiscovery(serverId);
-                    return res;
-                  }, "Discovery preconditions are valid.")}>Validate discovery</AppButton>
-                  <AppButton compact loading={fb.busy["disc-start"]} onClick={() => void fb.run("disc-start", async () => {
-                    const job = await ops.startDiscovery(serverId);
-                    setSelectedJob(job);
-                    await ops.listDiscoveries(serverId).then((p) => setJobs(p.items));
-                  }, "Discovery started.")}>Start discovery</AppButton>
-                </Group>
-                {jobs.length === 0 && <Text size="sm" c="dimmed">No discovery jobs loaded.</Text>}
-                {jobs.map((job) => (
-                  <Group key={job.id} gap={UI_SPACE.sm} wrap="wrap">
-                    <Badge color={statusColor(job.status)}>{job.status}</Badge>
-                    <Code>{job.id}</Code>
-                    <Text size="xs" c="dimmed">{new Date(job.createdAt).toLocaleString()}</Text>
-                    <AppButton compact intent="subtle" loading={fb.busy["disc-detail"]} onClick={() => void inspectJob(job.id)}>Details</AppButton>
-                    {discoveryCanRetry(job.status) && (
-                      <>
-                        <AppButton compact intent="secondary" loading={fb.busy[`rv:${job.id}`]} onClick={() => void fb.run(`rv:${job.id}`, () => ops.validateRetryDiscovery(serverId, job.id), "Retry is valid.")}>Validate retry</AppButton>
-                        <AppButton compact intent="secondary" loading={fb.busy[`r:${job.id}`]} onClick={() => void fb.run(`r:${job.id}`, async () => {
-                          const retried = await ops.retryDiscovery(serverId, job.id);
-                          setSelectedJob(retried);
-                          await ops.listDiscoveries(serverId).then((p) => setJobs(p.items));
-                        }, "Discovery retry queued.")}>Retry</AppButton>
-                      </>
-                    )}
-                    {discoveryCanCancel(job.status) && (
-                      <>
-                        <AppButton compact intent="secondary" loading={fb.busy[`cv:${job.id}`]} onClick={() => void fb.run(`cv:${job.id}`, () => ops.validateCancelDiscovery(serverId, job.id), "Cancel is valid.")}>Validate cancel</AppButton>
-                        <AppButton compact intent="danger" loading={fb.busy[`c:${job.id}`]} confirmTitle="Cancel discovery" confirmLabel="Cancel job" confirmMessage={`Cancel running discovery job ${job.id} on ${serverName}?`} onClick={() => void fb.run(`c:${job.id}`, async () => {
-                          const cancelled = await ops.cancelDiscovery(serverId, job.id);
-                          setSelectedJob(cancelled);
-                          await ops.listDiscoveries(serverId).then((p) => setJobs(p.items));
-                        }, "Discovery cancelled.")}>Cancel</AppButton>
-                      </>
-                    )}
-                  </Group>
-                ))}
-                {selectedJob && (
+  const jobDetail = selectedJob && (
                   <Paper withBorder p={UI_SPACE.sm}>
                     <Stack gap={UI_SPACE.sm}>
                       <Group gap={UI_SPACE.sm} wrap="wrap">
@@ -168,7 +106,80 @@ export function ServerDiscoveryPanel({
                       )}
                     </Stack>
                   </Paper>
-                )}
+  );
+
+  return (
+    <Disclosure label="Discovery, inventory & activity">
+      <Paper withBorder p={UI_SPACE.lg}>
+        <Stack gap={UI_SPACE.sm}>
+          {fb.error && <NoticeAlert notice={{ ok: false, text: fb.error }} onClose={fb.clear} />}
+          {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
+          <Tabs defaultValue="discovery">
+            <Tabs.List className="portal-tabs-list" mb="md">
+              <Tabs.Tab value="discovery">Discovery</Tabs.Tab>
+              <Tabs.Tab value="inventory">Inventory &amp; runtimes</Tabs.Tab>
+              <Tabs.Tab value="activity">Activity</Tabs.Tab>
+            </Tabs.List>
+
+            <Tabs.Panel value="discovery" pt={UI_SPACE.sm}>
+              <Stack gap={UI_SPACE.sm}>
+                <Group gap={UI_SPACE.sm} wrap="wrap">
+                  <AppButton compact intent="secondary" loading={fb.busy["disc-list"]} onClick={() => void loadJobs()}>Load discovery jobs</AppButton>
+                  <AppButton compact intent="secondary" loading={fb.busy["disc-val"]} onClick={() => void fb.run("disc-val", async () => {
+                    const res = await ops.validateDiscovery(serverId);
+                    return res;
+                  }, "Discovery preconditions are valid.")}>Validate discovery</AppButton>
+                  <AppButton compact loading={fb.busy["disc-start"]} onClick={() => void fb.run("disc-start", async () => {
+                    const job = await ops.startDiscovery(serverId);
+                    setSelectedJob(job);
+                    await ops.listDiscoveries(serverId).then((p) => setJobs(p.items));
+                  }, "Discovery started.")}>Start discovery</AppButton>
+                </Group>
+                <RichTable
+                  title="Discovery jobs"
+                  rows={jobs}
+                  rowKey={(j) => j.id}
+                  group={(j) => ({ label: j.status, color: statusColor(j.status) })}
+                  empty="No discovery jobs loaded."
+                  open={selectedJob?.id}
+                  onToggle={(job, next) => {
+                    if (next) void inspectJob(job.id);
+                    else setSelectedJob(null);
+                  }}
+                  detail={() => jobDetail}
+                  columns={[
+                    { header: "Job", cell: (j) => <TwoLine title={new Date(j.createdAt).toLocaleString()} sub={j.id} />, sort: (j) => Date.parse(j.createdAt) },
+                    { header: "Status", cell: (j) => <StatusPill label={j.status} color={statusColor(j.status)} />, sort: (j) => j.status },
+                    {
+                      header: "Actions",
+                      align: "right",
+                      cell: (job) => (
+                        <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
+                          {discoveryCanRetry(job.status) && (
+                            <>
+                              <AppButton compact intent="secondary" loading={fb.busy[`rv:${job.id}`]} onClick={() => void fb.run(`rv:${job.id}`, () => ops.validateRetryDiscovery(serverId, job.id), "Retry is valid.")}>Validate retry</AppButton>
+                              <AppButton compact intent="secondary" loading={fb.busy[`r:${job.id}`]} onClick={() => void fb.run(`r:${job.id}`, async () => {
+                                const retried = await ops.retryDiscovery(serverId, job.id);
+                                setSelectedJob(retried);
+                                await ops.listDiscoveries(serverId).then((p) => setJobs(p.items));
+                              }, "Discovery retry queued.")}>Retry</AppButton>
+                            </>
+                          )}
+                          {discoveryCanCancel(job.status) && (
+                            <>
+                              <AppButton compact intent="secondary" loading={fb.busy[`cv:${job.id}`]} onClick={() => void fb.run(`cv:${job.id}`, () => ops.validateCancelDiscovery(serverId, job.id), "Cancel is valid.")}>Validate cancel</AppButton>
+                              <AppButton compact intent="danger" loading={fb.busy[`c:${job.id}`]} confirmTitle="Cancel discovery" confirmLabel="Cancel job" confirmMessage={`Cancel running discovery job ${job.id} on ${serverName}?`} onClick={() => void fb.run(`c:${job.id}`, async () => {
+                                const cancelled = await ops.cancelDiscovery(serverId, job.id);
+                                setSelectedJob(cancelled);
+                                await ops.listDiscoveries(serverId).then((p) => setJobs(p.items));
+                              }, "Discovery cancelled.")}>Cancel</AppButton>
+                            </>
+                          )}
+                        </Group>
+                      )
+                    }
+                  ]}
+                />
               </Stack>
             </Tabs.Panel>
 
@@ -214,40 +225,6 @@ export function ServerDiscoveryPanel({
                     <Text size="xs" c="dimmed">{ev.actorId} · {new Date(ev.occurredAt).toLocaleString()}</Text>
                   </Group>
                 ))}
-              </Stack>
-            </Tabs.Panel>
-
-            <Tabs.Panel value="credentials" pt={UI_SPACE.sm}>
-              <Stack gap={UI_SPACE.sm}>
-                <AppSecretInput
-                  label="New SSH private key"
-                  required
-                  autoComplete="off"
-                  description="Write-only secret. Never echoed back after submission."
-                  value={privateKey}
-                  error={keyErr}
-                  onChange={(e) => setPrivateKey(e.currentTarget.value)}
-                />
-                <Group gap={UI_SPACE.sm} wrap="wrap">
-                  <AppButton compact intent="secondary" disabled={!privateKey || Boolean(keyErr)} loading={fb.busy["rot-val"]} onClick={() => void fb.run("rot-val", () => ops.validateRotateCredentials(serverId, { privateKey }), "New private key passed validation.")}>Validate key</AppButton>
-                  <AppButton
-                    compact
-                    intent="danger"
-                    disabled={!privateKey || Boolean(keyErr)}
-                    loading={fb.busy["rot"]}
-                    confirmTitle="Rotate SSH credentials"
-                    confirmLabel="Rotate key"
-                    confirmMessage={`Replace the stored SSH private key for ${serverName}? Existing key will no longer be used.`}
-                    onClick={() => void fb.run("rot", async () => {
-                      const nextKey = privateKey;
-                      setPrivateKey("");
-                      await ops.rotateCredentials(serverId, { privateKey: nextKey });
-                      onRotated?.();
-                    }, "SSH private key rotated.")}
-                  >
-                    Rotate key
-                  </AppButton>
-                </Group>
               </Stack>
             </Tabs.Panel>
           </Tabs>

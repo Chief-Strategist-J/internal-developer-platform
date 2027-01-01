@@ -34,7 +34,17 @@ const STATUS_COLORS: Record<WorkloadStatus, string> = {
   DECOMMISSIONED: "gray"
 };
 
-export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+export function KubernetesWorkloadProvisioningViewComponent({
+  token,
+  baseUrl,
+  onSignIn,
+  onOpenIncidents
+}: {
+  token: string;
+  baseUrl: string;
+  onSignIn: () => void;
+  onOpenIncidents?: () => void;
+}) {
   const api = useMemo(() => new KubernetesWorkloadProvisioningHttpAdapter(baseUrl), [baseUrl]);
   const [timeline, setTimeline] = useState<readonly IncidentTimelineEventModel[]>([]);
   const [lookupId, setLookupId] = useState("");
@@ -214,7 +224,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
           <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Inspect workload by ID" />
             <form onSubmit={(e) => void handleLookup(e)} style={{ marginTop: "auto" }}>
-              <Grid align="flex-end" gutter={16}>
+              <Grid align="flex-end" gap={16}>
                 <Grid.Col span={{ base: 12, sm: 9 }}>
                   <AppSelect label="Workload" description="Provisioned workload to inspect" required searchable clearable data={workloadOptions} emptyMessage="Provision a workload first" value={lookupId || null} onChange={(v) => setLookupId(v ?? "")} />
                 </Grid.Col>
@@ -229,7 +239,7 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
           <Stack gap={16} style={{ flex: 1 }}>
             <SectionHeader title="Record timeline event" />
             <form onSubmit={(e) => void handleRecordEvent(e)} style={{ marginTop: "auto" }}>
-              <Grid align="flex-end" gutter={16}>
+              <Grid align="flex-end" gap={16}>
                 <Grid.Col span={{ base: 12, sm: 4 }}>
                   <AppSelect label="Workload" description="Target workload associated with this event" required searchable clearable data={workloadOptions} emptyMessage="Provision a workload first" value={eventWorkloadId || null} onChange={(v) => setEventWorkloadId(v ?? "")} />
                 </Grid.Col>
@@ -268,9 +278,17 @@ export function KubernetesWorkloadProvisioningViewComponent({ token, baseUrl, on
       <Paper withBorder p={16} w="100%">
         <Stack gap={8}>
           <SectionHeader
-            title="Incident timeline events"
+            title="Workload event history"
+            subtitle="Deployment and lifecycle events scoped to provisioned workloads, separate from platform Incidents."
             count={timeline.length}
-            actions={<AppButton intent="secondary" compact loading={busy} onClick={() => void loadTimeline()}>Refresh</AppButton>}
+            actions={
+              <Group gap={8} wrap="wrap">
+                {onOpenIncidents && (
+                  <AppButton intent="secondary" compact onClick={onOpenIncidents}>Open Incidents</AppButton>
+                )}
+                <AppButton intent="secondary" compact loading={busy} onClick={() => void loadTimeline()}>Refresh</AppButton>
+              </Group>
+            }
           />
           <Table.ScrollContainer minWidth={680}>
             <Table>

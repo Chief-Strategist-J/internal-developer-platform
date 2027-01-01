@@ -16,7 +16,8 @@ spec:
     namespace: dev
   syncPolicy:
     automated:
-      prune: true
+      # Off: secrets once synced from Git are still tracked, and pruning would delete them.
+      prune: false
       selfHeal: true
     syncOptions:
       - CreateNamespace=true

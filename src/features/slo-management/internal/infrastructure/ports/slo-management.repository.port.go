@@ -41,6 +41,8 @@ type SLORepositoryPort interface {
 	UpdateSLOSpecWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error
 
 	PersistEvaluationWithFreezeAndOutbox(ctx context.Context, in PersistEvaluationInput) error
+	GetEvaluationBefore(ctx context.Context, tenantID, sloID string, before time.Time) (*contracts.SLOEvaluation, error)
+	GetScorecardByMonth(ctx context.Context, tenantID, month string) (*contracts.MonthlyScorecard, error)
 	GetLatestEvaluationBySLO(ctx context.Context, tenantID string, sloID string) (*contracts.SLOEvaluation, error)
 	ListEvaluationsBySLO(ctx context.Context, tenantID, sloID, afterID string, limit int) ([]contracts.SLOEvaluation, error)
 

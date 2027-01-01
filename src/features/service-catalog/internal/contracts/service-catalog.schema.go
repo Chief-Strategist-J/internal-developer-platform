@@ -23,10 +23,10 @@ func ValidateRegisterServiceInput(input RegisterServiceInput) error {
 		return errors.NewValidationError("tenantId is required")
 	}
 	if input.Name == "" {
-		return errors.NewValidationError("name is required")
+		return errors.NewValidationError("name is required").At("name")
 	}
 	if input.Owner == "" {
-		return errors.NewValidationError("owner is required")
+		return errors.NewValidationError("owner is required").At("owner")
 	}
 	return nil
 }

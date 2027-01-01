@@ -7,7 +7,7 @@ import test from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MantineProvider } from "@mantine/core";
-import { formatProblemCode, parseErrorMessage, parseProblemPayload } from "../errors/problem";
+import { fieldErrorsOf, formatProblemCode, parseErrorMessage, parseProblemPayload } from "../errors/problem";
 import { theme } from "../theme/theme";
 import { NoticeAlert, ProblemAlert } from "../ui/problem-alert";
 
@@ -112,4 +112,10 @@ test("ProblemAlert renders orange warning severity for kill switch and clean red
   assert.match(warnHtml, /--badge-color:var\(--mantine-color-orange-/);
   assert.match(warnHtml, /Trace: tr-503/);
   assert.ok(!/<code\b/i.test(warnHtml));
+});
+
+test("fieldErrorsOf keys each Problem Details error by its request field", () => {
+  const errors = [{ pointer: "#/windowChoicesMinutes/1", detail: "too long" }, { pointer: "/query/limit", detail: "too big" }, { detail: "no field" }];
+  assert.deepEqual(fieldErrorsOf({ errors }), { windowChoicesMinutes: "too long", limit: "too big" });
+  assert.deepEqual(fieldErrorsOf(null), {});
 });

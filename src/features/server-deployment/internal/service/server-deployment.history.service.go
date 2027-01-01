@@ -8,6 +8,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
@@ -45,7 +46,7 @@ func (s *Service) JobLog(ctx context.Context, tenantID, id string) (contracts.Ru
 // ValidateRotation logs in with the new key and changes nothing.
 func (s *Service) ValidateRotation(ctx context.Context, tenantID, serverID string, req contracts.RotateKeyRequest) (contracts.Server, error) {
 	if req.PrivateKey == "" || len(req.PrivateKey) > s.cfg.MaxPrivateKeyBytes {
-		return contracts.Server{}, sharedErrors.NewValidationError("privateKey is required and must be within the size limit")
+		return contracts.Server{}, sharedErrors.NewValidationError(fmt.Sprintf("privateKey is required and allows at most %d bytes", s.cfg.MaxPrivateKeyBytes)).At("privateKey")
 	}
 	srv, err := s.store.Server(ctx, tenantID, serverID)
 	if err != nil {

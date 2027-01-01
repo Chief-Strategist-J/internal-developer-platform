@@ -391,17 +391,17 @@ func ValidateJITRequest(req rbacContracts.AccessGrantRequest) error {
 		return errors.NewValidationError("id, tenantId, subjectId, and targetNamespace are required")
 	}
 	if req.Role == "" {
-		return errors.NewValidationError("requested role is required")
+		return errors.NewValidationError("requested role is required").At("role")
 	}
 	roleLower := strings.ToLower(req.Role)
 	if strings.Contains(roleLower, "nodes/proxy") || strings.Contains(roleLower, "nodes/exec") {
 		return errors.NewForbiddenError("V-25 violation: nodes/proxy and kubelet exec permissions are strictly prohibited")
 	}
 	if req.DurationSeconds <= 0 || req.DurationSeconds > MaxJITSessionDurationSeconds {
-		return errors.NewValidationError("durationSeconds exceeds security ceiling of 4 hours (14400 seconds)")
+		return errors.NewValidationError("durationSeconds exceeds security ceiling of 4 hours (14400 seconds)").At("durationSeconds")
 	}
 	if len(strings.TrimSpace(req.Reason)) < 10 {
-		return errors.NewValidationError("mandatory incident/business justification required (min 10 chars)")
+		return errors.NewValidationError("mandatory incident/business justification required (min 10 chars)").At("reason")
 	}
 	if req.ApproverRole != "PlatformAdmin" && req.ApproverRole != "SecurityLead" {
 		return errors.NewForbiddenError("JIT access grants must be approved by PlatformAdmin or SecurityLead")

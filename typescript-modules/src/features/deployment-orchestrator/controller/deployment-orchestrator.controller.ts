@@ -68,6 +68,10 @@ export class DeploymentOrchestratorController {
     return this.api.decideApproval?.(dep, reason, token) ?? this.unavailable();
   }
 
+  public get decisions() {
+    return this.api.decisions;
+  }
+
   private unavailable(): Promise<Result<never, Error>> {
     return Promise.resolve(err(new Error("Application deployments are not available")));
   }

@@ -23,7 +23,7 @@ type ServiceRef struct {
 
 func ValidateName(field, value string) error {
 	if !dnsLabel.MatchString(value) {
-		return sharedErrors.NewValidationError(field + " must be a DNS label of at most 63 characters")
+		return sharedErrors.NewValidationError(field + " must be a DNS label of at most 63 characters").At(field)
 	}
 	return nil
 }

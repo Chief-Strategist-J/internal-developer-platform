@@ -203,7 +203,7 @@ func (h *GitOpsReconciliationHandler) ValidateSecretManifest(w http.ResponseWrit
 
 func (h *GitOpsReconciliationHandler) rollout(ctx context.Context, cmd contracts.FleetRolloutCommand) (*contracts.FleetRolloutResult, error) {
 	if len(cmd.Targets) > middleware.CurrentAPIConfig().Batch.MaxItems {
-		return nil, sharedErrors.NewValidationError("targets exceeds the batch limit")
+		return nil, sharedErrors.NewValidationError(fmt.Sprintf("targets allows at most %d entries", middleware.CurrentAPIConfig().Batch.MaxItems)).At("targets")
 	}
 	result, err := h.service.ExecuteFleetRingRollout(ctx, cmd)
 	if result != nil && result.Halted {

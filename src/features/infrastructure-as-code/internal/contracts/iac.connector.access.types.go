@@ -35,6 +35,7 @@ type AllowedHostRequest struct {
 type CloudSession struct {
 	Provider        string `json:"provider"`
 	ProjectID       string `json:"projectId"`
+	DefaultRegion   string `json:"-"`
 	SessionToken    string `json:"-"`
 	AccessKeyID     string `json:"-"`
 	SecretAccessKey string `json:"-"`

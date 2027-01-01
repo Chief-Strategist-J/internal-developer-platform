@@ -318,7 +318,7 @@ func parseAfterSeq(r *http.Request) (int64, error) {
 	}
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || v < 0 {
-		return 0, errors.NewValidationError("afterSequence must be a non-negative integer")
+		return 0, errors.NewValidationError("afterSequence must be a non-negative integer").AtQuery("afterSequence")
 	}
 	return v, nil
 }

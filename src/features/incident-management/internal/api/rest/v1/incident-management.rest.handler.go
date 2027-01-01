@@ -37,6 +37,8 @@ const (
 )
 
 type IncidentPort interface {
+	Overview(ctx context.Context, tenantID string, limit int) (contracts.Overview, error)
+	PostUpdate(ctx context.Context, cmd contracts.Command, message string) error
 	Authenticate(credential string) (string, error)
 	AuthenticateWebhook(ctx context.Context, in contracts.WebhookAuthInput) (string, error)
 	Receive(ctx context.Context, tenantID string, body []byte) error
@@ -47,6 +49,15 @@ type IncidentPort interface {
 	Patch(ctx context.Context, cmd contracts.Command, req contracts.PatchIncident) (contracts.Incident, error)
 	Get(ctx context.Context, tenantID, id string) (contracts.Incident, error)
 	Timeline(ctx context.Context, q contracts.TimelineQuery) ([]contracts.TimelineEntry, error)
+	CreateHandoff(ctx context.Context, tenantID, actor string, req contracts.CreateHandoff) (contracts.Handoff, error)
+	GetHandoff(ctx context.Context, tenantID, id string) (contracts.Handoff, error)
+	ListHandoffs(ctx context.Context, q contracts.HandoffQuery) ([]contracts.Handoff, error)
+	ReadBackHandoff(ctx context.Context, cmd contracts.HandoffCommand) (contracts.Handoff, error)
+	ConfirmHandoff(ctx context.Context, cmd contracts.HandoffCommand) (contracts.Handoff, error)
+	AcceptHandoff(ctx context.Context, cmd contracts.HandoffCommand) (contracts.Handoff, error)
+	PagerTargetNames(tenantID string) []string
+	HandoffSettings(ctx context.Context, tenantID string) (contracts.HandoffSettings, error)
+	SaveHandoffSettings(ctx context.Context, actor string, next contracts.HandoffSettings) (contracts.HandoffSettings, error)
 }
 
 type IncidentHandler struct {
@@ -78,6 +89,7 @@ type incidentView struct {
 	AcknowledgedBy         string     `json:"acknowledgedBy,omitempty"`
 	PostMortemReviewDueAt  *time.Time `json:"postMortemReviewDueAt,omitempty"`
 	PostMortemActionsDueAt *time.Time `json:"postMortemActionsDueAt,omitempty"`
+	CommanderUserID        *string    `json:"commanderUserId"`
 }
 
 func view(i contracts.Incident) incidentView {
@@ -85,12 +97,16 @@ func view(i contracts.Incident) incidentView {
 		IncidentID: i.ID, Title: i.Title, Service: i.Service, Cluster: i.Cluster, Environment: i.Environment,
 		Severity: i.Severity, State: i.State, Source: i.Source, Version: i.Version, OpenedAt: i.OpenedAt, LastAlertAt: i.LastAlertAt,
 		AcknowledgedBy: i.AcknowledgedBy, PostMortemReviewDueAt: i.PostMortemReviewDueAt, PostMortemActionsDueAt: i.PostMortemActionsDueAt,
+		CommanderUserID: i.CommanderUserID,
 	}
 }
 
 func problem(err error) *sharedErrors.ApplicationError {
 	if appErr, ok := sharedErrors.AsApplicationError(err); ok {
 		return appErr
+	}
+	if handoff := handoffProblem(err); handoff != nil {
+		return handoff
 	}
 	switch {
 	case stderrors.Is(err, context.DeadlineExceeded):

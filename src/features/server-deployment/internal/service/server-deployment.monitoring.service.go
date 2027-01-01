@@ -125,7 +125,7 @@ func (s *Service) ModifyPlan(ctx context.Context, a contracts.Actor, plan contra
 	for _, name := range req.Items {
 		i := slices.IndexFunc(plan.Items, func(item contracts.PlanItem) bool { return item.Name == name })
 		if i < 0 {
-			return contracts.Plan{}, sharedErrors.NewValidationError("items names something that is not in the plan")
+			return contracts.Plan{}, sharedErrors.NewValidationError("items names something that is not in the plan").At("items")
 		}
 		kept = append(kept, plan.Items[i])
 	}

@@ -135,6 +135,64 @@ func (r *IdentityRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerSCIMAndMappingRoutes(mux)
 	r.registerUserAndSessionRoutes(mux)
 	r.registerTrustAndWorkloadRoutes(mux)
+	r.registerMemberRoutes(mux)
+	r.registerOrgRoutes(mux)
+	r.registerOffboardingRoutes(mux)
+}
+
+func (r *IdentityRouter) registerMemberRoutes(mux *http.ServeMux) {
+	mux.HandleFunc(constants.EndpointIdentityMembers, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleMembers), http.MethodGet))
+	mux.HandleFunc(constants.EndpointIdentityDirectory, allowIDMethod(r.signedIn(r.handler.HandleDirectory), http.MethodGet))
+	mux.HandleFunc(constants.EndpointIdentityMemberSummary, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleMemberSummary), http.MethodGet))
+	mux.HandleFunc(constants.EndpointIdentityMemberSettings, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleMemberSettings)), http.MethodPut))
+	photo := r.signedIn(r.handler.HandleMemberPhoto)
+	role := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleMemberRole))
+	mux.HandleFunc(constants.EndpointIdentityMembersPrefix, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			photo(w, req)
+		case http.MethodPut:
+			role(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
+		}
+	})
+	read := r.signedIn(r.handler.HandleOwnPhoto)
+	write := r.signedIn(r.wrapUnsafe(r.handler.HandleOwnPhoto))
+	mux.HandleFunc(constants.EndpointIdentityOwnPhoto, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			read(w, req)
+		case http.MethodPut, http.MethodDelete:
+			write(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodGet, http.MethodPut)
+		}
+	})
+}
+
+func (r *IdentityRouter) registerOrgRoutes(mux *http.ServeMux) {
+	connRead := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.HandleAdminConnection)
+	connWrite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleAdminConnection))
+	mux.HandleFunc(constants.EndpointIdentityIDPAdmin, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			connRead(w, req)
+		case http.MethodPut:
+			connWrite(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
+		}
+	})
+	r.registerGetPostRoute(mux, constants.EndpointIdentityInvites, authz.ResourceAuth, r.handler.HandleInvites)
+	invite := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleInviteByID))
+	mux.HandleFunc(constants.EndpointIdentityInvitesPrefix, allowIDMethod(invite, http.MethodDelete, http.MethodPost, http.MethodPut))
+	mux.HandleFunc(constants.EndpointIdentityOrg, allowIDMethod(r.signedIn(r.handler.HandleOrg), http.MethodGet))
+	mux.HandleFunc(constants.EndpointIdentityOrgPrefix, allowIDMethod(r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapUnsafe(r.handler.HandleOrgProfile)), http.MethodPut))
+}
+
+func (r *IdentityRouter) registerOffboardingRoutes(mux *http.ServeMux) {
+	r.registerGetPostRoute(mux, constants.EndpointIdentityOffboardingPrefix, authz.ResourceAuth, r.handler.HandleOffboarding)
 }
 
 func (r *IdentityRouter) registerGetPostRoute(mux *http.ServeMux, pattern string, resource authz.Resource, handler http.HandlerFunc) {

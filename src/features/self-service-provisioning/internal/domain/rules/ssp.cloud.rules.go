@@ -25,7 +25,7 @@ var (
 
 func ValidateCloudID(id, field string) error {
 	if !sspIDTokenRe.MatchString(strings.TrimSpace(id)) {
-		return sharederrors.NewValidationError(field + " must match identifier syntax")
+		return sharederrors.NewValidationError(field + " must match identifier syntax").At(field)
 	}
 	return nil
 }
@@ -33,7 +33,7 @@ func ValidateCloudID(id, field string) error {
 func ValidateCloudProviderFilter(p string) error {
 	t := strings.TrimSpace(p)
 	if t != "" && t != "AWS" && t != "GCP" {
-		return sharederrors.NewValidationError("provider must be AWS or GCP")
+		return sharederrors.NewValidationError("provider must be AWS or GCP").AtQuery("provider")
 	}
 	return nil
 }
@@ -47,7 +47,7 @@ func ValidateMetricsWindow(w string) (string, error) {
 	case "PT1H", "PT6H", "P1D", "P7D":
 		return t, nil
 	default:
-		return "", sharederrors.NewValidationError("window must be PT1H, PT6H, P1D, or P7D")
+		return "", sharederrors.NewValidationError("window must be PT1H, PT6H, P1D, or P7D").AtQuery("window")
 	}
 }
 
@@ -59,7 +59,7 @@ func ValidateAwsInstanceAction(instanceID string, req contracts.AwsInstanceActio
 		return err
 	}
 	if strings.TrimSpace(req.Region) == "" {
-		return sharederrors.NewValidationError("region is required")
+		return sharederrors.NewValidationError("region is required").At("region")
 	}
 	return nil
 }
@@ -72,7 +72,7 @@ func ValidateGcpInstanceAction(instanceID string, req contracts.GcpInstanceActio
 		return err
 	}
 	if !sspZoneRe.MatchString(strings.TrimSpace(req.Zone)) {
-		return sharederrors.NewValidationError("zone must be a valid GCP zone")
+		return sharederrors.NewValidationError("zone must be a valid GCP zone").At("zone")
 	}
 	return nil
 }
@@ -82,18 +82,18 @@ func ValidateRegisterClusterFromInfra(req contracts.RegisterClusterFromInfrastru
 		return err
 	}
 	if req.Provider != "AWS" && req.Provider != "GCP" {
-		return sharederrors.NewValidationError("provider must be AWS or GCP")
+		return sharederrors.NewValidationError("provider must be AWS or GCP").At("provider")
 	}
 	if err := ValidateCloudID(req.ClusterResourceID, "clusterResourceId"); err != nil {
 		return err
 	}
 	if !sspClusterName.MatchString(strings.TrimSpace(req.ClusterName)) {
-		return sharederrors.NewValidationError("clusterName must be a valid DNS-style cluster name")
+		return sharederrors.NewValidationError("clusterName must be a valid DNS-style cluster name").At("clusterName")
 	}
 	switch req.ConnectionMode {
 	case "DIRECT", "PRIVATE_PROXY", "AGENT":
 		return nil
 	default:
-		return sharederrors.NewValidationError("connectionMode must be DIRECT, PRIVATE_PROXY, or AGENT")
+		return sharederrors.NewValidationError("connectionMode must be DIRECT, PRIVATE_PROXY, or AGENT").At("connectionMode")
 	}
 }

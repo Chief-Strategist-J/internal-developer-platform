@@ -157,7 +157,7 @@ func (s *DockerService) DeleteVolume(ctx context.Context, tenant, hostID string,
 }
 
 func (s *DockerService) requireVolumeApproval(ctx context.Context, tenant, hostID string, req DockerDeleteVolumeRequest) error {
-	denied := sharedErrors.NewRuleViolationError(contracts.DockerRuleVolumeNotApproved, "volume deletion requires confirmName equal to the volume name and an approved deletion request")
+	denied := sharedErrors.NewRuleViolationError(contracts.DockerRuleVolumeNotApproved, "volume deletion requires confirmName equal to the volume name and an approved deletion request").AtQuery("confirmName")
 	if req.ConfirmName != req.VolumeID || strings.TrimSpace(req.ApprovalID) == "" || s.approvals == nil {
 		return denied
 	}

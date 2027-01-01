@@ -57,6 +57,7 @@ export class CloudConnectionsController extends BaseController<CloudConnectionsS
       if (hosts.success) this.state.hosts = hosts.data.items;
       this.state.isAdmin = approvals.success;
       this.state.approvals = approvals.success ? approvals.data.items : [];
+      this.state.loaded = true;
       return list;
     });
   }

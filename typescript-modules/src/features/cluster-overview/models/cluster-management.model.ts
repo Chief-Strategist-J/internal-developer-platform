@@ -30,6 +30,8 @@ export interface CreateClusterWorkloadRequest {
 export interface UpdateClusterWorkloadRequest {
   image?: string; replicas?: number; cpuRequest?: string; cpuLimit?: string; memoryRequest?: string; memoryLimit?: string;
   paused?: boolean; suspend?: boolean; labels?: StringMap; annotations?: StringMap;
+  /** Pins a Deployment or StatefulSet to this node. */
+  nodeName?: string;
 }
 /** replicas 0..1000. */
 export interface ScaleWorkloadRequest { replicas: number }

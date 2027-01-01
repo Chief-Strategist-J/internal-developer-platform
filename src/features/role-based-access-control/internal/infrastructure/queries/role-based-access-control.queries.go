@@ -126,6 +126,7 @@ const (
 	FLOW_GET_ALL_ROLE_DEFINITIONS = `
 		SELECT name, permissions
 		FROM role_based_access_control.rbac_roles
+		WHERE tenant_id IS NULL
 		ORDER BY name ASC;
 	`
 

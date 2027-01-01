@@ -210,7 +210,7 @@ func (s *SourceControlService) GetLocalGitJob(ctx context.Context, q contracts.L
 			if lErr != nil {
 				return lErr
 			}
-			out = contracts.LocalGitJobDetail{Job: viewLocalJob(job, "", false), Logs: logs}
+			out = contracts.LocalGitJobDetail{Job: viewLocalJob(job, "", false), Logs: append([]contracts.ExecutionLog{}, logs...)}
 			return nil
 		})
 	})

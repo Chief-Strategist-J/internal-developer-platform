@@ -28,7 +28,7 @@ import (
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/ports"
 )
 
-const imtDefaultDSN = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+const imtDefaultDSN = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 
 func imtOpenDB(t *testing.T) *sql.DB {
 	t.Helper()

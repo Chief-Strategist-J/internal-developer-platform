@@ -979,6 +979,223 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/slo-management/slos/{id}/budget-summary:
+    get:
+      operationId: getSLOBudgetSummary
+      summary: Error budget card
+      description: BR-SLO-01..05.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: SLO id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Error budget card
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - asOf
+                    - sloId
+                    - serviceName
+                    - name
+                    - targetPpm
+                    - windowDays
+                    - totalBudgetMs
+                    - remainingMs
+                    - usedBeforeTodayMs
+                    - usedTodayMs
+                    - availabilityPpm
+                    - previousMonth
+                    - availabilityDeltaPpm
+                    - burnRate1hMilli
+                    - burnRate6hMilli
+                    - banner
+                    - minTrafficFloor
+                    - evaluatedAt
+                    - incident
+                    properties:
+                      asOf:
+                        type: string
+                        format: date-time
+                        description: UTC
+                        example: '2027-01-02T10:00:00Z'
+                      sloId:
+                        type: string
+                        description: SLO
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      serviceName:
+                        type: string
+                        description: Service
+                        example: api-gateway
+                      name:
+                        type: string
+                        description: SLO name
+                        example: availability
+                      targetPpm:
+                        type: integer
+                        description: Target, parts per million
+                        example: 999000
+                      windowDays:
+                        type: integer
+                        description: Window
+                        example: 30
+                      totalBudgetMs:
+                        type: integer
+                        description: Whole budget of the window
+                        example: 2592000
+                      remainingMs:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Left; null before the first evaluation; negative when overspent
+                        example: 1632000
+                      usedBeforeTodayMs:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Null without an evaluation before UTC midnight
+                        example: 360000
+                      usedTodayMs:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Null without an evaluation before UTC midnight
+                        example: 600000
+                      availabilityPpm:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Latest SLI
+                        example: 999630
+                      previousMonth:
+                        type: string
+                        description: Compared month
+                        example: 2026-12
+                      availabilityDeltaPpm:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Latest SLI minus the previous month; null means No prior month baseline
+                        example: -400
+                      burnRate1hMilli:
+                        type:
+                        - integer
+                        - 'null'
+                        description: 1h burn rate, thousandths
+                        example: 1400
+                      burnRate6hMilli:
+                        type:
+                        - integer
+                        - 'null'
+                        description: 6h burn rate, thousandths
+                        example: 27800
+                      banner:
+                        type:
+                        - string
+                        - 'null'
+                        description: FROZEN when a freeze is active, else the burn classification; null before the first evaluation
+                        enum:
+                        - FROZEN
+                        - OK
+                        - SLOW_BURN
+                        - SEVERE_BURN
+                        - CRITICAL_BURN
+                        - SUPPRESSED_LOW_TRAFFIC
+                        - null
+                        example: OK
+                      minTrafficFloor:
+                        type: integer
+                        description: Requests below which alerts are suppressed
+                        example: 100
+                      evaluatedAt:
+                        type:
+                        - string
+                        - 'null'
+                        format: date-time
+                        description: Latest evaluation
+                        example: '2027-01-02T10:00:00Z'
+                      incident:
+                        type:
+                        - object
+                        - 'null'
+                        properties:
+                          incidentId:
+                            type: string
+                          severity:
+                            type: string
+                          title:
+                            type: string
+                        description: Highest severity open or resolved today incident of the service
+                        example: null
+                  meta:
+                    type: object
+                    description: traceId and page
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     BearerAuth:

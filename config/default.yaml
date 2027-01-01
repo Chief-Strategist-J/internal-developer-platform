@@ -911,6 +911,12 @@ centralized_observability:
   result_retention_hours: 720 # decision: proposed, to be confirmed by the owner
   saturation_percent: 90 # decision: proposed, to be confirmed by the owner
   error_rate_factor: 2.0 # decision: proposed, to be confirmed by the owner
+  status_window_seconds: 300 # BR-SVC-01 trailing rollup window of the service status card
+  host_alert_percent: 85 # BR-HOST-02 default, tenants override in overview settings
+  host_top_n: 12 # BR-HOST-01 default, tenants override
+  region_degraded_percent: 25 # BR-REG-03 default, tenants override
+  uptime_days: 90 # BR-UPT uptime bar window
+  uptime_down_seconds: 60 # BR-UPT-02 downtime that colours a day DOWN
   allowed_private_cidrs: [] # operator only; private ranges a monitoring source may live in, empty refuses every private address; link-local is never allowed; env CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS
 
 # Saved copies of slow external reads (cluster workloads, repository lists).
@@ -1115,7 +1121,10 @@ server_deployment: # decision: placeholder limits and paths, to be confirmed by 
   startup_check_seconds: 5
   log_flush_seconds: 2
   max_log_bytes: 65536
+  log_tail_lines: 5000 # read from the end of a log: --since alone makes Docker scan the whole file
   runtime_log_lines: 200
+  log_retention_hours: 3 # decision: owner, 2027-01-01; tenants can change it in the portal
+  log_poll_seconds: 30 # decision: owner, 2027-01-01
   max_archive_bytes: 104857600
   max_private_key_bytes: 16384
   max_list_limit: 100

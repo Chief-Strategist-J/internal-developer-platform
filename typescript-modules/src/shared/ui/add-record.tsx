@@ -22,7 +22,7 @@ import { choices, listPaths, masterKeyFor, Rows, slug } from "../utils.lookups";
 import { label, problem, word } from "../utils.plain";
 import { ActionLifecycle, AppButton } from "./action-button";
 import { AppAutocomplete, AppCheckbox, AppJsonInput, AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "./inputs";
-import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
+import { fieldErrorsOf, parseProblemPayload, type ProblemDetails } from "../errors/problem";
 import { ProblemAlert } from "./problem-alert";
 import { UI_SPACE } from "../theme/theme";
 import { fetchAllPages } from "../utils.pages";
@@ -306,12 +306,12 @@ export function AddRecord({ path, token, open = false, inDialog = false, maxCols
         status?: number;
         traceId?: string;
         requestId?: string;
-        errors?: Record<string, string>;
+        errors?: unknown;
         fieldErrors?: Record<string, string>;
       } | null;
       if (!res.ok) {
         const detailText = reply?.detail ?? problem(res.status);
-        const serverFieldErrors = reply?.fieldErrors ?? reply?.errors;
+        const serverFieldErrors = reply?.fieldErrors ?? fieldErrorsOf(reply);
         const mapped: Record<string, string> = {};
         if (serverFieldErrors && typeof serverFieldErrors === "object") {
           for (const [k, v] of Object.entries(serverFieldErrors)) {

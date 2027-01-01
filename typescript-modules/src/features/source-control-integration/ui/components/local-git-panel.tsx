@@ -126,7 +126,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
               }}
             >
               <Stack gap={8}>
-                <Grid gutter={8} align="flex-start">
+                <Grid gap={8} align="flex-start">
                   <Grid.Col span={{ base: 12, sm: 4 }}>
                     <AppSelect
                       searchable
@@ -172,7 +172,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
                 )}
 
                 {draft.operation === "compare" && (
-                  <Grid gutter={8} align="flex-start">
+                  <Grid gap={8} align="flex-start">
                     <Grid.Col span={{ base: 12, sm: 6 }}>
                       <AppSelect
                         label="Base branch"
@@ -200,7 +200,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
 
                 {draft.operation === "commit" && (
                   <Stack gap={8}>
-                    <Grid gutter={8} align="flex-start">
+                    <Grid gap={8} align="flex-start">
                       <Grid.Col span={{ base: 12, sm: 6 }}>
                         <AppTextInput
                           clearable

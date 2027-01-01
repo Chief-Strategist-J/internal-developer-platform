@@ -22,7 +22,7 @@ import (
 
 func (s *OperationsService) Investigate(ctx context.Context, tenantID, actorID string, spec contracts.InvestigationSpec) (contracts.Resource, error) {
 	if !rules.SafeName(spec.ServiceName) || spec.From.IsZero() || !spec.To.After(spec.From) {
-		return contracts.Resource{}, sharedErrors.NewValidationError("serviceName and a window with from before to are required")
+		return contracts.Resource{}, sharedErrors.NewValidationError("serviceName and a window with from before to are required").At("serviceName", "from", "to")
 	}
 	spec.From, spec.To, spec.Feedback = spec.From.UTC(), spec.To.UTC(), nil
 	now := time.Now().UTC()

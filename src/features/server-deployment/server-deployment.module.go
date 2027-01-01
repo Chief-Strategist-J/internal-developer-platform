@@ -11,12 +11,15 @@ import (
 	"database/sql"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/server-deployment/internal/api/rest/v1"
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
 	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/server-deployment/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
@@ -63,6 +66,10 @@ func BuildModule(deps ModuleDeps) *ServerDeploymentModule {
 		Keys: deps.Keys, Source: deps.Source, Runs: deps.Runs, DNS: deps.DNS,
 	})
 	lifecycles := []kernel.Lifecycle{deployments{svc: svc}}
+	if deps.Config.LogPollSeconds > 0 {
+		every := time.Duration(deps.Config.LogPollSeconds) * time.Second
+		lifecycles = append(lifecycles, lifecycle.NewLogCollectorLifecycle(svc, every, db.NewExclusive(deps.DB, contracts.FeatureName+".log_collector")))
+	}
 	if deps.Broker != nil {
 		lifecycles = append(lifecycles, messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
 			Source: contracts.FeatureName, ReadScope: queries.RelayReadScope, Select: queries.RelaySelect, ResetScope: queries.RelayResetScope,
@@ -89,6 +96,10 @@ func (m *ServerDeploymentModule) Server(ctx context.Context, tenantID, serverID 
 		return server.Host, false, nil
 	}
 	return server.Host, section.State == contracts.SectionRead, err
+}
+
+func (m *ServerDeploymentModule) Servers(ctx context.Context, tenantID, after string, limit int) ([]contracts.Server, error) {
+	return m.svc.Servers(ctx, tenantID, after, limit)
 }
 
 func (m *ServerDeploymentModule) HealthChecks(ctx context.Context, afterKey string, limit int) ([]contracts.HealthCheck, error) {

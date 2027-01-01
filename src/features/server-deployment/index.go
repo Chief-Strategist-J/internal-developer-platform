@@ -22,3 +22,5 @@ type (
 	DNSRecord = contracts.DNSRecord
 	DNSEntry  = contracts.DNSEntry
 )
+
+type Server = contracts.Server

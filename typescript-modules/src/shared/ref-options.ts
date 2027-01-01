@@ -1,7 +1,7 @@
 import { BACKEND_CREATE_PATHS, BACKEND_LISTS, listRows } from "./backend-lists";
 import type { ClusterSnapshot } from "./cluster-inventory";
 
-export type RefKind = "namespace" | "application" | "serviceId" | "imageRepository" | "imageDigest" | "cluster" | "environment" | "tenant" | "repository" | "appId" | "deploymentId" | "rolloutId" | "incidentId" | "runId" | "gatewayId" | "sessionId" | "sloId" | "userId";
+export type RefKind = "namespace" | "application" | "serviceId" | "imageRepository" | "imageDigest" | "cluster" | "environment" | "tenant" | "repository" | "appId" | "deploymentId" | "rolloutId" | "incidentId" | "runId" | "gatewayId" | "sessionId" | "sloId" | "userId" | "serverId" | "email";
 export interface RefSources { tenant: string; snapshot: ClusterSnapshot | null; services: { id: string; name: string }[]; repositories: string[] }
 
 const BY_LABEL: readonly [RegExp, RefKind][] = [
@@ -18,9 +18,11 @@ const BY_LABEL: readonly [RegExp, RefKind][] = [
   [/^namespace/i, "namespace"],
   [/^(workload name|service name|service)\b(?! (id|level|account|ref|catalog|entries))/i, "application"],
   [/^service id/i, "serviceId"],
+  [/^server id/i, "serverId"],
+  [/^acme e-mail/i, "email"],
   [/^(image repository|target image)/i, "imageRepository"],
   [/digest/i, "imageDigest"],
-  [/^(cluster id|primary cluster|dr cluster)/i, "cluster"],
+  [/^(cluster$|cluster id|primary cluster|dr cluster)/i, "cluster"],
   [/^(environment|target env|source env)/i, "environment"],
   [/^tenant/i, "tenant"]
 ];
@@ -39,7 +41,7 @@ export function optionsFor(kind: RefKind | null, s: RefSources): string[] {
     environment: s.snapshot?.namespaces ?? [],
     tenant: s.tenant ? [s.tenant] : [],
     repository: s.repositories,
-    appId: [], deploymentId: [], rolloutId: [], incidentId: [], runId: [], gatewayId: [], sessionId: [], sloId: [], userId: []
+    appId: [], deploymentId: [], rolloutId: [], incidentId: [], runId: [], gatewayId: [], sessionId: [], sloId: [], userId: [], serverId: [], email: []
   };
   return kind ? [...new Set(found[kind].filter(Boolean))].sort() : [];
 }
@@ -58,6 +60,8 @@ export function listPathFor(kind: RefKind, s: RefSources): string | null {
     runId: "/api/v1/cost-allocation/runs",
     sessionId: "/api/v1/identity/sessions",
     sloId: "/api/v1/slo-management/slos",
+    serverId: "/api/v1/server-deployment/servers",
+    email: "/api/v1/identity/scim/v2/Users",
     userId: "/api/v1/identity/scim/v2/Users",
     gatewayId: s.snapshot ? `/api/v1/clusters/${encodeURIComponent(s.snapshot.cluster)}/mesh/gateways` : undefined
   };
@@ -83,7 +87,9 @@ export const OPEN_FEATURES: Partial<Record<RefKind, { id: string; name: string }
   imageRepository: { id: "deployment-orchestrator", name: "Deployments" },
   imageDigest: { id: "deployment-orchestrator", name: "Deployments" },
   sloId: { id: "slo-management", name: "Service level objectives" },
-  userId: { id: "identity-integration", name: "Identity" }
+  userId: { id: "identity-integration", name: "Identity" },
+  serverId: { id: "server-deployment", name: "Server deployments" },
+  email: { id: "identity-integration", name: "Identity" }
 };
 
 const CREATED_KEYS: Partial<Record<RefKind, readonly string[]>> = {
@@ -100,7 +106,7 @@ const ID_KEYS = ["publicId", "subject", "id", "clusterId", "deploymentId", "runI
 
 /** Kinds the backend accepts by one field only: sessions are looked up by internal id, people by token subject. */
 const VALUE_KEYS: Partial<Record<RefKind, readonly string[]>> = {
-  environment: ["name", "type_ref"], sessionId: ["id"], userId: ["subject"]
+  environment: ["name", "type_ref"], sessionId: ["id"], userId: ["subject"], email: ["email"]
 };
 
 export function rowsToRefs(kind: RefKind, body: unknown): RefRow[] {

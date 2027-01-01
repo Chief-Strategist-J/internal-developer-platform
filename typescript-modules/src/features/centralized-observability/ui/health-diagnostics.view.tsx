@@ -4,7 +4,7 @@
  */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Badge, Card, Code, Group, ScrollArea, Stack, Tabs, Text, Title } from "@mantine/core";
 import type { ProblemDetails } from "../../../shared/errors/problem";
 import { UI_SPACE } from "../../../shared/theme/theme";
@@ -43,6 +43,7 @@ import {
 } from "../models/health-diagnostics.model";
 
 type Props = Readonly<{ token: string; baseUrl: string }>;
+export type HealthDiagnosticsViewProps = Readonly<{ token: string; baseUrl: string; platformHealth?: ReactNode }>;
 
 function JsonBox({ data }: Readonly<{ data: unknown }>) {
   return (
@@ -359,17 +360,21 @@ function InvestigationsPanel({ baseUrl, token }: Props) {
   );
 }
 
-export function HealthDiagnosticsView({ token, baseUrl }: Props) {
+export function HealthDiagnosticsView({ token, baseUrl, platformHealth }: HealthDiagnosticsViewProps) {
+  const [tab, setTab] = useState("checks");
+  const activeTab = tab === "platform-probes" && !platformHealth ? "checks" : tab;
   return (
-    <Tabs defaultValue="checks" keepMounted={false}>
-      <Tabs.List mb="md">
+    <Tabs value={activeTab} onChange={(v) => v && setTab(v)} keepMounted={false}>
+      <Tabs.List className="portal-tabs-list" mb="md">
         <Tabs.Tab value="checks">Health checks</Tabs.Tab>
         <Tabs.Tab value="entities">Entity health &amp; impact</Tabs.Tab>
         <Tabs.Tab value="investigations">Investigations &amp; root causes</Tabs.Tab>
+        {platformHealth && <Tabs.Tab value="platform-probes">Platform probes</Tabs.Tab>}
       </Tabs.List>
       <Tabs.Panel value="checks"><HealthChecksPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
       <Tabs.Panel value="entities"><EntityHealthPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
       <Tabs.Panel value="investigations"><InvestigationsPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
+      {platformHealth && <Tabs.Panel value="platform-probes">{activeTab === "platform-probes" && platformHealth}</Tabs.Panel>}
     </Tabs>
   );
 }

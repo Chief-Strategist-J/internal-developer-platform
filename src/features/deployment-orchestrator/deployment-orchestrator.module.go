@@ -72,6 +72,7 @@ type ModuleDeps struct {
 	AppAudit              AppAuditBridge
 	OperationAudit        ports.OperationAuditPort
 	AllowImageTags        bool
+	Members               MemberDirectoryBridge
 }
 
 type DeploymentOrchestratorModule struct {
@@ -131,7 +132,14 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 		WithImageTags(deps.AllowImageTags)
 	wireService(svc, repo, rollout, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
+	wireDecisions(router, repo, deps)
 	return &DeploymentOrchestratorModule{svc: svc, router: router, steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, outcomeReaper(svc, deps, tcfg)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
+}
+
+func wireDecisions(router *restv1.DeploymentOrchestratorRouter, repo ports.OrchestratorRepositoryPort, deps ModuleDeps) {
+	if decisions, ok := repo.(ports.DecisionRecordRepositoryPort); ok {
+		router.WithDecisions(restv1.NewDecisionRecordHandler(service.NewDecisionRecordService(decisions, deps.Members, deps.OperationAudit)))
+	}
 }
 
 func buildIdentityBridge(gate IdentityGateBridge, gateRunner *adapters.ParallelGateRunnerAdapter) ports.IdentityGatePort {

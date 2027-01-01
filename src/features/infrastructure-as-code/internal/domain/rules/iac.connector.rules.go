@@ -58,11 +58,11 @@ var providerRules = map[string]providerRule{
 
 func ValidateCreateCloudConnection(req contracts.CreateCloudConnectionRequest) error {
 	if len(strings.TrimSpace(req.Name)) < contracts.ConnectionNameMin || len(req.Name) > contracts.ConnectionNameMax {
-		return sharederrors.NewValidationError("name must be between 3 and 64 characters")
+		return sharederrors.NewValidationError("name must be between 3 and 64 characters").At("name")
 	}
 	rule, ok := providerRules[req.Provider]
 	if !ok {
-		return sharederrors.NewValidationError("provider must be AWS, GCP, AZURE or HTTP")
+		return sharederrors.NewValidationError("provider must be AWS, GCP, AZURE or HTTP").At("provider")
 	}
 	if req.AuthType != rule.authType {
 		return sharederrors.NewValidationError(req.Provider + " connection requires authType " + rule.authType)
@@ -75,10 +75,10 @@ func ValidateCreateCloudConnection(req contracts.CreateCloudConnectionRequest) e
 
 func validateRegions(rule providerRule, def string, allowed []string) error {
 	if rule.regions && (def == "" || len(allowed) == 0) {
-		return sharederrors.NewValidationError("defaultRegion and allowedRegions are required")
+		return sharederrors.NewValidationError("defaultRegion and allowedRegions are required").At("defaultRegion", "allowedRegions")
 	}
 	if !rule.regions && (def != "" || len(allowed) > 0) {
-		return sharederrors.NewValidationError("defaultRegion and allowedRegions must be empty for this provider")
+		return sharederrors.NewValidationError("defaultRegion and allowedRegions must be empty for this provider").At("defaultRegion", "allowedRegions")
 	}
 	return nil
 }
@@ -98,7 +98,7 @@ func validateProviderFields(rule providerRule, req contracts.CreateCloudConnecti
 func validateBaseURL(raw string) error {
 	u, err := url.Parse(raw)
 	if err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" || len(raw) > contracts.ConnectorURLMax {
-		return sharederrors.NewValidationError("baseUrl must be an https URL without credentials, query or fragment")
+		return sharederrors.NewValidationError("baseUrl must be an https URL without credentials, query or fragment").At("baseUrl")
 	}
 	return nil
 }
@@ -112,7 +112,7 @@ func ValidatePrivateRange(cur, next contracts.CloudConnection, outer, roles []st
 		return sharederrors.NewForbiddenError("only a platform administrator can set or retarget a private address range")
 	}
 	if next.Provider != contracts.ProviderHTTP || !PrivateRangeWithin(next.AllowedPrivateCIDR, outer) {
-		return sharederrors.NewValidationError("allowedPrivateCidr must be an HTTP connection range inside the platform limit")
+		return sharederrors.NewValidationError("allowedPrivateCidr must be an HTTP connection range inside the platform limit").At("allowedPrivateCidr")
 	}
 	return nil
 }

@@ -93,6 +93,8 @@ type RBACServiceDeps struct {
 	TicketVerifier       ports.BreakGlassTicketVerifierPort
 	SIEMAlertEmitter     ports.SIEMAlertEmitterPort
 	RoleDefRepo          ports.RoleDefinitionRepositoryPort
+	CustomRoles          ports.CustomRoleRepositoryPort
+	AccessRequests       ports.AccessRequestRepositoryPort
 	OIDCIntrospector     ports.OIDCIntrospectorPort
 	ExclusiveClaimRepo   ports.ExclusiveClaimPort
 	FederationHMACSecret string
@@ -197,6 +199,8 @@ type RBACService struct {
 	ticketVerifier       ports.BreakGlassTicketVerifierPort
 	siemAlertEmitter     ports.SIEMAlertEmitterPort
 	roleDefRepo          ports.RoleDefinitionRepositoryPort
+	customRoles          ports.CustomRoleRepositoryPort
+	requests             ports.AccessRequestRepositoryPort
 	oidcIntrospector     ports.OIDCIntrospectorPort
 	exclusiveClaimRepo   ports.ExclusiveClaimPort
 	sidecarPDP           ports.SidecarPDPPort
@@ -231,6 +235,8 @@ func NewRBACServiceWithDeps(deps RBACServiceDeps) *RBACService {
 		ticketVerifier:       deps.TicketVerifier,
 		siemAlertEmitter:     deps.SIEMAlertEmitter,
 		roleDefRepo:          deps.RoleDefRepo,
+		customRoles:          deps.CustomRoles,
+		requests:             deps.AccessRequests,
 		oidcIntrospector:     deps.OIDCIntrospector,
 		exclusiveClaimRepo:   deps.ExclusiveClaimRepo,
 		federationHMACSecret: deps.FederationHMACSecret,
@@ -562,7 +568,7 @@ func (s *RBACService) AuthorizeTokenGrant(ctx context.Context, bootstrapHeader s
 
 func (s *RBACService) authorizeTokenGrantTraced(ctx context.Context, bootstrapHeader string, authHeader string, requested rbacContracts.Subject) error {
 	if s.maxTokenTTL > 0 && time.Until(requested.ExpiresAt) > s.maxTokenTTL {
-		return errors.NewValidationError(fmt.Sprintf("ttlSeconds must not exceed %d", int64(s.maxTokenTTL.Seconds())))
+		return errors.NewValidationError(fmt.Sprintf("ttlSeconds must not exceed %d", int64(s.maxTokenTTL.Seconds()))).At("ttlSeconds")
 	}
 	if s.bootstrapSecret != "" && hmac.Equal([]byte(bootstrapHeader), []byte(s.bootstrapSecret)) {
 		return nil
@@ -631,7 +637,7 @@ func (s *RBACService) RevokeJTI(ctx context.Context, jti string) error {
 			return err
 		}
 		if jti == "" {
-			return errors.NewValidationError("jti is required")
+			return errors.NewValidationError("jti is required").At("jti")
 		}
 		if s.revocationStore != nil {
 			return s.revocationStore.RevokeJTI(ctx, jti)
@@ -755,6 +761,9 @@ func (s *RBACService) RequestJITAccess(ctx context.Context, req rbacContracts.Ac
 		}); err != nil {
 			return nil, err
 		}
+		if err := rules.RequireRequestQueue(rbacContracts.RoleName(req.Role)); err != nil {
+			return nil, err
+		}
 		record := buildInitialGrantRecord(req, time.Now().UTC())
 		err := s.runInUnitOfWork(ctx, record.TenantID, func(txCtx context.Context) error {
 			if err := s.persistGrant(txCtx, record); err != nil {
@@ -874,7 +883,10 @@ func (s *RBACService) BindUserRole(ctx context.Context, binding rbacContracts.Us
 			return err
 		}
 		if binding.TenantID == "" || binding.SubjectID == "" || binding.RoleName == "" {
-			return errors.NewValidationError("tenantId, subjectId, and roleName are required")
+			return errors.NewValidationError("tenantId, subjectId, and roleName are required").At("subjectId", "roleName")
+		}
+		if err := rules.RequireRequestQueue(binding.RoleName); err != nil {
+			return err
 		}
 		return s.runInUnitOfWork(ctx, binding.TenantID, func(txCtx context.Context) error {
 			if err := s.persistUserBinding(txCtx, binding); err != nil {
@@ -894,7 +906,7 @@ func (s *RBACService) UnbindUserRole(ctx context.Context, tenantID string, subje
 			return err
 		}
 		if tenantID == "" || subjectID == "" || role == "" {
-			return errors.NewValidationError("tenantId, subjectId, and roleName are required")
+			return errors.NewValidationError("tenantId, subjectId, and roleName are required").At("subjectId", "roleName")
 		}
 		if s.permitCache != nil {
 			s.permitCache.invalidateSubject(subjectID)
@@ -921,7 +933,7 @@ func (s *RBACService) GetUserRoles(ctx context.Context, tenantID string, subject
 			return nil, err
 		}
 		if tenantID == "" || subjectID == "" {
-			return nil, errors.NewValidationError("tenantId and subjectId are required")
+			return nil, errors.NewValidationError("tenantId and subjectId are required").At("subjectId")
 		}
 		if s.bindingRepo != nil {
 			return s.bindingRepo.GetUserRoles(ctx, tenantID, subjectID)
@@ -1192,6 +1204,7 @@ func (s *RBACService) runInUnitOfWork(ctx context.Context, tenantID string, fn f
 
 func (s *RBACService) enrichEvaluationRequest(ctx context.Context, req rbacContracts.EvaluationRequest) rbacContracts.EvaluationRequest {
 	req = s.enrichDefaultsAndBreakGlass(ctx, req)
+	req = s.addCustomRolePermissions(ctx, req)
 	if s.roleDefRepo != nil && len(req.ResolvedRolePermissions) == 0 {
 		defs, err := s.roleDefRepo.LoadRolePermissions(ctx)
 		recovery.Note(ctx, "default_role_definitions", err)
@@ -1293,10 +1306,13 @@ func (s *RBACService) ClaimExclusiveRoleBinding(ctx context.Context, tenantID st
 			return err
 		}
 		if tenantID == "" || subjectID == "" || role == "" {
-			return errors.NewValidationError("tenantId, subjectId, and roleName are required")
+			return errors.NewValidationError("tenantId, subjectId, and roleName are required").At("subjectId", "roleName")
 		}
 		if s.exclusiveClaimRepo == nil {
 			return errors.NewInternalError("exclusive claim repository is not configured")
+		}
+		if err := rules.RequireRequestQueue(role); err != nil {
+			return err
 		}
 		return s.runInUnitOfWork(ctx, tenantID, func(txCtx context.Context) error {
 			if err := s.exclusiveClaimRepo.ClaimExclusiveRoleBinding(txCtx, tenantID, subjectID, role); err != nil {

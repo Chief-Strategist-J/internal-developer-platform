@@ -916,10 +916,10 @@ spec:
 
 func ValidateEphemeralDebugContainer(image string, approvedRegistries []string, isProduction bool) error {
 	if image == "" {
-		return errors.NewValidationError("debug image is required")
+		return errors.NewValidationError("debug image is required").At("image")
 	}
 	if isProduction && !strings.Contains(image, "@sha256:") {
-		return errors.NewValidationError("V-26 violation: production ephemeral debug containers must reference immutable digest (@sha256:)")
+		return errors.NewValidationError("V-26 violation: production ephemeral debug containers must reference immutable digest (@sha256:)").At("image")
 	}
 	if len(approvedRegistries) > 0 {
 		approved := false
@@ -930,7 +930,7 @@ func ValidateEphemeralDebugContainer(image string, approvedRegistries []string, 
 			}
 		}
 		if !approved {
-			return errors.NewValidationError("V-26 violation: debug image registry not permitted in cluster")
+			return errors.NewValidationError("V-26 violation: debug image registry not permitted in cluster").At("image")
 		}
 	}
 	return nil
@@ -989,11 +989,11 @@ func ValidateIncidentAndOnCallRules(tier contracts.IncidentTier, pager, runbookU
 	switch normalizedTier {
 	case contracts.IncidentTier0, contracts.IncidentTier1, contracts.IncidentTier2, contracts.IncidentTier3:
 	default:
-		return errors.NewValidationError(fmt.Sprintf("invalid incident tier: %s", tier))
+		return errors.NewValidationError(fmt.Sprintf("invalid incident tier: %s", tier)).At("incidentTier")
 	}
 
 	if pager != "" && runbookURL == "" {
-		return errors.NewValidationError("V-27 violation: 'no runbook no page' rule breached - on-call pager requires a valid runbookUrl")
+		return errors.NewValidationError("V-27 violation: 'no runbook no page' rule breached - on-call pager requires a valid runbookUrl").At("runbookUrl")
 	}
 
 	if (normalizedTier == contracts.IncidentTier0 || normalizedTier == contracts.IncidentTier1) && pager == "" {
@@ -1001,7 +1001,7 @@ func ValidateIncidentAndOnCallRules(tier contracts.IncidentTier, pager, runbookU
 	}
 
 	if runbookURL != "" && !strings.HasPrefix(runbookURL, "http://") && !strings.HasPrefix(runbookURL, "https://") {
-		return errors.NewValidationError("V-27 violation: runbookUrl must be a valid http or https url")
+		return errors.NewValidationError("V-27 violation: runbookUrl must be a valid http or https url").At("runbookUrl")
 	}
 
 	return nil
@@ -1015,19 +1015,19 @@ func ValidateBackupPlanRules(cmd contracts.WorkloadProvisionCommand) error {
 		return errors.NewValidationError("V-33 violation: backup cluster resource path must not be empty")
 	}
 	if strings.TrimSpace(cmd.BackupPlan.Location) == "" {
-		return errors.NewValidationError("V-33 violation: backup location must not be empty")
+		return errors.NewValidationError("V-33 violation: backup location must not be empty").At("location")
 	}
 	if cmd.BackupPlan.RetentionDays < 30 {
-		return errors.NewValidationError("V-33 violation: backup retention must be at least 30 days")
+		return errors.NewValidationError("V-33 violation: backup retention must be at least 30 days").At("retentionDays")
 	}
 	if !cmd.BackupPlan.LockedRetention {
-		return errors.NewValidationError("V-33 violation: backup retention lock is mandatory for compliance")
+		return errors.NewValidationError("V-33 violation: backup retention lock is mandatory for compliance").At("backupPlan/lockedRetention")
 	}
 	if !cmd.BackupPlan.IncludeSecrets || !cmd.BackupPlan.IncludeVolumeData {
 		return errors.NewValidationError("V-33 violation: backup plan must include secrets and volume data")
 	}
 	if cmd.RestorePlan.Enabled && strings.TrimSpace(cmd.RestorePlan.TargetCluster) == "" {
-		return errors.NewValidationError("V-33 violation: restore target cluster must not be empty")
+		return errors.NewValidationError("V-33 violation: restore target cluster must not be empty").At("targetCluster")
 	}
 	return nil
 }
@@ -1037,10 +1037,10 @@ func ValidateDecommissionDecision(cmd contracts.WorkloadDecommissionCommand) err
 		return errors.NewValidationError("V-34 violation: tenantId must not be empty for decommissioning")
 	}
 	if strings.TrimSpace(cmd.Namespace) == "" {
-		return errors.NewValidationError("V-34 violation: namespace must not be empty for decommissioning")
+		return errors.NewValidationError("V-34 violation: namespace must not be empty for decommissioning").At("namespace")
 	}
 	if strings.TrimSpace(cmd.WorkloadName) == "" {
-		return errors.NewValidationError("V-34 violation: workloadName must not be empty for decommissioning")
+		return errors.NewValidationError("V-34 violation: workloadName must not be empty for decommissioning").At("workloadName")
 	}
 	if !cmd.Decision.DecisionRecorded {
 		return errors.NewValidationError("V-34 violation: decommissioning blocked - no data may be deleted without a recorded decision")
@@ -1049,7 +1049,7 @@ func ValidateDecommissionDecision(cmd contracts.WorkloadDecommissionCommand) err
 		return errors.NewValidationError("V-34 violation: decommissioning decision must be approved by authorized role")
 	}
 	if strings.TrimSpace(cmd.Decision.Reason) == "" {
-		return errors.NewValidationError("V-34 violation: decommissioning decision must state business reason")
+		return errors.NewValidationError("V-34 violation: decommissioning decision must state business reason").At("reason")
 	}
 	if cmd.Decision.RetentionDays < 30 {
 		return errors.NewValidationError("V-34 violation: compliance floor breach - audit/backup retention during decommission must be at least 30 days")

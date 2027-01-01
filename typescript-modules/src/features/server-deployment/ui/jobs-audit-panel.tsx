@@ -6,6 +6,7 @@ import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { RichTable, StatusPill, TwoLine } from "../../../shared/ui/rich-table";
 import { ServerDeploymentOpsAdapter } from "../adapter/server-deployment.ops.adapter";
 import { jobCanCancel, jobCanRetry, type Activity, type Job, type RemoteCommand } from "../models/server-deployment.discovery.model";
 import { LogBox, statusColor } from "./status";
@@ -23,40 +24,7 @@ export function JobsAuditPanel({ ops }: Readonly<{ ops: ServerDeploymentOpsAdapt
 
   const loadJobs = () => fb.run("jobs", async () => setJobs((await ops.listJobs()).items));
 
-  return (
-    <Stack gap={UI_SPACE.lg}>
-      <SectionHeader title="Jobs &amp; Audit" subtitle="Track background jobs and review remote SSH commands and monitoring plan changes." />
-      {fb.error && <NoticeAlert notice={{ ok: false, text: fb.error }} onClose={fb.clear} />}
-      {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
-
-      <Tabs defaultValue="jobs">
-        <Tabs.List>
-          <Tabs.Tab value="jobs">Jobs</Tabs.Tab>
-          <Tabs.Tab value="commands">Remote commands</Tabs.Tab>
-          <Tabs.Tab value="changes">Monitoring changes</Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel value="jobs" pt={UI_SPACE.sm}>
-          <Stack gap={UI_SPACE.sm}>
-            <Group gap={UI_SPACE.sm}>
-              <AppButton compact intent="secondary" loading={fb.busy["jobs"]} onClick={() => void loadJobs()}>Load jobs</AppButton>
-            </Group>
-            {jobs.length === 0 && <Text size="sm" c="dimmed">No jobs loaded.</Text>}
-            {jobs.map((job) => (
-              <Group key={job.id} gap={UI_SPACE.sm} wrap="wrap">
-                <Badge color={statusColor(job.status)}>{job.status}</Badge>
-                <Badge color={THEME_STATUS_COLOR.neutral}>{job.kind}</Badge>
-                <Code>{job.id}</Code>
-                <Text size="xs" c="dimmed">{job.resourceId} · {new Date(job.createdAt).toLocaleString()}</Text>
-                <AppButton compact intent="subtle" loading={fb.busy[`job:${job.id}`]} onClick={() => void fb.run(`job:${job.id}`, async () => {
-                  setSelected(await ops.getJob(job.id));
-                  setLogs(null);
-                  setEvents([]);
-                })}>Inspect</AppButton>
-              </Group>
-            ))}
-
-            {selected && (
+  const jobDetail = selected && (
               <Paper withBorder p={UI_SPACE.lg}>
                 <Stack gap={UI_SPACE.sm}>
                   <Group gap={UI_SPACE.sm} wrap="wrap">
@@ -96,7 +64,48 @@ export function JobsAuditPanel({ ops }: Readonly<{ ops: ServerDeploymentOpsAdapt
                   )}
                 </Stack>
               </Paper>
-            )}
+  );
+
+  return (
+    <Stack gap={UI_SPACE.lg}>
+      <SectionHeader title="Jobs &amp; Audit" subtitle="Track background jobs and review remote SSH commands and monitoring plan changes." />
+      {fb.error && <NoticeAlert notice={{ ok: false, text: fb.error }} onClose={fb.clear} />}
+      {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
+
+      <Tabs defaultValue="jobs">
+        <Tabs.List className="portal-tabs-list" mb="md">
+          <Tabs.Tab value="jobs">Jobs</Tabs.Tab>
+          <Tabs.Tab value="commands">Remote commands</Tabs.Tab>
+          <Tabs.Tab value="changes">Monitoring changes</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="jobs" pt={UI_SPACE.sm}>
+          <Stack gap={UI_SPACE.sm}>
+            <Group gap={UI_SPACE.sm}>
+              <AppButton compact intent="secondary" loading={fb.busy["jobs"]} onClick={() => void loadJobs()}>Load jobs</AppButton>
+            </Group>
+            <RichTable
+              title="Jobs"
+              rows={jobs}
+              rowKey={(j) => j.id}
+              group={(j) => ({ label: j.status, color: statusColor(j.status) })}
+              empty="No jobs loaded."
+              open={selected?.id}
+              onToggle={(job, next) => {
+                setLogs(null);
+                setEvents([]);
+                if (!next) setSelected(null);
+                else void fb.run(`job:${job.id}`, async () => setSelected(await ops.getJob(job.id)));
+              }}
+              detail={() => jobDetail}
+              columns={[
+                { header: "Job", cell: (j) => <TwoLine title={j.kind} sub={j.id} /> },
+                { header: "Status", cell: (j) => <StatusPill label={j.status} color={statusColor(j.status)} />, sort: (j) => j.status },
+                { header: "Resource", cell: (j) => <Text size="xs">{j.resourceId}</Text> },
+                { header: "Created", align: "right", cell: (j) => <Text size="xs">{new Date(j.createdAt).toLocaleString()}</Text>, sort: (j) => Date.parse(j.createdAt) }
+              ]}
+            />
+
           </Stack>
         </Tabs.Panel>
 

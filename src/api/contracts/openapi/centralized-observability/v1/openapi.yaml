@@ -7426,6 +7426,9 @@ paths:
                   type: "integer"
                 successThreshold:
                   type: "integer"
+                degradedLatencyMs:
+                  type: "integer"
+                  description: "p95 above this marks the service degraded when no SLO threshold exists; 0 or absent means none"
               required:
                 - "name"
                 - "type"
@@ -8886,6 +8889,9 @@ paths:
                   type: "integer"
                 successThreshold:
                   type: "integer"
+                degradedLatencyMs:
+                  type: "integer"
+                  description: "p95 above this marks the service degraded when no SLO threshold exists; 0 or absent means none"
               required:
                 - "name"
                 - "type"
@@ -9048,6 +9054,9 @@ paths:
                   type: "integer"
                 successThreshold:
                   type: "integer"
+                degradedLatencyMs:
+                  type: "integer"
+                  description: "p95 above this marks the service degraded when no SLO threshold exists; 0 or absent means none"
             example:
               name: "api"
               target: "https://api.example.com/health"
@@ -10902,6 +10911,1725 @@ paths:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
+  /api/v1/observability/views:
+    get:
+      operationId: listOverviewViews
+      summary: List saved views
+      description: Own private views and tenant views (BR-VIEW-01).
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        description: Page size
+        schema:
+          type: integer
+      - name: cursor
+        in: query
+        required: false
+        description: Opaque cursor
+        schema:
+          type: string
+      responses:
+        '200':
+          description: List saved views
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - name
+                      - scope
+                      - environment
+                      - cluster
+                      - serviceIds
+                      - timeRange
+                      - pinnedCards
+                      - id
+                      - ownerId
+                      - version
+                      - createdAt
+                      - updatedAt
+                      properties:
+                        name:
+                          type: string
+                          description: Display name
+                          example: Weekly reliability
+                          minLength: 1
+                        scope:
+                          type: string
+                          description: 'private: owner only; tenant: everyone in the tenant'
+                          enum:
+                          - private
+                          - tenant
+                          example: private
+                        environment:
+                          type: string
+                          description: Environment filter, empty for all
+                          example: production
+                        cluster:
+                          type: string
+                          description: Cluster filter, empty for all
+                          example: ''
+                        serviceIds:
+                          type: array
+                          items:
+                            type: string
+                          description: Selected services
+                          example:
+                          - api-gateway
+                        timeRange:
+                          type: string
+                          description: Time range
+                          enum:
+                          - 1h
+                          - 6h
+                          - 24h
+                          - 7d
+                          - 30d
+                          example: 24h
+                        pinnedCards:
+                          type: array
+                          items:
+                            type: string
+                          description: Pinned card keys
+                          example:
+                          - serviceStatus
+                        id:
+                          type: string
+                          description: View id
+                          example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                        ownerId:
+                          type: string
+                          description: Creator
+                          example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                        version:
+                          type: integer
+                          description: Version, also the ETag
+                          example: 1
+                        createdAt:
+                          type: string
+                          format: date-time
+                          description: Created
+                          example: '2027-01-02T10:00:00Z'
+                        updatedAt:
+                          type: string
+                          format: date-time
+                          description: Updated
+                          example: '2027-01-02T10:00:00Z'
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: createOverviewView
+      summary: Create a saved view
+      description: Needs observability:update; audited.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key of this write
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              - scope
+              - environment
+              - cluster
+              - serviceIds
+              - timeRange
+              - pinnedCards
+              properties:
+                name:
+                  type: string
+                  description: Display name
+                  example: Weekly reliability
+                  minLength: 1
+                scope:
+                  type: string
+                  description: 'private: owner only; tenant: everyone in the tenant'
+                  enum:
+                  - private
+                  - tenant
+                  example: private
+                environment:
+                  type: string
+                  description: Environment filter, empty for all
+                  example: production
+                cluster:
+                  type: string
+                  description: Cluster filter, empty for all
+                  example: ''
+                serviceIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Selected services
+                  example:
+                  - api-gateway
+                timeRange:
+                  type: string
+                  description: Time range
+                  enum:
+                  - 1h
+                  - 6h
+                  - 24h
+                  - 7d
+                  - 30d
+                  example: 24h
+                pinnedCards:
+                  type: array
+                  items:
+                    type: string
+                  description: Pinned card keys
+                  example:
+                  - serviceStatus
+              example:
+                name: Weekly reliability
+                scope: private
+                environment: production
+                cluster: ''
+                serviceIds:
+                - api-gateway
+                timeRange: 24h
+                pinnedCards:
+                - serviceStatus
+      responses:
+        '201':
+          description: Create a saved view
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - name
+                    - scope
+                    - environment
+                    - cluster
+                    - serviceIds
+                    - timeRange
+                    - pinnedCards
+                    - id
+                    - ownerId
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      name:
+                        type: string
+                        description: Display name
+                        example: Weekly reliability
+                        minLength: 1
+                      scope:
+                        type: string
+                        description: 'private: owner only; tenant: everyone in the tenant'
+                        enum:
+                        - private
+                        - tenant
+                        example: private
+                      environment:
+                        type: string
+                        description: Environment filter, empty for all
+                        example: production
+                      cluster:
+                        type: string
+                        description: Cluster filter, empty for all
+                        example: ''
+                      serviceIds:
+                        type: array
+                        items:
+                          type: string
+                        description: Selected services
+                        example:
+                        - api-gateway
+                      timeRange:
+                        type: string
+                        description: Time range
+                        enum:
+                        - 1h
+                        - 6h
+                        - 24h
+                        - 7d
+                        - 30d
+                        example: 24h
+                      pinnedCards:
+                        type: array
+                        items:
+                          type: string
+                        description: Pinned card keys
+                        example:
+                        - serviceStatus
+                      id:
+                        type: string
+                        description: View id
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      ownerId:
+                        type: string
+                        description: Creator
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      version:
+                        type: integer
+                        description: Version, also the ETag
+                        example: 1
+                      createdAt:
+                        type: string
+                        format: date-time
+                        description: Created
+                        example: '2027-01-02T10:00:00Z'
+                      updatedAt:
+                        type: string
+                        format: date-time
+                        description: Updated
+                        example: '2027-01-02T10:00:00Z'
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/observability/views/{id}:
+    get:
+      operationId: getOverviewView
+      summary: Get a saved view
+      description: Returns the view and its ETag; another tenant's view is 404.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: View id
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Get a saved view
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - name
+                    - scope
+                    - environment
+                    - cluster
+                    - serviceIds
+                    - timeRange
+                    - pinnedCards
+                    - id
+                    - ownerId
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      name:
+                        type: string
+                        description: Display name
+                        example: Weekly reliability
+                        minLength: 1
+                      scope:
+                        type: string
+                        description: 'private: owner only; tenant: everyone in the tenant'
+                        enum:
+                        - private
+                        - tenant
+                        example: private
+                      environment:
+                        type: string
+                        description: Environment filter, empty for all
+                        example: production
+                      cluster:
+                        type: string
+                        description: Cluster filter, empty for all
+                        example: ''
+                      serviceIds:
+                        type: array
+                        items:
+                          type: string
+                        description: Selected services
+                        example:
+                        - api-gateway
+                      timeRange:
+                        type: string
+                        description: Time range
+                        enum:
+                        - 1h
+                        - 6h
+                        - 24h
+                        - 7d
+                        - 30d
+                        example: 24h
+                      pinnedCards:
+                        type: array
+                        items:
+                          type: string
+                        description: Pinned card keys
+                        example:
+                        - serviceStatus
+                      id:
+                        type: string
+                        description: View id
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      ownerId:
+                        type: string
+                        description: Creator
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      version:
+                        type: integer
+                        description: Version, also the ETag
+                        example: 1
+                      createdAt:
+                        type: string
+                        format: date-time
+                        description: Created
+                        example: '2027-01-02T10:00:00Z'
+                      updatedAt:
+                        type: string
+                        format: date-time
+                        description: Updated
+                        example: '2027-01-02T10:00:00Z'
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      operationId: replaceOverviewView
+      summary: Replace a saved view
+      description: Full replace under If-Match; owner only, others get 403.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: View id
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key of this write
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: ETag of the version being changed
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - name
+              - scope
+              - environment
+              - cluster
+              - serviceIds
+              - timeRange
+              - pinnedCards
+              properties:
+                name:
+                  type: string
+                  description: Display name
+                  example: Weekly reliability
+                  minLength: 1
+                scope:
+                  type: string
+                  description: 'private: owner only; tenant: everyone in the tenant'
+                  enum:
+                  - private
+                  - tenant
+                  example: private
+                environment:
+                  type: string
+                  description: Environment filter, empty for all
+                  example: production
+                cluster:
+                  type: string
+                  description: Cluster filter, empty for all
+                  example: ''
+                serviceIds:
+                  type: array
+                  items:
+                    type: string
+                  description: Selected services
+                  example:
+                  - api-gateway
+                timeRange:
+                  type: string
+                  description: Time range
+                  enum:
+                  - 1h
+                  - 6h
+                  - 24h
+                  - 7d
+                  - 30d
+                  example: 24h
+                pinnedCards:
+                  type: array
+                  items:
+                    type: string
+                  description: Pinned card keys
+                  example:
+                  - serviceStatus
+              example:
+                name: Weekly reliability
+                scope: private
+                environment: production
+                cluster: ''
+                serviceIds:
+                - api-gateway
+                timeRange: 24h
+                pinnedCards:
+                - serviceStatus
+      responses:
+        '200':
+          description: Replace a saved view
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - name
+                    - scope
+                    - environment
+                    - cluster
+                    - serviceIds
+                    - timeRange
+                    - pinnedCards
+                    - id
+                    - ownerId
+                    - version
+                    - createdAt
+                    - updatedAt
+                    properties:
+                      name:
+                        type: string
+                        description: Display name
+                        example: Weekly reliability
+                        minLength: 1
+                      scope:
+                        type: string
+                        description: 'private: owner only; tenant: everyone in the tenant'
+                        enum:
+                        - private
+                        - tenant
+                        example: private
+                      environment:
+                        type: string
+                        description: Environment filter, empty for all
+                        example: production
+                      cluster:
+                        type: string
+                        description: Cluster filter, empty for all
+                        example: ''
+                      serviceIds:
+                        type: array
+                        items:
+                          type: string
+                        description: Selected services
+                        example:
+                        - api-gateway
+                      timeRange:
+                        type: string
+                        description: Time range
+                        enum:
+                        - 1h
+                        - 6h
+                        - 24h
+                        - 7d
+                        - 30d
+                        example: 24h
+                      pinnedCards:
+                        type: array
+                        items:
+                          type: string
+                        description: Pinned card keys
+                        example:
+                        - serviceStatus
+                      id:
+                        type: string
+                        description: View id
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      ownerId:
+                        type: string
+                        description: Creator
+                        example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                      version:
+                        type: integer
+                        description: Version, also the ETag
+                        example: 1
+                      createdAt:
+                        type: string
+                        format: date-time
+                        description: Created
+                        example: '2027-01-02T10:00:00Z'
+                      updatedAt:
+                        type: string
+                        format: date-time
+                        description: Updated
+                        example: '2027-01-02T10:00:00Z'
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    delete:
+      operationId: deleteOverviewView
+      summary: Delete a saved view
+      description: Deletes under If-Match; owner only, others get 403.
+      parameters:
+      - name: id
+        in: path
+        required: true
+        description: View id
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key of this write
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: ETag of the version being changed
+        schema:
+          type: string
+      responses:
+        '204':
+          description: Delete a saved view
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: If-Match does not match
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match required
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/observability/overview/service-status:
+    get:
+      operationId: getOverviewServiceStatus
+      summary: Service status card
+      description: Trailing window rollup of health checks per serviceName, worst first (BR-SVC-01..03). Checks without a serviceName are not listed.
+      responses:
+        '200':
+          description: Service status card
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - asOf
+                    - windowSeconds
+                    - checkIntervalSeconds
+                    - total
+                    - operational
+                    - services
+                    properties:
+                      asOf:
+                        type: string
+                        format: date-time
+                        description: Computation time, UTC
+                        example: '2027-01-02T10:00:00Z'
+                      windowSeconds:
+                        type: integer
+                        description: Rollup window
+                        example: 300
+                      checkIntervalSeconds:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Shortest check period, null without checks
+                        example: 30
+                      total:
+                        type: integer
+                        description: Services
+                        example: 1
+                      operational:
+                        type: integer
+                        description: Operational services
+                        example: 1
+                      services:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - name
+                          - state
+                          - p95Ms
+                          - thresholdMs
+                          - samples
+                          - failedSamples
+                          - lastCheckedAt
+                          - checkIntervalSeconds
+                          - stale
+                          properties:
+                            name:
+                              type: string
+                              description: Service name
+                              example: api-gateway
+                            state:
+                              type: string
+                              description: Worst state
+                              enum:
+                              - DOWN
+                              - DEGRADED
+                              - UNKNOWN
+                              - OPERATIONAL
+                              example: OPERATIONAL
+                            p95Ms:
+                              type:
+                              - number
+                              - 'null'
+                              description: p95 response time in the window, null without samples
+                              example: 341.2
+                            thresholdMs:
+                              type:
+                              - integer
+                              - 'null'
+                              description: 'Degraded threshold: SLO latency threshold, else degradedLatencyMs; null when neither exists'
+                              example: 500
+                            samples:
+                              type: integer
+                              description: Check results in the window
+                              example: 10
+                            failedSamples:
+                              type: integer
+                              description: Failed results
+                              example: 0
+                            lastCheckedAt:
+                              type:
+                              - string
+                              - 'null'
+                              format: date-time
+                              description: Newest result in the window, null without samples
+                              example: '2027-01-02T10:00:00Z'
+                            checkIntervalSeconds:
+                              type: integer
+                              description: Shortest check period of the service
+                              example: 30
+                            stale:
+                              type: boolean
+                              description: No result within two check periods
+                              example: false
+                        description: Sorted worst first
+                        example:
+                        - name: api-gateway
+                          state: OPERATIONAL
+                          p95Ms: 341.2
+                          thresholdMs: 500
+                          samples: 10
+                          failedSamples: 0
+                          lastCheckedAt: '2027-01-02T10:00:00Z'
+                          checkIntervalSeconds: 30
+                          stale: false
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/observability/overview/settings:
+    get:
+      operationId: getOverviewSettings
+      summary: Overview settings
+      description: Effective tenant settings.
+      responses:
+        '200':
+          description: Overview settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - hostAlertPercent
+                    - hostTopN
+                    - slowRatioPercent
+                    - regionDegradedPercent
+                    properties:
+                      hostAlertPercent:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Hot hosts alert line; null uses the platform default
+                        minimum: 1
+                        maximum: 100
+                        example: 85
+                      hostTopN:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Hosts ranked on the card; null uses the platform default
+                        minimum: 1
+                        example: 12
+                      slowRatioPercent:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Share of slow checks that makes a day SLOW; null means days are never SLOW
+                        minimum: 1
+                        maximum: 100
+                        example: null
+                      regionDegradedPercent:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Region latency rise over its 7 day baseline that marks it DEGRADED; null uses the platform default
+                        minimum: 1
+                        example: 25
+                  meta:
+                    type: object
+                    description: traceId and page
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      operationId: putOverviewSettings
+      summary: Replace overview settings
+      description: Needs observability:update; audited.
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key of this write
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: []
+              properties:
+                hostAlertPercent:
+                  type:
+                  - integer
+                  - 'null'
+                  description: Hot hosts alert line; null uses the platform default
+                  minimum: 1
+                  maximum: 100
+                  example: 85
+                hostTopN:
+                  type:
+                  - integer
+                  - 'null'
+                  description: Hosts ranked on the card; null uses the platform default
+                  minimum: 1
+                  example: 12
+                slowRatioPercent:
+                  type:
+                  - integer
+                  - 'null'
+                  description: Share of slow checks that makes a day SLOW; null means days are never SLOW
+                  minimum: 1
+                  maximum: 100
+                  example: null
+                regionDegradedPercent:
+                  type:
+                  - integer
+                  - 'null'
+                  description: Region latency rise over its 7 day baseline that marks it DEGRADED; null uses the platform default
+                  minimum: 1
+                  example: 25
+              example:
+                hostAlertPercent: 85
+                hostTopN: 12
+                slowRatioPercent: null
+                regionDegradedPercent: 25
+      responses:
+        '200':
+          description: Replace overview settings
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - hostAlertPercent
+                    - hostTopN
+                    - slowRatioPercent
+                    - regionDegradedPercent
+                    properties:
+                      hostAlertPercent:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Hot hosts alert line; null uses the platform default
+                        minimum: 1
+                        maximum: 100
+                        example: 85
+                      hostTopN:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Hosts ranked on the card; null uses the platform default
+                        minimum: 1
+                        example: 12
+                      slowRatioPercent:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Share of slow checks that makes a day SLOW; null means days are never SLOW
+                        minimum: 1
+                        maximum: 100
+                        example: null
+                      regionDegradedPercent:
+                        type:
+                        - integer
+                        - 'null'
+                        description: Region latency rise over its 7 day baseline that marks it DEGRADED; null uses the platform default
+                        minimum: 1
+                        example: 25
+                  meta:
+                    type: object
+                    description: traceId and page
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/observability/overview/uptime:
+    get:
+      operationId: getOverviewUptime
+      summary: 90 day uptime bars
+      description: Daily rollups per service (BR-UPT-01..05).
+      parameters:
+      - name: days
+        in: query
+        required: false
+        description: 1 to 90, default 90
+        schema:
+          type: integer
+      responses:
+        '200':
+          description: 90 day uptime bars
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - asOf
+                    - days
+                    - downDays
+                    - services
+                    properties:
+                      asOf:
+                        type: string
+                        format: date-time
+                        description: UTC
+                        example: '2027-01-02T10:00:00Z'
+                      days:
+                        type: integer
+                        description: Window
+                        example: 90
+                      downDays:
+                        type: integer
+                        description: Unique days with a DOWN service
+                        example: 0
+                      services:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - name
+                          - uptimePercent
+                          - observedDays
+                          - days
+                          properties:
+                            name:
+                              type: string
+                              description: Service
+                              example: api-gateway
+                            uptimePercent:
+                              type:
+                              - number
+                              - 'null'
+                              description: Over observed days; null without data
+                              example: 99.96
+                            observedDays:
+                              type: integer
+                              description: Days with data
+                              example: 12
+                            days:
+                              type: array
+                              items:
+                                type: object
+                                additionalProperties: false
+                                required:
+                                - date
+                                - status
+                                - totalChecks
+                                - failedChecks
+                                - downtimeSeconds
+                                - p95Ms
+                                properties:
+                                  date:
+                                    type: string
+                                    format: date
+                                    description: UTC day
+                                    example: '2027-01-01'
+                                  status:
+                                    type: string
+                                    description: Day colour
+                                    enum:
+                                    - DOWN
+                                    - SLOW
+                                    - UP
+                                    - NO_DATA
+                                    example: UP
+                                  totalChecks:
+                                    type: integer
+                                    description: Checks
+                                    example: 2880
+                                  failedChecks:
+                                    type: integer
+                                    description: Failed
+                                    example: 0
+                                  downtimeSeconds:
+                                    type: integer
+                                    description: Failed checks times their period
+                                    example: 0
+                                  p95Ms:
+                                    type:
+                                    - number
+                                    - 'null'
+                                    description: p95, null without data
+                                    example: 120.5
+                              description: Oldest first
+                              example: []
+                        description: Services
+                        example: []
+                  meta:
+                    type: object
+                    description: traceId and page
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/observability/overview/hot-hosts:
+    get:
+      operationId: getOverviewHotHosts
+      summary: Hot hosts card
+      description: BR-HOST-01..04 from the tenant's Prometheus connection.
+      responses:
+        '200':
+          description: Hot hosts card
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - asOf
+                    - alertPercent
+                    - totalHosts
+                    - aboveCount
+                    - withoutMetrics
+                    - hosts
+                    properties:
+                      asOf:
+                        type: string
+                        format: date-time
+                        description: UTC
+                        example: '2027-01-02T10:00:00Z'
+                      alertPercent:
+                        type: integer
+                        description: Tenant alert line
+                        example: 85
+                      totalHosts:
+                        type: integer
+                        description: Registered servers plus other nodes with metrics
+                        example: 14
+                      aboveCount:
+                        type: integer
+                        description: Hosts at or above the line, fleet wide
+                        example: 2
+                      withoutMetrics:
+                        type: integer
+                        description: Registered servers without telemetry; never drawn as 0
+                        example: 1
+                      hosts:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - instance
+                          - name
+                          - serverId
+                          - zone
+                          - cpuPercent
+                          - memoryPercent
+                          - aboveAlert
+                          properties:
+                            instance:
+                              type: string
+                              description: Metric instance
+                              example: 10.0.0.4:9100
+                            name:
+                              type: string
+                              description: Registered server name, else the instance
+                              example: search-node-03
+                            serverId:
+                              type:
+                              - string
+                              - 'null'
+                              description: Registered server for the deep link; null for other nodes
+                              example: null
+                            zone:
+                              type:
+                              - string
+                              - 'null'
+                              description: Metric zone label; null when the source has none
+                              example: null
+                            cpuPercent:
+                              type: number
+                              description: 5 minute average CPU
+                              example: 91.2
+                            memoryPercent:
+                              type:
+                              - number
+                              - 'null'
+                              description: 5 minute average memory
+                              example: 70.1
+                            aboveAlert:
+                              type: boolean
+                              description: CPU at or above the alert line
+                              example: true
+                        description: Top N by CPU
+                        example: []
+                  meta:
+                    type: object
+                    description: traceId and page
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     bearerAuth: {type: http, scheme: bearer}

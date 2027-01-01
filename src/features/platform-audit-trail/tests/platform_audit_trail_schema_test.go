@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -78,7 +79,7 @@ func TestDM51_RowRoundTripAndErrorWireForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	back, err := contracts.FromRow(row)
-	if err != nil || back != ev {
+	if err != nil || !reflect.DeepEqual(back, ev) {
 		t.Fatalf("round trip mismatch: %v %+v vs %+v", err, back, ev)
 	}
 	for _, e := range []error{contracts.ErrInvalidEvent, contracts.ErrAppendOnly, contracts.ErrDuplicateEvent, contracts.ErrTxRequired} {

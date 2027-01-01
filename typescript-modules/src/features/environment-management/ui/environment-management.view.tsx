@@ -451,7 +451,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
           <SectionHeader title="Request cross-environment flow" />
           <form onSubmit={(e) => void handleCreateFlow(e)}>
             <Stack gap={UI_SPACE.lg}>
-              <Grid align="flex-end" gutter={UI_SPACE.lg}>
+              <Grid align="flex-end" gap={UI_SPACE.lg}>
                 <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
                   <AppSelect searchable label="Source environment" description="Environment initiating cross-environment traffic" required data={envOptions} emptyMessage="Create an environment above first" value={flowSource || null} onChange={(v) => setFlowSource(v ?? "")} />
                 </Grid.Col>

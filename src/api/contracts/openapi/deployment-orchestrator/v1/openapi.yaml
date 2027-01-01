@@ -9476,8 +9476,1554 @@ paths:
               $ref: '#/components/headers/RetryAfter'
           x-problem-codes:
           - DEPENDENCY_UNAVAILABLE
+  /api/v1/decision-records:
+    get:
+      summary: List change approval records
+      description: Records of the caller tenant, cursor paged.
+      operationId: listDecisionRecords
+      tags:
+      - deployment-orchestrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      responses:
+        '200':
+          description: List change approval records.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRecordListResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+        '400':
+          description: Validation failed or invalid query, header or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+    post:
+      summary: Create a change approval record
+      description: Voters must be active tenant members and quorum at most their number. supersedesId creates the next version of an adopted record.
+      operationId: createDecisionRecord
+      tags:
+      - deployment-orchestrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateDecisionRecordRequest'
+      responses:
+        '201':
+          description: Create a change approval record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            ETag:
+              schema:
+                type: string
+              description: Record version.
+        '400':
+          description: Validation failed or invalid query, header or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+        '404':
+          description: Resource not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - NOT_FOUND
+        '409':
+          description: State conflict, duplicate resource or idempotent request in progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - STATE_CONFLICT
+          - DUPLICATE_RESOURCE
+          - IDEMPOTENCY_IN_PROGRESS
+        '422':
+          description: Rule violated; errors[].rule names the rule.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+  /api/v1/decision-records/{id}:
+    get:
+      summary: Read a change approval record
+      description: Another tenant's record is 404.
+      operationId: getDecisionRecord
+      tags:
+      - deployment-orchestrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      responses:
+        '200':
+          description: Read a change approval record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            ETag:
+              schema:
+                type: string
+              description: Record version.
+        '400':
+          description: Validation failed or invalid query, header or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+        '404':
+          description: Resource not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - NOT_FOUND
+  /api/v1/decision-records/{id}/votes:
+    post:
+      summary: Cast or change a vote
+      description: Only an eligible voter, before the deadline and before adoption.
+      operationId: castDecisionVote
+      tags:
+      - deployment-orchestrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CastVoteRequest'
+      responses:
+        '200':
+          description: Cast or change a vote.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            ETag:
+              schema:
+                type: string
+              description: Record version.
+        '400':
+          description: Validation failed or invalid query, header or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+        '404':
+          description: Resource not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - NOT_FOUND
+        '409':
+          description: State conflict, duplicate resource or idempotent request in progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - STATE_CONFLICT
+          - DUPLICATE_RESOURCE
+          - IDEMPOTENCY_IN_PROGRESS
+        '412':
+          description: If-Match does not match the current version. progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - PRECONDITION_FAILED
+        '422':
+          description: Rule violated; errors[].rule names the rule.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+        '428':
+          description: If-Match is required. progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - PRECONDITION_REQUIRED
+  /api/v1/decision-records/{id}/adopt:
+    post:
+      summary: Adopt a change approval record
+      description: Needs the quorum of yes votes, a rationale and a follow-up owner who is an eligible, active voter. Irreversible.
+      operationId: adoptDecisionRecord
+      tags:
+      - deployment-orchestrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      - $ref: '#/components/parameters/IdempotencyKey'
+      - $ref: '#/components/parameters/IfMatch'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdoptDecisionRequest'
+      responses:
+        '200':
+          description: Adopt a change approval record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionRecordResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            ETag:
+              schema:
+                type: string
+              description: Record version.
+        '400':
+          description: Validation failed or invalid query, header or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
+        '404':
+          description: Resource not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - NOT_FOUND
+        '409':
+          description: State conflict, duplicate resource or idempotent request in progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - STATE_CONFLICT
+          - DUPLICATE_RESOURCE
+          - IDEMPOTENCY_IN_PROGRESS
+        '412':
+          description: If-Match does not match the current version. progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - PRECONDITION_FAILED
+        '422':
+          description: Rule violated; errors[].rule names the rule.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - RULE_VIOLATED
+          - IDEMPOTENCY_KEY_REUSED
+        '428':
+          description: If-Match is required. progress.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - PRECONDITION_REQUIRED
+  /api/v1/decision-record-members:
+    get:
+      summary: List members who can be voters
+      description: Active tenant members, cursor paged.
+      operationId: listDecisionRecordMembers
+      tags:
+      - deployment-orchestrator
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      - $ref: '#/components/parameters/Traceparent'
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/XTenantId'
+      - $ref: '#/components/parameters/XUserId'
+      - $ref: '#/components/parameters/XClientId'
+      - $ref: '#/components/parameters/XAuditActorId'
+      - $ref: '#/components/parameters/XApiVersion'
+      responses:
+        '200':
+          description: List members who can be voters.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DecisionMemberListResponse'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+        '400':
+          description: Validation failed or invalid query, header or cursor.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - VALIDATION_FAILED
+          - IDEMPOTENCY_KEY_MISSING
+        '401':
+          description: Not signed in.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - UNAUTHENTICATED
+        '403':
+          description: Permission denied or tenant mismatch.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - FORBIDDEN
+          - TENANT_MISMATCH
+        '429':
+          description: Rate limited.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - RATE_LIMITED
+        '500':
+          description: Unexpected failure.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+          x-problem-codes:
+          - INTERNAL_ERROR
+        '503':
+          description: A platform dependency is unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+          headers:
+            X-Trace-Id:
+              $ref: '#/components/headers/XTraceId'
+            X-Request-Id:
+              $ref: '#/components/headers/XRequestId'
+            X-Correlation-Id:
+              $ref: '#/components/headers/XCorrelationId'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControl'
+            traceparent:
+              $ref: '#/components/headers/Traceparent'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          x-problem-codes:
+          - DEPENDENCY_UNAVAILABLE
 components:
   schemas:
+    DecisionMember:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+      description: An active tenant member; id is the token subject.
+    DecisionVoter:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - name
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        choice:
+          type: string
+          enum:
+          - 'YES'
+          - 'NO'
+          - ABSTAIN
+        comment:
+          type: string
+          maxLength: 2000
+        castAt:
+          type: string
+          format: date-time
+    DecisionTally:
+      type: object
+      additionalProperties: false
+      required:
+      - 'yes'
+      - 'no'
+      - abstain
+      properties:
+        'yes':
+          type: integer
+        'no':
+          type: integer
+        abstain:
+          type: integer
+    DecisionRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - versionNo
+      - title
+      - changeClass
+      - quorum
+      - deadline
+      - status
+      - voters
+      - tally
+      - votingClosed
+      - viewerEligible
+      - createdBy
+      - createdAt
+      - version
+      properties:
+        id:
+          type: string
+        versionNo:
+          type: integer
+          minimum: 1
+        supersedesId:
+          type: string
+        title:
+          type: string
+          maxLength: 2000
+        changeClass:
+          type: string
+          maxLength: 2000
+        subjectRef:
+          type: string
+          maxLength: 2000
+        quorum:
+          type: integer
+          minimum: 1
+        deadline:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - OPEN
+          - ADOPTED
+        voters:
+          type: array
+          items:
+            $ref: '#/components/schemas/DecisionVoter'
+        tally:
+          $ref: '#/components/schemas/DecisionTally'
+        votingClosed:
+          type: boolean
+        viewerEligible:
+          type: boolean
+        rationale:
+          type: string
+          maxLength: 2000
+        followUpOwnerId:
+          type: string
+        adoptedBy:
+          type: string
+        adoptedAt:
+          type: string
+          format: date-time
+        createdBy:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+        version:
+          type: integer
+      description: A change approval record; immutable once ADOPTED.
+    CreateDecisionRecordRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - title
+      - changeClass
+      - voterIds
+      - quorum
+      - deadline
+      properties:
+        title:
+          type: string
+          maxLength: 2000
+        changeClass:
+          type: string
+          maxLength: 2000
+        subjectRef:
+          type: string
+          maxLength: 2000
+        voterIds:
+          type: array
+          items:
+            type: string
+          minItems: 1
+          uniqueItems: true
+        quorum:
+          type: integer
+          minimum: 1
+        deadline:
+          type: string
+          format: date-time
+        supersedesId:
+          type: string
+    CastVoteRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - choice
+      properties:
+        choice:
+          type: string
+          enum:
+          - 'YES'
+          - 'NO'
+          - ABSTAIN
+        comment:
+          type: string
+          maxLength: 2000
+      description: comment is required when choice is NO.
+    AdoptDecisionRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - rationale
+      - followUpOwnerId
+      properties:
+        rationale:
+          type: string
+          maxLength: 2000
+        followUpOwnerId:
+          type: string
+    DecisionRecordPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DecisionRecord'
+    DecisionRecordListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/DecisionRecordPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    DecisionMemberPage:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/DecisionMember'
+    DecisionMemberListResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/DecisionMemberPage'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
+    DecisionRecordResponse:
+      type: object
+      additionalProperties: false
+      required:
+      - success
+      - statusCode
+      - data
+      - meta
+      properties:
+        success:
+          type: boolean
+          const: true
+        statusCode:
+          type: integer
+          minimum: 200
+          maximum: 299
+        data:
+          $ref: '#/components/schemas/DecisionRecord'
+        meta:
+          $ref: '#/components/schemas/ResponseMeta'
     DeploymentRun:
       type: object
       additionalProperties: false

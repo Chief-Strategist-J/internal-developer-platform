@@ -15,24 +15,25 @@ import (
 )
 
 type Store interface {
-	Servers(ctx context.Context, tenantID string, limit int) ([]contracts.Server, error)
+	LogStore
+	Servers(ctx context.Context, tenantID, after string, limit int) ([]contracts.Server, error)
 	Server(ctx context.Context, tenantID, id string) (contracts.Server, error)
 	InsertServer(ctx context.Context, s contracts.Server, e contracts.Event) error
 	TrustServer(ctx context.Context, tenantID, id string, e contracts.Event) error
 	DeleteServer(ctx context.Context, tenantID, id string, e contracts.Event) error
-	Apps(ctx context.Context, tenantID string, limit int) ([]contracts.App, error)
+	Apps(ctx context.Context, tenantID, after string, limit int) ([]contracts.App, error)
 	App(ctx context.Context, tenantID, id string) (contracts.App, error)
 	InsertApp(ctx context.Context, a contracts.App, r contracts.Release, e contracts.Event) error
 	DeleteApp(ctx context.Context, tenantID, id string, e contracts.Event) error
-	Releases(ctx context.Context, tenantID, appID string, limit int) ([]contracts.Release, error)
+	Releases(ctx context.Context, tenantID, appID, after string, limit int) ([]contracts.Release, error)
 	Release(ctx context.Context, tenantID, id string) (contracts.Release, error)
 	InsertRelease(ctx context.Context, r contracts.Release, e contracts.Event) error
 	AppendLog(ctx context.Context, tenantID, releaseID, chunk string, maxBytes int) error
 	Promote(ctx context.Context, r contracts.Release, e contracts.Event) error
 	Fail(ctx context.Context, r contracts.Release, e contracts.Event) error
 	ExpireStale(ctx context.Context, tenantID string, olderThan time.Duration) error
-	UpdateServer(ctx context.Context, tenantID, id, name, web string, e contracts.Event) error
-	SetupRuns(ctx context.Context, tenantID, serverID string, limit int) ([]contracts.SetupRun, error)
+	UpdateServer(ctx context.Context, tenantID, id, name, web string, collectLogs *bool, e contracts.Event) error
+	SetupRuns(ctx context.Context, tenantID, serverID, after string, limit int) ([]contracts.SetupRun, error)
 	SetupRun(ctx context.Context, tenantID, serverID, id string) (contracts.SetupRun, error)
 	InsertSetupRun(ctx context.Context, r contracts.SetupRun, e contracts.Event) error
 	AppendSetupLog(ctx context.Context, tenantID, runID, chunk string, maxBytes int) error
@@ -119,4 +120,14 @@ type DNS interface {
 	List(ctx context.Context, tenantID string, target contracts.DNSRecord, name string) ([]contracts.DNSEntry, error)
 	Upsert(ctx context.Context, tenantID string, target contracts.DNSRecord, name string, ttl int) error
 	Delete(ctx context.Context, tenantID string, target contracts.DNSRecord, name string, ttl int) error
+}
+
+type LogStore interface {
+	LogHours(ctx context.Context, tenantID, serverID string, since time.Time) ([]contracts.LogHour, error)
+	LogErrors(ctx context.Context, tenantID, serverID string, q contracts.LogSummaryQuery) ([]contracts.LogError, error)
+	LogServers(ctx context.Context, afterKey string, limit int) ([]contracts.LogServer, error)
+	LastLogTimes(ctx context.Context, tenantID, serverID string) (map[contracts.LogStream]time.Time, error)
+	InsertLogs(ctx context.Context, tenantID, serverID string, lines []contracts.LogLine) error
+	PurgeLogs(ctx context.Context, tenantID, serverID string, before time.Time) error
+	Logs(ctx context.Context, tenantID, serverID string, q contracts.LogQuery) ([]contracts.LogLine, error)
 }

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"log"
 	"net"
@@ -794,6 +795,12 @@ type CentralizedObservabilityConfig struct {
 	ResultRetentionHours  int     `yaml:"result_retention_hours"`
 	SaturationPercent     float64 `yaml:"saturation_percent"`
 	ErrorRateFactor       float64 `yaml:"error_rate_factor"`
+	StatusWindowSeconds   int     `yaml:"status_window_seconds"`
+	HostAlertPercent      int     `yaml:"host_alert_percent"`
+	HostTopN              int     `yaml:"host_top_n"`
+	RegionDegradedPercent int     `yaml:"region_degraded_percent"`
+	UptimeDays            int     `yaml:"uptime_days"`
+	UptimeDownSeconds     int     `yaml:"uptime_down_seconds"`
 }
 
 type MessagingConfig struct {
@@ -1519,16 +1526,17 @@ func validateEndpointAndSecretConfig(cfg *AppConfig, envLower string) error {
 }
 
 const (
-	minSecretLength    = 16
-	devBootstrapSecret = "platform-dev-bootstrap-secret-32bytes"
+	minSecretLength = 16
+	// The development value once kept in Git, by digest.
+	revokedBootstrapSecretSHA256 = "4cb7f650a3689e5214b29d35f7516a6103707068c9be67e046eca4ed619cf0cb"
 )
 
 func validateBootstrapSecret(secret, envLower string, isDev bool) error {
 	if isDev || secret == "" {
 		return nil
 	}
-	if secret == devBootstrapSecret || len(secret) < minSecretLength {
-		return fmt.Errorf("rbac.bootstrap_secret must be at least %d characters and not the development value in %s", minSecretLength, envLower)
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(secret))) == revokedBootstrapSecretSHA256 || len(secret) < minSecretLength {
+		return fmt.Errorf("rbac.bootstrap_secret must be at least %d characters and not a published value in %s", minSecretLength, envLower)
 	}
 	return nil
 }
@@ -1736,7 +1744,7 @@ func LoadCLISettings() CLISettings {
 		TenantID:            envSettingOrDefault("IDP_TENANT_ID", envSettingOrDefault("DEV_TENANT_ID", "tenant-fintech")),
 		APIURL:              envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
 		PortalURL:           envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
-		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", devBootstrapSecret),
+		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", ""),
 		OTLPEndpoint:        envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
 		SupervisorMode:      envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
 		PortForwardEnabled:  envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),

@@ -126,7 +126,7 @@ func (s *DeploymentOrchestratorService) GetApplication(ctx context.Context, tena
 			return contracts.Application{}, err
 		}
 		if !rules.IsValidAppID(appID) {
-			return contracts.Application{}, sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+			return contracts.Application{}, sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$").At("appId")
 		}
 		return s.appRepo.GetApplicationByID(ctx, tenantID, appID)
 	})
@@ -169,7 +169,7 @@ func (s *DeploymentOrchestratorService) DeleteApplication(ctx context.Context, t
 			return contracts.AsyncOperation{}, sharedErrors.NewPreconditionFailedError("If-Match does not match current application version")
 		}
 		if confirmName != cur.Name {
-			return contracts.AsyncOperation{}, sharedErrors.NewRuleViolationError("CONFIRM_NAME_MISMATCH", "confirmName must match application name")
+			return contracts.AsyncOperation{}, sharedErrors.NewRuleViolationError("CONFIRM_NAME_MISMATCH", "confirmName must match application name").At("confirmName")
 		}
 		op := s.newAsyncOperation("APP_DELETE", "APPLICATION", cur.ID, "/api/v1/apps/"+cur.ID)
 		evt := ports.OutboxEvent{ID: newAppHexID("evt"), AggregateID: cur.ID, EventType: "deployment_orchestrator.application.deleting", Payload: map[string]any{"appId": cur.ID}}
@@ -333,7 +333,7 @@ func (s *DeploymentOrchestratorService) GetBuild(ctx context.Context, tenantID, 
 			return contracts.Build{}, err
 		}
 		if !rules.IsValidBuildID(buildID) {
-			return contracts.Build{}, sharedErrors.NewValidationError("buildId must match ^bld_[0-9a-f]{26}$")
+			return contracts.Build{}, sharedErrors.NewValidationError("buildId must match ^bld_[0-9a-f]{26}$").At("buildId")
 		}
 		return s.appRepo.GetBuildByID(ctx, tenantID, buildID)
 	})

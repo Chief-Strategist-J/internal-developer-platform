@@ -105,7 +105,7 @@ func (s *MonitoringService) Acknowledge(ctx context.Context, tenantID, actorID, 
 func (s *MonitoringService) Silence(ctx context.Context, tenantID, actorID, alertID string, in contracts.SilenceRequest) (contracts.SilenceResult, error) {
 	now := time.Now().UTC()
 	if strings.TrimSpace(in.Comment) == "" || !in.EndsAt.After(now) {
-		return contracts.SilenceResult{}, sharedErrors.NewValidationError("comment is required and endsAt must be in the future")
+		return contracts.SilenceResult{}, sharedErrors.NewValidationError("comment is required and endsAt must be in the future").At("comment")
 	}
 	alert, err := s.Alert(ctx, tenantID, alertID)
 	if err != nil {

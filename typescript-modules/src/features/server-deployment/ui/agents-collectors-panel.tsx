@@ -8,6 +8,7 @@ import { AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs"
 import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
+import { RichTable, TwoLine } from "../../../shared/ui/rich-table";
 import { ServerDeploymentOpsAdapter } from "../adapter/server-deployment.ops.adapter";
 import {
   EMPTY_COMPONENT_CHANGE,
@@ -67,41 +68,7 @@ export function AgentsCollectorsPanel({ ops, servers }: Readonly<{ ops: ServerDe
   const regErrs = enrollFormErrors({ token: regToken, name: regName, container: regContainer });
   const createCollErrs = registerCollectorErrors({ serverId: collServerId, integration: collIntegration });
 
-  return (
-    <Stack gap={UI_SPACE.lg}>
-      <SectionHeader title="Agents &amp; Collectors" subtitle="Inspect, configure, upgrade, restart, revoke, uninstall, and enroll host agents and collectors." />
-      {fb.error && <NoticeAlert notice={{ ok: false, text: fb.error }} onClose={fb.clear} />}
-      {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
-
-      <Tabs defaultValue="agents">
-        <Tabs.List>
-          <Tabs.Tab value="agents">Agents</Tabs.Tab>
-          <Tabs.Tab value="enrollment">Enrollment &amp; register</Tabs.Tab>
-          <Tabs.Tab value="collectors">Collectors</Tabs.Tab>
-        </Tabs.List>
-
-        <Tabs.Panel value="agents" pt={UI_SPACE.sm}>
-          <Stack gap={UI_SPACE.sm}>
-            <Group gap={UI_SPACE.sm}>
-              <AppButton compact intent="secondary" loading={fb.busy["ag-list"]} onClick={() => void fb.run("ag-list", async () => setAgents((await ops.listAgents()).items))}>Load agents</AppButton>
-            </Group>
-            {agents.length === 0 && <Text size="sm" c="dimmed">No agents loaded.</Text>}
-            {agents.map((a) => (
-              <Group key={a.id} gap={UI_SPACE.sm} wrap="wrap">
-                <Text size="sm" fw={600}>{a.name}</Text>
-                <Code>{a.id}</Code>
-                <Text size="xs" c="dimmed">server {a.serverId}</Text>
-                <AppButton compact intent="subtle" loading={fb.busy[`ag:${a.id}`]} onClick={() => void fb.run(`ag:${a.id}`, async () => {
-                  setAgent(await ops.getAgent(a.id));
-                  setAgentHealth(null);
-                  setAgentVersion(null);
-                  setAgentConfig(null);
-                  setAgentAudit([]);
-                })}>Manage</AppButton>
-              </Group>
-            ))}
-
-            {agent && (
+  const agentDetail = agent && (
               <Paper withBorder p={UI_SPACE.lg}>
                 <Stack gap={UI_SPACE.sm}>
                   <Group gap={UI_SPACE.sm} wrap="wrap">
@@ -154,7 +121,93 @@ export function AgentsCollectorsPanel({ ops, servers }: Readonly<{ ops: ServerDe
                   )}
                 </Stack>
               </Paper>
-            )}
+  );
+
+  const collectorDetail = collector && (
+              <Paper withBorder p={UI_SPACE.lg}>
+                <Stack gap={UI_SPACE.sm}>
+                  <Group gap={UI_SPACE.sm} wrap="wrap">
+                    <Text size="sm" fw={600}>{collector.name}</Text>
+                    <Code>{collector.id}</Code>
+                  </Group>
+                  <Group gap={UI_SPACE.sm} wrap="wrap">
+                    <AppButton compact intent="secondary" loading={fb.busy["col-st"]} onClick={() => void fb.run("col-st", async () => setCollStatus(await ops.getCollectorStatus(collector.id)))}>Status</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-cfg"]} onClick={() => void fb.run("col-cfg", async () => setCollConfig(await ops.getCollectorConfig(collector.id)))}>Config</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-tgt"]} onClick={() => void fb.run("col-tgt", async () => setCollTargets(await ops.getCollectorTargets(collector.id)))}>Targets</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-err"]} onClick={() => void fb.run("col-err", async () => setCollErrors((await ops.getCollectorErrors(collector.id)).log))}>Errors</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-val"]} onClick={() => void fb.run("col-val", async () => setCollStatus(await ops.validateCollector(collector.id)), "Collector validated.")}>Validate state</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-aud"]} onClick={() => void fb.run("col-aud", async () => setCollAudit((await ops.getCollectorAudit(collector.id)).items))}>Audit</AppButton>
+                  </Group>
+                  {collStatus && <Badge color={collStatus.running ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{collStatus.state} · restarts {collStatus.restarts}</Badge>}
+                  {collConfig && <Code block>{JSON.stringify(collConfig, null, 2)}</Code>}
+                  {collTargets && <Code block>{JSON.stringify(collTargets.spec, null, 2)}</Code>}
+                  {collErrors !== null && <LogBox text={collErrors} />}
+                  <SimpleGrid cols={{ base: 1, sm: 2 }}>
+                    <AppTextInput label="Image" value={collChange.image} onChange={(e) => setCollChange({ ...collChange, image: e.currentTarget.value })} />
+                    <AppTextInput label="Arguments (comma-separated)" value={collChange.argumentsCsv} onChange={(e) => setCollChange({ ...collChange, argumentsCsv: e.currentTarget.value })} />
+                    <AppTextInput label="Container port" value={collChange.containerPort} error={collChange.containerPort ? collChangeErrs.containerPort : undefined} onChange={(e) => setCollChange({ ...collChange, containerPort: e.currentTarget.value })} />
+                    <AppTextInput label="Host port" value={collChange.hostPort} error={collChange.hostPort ? collChangeErrs.hostPort : undefined} onChange={(e) => setCollChange({ ...collChange, hostPort: e.currentTarget.value })} />
+                  </SimpleGrid>
+                  <Group gap={UI_SPACE.sm} wrap="wrap">
+                    <AppButton compact intent="secondary" disabled={Object.keys(collChangeErrs).length > 0} loading={fb.busy["col-cfv"]} onClick={() => void fb.run("col-cfv", () => ops.validateConfigureCollector(collector.id, toChangeComponentRequest(collChange)), "Configure valid.")}>Validate configure</AppButton>
+                    <AppButton compact disabled={Object.keys(collChangeErrs).length > 0} loading={fb.busy["col-cf"]} onClick={() => void fb.run("col-cf", () => ops.configureCollector(collector.id, toChangeComponentRequest(collChange)), "Configure plan created.")}>Configure</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-rv"]} onClick={() => void fb.run("col-rv", () => ops.validateRestartCollector(collector.id), "Restart valid.")}>Validate restart</AppButton>
+                    <AppButton compact intent="secondary" loading={fb.busy["col-r"]} onClick={() => void fb.run("col-r", () => ops.restartCollector(collector.id), "Restart plan created.")}>Restart</AppButton>
+                  </Group>
+                  {collAudit.length > 0 && (
+                    <Stack gap={4}>
+                      <Text size="sm" fw={600}>Audit commands</Text>
+                      {collAudit.map((cmd) => (
+                        <Group key={cmd.id} gap={UI_SPACE.sm} wrap="wrap">
+                          <Badge color={cmd.succeeded ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{cmd.succeeded ? "OK" : "ERR"}</Badge>
+                          <Code>{cmd.command}</Code>
+                        </Group>
+                      ))}
+                    </Stack>
+                  )}
+                </Stack>
+              </Paper>
+  );
+
+  return (
+    <Stack gap={UI_SPACE.lg}>
+      <SectionHeader title="Agents &amp; Collectors" subtitle="Inspect, configure, upgrade, restart, revoke, uninstall, and enroll host agents and collectors." />
+      {fb.error && <NoticeAlert notice={{ ok: false, text: fb.error }} onClose={fb.clear} />}
+      {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
+
+      <Tabs defaultValue="agents">
+        <Tabs.List className="portal-tabs-list" mb="md">
+          <Tabs.Tab value="agents">Agents</Tabs.Tab>
+          <Tabs.Tab value="enrollment">Enrollment &amp; register</Tabs.Tab>
+          <Tabs.Tab value="collectors">Collectors</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="agents" pt={UI_SPACE.sm}>
+          <Stack gap={UI_SPACE.sm}>
+            <Group gap={UI_SPACE.sm}>
+              <AppButton compact intent="secondary" loading={fb.busy["ag-list"]} onClick={() => void fb.run("ag-list", async () => setAgents((await ops.listAgents()).items))}>Load agents</AppButton>
+            </Group>
+            <RichTable
+              title="Agents"
+              rows={agents}
+              rowKey={(c) => c.id}
+              empty="No agents loaded."
+              open={agent?.id}
+              onToggle={(row, next) => {
+                setAgentHealth(null);
+                setAgentVersion(null);
+                setAgentConfig(null);
+                setAgentAudit([]);
+                if (!next) setAgent(null);
+                else void fb.run(`ag:${row.id}`, async () => setAgent(await ops.getAgent(row.id)));
+              }}
+              detail={() => agentDetail}
+              columns={[
+                { header: "Name", cell: (c) => <TwoLine title={c.name} sub={c.id} />, sort: (c) => c.name },
+                { header: "Server", cell: (c) => <Text size="xs">{servers.find((s) => s.id === c.serverId)?.name ?? c.serverId}</Text> }
+              ]}
+            />
+
           </Stack>
         </Tabs.Panel>
 
@@ -223,67 +276,28 @@ export function AgentsCollectorsPanel({ ops, servers }: Readonly<{ ops: ServerDe
               }, "Collector install plan created.")}>Create collector</AppButton>
               <AppButton compact intent="secondary" loading={fb.busy["col-list"]} onClick={() => void fb.run("col-list", async () => setCollectors((await ops.listCollectors()).items))}>Load collectors</AppButton>
             </Group>
-            {collectors.length === 0 && <Text size="sm" c="dimmed">No collectors loaded.</Text>}
-            {collectors.map((c) => (
-              <Group key={c.id} gap={UI_SPACE.sm} wrap="wrap">
-                <Text size="sm" fw={600}>{c.name}</Text>
-                <Code>{c.id}</Code>
-                <AppButton compact intent="subtle" loading={fb.busy[`col:${c.id}`]} onClick={() => void fb.run(`col:${c.id}`, async () => {
-                  setCollector(await ops.getCollector(c.id));
-                  setCollStatus(null);
-                  setCollConfig(null);
-                  setCollTargets(null);
-                  setCollErrors(null);
-                  setCollAudit([]);
-                })}>Manage</AppButton>
-              </Group>
-            ))}
+            <RichTable
+              title="Collectors"
+              rows={collectors}
+              rowKey={(c) => c.id}
+              empty="No collectors loaded."
+              open={collector?.id}
+              onToggle={(row, next) => {
+                setCollStatus(null);
+                setCollConfig(null);
+                setCollTargets(null);
+                setCollErrors(null);
+                setCollAudit([]);
+                if (!next) setCollector(null);
+                else void fb.run(`col:${row.id}`, async () => setCollector(await ops.getCollector(row.id)));
+              }}
+              detail={() => collectorDetail}
+              columns={[
+                { header: "Name", cell: (c) => <TwoLine title={c.name} sub={c.id} />, sort: (c) => c.name },
+                { header: "Server", cell: (c) => <Text size="xs">{servers.find((s) => s.id === c.serverId)?.name ?? c.serverId}</Text> }
+              ]}
+            />
 
-            {collector && (
-              <Paper withBorder p={UI_SPACE.lg}>
-                <Stack gap={UI_SPACE.sm}>
-                  <Group gap={UI_SPACE.sm} wrap="wrap">
-                    <Text size="sm" fw={600}>{collector.name}</Text>
-                    <Code>{collector.id}</Code>
-                  </Group>
-                  <Group gap={UI_SPACE.sm} wrap="wrap">
-                    <AppButton compact intent="secondary" loading={fb.busy["col-st"]} onClick={() => void fb.run("col-st", async () => setCollStatus(await ops.getCollectorStatus(collector.id)))}>Status</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-cfg"]} onClick={() => void fb.run("col-cfg", async () => setCollConfig(await ops.getCollectorConfig(collector.id)))}>Config</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-tgt"]} onClick={() => void fb.run("col-tgt", async () => setCollTargets(await ops.getCollectorTargets(collector.id)))}>Targets</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-err"]} onClick={() => void fb.run("col-err", async () => setCollErrors((await ops.getCollectorErrors(collector.id)).log))}>Errors</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-val"]} onClick={() => void fb.run("col-val", async () => setCollStatus(await ops.validateCollector(collector.id)), "Collector validated.")}>Validate state</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-aud"]} onClick={() => void fb.run("col-aud", async () => setCollAudit((await ops.getCollectorAudit(collector.id)).items))}>Audit</AppButton>
-                  </Group>
-                  {collStatus && <Badge color={collStatus.running ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{collStatus.state} · restarts {collStatus.restarts}</Badge>}
-                  {collConfig && <Code block>{JSON.stringify(collConfig, null, 2)}</Code>}
-                  {collTargets && <Code block>{JSON.stringify(collTargets.spec, null, 2)}</Code>}
-                  {collErrors !== null && <LogBox text={collErrors} />}
-                  <SimpleGrid cols={{ base: 1, sm: 2 }}>
-                    <AppTextInput label="Image" value={collChange.image} onChange={(e) => setCollChange({ ...collChange, image: e.currentTarget.value })} />
-                    <AppTextInput label="Arguments (comma-separated)" value={collChange.argumentsCsv} onChange={(e) => setCollChange({ ...collChange, argumentsCsv: e.currentTarget.value })} />
-                    <AppTextInput label="Container port" value={collChange.containerPort} error={collChange.containerPort ? collChangeErrs.containerPort : undefined} onChange={(e) => setCollChange({ ...collChange, containerPort: e.currentTarget.value })} />
-                    <AppTextInput label="Host port" value={collChange.hostPort} error={collChange.hostPort ? collChangeErrs.hostPort : undefined} onChange={(e) => setCollChange({ ...collChange, hostPort: e.currentTarget.value })} />
-                  </SimpleGrid>
-                  <Group gap={UI_SPACE.sm} wrap="wrap">
-                    <AppButton compact intent="secondary" disabled={Object.keys(collChangeErrs).length > 0} loading={fb.busy["col-cfv"]} onClick={() => void fb.run("col-cfv", () => ops.validateConfigureCollector(collector.id, toChangeComponentRequest(collChange)), "Configure valid.")}>Validate configure</AppButton>
-                    <AppButton compact disabled={Object.keys(collChangeErrs).length > 0} loading={fb.busy["col-cf"]} onClick={() => void fb.run("col-cf", () => ops.configureCollector(collector.id, toChangeComponentRequest(collChange)), "Configure plan created.")}>Configure</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-rv"]} onClick={() => void fb.run("col-rv", () => ops.validateRestartCollector(collector.id), "Restart valid.")}>Validate restart</AppButton>
-                    <AppButton compact intent="secondary" loading={fb.busy["col-r"]} onClick={() => void fb.run("col-r", () => ops.restartCollector(collector.id), "Restart plan created.")}>Restart</AppButton>
-                  </Group>
-                  {collAudit.length > 0 && (
-                    <Stack gap={4}>
-                      <Text size="sm" fw={600}>Audit commands</Text>
-                      {collAudit.map((cmd) => (
-                        <Group key={cmd.id} gap={UI_SPACE.sm} wrap="wrap">
-                          <Badge color={cmd.succeeded ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{cmd.succeeded ? "OK" : "ERR"}</Badge>
-                          <Code>{cmd.command}</Code>
-                        </Group>
-                      ))}
-                    </Stack>
-                  )}
-                </Stack>
-              </Paper>
-            )}
           </Stack>
         </Tabs.Panel>
       </Tabs>

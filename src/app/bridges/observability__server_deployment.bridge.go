@@ -89,3 +89,14 @@ func (b *ObservabilityServerBridge) PlanRetention(ctx context.Context, tenantID,
 		return b.servers().PlanRetention(callCtx, tenantID, actorID, componentID, retention)
 	})
 }
+
+func (b *ObservabilityServerBridge) Hosts(ctx context.Context, tenantID, afterID string, limit int) ([]observability.RegisteredHost, error) {
+	return runBridgeCall(ctx, b.spec("hosts"), []observability.RegisteredHost(nil), func(callCtx context.Context) ([]observability.RegisteredHost, error) {
+		servers, err := b.servers().Servers(callCtx, tenantID, afterID, limit)
+		out := make([]observability.RegisteredHost, 0, len(servers))
+		for _, s := range servers {
+			out = append(out, observability.RegisteredHost{ID: s.ID, Name: s.Name, Host: s.Host})
+		}
+		return out, err
+	})
+}

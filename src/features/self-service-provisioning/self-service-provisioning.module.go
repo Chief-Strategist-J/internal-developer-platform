@@ -44,6 +44,7 @@ type ModuleDeps struct {
 	RedisAddr             string
 	ResilienceCfg         resilience.ResilienceConfig
 	GCPCredentials        GCPCredentialStore
+	CloudSessions         CloudSessionBridge
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 	Broker                *messaging.Publisher
@@ -105,9 +106,14 @@ func wireCloudDiscoveryService(deps ModuleDeps, router *restv1.SelfServiceProvis
 	}
 	provHTTP := adapters.NewCloudProviderHTTPAdapter(awsBase, cfg.GCP.CloudSQLAdminURL, time.Duration(cfg.SelfService.DiscoveryTimeoutSeconds)*time.Second, cfg.SelfService.MaxResponseBytes)
 	cloudSvc := service.NewCloudDiscoveryService(adapters.NewPostgresCloudDiscoveryAdapter(deps.DB), provHTTP, service.CloudDiscoveryConfigValues{
-		AWSRegions: cfg.AWS.AllowedRegions, GCPRegions: cfg.SelfService.AllowedCloudRegions,
 		OperationPathPrefx: cfg.SelfService.AsyncOperationPathPrefix,
 	}, time.Now, newSSPCloudID)
+	cloudSvc.SetRegionSources(service.CloudRegionSources{
+		Regions:     adapters.NewCloudRegionSDKAdapter(time.Duration(cfg.SelfService.DiscoveryTimeoutSeconds)*time.Second, deps.ResilienceCfg),
+		Connections: deps.CloudSessions, GCPConnections: adapters.NewPostgresGCPConnectionAdapter(deps.DB), GCPCredentials: deps.GCPCredentials,
+	})
+	router.SetChoiceListHandler(restv1.NewChoiceListHandler(service.NewChoiceListService(adapters.NewPostgresChoiceListAdapter(deps.DB))))
+	router.SetVotingHandler(restv1.NewVotingHandler(service.NewVotingService(adapters.NewPostgresVotingAdapter(deps.DB), newSSPCloudID)))
 	router.SetCloudHandler(restv1.NewSSPCloudHandler(cloudSvc, cfg.SelfService.AsyncOperationPathPrefix))
 	return cloudSvc
 }

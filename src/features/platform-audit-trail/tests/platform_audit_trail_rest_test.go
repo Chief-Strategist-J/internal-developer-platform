@@ -83,7 +83,7 @@ func patConformListAPI(t *testing.T, b patBackend) {
 	want := map[string][]string{}
 	for _, tenant := range []string{tenantA, tenantB} {
 		for range 3 {
-			ev := patValidEvent(t, tenant)
+			ev := patPlainEvent(t, tenant)
 			if err := patRecord(t, svc, b, ev); err != nil {
 				t.Fatalf("record: %v", err)
 			}

@@ -21,6 +21,7 @@ export const TABS = [
   { id: "volumes", label: "Volumes" },
   { id: "workloads", label: "Workloads and events" },
   { id: "footprint", label: "Where is my app" },
+  { id: "capacity", label: "Capacity" },
   { id: "manage", label: "Manage clusters" },
   { id: "docker", label: "Docker hosts" }
 ] as const;
@@ -33,6 +34,7 @@ export const KUBERNETES_TABS = [
   { id: "network", label: "Network" },
   { id: "volumes", label: "Volumes" },
   { id: "footprint", label: "Where is my app" },
+  { id: "capacity", label: "Capacity" },
   { id: "manage", label: "Manage clusters" }
 ] as const;
 export type KubernetesTabId = (typeof KUBERNETES_TABS)[number]["id"];

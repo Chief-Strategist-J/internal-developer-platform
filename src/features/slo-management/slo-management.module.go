@@ -146,6 +146,25 @@ func buildCoreService(
 	})
 }
 
+func (m *SLOManagementModule) LatencyThresholdMs(ctx context.Context, tenantID, serviceName string) (int, error) {
+	slos, err := m.svc.ListSLODefinitions(ctx, contracts.SLOFilter{TenantID: tenantID, ServiceName: serviceName})
+	if err != nil {
+		return 0, err
+	}
+	strictest := 0
+	for _, slo := range slos {
+		live := slo.Status != contracts.SLOStatusDraft && slo.Status != contracts.SLOStatusRetired
+		if live && slo.LatencyThresholdMs > 0 && (strictest == 0 || slo.LatencyThresholdMs < strictest) {
+			strictest = slo.LatencyThresholdMs
+		}
+	}
+	return strictest, nil
+}
+
+func (m *SLOManagementModule) SetIncidentLookup(lookup IncidentLookup) {
+	m.handler.SetIncidentLookup(lookup)
+}
+
 func (m *SLOManagementModule) Name() string                         { return "slo-management" }
 func (m *SLOManagementModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *SLOManagementModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }

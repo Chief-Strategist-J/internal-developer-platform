@@ -82,10 +82,10 @@ func ValidateExceptionEligibility(
 func ValidateCELRuleExpression(expr string) error {
 	trimmed := strings.TrimSpace(expr)
 	if trimmed == "" {
-		return errors.NewValidationError("CEL rule expression cannot be empty")
+		return errors.NewValidationError("CEL rule expression cannot be empty").At("ruleExpression")
 	}
 	if len(trimmed) > 4096 {
-		return errors.NewValidationError("CEL rule expression exceeds maximum limit of 4096 characters")
+		return errors.NewValidationError("CEL rule expression exceeds maximum limit of 4096 characters").At("ruleExpression")
 	}
 	return validateBalancedDelimiters(trimmed)
 }
@@ -94,11 +94,11 @@ func validateBalancedDelimiters(expr string) error {
 	parenCount, bracketCount, braceCount := 0, 0, 0
 	for _, ch := range expr {
 		if !stepDelimiterCounts(ch, &parenCount, &bracketCount, &braceCount) {
-			return errors.NewValidationError("CEL expression has unbalanced closing delimiter")
+			return errors.NewValidationError("CEL expression has unbalanced closing delimiter").At("ruleExpression")
 		}
 	}
 	if (parenCount != 0) || (bracketCount != 0) || (braceCount != 0) {
-		return errors.NewValidationError("CEL expression has unclosed delimiter")
+		return errors.NewValidationError("CEL expression has unclosed delimiter").At("ruleExpression")
 	}
 	return nil
 }

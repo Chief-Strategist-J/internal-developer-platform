@@ -201,7 +201,7 @@ export function CostAllocationViewComponent({ token, baseUrl, onSignIn }: { toke
       <Paper withBorder w="100%" p={16}>
         <Stack gap={16}>
           <SectionHeader title="Inspect, replay, or publish a run (operator)" icon={<IconRocket size={15} aria-hidden="true" />} />
-          <Grid gutter={8} align="flex-end">
+          <Grid gap={8} align="flex-end">
             <Grid.Col span={{ base: 12, sm: 7 }}>
               <RefInput clearable label="Run ID" description="Identifier of the cost allocation run to fetch, replay, or publish" value={lookupRunId} onChange={(e) => setLookupRunId(e.currentTarget.value)} />
             </Grid.Col>

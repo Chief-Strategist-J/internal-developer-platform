@@ -35,7 +35,7 @@ func NewSLOManagementRouter(
 
 func (r *SLOManagementRouter) RegisterRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(contracts.RouteSLODefinitions, r.buildSLOCollectionHandler())
-	mux.HandleFunc(contracts.RouteSLODefinitionsPrefix, r.buildSLOSubresourceHandler())
+	mux.HandleFunc(contracts.RouteSLODefinitionsPrefix, r.withBudgetSummary(r.buildSLOSubresourceHandler()))
 	mux.HandleFunc(contracts.RouteBudgetGate, r.withRBAC(authz.ActionRead, r.buildBudgetGateReadHandler()))
 	mux.HandleFunc(contracts.RouteBudgetGateEnforce, r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteBudgetGateEnforce, r.buildBudgetGateEnforceHandler())))
 	mux.HandleFunc(contracts.RouteOverrides, r.withRBAC(authz.ActionWrite, r.wrapIdem(contracts.RouteOverrides, r.buildOverridesHandler())))
@@ -69,6 +69,17 @@ func (r *SLOManagementRouter) buildSLOCollectionHandler() http.HandlerFunc {
 		default:
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
+	}
+}
+
+func (r *SLOManagementRouter) withBudgetSummary(next http.HandlerFunc) http.HandlerFunc {
+	summary := r.withRBAC(authz.ActionRead, r.handler.SLOBudgetSummary)
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method == http.MethodGet && strings.HasSuffix(req.URL.Path, contracts.SuffixBudgetSummary) {
+			summary(w, req)
+			return
+		}
+		next(w, req)
 	}
 }
 

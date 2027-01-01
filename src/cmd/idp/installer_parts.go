@@ -99,7 +99,11 @@ func applyOverlay(root string) error {
 	if err != nil {
 		return fmt.Errorf("render manifests: %w", err)
 	}
-	objects, err := decodeObjects(rendered)
+	secrets, err := exec.Command("kubectl", "kustomize", filepath.Join(overlay, "secrets")).Output()
+	if err != nil {
+		return fmt.Errorf("render secret templates: %w", err)
+	}
+	objects, err := decodeObjects(bytes.Join([][]byte{secrets, rendered}, []byte("\n---\n")))
 	if err != nil {
 		return err
 	}

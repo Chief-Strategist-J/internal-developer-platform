@@ -164,7 +164,7 @@ func firstNonEmptyString(values ...string) string {
 
 func (a *PostgresClusterRegistryAdapter) GetCluster(ctx context.Context, clusterID string) (*contracts.ClusterRecord, error) {
 	if clusterID == "" {
-		return nil, sharedErrors.NewValidationError("clusterId is required")
+		return nil, sharedErrors.NewValidationError("clusterId is required").At("clusterId")
 	}
 	return instrument.ClientSpanResult(ctx, spanRegistryGet, func(c context.Context) (*contracts.ClusterRecord, error) {
 		tx, sc, err := a.begin(c)
@@ -178,7 +178,7 @@ func (a *PostgresClusterRegistryAdapter) GetCluster(ctx context.Context, cluster
 
 func (a *PostgresClusterRegistryAdapter) UnregisterCluster(ctx context.Context, clusterID string) error {
 	if clusterID == "" {
-		return sharedErrors.NewValidationError("clusterId is required")
+		return sharedErrors.NewValidationError("clusterId is required").At("clusterId")
 	}
 	return instrument.ClientSpan(ctx, spanRegistryUnregister, func(c context.Context) error {
 		tx, sc, err := a.begin(c)

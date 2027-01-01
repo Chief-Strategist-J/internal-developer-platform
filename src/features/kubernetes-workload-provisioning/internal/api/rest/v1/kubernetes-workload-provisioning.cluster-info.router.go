@@ -122,6 +122,17 @@ func (r *ClusterInfoRouter) postOnly(mux *http.ServeMux, path string, post http.
 	})
 }
 
+func (r *ClusterInfoRouter) putOnly(mux *http.ServeMux, path string, put http.HandlerFunc) {
+	write := r.guard(authz.ActionWrite, r.idem(path, r.traced(path, put)))
+	mux.HandleFunc(path, func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodPut {
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPut)
+			return
+		}
+		write(w, req)
+	})
+}
+
 func (r *ClusterInfoRouter) readDelete(mux *http.ServeMux, path string, get, del http.HandlerFunc) {
 	read, remove := r.guard(authz.ActionRead, r.traced(path, get)), r.guard(authz.ActionWrite, r.traced(path, del))
 	mux.HandleFunc(path, func(w http.ResponseWriter, req *http.Request) {
@@ -188,6 +199,8 @@ func (r *ClusterInfoRouter) registerClusterAndNodeRoutes(mux *http.ServeMux) {
 	r.readOnly(mux, constants.EndpointClusterByIDNodes, h.ClusterNodes)
 	r.readWrite(mux, constants.EndpointClusterByIDNamespaces, h.ClusterNamespaces, h.CreateClusterNamespace)
 	r.postOnly(mux, constants.EndpointClusterByIDRefresh, h.RefreshCluster)
+	r.readOnly(mux, constants.EndpointClusterByIDCapacityLimits, h.ListCapacityLimits)
+	r.putOnly(mux, constants.EndpointClusterNodeCapacityLimit, h.SetCapacityLimit)
 	r.readOnly(mux, constants.EndpointClusterNodeByName, h.GetNodeDetail)
 	r.readOnly(mux, constants.EndpointClusterNodePods, h.GetNodePods)
 	r.readOnly(mux, constants.EndpointClusterNodeMetrics, h.GetNodeMetrics)

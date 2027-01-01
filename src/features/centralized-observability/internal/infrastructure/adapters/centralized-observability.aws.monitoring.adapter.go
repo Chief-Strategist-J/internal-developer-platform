@@ -60,7 +60,7 @@ func (a *AWSMonitoringAdapter) Read(ctx context.Context, cred contracts.CloudCre
 		return contracts.CloudResult{}, sharedErrors.NewNotFoundError(contracts.MsgCloudKind)
 	}
 	if q.Region == "" {
-		return contracts.CloudResult{}, sharedErrors.NewValidationError("region is required for AWS")
+		return contracts.CloudResult{}, sharedErrors.NewValidationError("region is required for AWS").AtQuery("region")
 	}
 	ctx, cancel := context.WithTimeout(ctx, a.opts.Timeout)
 	defer cancel()
@@ -102,7 +102,7 @@ func awsDimensions(pairs []string) ([]cwtypes.Dimension, error) {
 	for _, pair := range pairs {
 		name, value, found := strings.Cut(pair, ":")
 		if !found {
-			return nil, sharedErrors.NewValidationError("dimension must be Name:Value")
+			return nil, sharedErrors.NewValidationError("dimension must be Name:Value").AtQuery("dimension")
 		}
 		out = append(out, cwtypes.Dimension{Name: aws.String(name), Value: aws.String(value)})
 	}
@@ -119,7 +119,7 @@ func (a *AWSMonitoringAdapter) metrics(ctx context.Context, cfg aws.Config, q co
 		return out.Metrics, out.NextToken, nil
 	}
 	if q.Namespace == "" {
-		return nil, nil, sharedErrors.NewValidationError("namespace is required with metric")
+		return nil, nil, sharedErrors.NewValidationError("namespace is required with metric").At("namespace")
 	}
 	dimensions, err := awsDimensions(q.Dimensions)
 	if err != nil {

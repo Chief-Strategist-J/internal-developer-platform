@@ -130,7 +130,7 @@ func dockerQueryTime(w http.ResponseWriter, r *http.Request, key string) (*time.
 	}
 	t, err := time.Parse(time.RFC3339Nano, raw)
 	if err != nil {
-		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError(key+" must be an RFC 3339 date-time"))
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError(key+" must be an RFC 3339 date-time").AtQuery(key))
 		return nil, false
 	}
 	return &t, true
@@ -143,7 +143,7 @@ func dockerQueryBool(w http.ResponseWriter, r *http.Request, key string) (bool, 
 	}
 	v, err := strconv.ParseBool(raw)
 	if err != nil {
-		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError(key+" must be a boolean"))
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError(key+" must be a boolean").AtQuery(key))
 		return false, false
 	}
 	return v, true

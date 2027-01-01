@@ -35,9 +35,9 @@ var coexClusterID = "coex-gke-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 
 func openCoexistenceDB(t *testing.T) *sql.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable connect_timeout=3",
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password='%s' dbname=%s sslmode=disable connect_timeout=3",
 		coexistenceEnv("DB_HOST", "127.0.0.1"), coexistenceEnv("DB_PORT", "5432"), coexistenceEnv("DB_USER", "postgres"),
-		coexistenceEnv("DB_PASSWORD", "postgres_dev_password_123"), coexistenceEnv("DB_NAME", "idp_db"))
+		coexistenceEnv("DB_PASSWORD", os.Getenv("PGPASSWORD")), coexistenceEnv("DB_NAME", "idp_db"))
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Skipf("skipping cluster coexistence test: %v", err)

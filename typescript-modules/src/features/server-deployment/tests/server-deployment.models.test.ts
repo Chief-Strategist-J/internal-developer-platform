@@ -1,3 +1,4 @@
+import { applicationState, errorSearchText } from "../models/server-deployment.monitoring.model";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -146,4 +147,9 @@ test("agent/collector/enrollment form validations", () => {
   assert.ok(enrollFormErrors({ token: "", name: "", container: "" }).token);
   assert.ok(adoptFormErrors({ serverId: "", name: "", container: "" }).container);
   assert.ok(registerCollectorErrors({ serverId: "", integration: "" }).integration);
+});
+
+test("application state and error search text come from the raw server text", () => {
+  assert.deepEqual(["Up 2 hours", "running", "Exited (1) 3 days ago", "Up 1 hour (Paused)", "Restarting (1)"].map(applicationState), ["Running", "Running", "Stopped", "Other", "Other"]);
+  assert.equal(errorSearchText("error # connecting to database after #ms"), "connecting to database after");
 });

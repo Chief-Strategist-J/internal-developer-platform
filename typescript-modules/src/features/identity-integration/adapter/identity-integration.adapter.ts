@@ -46,6 +46,123 @@ export interface IdentityUser {
   version: number;
 }
 
+export interface Member {
+  id: string;
+  subject: string;
+  email: string;
+  displayName: string;
+  status: UserStatus;
+  roles: readonly string[];
+  version: number;
+  lastActiveAt?: string;
+  photoUpdatedAt?: string;
+  self: boolean;
+}
+
+export interface MemberSettings {
+  seatLimit: number | null;
+  maxPhotoBytes: number | null;
+  version: number;
+}
+
+export interface MemberSummary {
+  total: number;
+  active: number;
+  pending: number;
+  suspended: number;
+  invited: number;
+  roles: ReadonlyArray<{ role: string; count: number }>;
+  settings: MemberSettings;
+}
+
+export interface MemberFilter {
+  q?: string;
+  role?: string;
+  status?: UserStatus;
+}
+
+export interface AdminConnection {
+  baseUrl: string;
+  realm: string;
+  clientId: string;
+  inviteLifetimeHours: number | null;
+  configured: boolean;
+  version: number;
+}
+
+export type AdminConnectionInput = Omit<AdminConnection, "configured"> & { clientSecret: string };
+
+export interface Invite {
+  id: string;
+  email: string;
+  role: string;
+  invitedByName: string;
+  invitedAt: string;
+  expiresAt?: string;
+  version: number;
+}
+
+export interface MemberProfile {
+  title: string;
+  team: string;
+  managerId: string;
+  location: string;
+  timezone: string;
+  joinedOn: string;
+  version: number;
+}
+
+export interface OrgPerson {
+  id: string;
+  email: string;
+  displayName: string;
+  roles: readonly string[];
+  photoUpdatedAt?: string;
+  self: boolean;
+  profile: MemberProfile;
+}
+
+export interface OffboardingTransfer {
+  category: string;
+  assetId: string;
+  receiverId: string;
+}
+
+export interface Offboarding {
+  status: "SCHEDULED" | "RUNNING" | "COMPLETED" | "PARTIAL_FAILED" | "CANCELLED";
+  executeAt: string;
+  transfers: readonly OffboardingTransfer[] | null;
+  failedStep?: string;
+  failure?: string;
+  version: number;
+}
+
+export interface OwnershipCategory {
+  key: string;
+  recorded: boolean;
+  items: readonly { id: string; name: string }[];
+}
+
+export interface OffboardingPreview {
+  userId: string;
+  displayName: string;
+  email: string;
+  title: string;
+  managerId: string;
+  groups: readonly string[];
+  roles: readonly string[];
+  activeSessions: number;
+  identityProviderConnected: boolean;
+  categories: readonly OwnershipCategory[];
+  offboarding?: Offboarding;
+}
+
+export interface OffboardingRequest {
+  mode: "NOW" | "SCHEDULED";
+  executeAt?: string;
+  transfers: readonly OffboardingTransfer[];
+}
+
 export interface IdentitySession {
   id: string;
   publicId: string;
@@ -184,6 +301,85 @@ export class IdentityIntegrationHttpAdapter {
     return res.data.data ? ok(res.data.data) : err(new Error("Missing approved user in response"));
   }
 
+  public async listMembers(token: string, filter: MemberFilter): Promise<Result<readonly Member[], Error>> {
+    const query = new URLSearchParams(Object.entries(filter).filter(([, value]) => value)).toString();
+    const res = await this.call<Member[]>("GET", `${BASE}/members${query ? `?${query}` : ""}`, token);
+    return res.success ? ok(res.data.data ?? []) : res;
+  }
+
+  public async memberSummary(token: string): Promise<Result<MemberSummary, Error>> {
+    const res = await this.call<MemberSummary>("GET", `${BASE}/member-summary`, token);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing member summary in response"));
+  }
+
+  public async saveMemberSettings(token: string, settings: MemberSettings): Promise<Result<unknown, Error>> {
+    return this.call("PUT", `${BASE}/member-settings`, token, settings, settings.version);
+  }
+
+  public async removeMember(token: string, userId: string, version: number): Promise<Result<unknown, Error>> {
+    return this.call("DELETE", `${BASE}/users/${encodeURIComponent(userId)}`, token, undefined, version);
+  }
+
+  public async adminConnection(token: string): Promise<Result<AdminConnection | null, Error>> {
+    const res = await this.call<AdminConnection>("GET", `${BASE}/idp-admin`, token);
+    return res.success ? ok(res.data.data ?? null) : res;
+  }
+
+  public async saveAdminConnection(token: string, input: AdminConnectionInput): Promise<Result<unknown, Error>> {
+    return this.call("PUT", `${BASE}/idp-admin`, token, input, input.version);
+  }
+
+  public async listInvites(token: string): Promise<Result<readonly Invite[], Error>> {
+    const res = await this.call<Invite[]>("GET", `${BASE}/invites`, token);
+    return res.success ? ok(res.data.data ?? []) : res;
+  }
+
+  public async invite(token: string, email: string, role: string): Promise<Result<unknown, Error>> {
+    return this.call("POST", `${BASE}/invites`, token, { email, role });
+  }
+
+  public async resendInvite(token: string, id: string): Promise<Result<unknown, Error>> {
+    return this.call("POST", `${BASE}/invites/${encodeURIComponent(id)}:resend`, token);
+  }
+
+  public async revokeInvite(token: string, id: string): Promise<Result<unknown, Error>> {
+    return this.call("DELETE", `${BASE}/invites/${encodeURIComponent(id)}`, token);
+  }
+
+  public async changeInviteRole(token: string, id: string, role: string): Promise<Result<unknown, Error>> {
+    return this.call("PUT", `${BASE}/invites/${encodeURIComponent(id)}/role`, token, { role });
+  }
+
+  public async changeMemberRole(token: string, userId: string, role: string, version: number): Promise<Result<unknown, Error>> {
+    return this.call("PUT", `${BASE}/members/${encodeURIComponent(userId)}/role`, token, { role }, version);
+  }
+
+  public async listOrg(token: string): Promise<Result<readonly OrgPerson[], Error>> {
+    const res = await this.call<OrgPerson[]>("GET", `${BASE}/org`, token);
+    return res.success ? ok(res.data.data ?? []) : res;
+  }
+
+  public async saveProfile(token: string, userId: string, profile: MemberProfile): Promise<Result<unknown, Error>> {
+    return this.call("PUT", `${BASE}/org/${encodeURIComponent(userId)}`, token, profile, profile.version);
+  }
+
+  public async saveOwnPhoto(token: string, data: string): Promise<Result<unknown, Error>> {
+    return this.call("PUT", `${BASE}/me/photo`, token, { data });
+  }
+
+  public async removeOwnPhoto(token: string): Promise<Result<unknown, Error>> {
+    return this.call("DELETE", `${BASE}/me/photo`, token);
+  }
+
+  public ownPhotoUrl(updatedAt: string): string {
+    return `${this.baseUrl}${BASE}/me/photo?v=${encodeURIComponent(updatedAt)}`;
+  }
+
+  public memberPhotoUrl(userId: string, updatedAt: string): string {
+    return `${this.baseUrl}${BASE}/members/${encodeURIComponent(userId)}/photo?v=${encodeURIComponent(updatedAt)}`;
+  }
+
   public async listSessions(token: string, userId = ""): Promise<Result<readonly IdentitySession[], Error>> {
     const query = userId ? `?userId=${encodeURIComponent(userId)}` : "";
     const res = await this.call<IdentitySession[]>("GET", `${BASE}/sessions${query}`, token);
@@ -292,6 +488,22 @@ export class IdentityIntegrationHttpAdapter {
 
   public async removeCiTrust(token: string, id: string, version: number): Promise<Result<unknown, Error>> {
     return this.call("DELETE", `${BASE}/ci-trust/${encodeURIComponent(id)}`, token, undefined, version);
+  }
+
+  public async offboardingPreview(token: string, userId: string): Promise<Result<OffboardingPreview, Error>> {
+    const res = await this.call<OffboardingPreview>("GET", `${BASE}/offboarding/${encodeURIComponent(userId)}/preview`, token);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing offboarding preview in response"));
+  }
+
+  public async scheduleOffboarding(token: string, userId: string, input: OffboardingRequest): Promise<Result<Offboarding, Error>> {
+    const res = await this.call<Offboarding>("POST", `${BASE}/offboarding/${encodeURIComponent(userId)}/schedule`, token, input);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing offboarding in response"));
+  }
+
+  public async cancelOffboarding(token: string, userId: string, reason: string, version: number): Promise<Result<unknown, Error>> {
+    return this.call("POST", `${BASE}/offboarding/${encodeURIComponent(userId)}/cancel`, token, { reason }, version);
   }
 
   private async call<T>(

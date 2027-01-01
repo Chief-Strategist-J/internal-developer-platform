@@ -419,7 +419,7 @@ func patchBudget(ctx context.Context, cur contracts.BudgetRecord, req contracts.
 
 func (s *CloudCostService) updateBudget(ctx context.Context, tenantID, budgetID string, expectedVersion int64, req contracts.UpdateBudgetRequest) (contracts.CloudBudget, error) {
 	if !rules.ValidateBudgetID(budgetID) {
-		return contracts.CloudBudget{}, errors.NewValidationError("invalid budgetId")
+		return contracts.CloudBudget{}, errors.NewValidationError("invalid budgetId").At("budgetId")
 	}
 	cur, err := s.repo.GetCloudBudget(ctx, tenantID, budgetID)
 	if err != nil {
@@ -447,7 +447,7 @@ func (s *CloudCostService) DeleteBudget(ctx context.Context, tenantID, budgetID 
 
 func (s *CloudCostService) deleteBudget(ctx context.Context, tenantID, budgetID string, expectedVersion int64) error {
 	if !rules.ValidateBudgetID(budgetID) {
-		return errors.NewValidationError("invalid budgetId")
+		return errors.NewValidationError("invalid budgetId").At("budgetId")
 	}
 	cur, err := s.repo.GetCloudBudget(ctx, tenantID, budgetID)
 	if err != nil {

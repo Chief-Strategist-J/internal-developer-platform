@@ -15,7 +15,22 @@ import (
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 )
 
+type LatencyThresholdSource interface {
+	// LatencyThresholdMs returns 0 when the service has no SLO latency threshold.
+	LatencyThresholdMs(ctx context.Context, tenantID, serviceName string) (int, error)
+}
+
 type OperationsStore interface {
+	Settings(ctx context.Context, tenantID string) (contracts.OverviewSettings, error)
+	SaveSettings(ctx context.Context, tenantID string, settings contracts.OverviewSettings) error
+	RollupUptime(ctx context.Context, since time.Time) error
+	Uptime(ctx context.Context, tenantID string, from time.Time) ([]contracts.UptimeRow, error)
+	ListViews(ctx context.Context, tenantID, actorID, afterID string, limit int) ([]contracts.SavedView, error)
+	GetView(ctx context.Context, tenantID, actorID, id string) (contracts.SavedView, error)
+	InsertView(ctx context.Context, tenantID string, view contracts.SavedView) error
+	UpdateView(ctx context.Context, tenantID string, view contracts.SavedView, expected int64) error
+	DeleteView(ctx context.Context, tenantID, id string, expected int64) error
+	ServiceSamples(ctx context.Context, tenantID string, since time.Time) ([]contracts.ServiceSample, error)
 	List(ctx context.Context, tenantID string, q contracts.ResourceQuery) ([]contracts.Resource, error)
 	Get(ctx context.Context, tenantID, kind, id string) (contracts.Resource, error)
 	Insert(ctx context.Context, res contracts.Resource, runAt *time.Time) error
@@ -37,6 +52,8 @@ type ApplicationCheckSource interface {
 }
 
 type ServerDirectory interface {
+	// Hosts returns the tenant's registered servers ordered by id, after the given id.
+	Hosts(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.RegisteredHost, error)
 	// Server returns found=false when the tenant has no such server.
 	Server(ctx context.Context, tenantID, serverID string) (info contracts.ServerInfo, found bool, err error)
 }

@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT WORKER LIFECYCLE (V.3 role 16, G-11, I-54)
 
  1. Role:
-    - Periodically drains the webhook inbox and runs due escalations under db.Exclusive.
+    - Periodically drains the webhook inbox and runs due incident and handoff escalations under db.Exclusive.
  2. Invariants:
     - Started only through instrument.Launch; each run is a root span. Zero inline comments below this header.
 */
@@ -23,6 +23,7 @@ import (
 type Worker interface {
 	ProcessInbox(ctx context.Context) error
 	Escalate(ctx context.Context) error
+	EscalateHandoffs(ctx context.Context) error
 }
 
 type WorkerLifecycle struct {
@@ -79,7 +80,7 @@ func (l *WorkerLifecycle) run(ctx context.Context) {
 
 func (l *WorkerLifecycle) tick(ctx context.Context) {
 	_ = instrument.LinkedRootSpan(ctx, contracts.SpanWorkerRun, nil, func(ctx context.Context) error {
-		err := errors.Join(l.worker.ProcessInbox(ctx), l.worker.Escalate(ctx))
+		err := errors.Join(l.worker.ProcessInbox(ctx), l.worker.Escalate(ctx), l.worker.EscalateHandoffs(ctx))
 		if err != nil {
 			instrument.Log(ctx, observability.LogLevelError, "incident worker tick failed", observability.String("error", err.Error()))
 		}

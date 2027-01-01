@@ -18,6 +18,9 @@ export const UI_SPACE = {
   lg: 16
 } as const;
 
+/** Rows a rich table shows before "View all". */
+export const TABLE_PREVIEW_ROWS = 5;
+
 export const theme = createTheme({
   primaryColor: "olive",
   primaryShade: { light: 7, dark: 5 },

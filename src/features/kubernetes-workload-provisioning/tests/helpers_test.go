@@ -34,14 +34,14 @@ func openTestDatabase() (*sql.DB, error) {
 	}
 	pass := os.Getenv("DB_PASSWORD")
 	if pass == "" {
-		pass = "postgres_dev_password_123"
+		pass = os.Getenv("PGPASSWORD")
 	}
 	dbname := os.Getenv("DB_NAME")
 	if dbname == "" {
 		dbname = "idp_db"
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable connect_timeout=3", host, port, user, pass, dbname)
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password='%s' dbname=%s sslmode=disable connect_timeout=3", host, port, user, pass, dbname)
 	if url := os.Getenv("DATABASE_URL"); url != "" {
 		dsn = url
 	}

@@ -12,6 +12,7 @@ import { ORCHESTRATOR_TH_STYLE, OrchestratorSectionCard } from "./orchestrator-p
 import { AppDeploymentForms } from "./app-deployment-forms";
 import { DEPLOYMENT_TABS } from "../models/deployment-orchestrator.descriptions";
 import { AppDeploymentApprovals } from "./app-deployment-approvals";
+import { DecisionRecordsPanel } from "./decision-records-panel";
 
 const COLUMNS = ["Application", "Environment", "Target", "Image", "Status", "Failure reason"];
 
@@ -32,6 +33,7 @@ export function AppDeploymentsPanel({ controller, token, environmentNames }: Rea
   return (
     <Stack gap={UI_SPACE.lg} w="100%">
       {loaded && <AppDeploymentApprovals controller={controller} token={token} rows={rows} onDecided={() => void reload()} />}
+      {controller.decisions && <DecisionRecordsPanel api={controller.decisions} token={token} />}
       <OrchestratorSectionCard title="Application deployments" count={rows.length} actions={<AppButton compact intent="secondary" onClick={() => void reload()}>Refresh</AppButton>}>
         {error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
         <Text size="sm" c="dimmed">Register an application, choose where it runs (Kubernetes or Docker), then deploy an image that is already built. To build from your code, use {DEPLOYMENT_TABS.fromCode}.</Text>

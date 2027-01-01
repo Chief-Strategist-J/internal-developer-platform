@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-const smtDefaultDSN = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+const smtDefaultDSN = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 
 func smtOpenDB(t *testing.T) *sql.DB {
 	t.Helper()

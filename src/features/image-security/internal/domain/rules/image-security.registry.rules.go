@@ -68,19 +68,19 @@ func IsValidRegistryAuthType(a contracts.RegistryAuthType) bool {
 
 func ValidateCreateRegistry(req contracts.CreateRegistryRequest, allowLoopback bool, allowedHosts []string) error {
 	if !registryNameRe.MatchString(req.Name) {
-		return sharedErrors.NewValidationError("name must match ^[a-z][a-z0-9-]{1,62}$")
+		return sharedErrors.NewValidationError("name must match ^[a-z][a-z0-9-]{1,62}$").At("name")
 	}
 	if !IsValidRegistryType(req.Type) {
-		return sharedErrors.NewValidationError("type must be a supported registry provider")
+		return sharedErrors.NewValidationError("type must be a supported registry provider").At("type")
 	}
 	if err := ValidateRegistryURL(req.URL, allowLoopback, allowedHosts); err != nil {
 		return err
 	}
 	if len(strings.TrimSpace(req.Namespace)) > 255 {
-		return sharedErrors.NewValidationError("namespace exceeds 255 characters")
+		return sharedErrors.NewValidationError("namespace exceeds 255 characters").At("namespace")
 	}
 	if !IsValidRegistryAuthType(req.AuthType) {
-		return sharedErrors.NewValidationError("authType is invalid")
+		return sharedErrors.NewValidationError("authType is invalid").At("authType")
 	}
 	return ValidateRegistryCredentials(req.AuthType, req.Credentials, req.CredentialRef, false)
 }
@@ -88,21 +88,21 @@ func ValidateCreateRegistry(req contracts.CreateRegistryRequest, allowLoopback b
 func ValidateRegistryCredentials(auth contracts.RegistryAuthType, creds *contracts.RegistryCredentials, ref string, isPatch bool) error {
 	if auth == contracts.RegistryAuthAnonymous {
 		if creds != nil {
-			return sharedErrors.NewValidationError("credentials must not be supplied for ANONYMOUS authType")
+			return sharedErrors.NewValidationError("credentials must not be supplied for ANONYMOUS authType").At("credentials")
 		}
 		return nil
 	}
 	if creds != nil {
 		if strings.TrimSpace(creds.Secret) == "" || len(creds.Secret) > 8192 {
-			return sharedErrors.NewValidationError("credentials.secret must be between 1 and 8192 characters")
+			return sharedErrors.NewValidationError("credentials.secret must be between 1 and 8192 characters").At("credentials/secret")
 		}
 		if auth == contracts.RegistryAuthBasic && strings.TrimSpace(creds.Username) == "" {
-			return sharedErrors.NewValidationError("credentials.username is required for BASIC authType")
+			return sharedErrors.NewValidationError("credentials.username is required for BASIC authType").At("credentials/username")
 		}
 		return nil
 	}
 	if !isPatch && strings.TrimSpace(ref) == "" && auth != contracts.RegistryAuthCloudIAM {
-		return sharedErrors.NewValidationError("credentials or credentialRef is required for authenticated registries")
+		return sharedErrors.NewValidationError("credentials or credentialRef is required for authenticated registries").At("credentials", "credentialRef")
 	}
 	return nil
 }
@@ -110,11 +110,11 @@ func ValidateRegistryCredentials(auth contracts.RegistryAuthType, creds *contrac
 func ValidateRegistryURL(raw string, allowLoopback bool, allowedHosts []string) error {
 	trimmed := strings.TrimSpace(raw)
 	if trimmed == "" || len(trimmed) > 512 {
-		return sharedErrors.NewValidationError("url must be between 1 and 512 characters")
+		return sharedErrors.NewValidationError("url must be between 1 and 512 characters").At("url")
 	}
 	parsed, err := url.Parse(trimmed)
 	if err != nil || parsed.Host == "" || parsed.User != nil {
-		return sharedErrors.NewValidationError("url must be a valid registry URL without embedded userinfo")
+		return sharedErrors.NewValidationError("url must be a valid registry URL without embedded userinfo").At("url")
 	}
 	return validateRegistryHostAndScheme(parsed, allowLoopback, allowedHosts)
 }
@@ -123,13 +123,13 @@ func validateRegistryHostAndScheme(parsed *url.URL, allowLoopback bool, allowedH
 	host := strings.ToLower(parsed.Hostname())
 	scheme := strings.ToLower(parsed.Scheme)
 	if scheme != "https" && !(allowLoopback && scheme == "http" && isLoopbackHost(host)) {
-		return sharedErrors.NewValidationError("url must use https")
+		return sharedErrors.NewValidationError("url must use https").At("url")
 	}
 	if isBlockedRegistryHost(host, allowLoopback) {
-		return sharedErrors.NewValidationError("url host points to a blocked internal or metadata address")
+		return sharedErrors.NewValidationError("url host points to a blocked internal or metadata address").At("url")
 	}
 	if len(allowedHosts) > 0 && !hostMatchesAllowlist(host, allowedHosts) {
-		return sharedErrors.NewValidationError("url host is not in allowed_registry_hosts")
+		return sharedErrors.NewValidationError("url host is not in allowed_registry_hosts").At("url")
 	}
 	return nil
 }
@@ -229,13 +229,13 @@ func copyPatchValues(cur contracts.Registry, req contracts.UpdateRegistryRequest
 
 func validatePatchedRegistry(next contracts.Registry, req contracts.UpdateRegistryRequest, allowLoopback bool, allowedHosts []string) error {
 	if !registryNameRe.MatchString(next.Name) {
-		return sharedErrors.NewValidationError("name must match ^[a-z][a-z0-9-]{1,62}$")
+		return sharedErrors.NewValidationError("name must match ^[a-z][a-z0-9-]{1,62}$").At("name")
 	}
 	if err := ValidateRegistryURL(next.URL, allowLoopback, allowedHosts); err != nil {
 		return err
 	}
 	if !IsValidRegistryAuthType(next.AuthType) {
-		return sharedErrors.NewValidationError("authType is invalid")
+		return sharedErrors.NewValidationError("authType is invalid").At("authType")
 	}
 	return ValidateRegistryCredentials(next.AuthType, req.Credentials, next.CredentialRef, true)
 }

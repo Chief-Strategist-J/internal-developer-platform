@@ -33,7 +33,7 @@ func (s *DeploymentOrchestratorService) auditOperation(ctx context.Context, tena
 func (s *DeploymentOrchestratorService) TeardownWorkload(ctx context.Context, tenantID, namespace, name, actor string) error {
 	return instrument.Span(ctx, "deployment-orchestrator.teardown_workload.service", func(ctx context.Context) error {
 		if namespace == "" || name == "" {
-			return sharedErrors.NewValidationError("namespace and name are required")
+			return sharedErrors.NewValidationError("namespace and name are required").At("namespace", "name")
 		}
 		teardown, ok := s.rollout.(ports.WorkloadTeardownPort)
 		if !ok {

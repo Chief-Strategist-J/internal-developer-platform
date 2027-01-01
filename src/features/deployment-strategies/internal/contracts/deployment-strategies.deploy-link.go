@@ -47,7 +47,7 @@ func mismatch(field, typed, derived string) error {
 	if strings.TrimSpace(typed) == "" || strings.TrimSpace(typed) == derived {
 		return nil
 	}
-	return errors.NewRuleViolationError(RuleIDDS02, fmt.Sprintf("%s does not match the deploy run data", field))
+	return errors.NewRuleViolationError(RuleIDDS02, fmt.Sprintf("%s does not match the deploy run data", field)).At(field)
 }
 
 func ApplyRunToStart(in StartRolloutInput, run DeployRunSummary) (StartRolloutInput, error) {

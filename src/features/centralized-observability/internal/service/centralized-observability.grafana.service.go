@@ -74,7 +74,7 @@ func (s *OperationsService) Dashboard(ctx context.Context, tenantID, uid string)
 func CheckDashboard(in contracts.GrafanaDashboardRequest) error {
 	title, _ := in.Dashboard["title"].(string)
 	if strings.TrimSpace(title) == "" {
-		return sharedErrors.NewValidationError("dashboard.title is required")
+		return sharedErrors.NewValidationError("dashboard.title is required").At("dashboard/title")
 	}
 	return nil
 }
@@ -122,7 +122,7 @@ func (s *OperationsService) DuplicateDashboard(ctx context.Context, tenantID, ac
 		return nil, err
 	}
 	if strings.TrimSpace(title) == "" {
-		return nil, sharedErrors.NewValidationError("title is required")
+		return nil, sharedErrors.NewValidationError("title is required").At("title")
 	}
 	doc.Dashboard["title"] = title
 	return s.CreateDashboard(ctx, tenantID, actorID, contracts.GrafanaDashboardRequest{Dashboard: doc.Dashboard, FolderUID: doc.Meta.FolderUID})
@@ -239,7 +239,7 @@ func (s *OperationsService) PlanRetention(ctx context.Context, tenantID, actorID
 		return contracts.Resource{}, sharedErrors.NewRuleViolationError(contracts.RuleStoreNotManaged, contracts.MsgStoreNotManaged)
 	}
 	if in.Store == "" || in.ComponentID == "" || in.RetentionTime == "" {
-		return contracts.Resource{}, sharedErrors.NewValidationError("store, componentId and retentionTime are required")
+		return contracts.Resource{}, sharedErrors.NewValidationError("store, componentId and retentionTime are required").At("store", "componentId", "retentionTime")
 	}
 	planID, err := s.d.Planner.PlanRetention(ctx, tenantID, actorID, in.ComponentID, in.RetentionTime)
 	if err != nil {

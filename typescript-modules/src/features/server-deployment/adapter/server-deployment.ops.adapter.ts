@@ -1,3 +1,4 @@
+import type { LogPage } from "../models/server-deployment.model";
 import {
   DISCOVERY_PATHS,
   type Activity,
@@ -20,6 +21,7 @@ import {
   type ComponentSpec,
   type GeneratePlanRequest,
   type HealthCheck,
+  type LogSummary,
   type Integration,
   type ModifyPlanRequest,
   type Plan,
@@ -244,6 +246,14 @@ export class ServerDeploymentOpsAdapter {
   }
 
   // ---- Server Applications & Health Checks ----
+
+  public getLogSummary(serverId: string): Promise<LogSummary> {
+    return this.http.read<LogSummary>(MONITORING_PATHS.logSummary(serverId));
+  }
+
+  public searchLogs(serverId: string, source: string, q: string): Promise<LogPage> {
+    return this.http.read<LogPage>(MONITORING_PATHS.logSearch(serverId, source, q));
+  }
 
   public listApplications(serverId: string, query?: CursorQuery): Promise<CursorPage<Application>> {
     return this.http.cursorPage<Application>(MONITORING_PATHS.applications(serverId), query);

@@ -226,7 +226,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
             count={inventory.length}
             icon={<IconContainer size={15} aria-hidden="true" />}
           />
-          <Grid gutter={8} align="flex-end">
+          <Grid gap={8} align="flex-end">
             <Grid.Col span={{ base: 12, sm: 10 }}>
               <RefInput isSearch label="Filter by digest" description="Match runtime inventory entries by SHA-256 digest" value={digestFilter} onChange={(e) => setDigestFilter(e.currentTarget.value)} />
             </Grid.Col>

@@ -223,7 +223,7 @@ func (a *HTTPBreakGlassTicketAdapter) VerifyTicketApproval(ctx context.Context, 
 
 func (a *HTTPBreakGlassTicketAdapter) resolveTicketTarget(ticketID string) (ticketTarget, error) {
 	if ticketID == "" {
-		return ticketTarget{}, errors.NewValidationError("break-glass ticketId is required")
+		return ticketTarget{}, errors.NewValidationError("break-glass ticketId is required").At("ticketId")
 	}
 	if strings.HasPrefix(strings.ToUpper(ticketID), "PD-") && a.pagerDutyEndpoint != "" && a.pagerDutyToken != "" {
 		normalizedID := ticketID[3:]

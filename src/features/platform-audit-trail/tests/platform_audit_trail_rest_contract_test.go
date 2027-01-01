@@ -99,7 +99,7 @@ func patSeed(t *testing.T, b patBackend, tenant string, n int) []string {
 	svc := patService(b)
 	var ids []string
 	for range n {
-		ev := patValidEvent(t, tenant)
+		ev := patPlainEvent(t, tenant)
 		if err := patRecord(t, svc, b, ev); err != nil {
 			t.Fatal(err)
 		}

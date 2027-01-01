@@ -128,6 +128,8 @@ func (c Config) checks() []configCheck {
 		{"worker_lease_seconds", c.Operations.WorkerLease > 0},
 		{"tail_interval_seconds", c.Operations.TailInterval > 0},
 		{"result_retention_hours", c.Operations.ResultRetention > 0},
+		{"status_window_seconds", c.Operations.StatusWindow > 0},
+		{"overview", c.Operations.Overview.Complete()},
 		{"saturation_percent", c.Operations.SaturationPercent > 0 && c.Operations.SaturationPercent <= 100},
 		{"error_rate_factor", c.Operations.ErrorRateFactor > 0},
 	}
@@ -309,6 +311,8 @@ type OperationsSettings struct {
 	ResultRetention   time.Duration
 	SaturationPercent float64
 	ErrorRateFactor   float64
+	StatusWindow      time.Duration
+	Overview          OverviewDefaults
 }
 
 type Resource struct {
@@ -353,17 +357,18 @@ type LogSourcePatch struct {
 }
 
 type HealthCheckSpec struct {
-	Name             string `json:"name"`
-	Type             string `json:"type"`
-	Target           string `json:"target"`
-	Module           string `json:"module"`
-	ServiceName      string `json:"serviceName"`
-	ServerID         string `json:"serverId"`
-	PeriodSeconds    int    `json:"periodSeconds"`
-	TimeoutSeconds   int    `json:"timeoutSeconds"`
-	FailureThreshold int    `json:"failureThreshold"`
-	SuccessThreshold int    `json:"successThreshold"`
-	ExternalID       string `json:"externalId,omitempty"`
+	Name              string `json:"name"`
+	Type              string `json:"type"`
+	Target            string `json:"target"`
+	Module            string `json:"module"`
+	ServiceName       string `json:"serviceName"`
+	ServerID          string `json:"serverId"`
+	PeriodSeconds     int    `json:"periodSeconds"`
+	TimeoutSeconds    int    `json:"timeoutSeconds"`
+	FailureThreshold  int    `json:"failureThreshold"`
+	SuccessThreshold  int    `json:"successThreshold"`
+	DegradedLatencyMs int    `json:"degradedLatencyMs,omitempty"`
+	ExternalID        string `json:"externalId,omitempty"`
 }
 
 type ApplicationCheck struct {
@@ -373,13 +378,14 @@ type ApplicationCheck struct {
 }
 
 type HealthCheckPatch struct {
-	Name             *string `json:"name"`
-	Target           *string `json:"target"`
-	Module           *string `json:"module"`
-	PeriodSeconds    *int    `json:"periodSeconds"`
-	TimeoutSeconds   *int    `json:"timeoutSeconds"`
-	FailureThreshold *int    `json:"failureThreshold"`
-	SuccessThreshold *int    `json:"successThreshold"`
+	Name              *string `json:"name"`
+	Target            *string `json:"target"`
+	Module            *string `json:"module"`
+	PeriodSeconds     *int    `json:"periodSeconds"`
+	TimeoutSeconds    *int    `json:"timeoutSeconds"`
+	FailureThreshold  *int    `json:"failureThreshold"`
+	SuccessThreshold  *int    `json:"successThreshold"`
+	DegradedLatencyMs *int    `json:"degradedLatencyMs"`
 }
 
 type CheckStatus struct {

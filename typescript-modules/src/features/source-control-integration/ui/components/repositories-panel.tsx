@@ -170,7 +170,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               </Group>
             }
           />
-          <Grid gutter={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <Grid gap={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 12, sm: 4, md: 6 }}>
               <AppTextInput
                 isSearch
@@ -287,7 +287,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
       </Paper>
 
       {p.selectedRepo && (
-        <Grid gutter={16} align="flex-start" w="100%">
+        <Grid gap={16} align="flex-start" w="100%">
           <Grid.Col span={{ base: 12, lg: 6 }}>
             <Paper withBorder w="100%" p={16}>
               <Stack gap={16}>
@@ -394,7 +394,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                       if (!hasProblems(cmpProblems)) p.onCompare(baseRef, headRef);
                     }}
                   >
-                    <Grid gutter={8} align="flex-end">
+                    <Grid gap={8} align="flex-end">
                       <Grid.Col span={{ base: 12, sm: 5 }}>
                         <AppSelect
                           label="Base Git Reference"
@@ -483,7 +483,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               value={regDraft.connectionId || null}
               onChange={(v) => pickRegConn(v ?? "")}
             />
-            <Grid gutter={16} align="flex-start">
+            <Grid gap={16} align="flex-start">
               <Grid.Col span={{ base: 12, sm: 6 }}>
                 <AppAutocomplete
                   label="Owner or organization"
@@ -585,7 +585,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
               }
             }}
           />
-          <Grid gutter={16} align="flex-start">
+          <Grid gap={16} align="flex-start">
             <Grid.Col span={{ base: 12, sm: 6 }}>
               <AppSelect
                 label="Organization (optional)"

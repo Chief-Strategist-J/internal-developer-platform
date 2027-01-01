@@ -8,6 +8,15 @@ security:
 paths:
   /api/v1/server-deployment/servers:
     get:
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+      - name: cursor
+        in: query
+        schema:
+          type: string
       operationId: serverDeployment_listServers
       summary: List registered servers
       description: List registered servers. Requires infrastructure read permission.
@@ -78,6 +87,37 @@ paths:
         '409': {description: Conflict, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '422': {description: Business rule refused, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/servers/{id}/logs:
+    get:
+      operationId: serverDeployment_listServerLogs
+      summary: Search the temporary copy of a server's logs
+      description: Newest lines first, no older than the log retention. Requires infrastructure write permission, because logs can hold secrets.
+      parameters:
+        - {name: id, in: path, required: true, description: server id, example: srv_8f2c, schema: {type: string}}
+        - {name: source, in: query, required: false, description: container name or system journal, example: web, schema: {type: string}}
+        - {name: q, in: query, required: false, description: text the line contains, example: error, schema: {type: string}}
+        - {name: cursor, in: query, required: false, description: nextCursor of the previous page, example: "42", schema: {type: string}}
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/LogPage'}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+  /api/v1/server-deployment/servers/{id}/logs/summary:
+    get:
+      operationId: serverDeployment_getServerLogSummary
+      summary: Summarise the temporary copy of a server's logs
+      description: Hourly line and error line counts per log source and the most frequent error lines, no older than the log retention. Use it before searching the log lines. Requires infrastructure write permission, because logs can hold secrets.
+      parameters:
+        - {name: id, in: path, required: true, description: server id, example: srv_8f2c, schema: {type: string}}
+      responses:
+        '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {type: object, required: [since, sources, topErrors, errorGroups], properties: {since: {type: string, format: date-time, description: start of the first hour}, sources: {type: array, description: activity per source, items: {type: object, required: [source, lines, errors, hourly], properties: {source: {type: string, description: container name or system journal}, lines: {type: integer, description: lines kept}, errors: {type: integer, description: error lines kept}, hourly: {type: array, description: lines per hour from since, items: {type: integer}}}}}, topErrors: {type: array, description: most frequent error groups, items: {type: object, required: [source, pattern, count, firstSeen, lastSeen], properties: {source: {type: string, description: container name or system journal}, pattern: {type: string, description: error line with numbers replaced by a hash sign}, count: {type: integer, description: lines in the group}, firstSeen: {type: string, format: date-time, description: oldest line}, lastSeen: {type: string, format: date-time, description: newest line}}}}, errorGroups: {type: integer, description: total number of error groups}}}}}}}}
+        '400': {description: Invalid request, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '401': {description: Unauthenticated, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '403': {description: Forbidden, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '404': {description: Not found, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
+        '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/servers/{id}/trust:
     post:
       operationId: serverDeployment_trustServer
@@ -113,6 +153,15 @@ paths:
         '503': {description: Dependency unavailable, content: {application/problem+json: {schema: {$ref: '#/components/schemas/ProblemDetails'}}}}
   /api/v1/server-deployment/apps:
     get:
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+      - name: cursor
+        in: query
+        schema:
+          type: string
       operationId: serverDeployment_listApps
       summary: List applications
       description: List applications. Requires infrastructure read permission.
@@ -208,6 +257,14 @@ paths:
       summary: List releases
       description: List releases. Requires infrastructure read permission.
       parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/ReleasePage'}}}}}}
@@ -271,6 +328,14 @@ paths:
       summary: List setup attempts
       description: List setup attempts. Requires infrastructure read permission.
       parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+        - name: cursor
+          in: query
+          schema:
+            type: string
         - {name: id, in: path, required: true, schema: {type: string}}
       responses:
         '200': {description: Success, content: {application/json: {schema: {type: object, required: [data], properties: {data: {$ref: '#/components/schemas/SetupRunPage'}}}}}}
@@ -2117,13 +2182,13 @@ components:
     ResponseMeta: {additionalProperties: false, properties: {apiVersion: {type: string}, causationId: {type: string}, correlationId: {type: string}, executionTimeMs: {type: integer}, next: {items: {type: string}, type: array}, page: {$ref: '#/components/schemas/PageMeta'}, requestId: {type: string}, timestamp: {format: date-time, type: string}, traceId: {type: string}}, required: [traceId, requestId, correlationId, timestamp, executionTimeMs, apiVersion], type: object}
     PageMeta: {additionalProperties: false, properties: {hasMore: {type: boolean}, nextCursor: {type: string}}, required: [hasMore], type: object}
     ProblemDetails: {type: object, required: [type, title, status], properties: {type: {type: string}, title: {type: string}, status: {type: integer}, detail: {type: string}}}
-    RegisterServer: {type: object, additionalProperties: false, required: [name, host, user, privateKey], properties: {name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, privateKey: {type: string, writeOnly: true}}}
+    RegisterServer: {type: object, additionalProperties: false, required: [name, host, user, privateKey], properties: {name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, privateKey: {type: string, writeOnly: true}, collectLogs: {type: boolean}, discover: {type: boolean, description: run discovery once the fingerprint is confirmed, example: true}, setUp: {type: boolean, description: set the server up once the fingerprint is confirmed, example: true}}}
     TrustServer: {type: object, additionalProperties: false, required: [fingerprint], properties: {fingerprint: {type: string}}}
     CreateApp: {type: object, additionalProperties: false, required: [serverId, name, containerPort], properties: {source: {type: string, enum: [commit, image], default: commit, description: commit needs repositoryId and commitSha; image needs exactly one of image or runId and builds nothing}, image: {type: string, description: image reference with tag or digest}, runId: {type: string}, serverId: {type: string}, name: {type: string}, repositoryId: {type: string}, commitSha: {type: string}, containerPort: {type: integer}, hostname: {type: string}, dockerfile: {type: string}}}
     Deploy: {type: object, additionalProperties: false, properties: {source: {type: string, enum: [commit, image], default: commit}, commitSha: {type: string, description: required when source is commit}, runId: {type: string, description: source image takes exactly one of runId or image}, image: {type: string, description: image reference with tag or digest}}}
     Rollback: {type: object, additionalProperties: false, required: [releaseId], properties: {releaseId: {type: string}}}
-    Server: {type: object, properties: {id: {type: string}, name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, fingerprint: {type: string}, trusted: {type: boolean}, webServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}, activeWebServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}, kubernetes: {type: boolean}, createdAt: {type: string}}}
-    TestResult: {type: object, properties: {server: {$ref: '#/components/schemas/Server'}, ready: {type: boolean}, checks: {type: array, items: {type: object, properties: {name: {type: string}, ok: {type: boolean}, detail: {type: string}}}}}}
+    Server: {type: object, properties: {discoverOnTrust: {type: boolean}, setUpOnTrust: {type: boolean}, id: {type: string}, name: {type: string}, host: {type: string}, port: {type: integer}, user: {type: string}, fingerprint: {type: string}, trusted: {type: boolean}, webServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}, activeWebServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}, kubernetes: {type: boolean}, createdAt: {type: string}, collectLogs: {type: boolean}}}
+    TestResult: {type: object, properties: {refused: {type: array, items: {type: string}, description: why something ticked at registration did not start}, server: {$ref: '#/components/schemas/Server'}, ready: {type: boolean}, checks: {type: array, items: {type: object, properties: {name: {type: string}, ok: {type: boolean}, detail: {type: string}}}}}}
     App: {type: object, properties: {id: {type: string}, serverId: {type: string}, name: {type: string}, repositoryId: {type: string}, dockerfile: {type: string}, containerPort: {type: integer}, hostname: {type: string}, url: {type: string}, status: {type: string}, liveCommit: {type: string}, runtime: {type: string, enum: [docker, kubernetes]}, certExpiresAt: {type: string, format: date-time}, createdAt: {type: string}}}
     Release: {type: object, properties: {id: {type: string}, appId: {type: string}, commitSha: {type: string}, source: {type: string, enum: [commit, image]}, runId: {type: string}, image: {type: string}, runtime: {type: string, enum: [docker, kubernetes]}, rollback: {type: boolean}, status: {type: string}, failure: {type: string}, log: {type: string}, createdAt: {type: string}}}
     ServerPage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Server'}}, truncated: {type: boolean}}}
@@ -2131,15 +2196,16 @@ components:
     ReleasePage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/Release'}}, truncated: {type: boolean}}}
     RuntimeLog: {type: object, properties: {log: {type: string}}}
     Id: {type: object, properties: {id: {type: string}}}
-    UpdateServer: {type: object, additionalProperties: false, minProperties: 1, properties: {name: {type: string, description: new server name, example: web-1}, webServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}}}
+    UpdateServer: {type: object, additionalProperties: false, minProperties: 1, properties: {name: {type: string, description: new server name, example: web-1}, webServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}, collectLogs: {type: boolean, description: copy the logs of this server, example: true}}}
     SetupRequest: {type: object, additionalProperties: false, properties: {webServer: {type: string, enum: [none, apache, nginx, traefik, caddy, haproxy, envoy, lighttpd]}, installKubernetes: {type: boolean, default: false}}}
     SetupRun: {type: object, properties: {id: {type: string}, serverId: {type: string}, webServer: {type: string}, installKubernetes: {type: boolean}, status: {type: string, enum: [RUNNING, SUCCEEDED, FAILED]}, failure: {type: string}, log: {type: string}, createdAt: {type: string}}}
     SetupRunPage: {type: object, properties: {items: {type: array, items: {$ref: '#/components/schemas/SetupRun'}}, truncated: {type: boolean}}}
     Certificate: {type: object, properties: {appId: {type: string}, state: {type: string, enum: [NONE, ACTIVE, EXPIRING, EXPIRED, FAILED]}, expiresAt: {type: string, format: date-time}, error: {type: string}}}
     SaveDns: {type: object, additionalProperties: false, required: [provider, zoneRef, cloudConnectionId, ttl], properties: {provider: {type: string, enum: [ROUTE53, CLOUD_DNS]}, zoneRef: {type: string}, cloudConnectionId: {type: string}, ttl: {type: integer, minimum: 1}}}
     DnsState: {type: object, properties: {appId: {type: string}, hostname: {type: string}, state: {type: string, enum: [NOT_CONFIGURED, ACTIVE, PENDING, MISSING, CONFLICT]}, provider: {type: string}, zoneRef: {type: string}, cloudConnectionId: {type: string}, type: {type: string}, value: {type: string}, detail: {type: string}}}
-    SaveSettings: {type: object, additionalProperties: false, required: [version], properties: {version: {type: integer, minimum: 0}, reset: {type: boolean}, acme_directory_url: {type: string, format: uri}, acme_email: {type: string, format: email}, acme_http_port: {type: integer, minimum: 1024, maximum: 65535}, traefik_image: {type: string, maxLength: 255}, cert_alert_window_days: {type: integer, minimum: 1}}}
+    SaveSettings: {type: object, additionalProperties: false, required: [version], properties: {version: {type: integer, minimum: 0}, reset: {type: boolean}, acme_directory_url: {type: string, format: uri}, acme_email: {type: string, format: email}, acme_http_port: {type: integer, minimum: 1024, maximum: 65535}, traefik_image: {type: string, maxLength: 255}, cert_alert_window_days: {type: integer, minimum: 1}, log_retention_hours: {type: integer}}}
     Setting: {type: object, required: [value, source], properties: {value: {oneOf: [{type: string}, {type: integer}]}, source: {type: string, enum: [platform, tenant]}}}
+    LogPage: {type: object, required: [items, sources], properties: {items: {type: array, items: {type: object, required: [id, source, at, line], properties: {id: {type: integer}, source: {type: string}, at: {type: string, format: date-time}, line: {type: string}}}}, nextCursor: {type: string}, sources: {type: array, items: {type: string}}}}
     Settings: {type: object, required: [settings, version], properties: {version: {type: integer}, settings: {type: object, additionalProperties: {$ref: '#/components/schemas/Setting'}}}}
     DiscoverySection: {type: object, required: [name, state, items, truncated], properties: {name: {type: string, description: 'section name', example: 'containers'}, state: {type: string, enum: [READ, NOT_INSTALLED, NOT_RUNNING, PERMISSION_DENIED, FAILED], description: 'READ found it; NOT_INSTALLED the command is missing; NOT_RUNNING its daemon did not answer; PERMISSION_DENIED the user may not read it; FAILED any other cause', example: READ}, items: {type: array, x-untrusted-content: true, description: 'output of the server, JSON objects or text lines', example: ['Linux 6.8.0 x86_64'], items: {}}, truncated: {type: boolean, description: 'the output was cut at the section limit, max_log_bytes divided by the number of sections', example: false}}}
     DiscoveryJob: {type: object, required: [id, serverId, status, createdAt], properties: {id: {type: string, description: 'job id', example: 'disc_4b1e'}, serverId: {type: string, description: 'server id', example: 'srv_8f2c'}, status: {type: string, enum: [RUNNING, SUCCEEDED, FAILED, CANCELLED], description: 'CANCELLED stopped by a person; RUNNING in progress; SUCCEEDED results are ready; FAILED see failure', example: SUCCEEDED}, failure: {type: string, description: 'why the job failed', example: 'the discovery did not finish in time'}, sections: {type: array, description: 'absent in lists', items: {$ref: '#/components/schemas/DiscoverySection'}}, createdAt: {type: string, format: date-time, description: 'when the job started, UTC', example: '2026-12-31T12:00:00Z'}}}

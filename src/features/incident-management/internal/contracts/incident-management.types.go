@@ -37,6 +37,7 @@ const (
 	StateDeclared     = "declared"
 	StatePaged        = "on_call_paged"
 	StateAcknowledged = "acknowledged"
+	StateMonitoring   = "monitoring"
 	StateResolved     = "resolved"
 
 	Sev1 = "sev1"
@@ -47,6 +48,7 @@ const (
 	CommandPage        = "page"
 	CommandAcknowledge = "acknowledge"
 	CommandResolve     = "resolve"
+	CommandMonitor     = "monitor"
 
 	TargetPrimary   = "primary"
 	TargetSecondary = "secondary"
@@ -58,17 +60,18 @@ const (
 	AlertFiring   = "firing"
 	AlertResolved = "resolved"
 
-	EntryAlert        = "alert"
-	EntryPage         = "page"
-	EntryPageFailed   = "page_failed"
-	EntryExhausted    = "escalation_exhausted"
-	EntrySeverity     = "severity_raised"
-	EntryAcknowledged = "acknowledged"
-	EntryResolved     = "resolved"
-	EntryCreated      = "created"
-	EntryUpdated      = "updated"
-	EntryNote         = "note"
-	SourceManual      = "manual"
+	EntryAlert          = "alert"
+	EntryPage           = "page"
+	EntryPageFailed     = "page_failed"
+	EntryExhausted      = "escalation_exhausted"
+	EntrySeverity       = "severity_raised"
+	EntryAcknowledged   = "acknowledged"
+	EntryResolved       = "resolved"
+	EntryCreated        = "created"
+	EntryUpdated        = "updated"
+	EntryNote           = "note"
+	EntryOperatorUpdate = "operator_update"
+	SourceManual        = "manual"
 
 	LabelAlertName   = "alertname"
 	LabelService     = "service"
@@ -358,6 +361,7 @@ type Incident struct {
 	PostMortemReviewDueAt  *time.Time
 	PostMortemActionsDueAt *time.Time
 	Source                 string
+	CommanderUserID        *string
 }
 
 type CreateIncident struct {
@@ -370,10 +374,11 @@ type CreateIncident struct {
 }
 
 type PatchIncident struct {
-	Title    *string `json:"title"`
-	Severity *string `json:"severity"`
-	Status   *string `json:"status"`
-	Note     *string `json:"note"`
+	Title           *string `json:"title"`
+	Severity        *string `json:"severity"`
+	Status          *string `json:"status"`
+	Note            *string `json:"note"`
+	CommanderUserID *string `json:"commanderUserId"`
 }
 
 type OpenQuery struct {

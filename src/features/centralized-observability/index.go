@@ -44,7 +44,11 @@ type DockerHostMetricsBridge interface {
 
 type OperationsSettings = contracts.OperationsSettings
 
+type OverviewDefaults = contracts.OverviewDefaults
+
 type ServerInfo = contracts.ServerInfo
+
+type RegisteredHost = contracts.RegisteredHost
 
 type Change = contracts.Change
 
@@ -57,5 +61,7 @@ type ChangeHistory = ports.ChangeHistory
 type RetentionPlanner = ports.RetentionPlanner
 
 type ApplicationCheckSource = ports.ApplicationCheckSource
+
+type LatencyThresholdSource = ports.LatencyThresholdSource
 
 type HealthCheckSpec = contracts.HealthCheckSpec

@@ -86,7 +86,7 @@ func checkNames(op contracts.MonitoringOperation, given url.Values) error {
 			return sharedErrors.NewValidationError("unknown query parameter")
 		}
 		if len(values) > 1 && name != "match[]" {
-			return sharedErrors.NewValidationError("query parameter " + name + " is repeated")
+			return sharedErrors.NewValidationError("query parameter " + name + " is repeated").AtQuery(name)
 		}
 	}
 	return nil
@@ -100,7 +100,7 @@ func bindOperation(op contracts.MonitoringOperation, given url.Values) (string, 
 	for _, p := range op.Params {
 		value := given.Get(p.Name)
 		if p.Required && value == "" {
-			return "", nil, sharedErrors.NewValidationError("query parameter " + p.Name + " is required")
+			return "", nil, sharedErrors.NewValidationError("query parameter " + p.Name + " is required").AtQuery(p.Name)
 		}
 		if !strings.Contains(op.Upstream, "{"+p.Name+"}") {
 			if values, ok := given[p.Name]; ok {
@@ -109,7 +109,7 @@ func bindOperation(op contracts.MonitoringOperation, given url.Values) (string, 
 			continue
 		}
 		if value == "." || value == ".." {
-			return "", nil, sharedErrors.NewValidationError("query parameter " + p.Name + " is not a valid name")
+			return "", nil, sharedErrors.NewValidationError("query parameter " + p.Name + " is not a valid name").AtQuery(p.Name)
 		}
 		path = strings.Replace(path, "{"+p.Name+"}", url.PathEscape(value), 1)
 	}
@@ -181,15 +181,15 @@ func (s *MonitoringService) window(w contracts.MetricWindow) (url.Values, error)
 func (s *MonitoringService) Query(ctx context.Context, tenantID string, q contracts.MetricNameQuery) (contracts.SourceResponse, error) {
 	promQL, ok := queries.MonitoringMetrics[q.Metric]
 	if !ok {
-		return contracts.SourceResponse{}, sharedErrors.NewValidationError("metric is not one of the supported names")
+		return contracts.SourceResponse{}, sharedErrors.NewValidationError("metric is not one of the supported names").At("metric")
 	}
 	request := contracts.SourceRequest{Method: methodRead, Path: "/api/v1/query", Query: url.Values{}}
 	if q.From == nil && q.To == nil && q.StepSeconds != 0 {
-		return contracts.SourceResponse{}, sharedErrors.NewValidationError("stepSeconds needs from and to")
+		return contracts.SourceResponse{}, sharedErrors.NewValidationError("stepSeconds needs from and to").AtQuery("stepSeconds")
 	}
 	if q.From != nil || q.To != nil {
 		if q.From == nil || q.To == nil {
-			return contracts.SourceResponse{}, sharedErrors.NewValidationError("from and to must be sent together")
+			return contracts.SourceResponse{}, sharedErrors.NewValidationError("from and to must be sent together").AtQuery("from", "to")
 		}
 		step := q.StepSeconds
 		if step == 0 {

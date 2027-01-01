@@ -25,3 +25,17 @@ const (
 		WHERE tenant_id = $1 AND id = $2;
 	`
 )
+
+const (
+	FlowListServiceDescriptorsByOwner = `
+		SELECT id, name
+		FROM service_catalog.service_descriptors
+		WHERE tenant_id = $1 AND lower(owner) = ANY($2)
+		ORDER BY id ASC;
+	`
+	FlowReassignServiceDescriptorOwner = `
+		UPDATE service_catalog.service_descriptors
+		SET owner = $3, version = version + 1, updated_at = NOW()
+		WHERE tenant_id = $1 AND id = $2 AND (lower(owner) = ANY($4) OR owner = $3);
+	`
+)

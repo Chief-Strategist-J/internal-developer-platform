@@ -5,6 +5,7 @@ status: active
 provides:
   - ServerConnections
   - ServerDeploymentsView
+  - ServerObservabilityPanel
 exposes:
   - /api/v1/server-deployment/servers
   - /api/v1/server-deployment/apps

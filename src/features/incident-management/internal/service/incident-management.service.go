@@ -289,11 +289,11 @@ func (s *IncidentService) resolveAppName(ctx context.Context, q *contracts.AppIn
 
 func validateAppIncQuery(q *contracts.AppIncidentQuery) error {
 	if !incidentAppIDRe.MatchString(strings.TrimSpace(q.AppID)) {
-		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$").AtQuery("appId")
 	}
 	q.Status = strings.ToUpper(strings.TrimSpace(q.Status))
 	if q.Status != "" && q.Status != "OPEN" && q.Status != "ACKNOWLEDGED" && q.Status != "RESOLVED" {
-		return sharedErrors.NewValidationError("status must be OPEN, ACKNOWLEDGED, or RESOLVED")
+		return sharedErrors.NewValidationError("status must be OPEN, ACKNOWLEDGED, or RESOLVED").AtQuery("status")
 	}
 	return nil
 }

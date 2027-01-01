@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Alert, Badge, Group, Paper, Stack, Text } from "@mantine/core";
+import { Alert, Anchor, Badge, Group, Paper, Stack, Text } from "@mantine/core";
 import { IconRotate } from "@tabler/icons-react";
 import { MasterKey, useMasterData } from "../master-data";
 import { LiveSettings, SettingSpec } from "../types/flow.types";
@@ -12,7 +12,8 @@ import { SectionHeader } from "./section-header";
 
 const CHOICES: Readonly<Record<string, MasterKey>> = {
   first_deploy_approver_role: "approverRoles", slo_segments: "segments", signal: "signals",
-  mode: "enforcementModes", block_severity: "severities", regions: "regions", allocation_basis: "allocationBases"
+  mode: "enforcementModes", block_severity: "severities", regions: "regions", allocation_basis: "allocationBases",
+  traefik_image: "traefikImages", acme_directory_url: "acmeDirectories"
 };
 
 export function SettingsPanel({ specs, live, note, onSave }: {
@@ -142,6 +143,7 @@ export function SettingsPanel({ specs, live, note, onSave }: {
                     </Stack>
                     <Stack gap={8} w={{ base: "100%", sm: 320 }}>
                       {field(spec, current, edited)}
+                      {CHOICES[spec.key] && <Anchor size="sm" w="fit-content" href="#master-data" target="_blank">Add choices in Master data (new tab)</Anchor>}
                       {duration && <Text size="sm" c="dimmed">= {duration}</Text>}
                     </Stack>
                   </Group>

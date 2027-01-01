@@ -1,4 +1,5 @@
 import { ok, err, Result } from "../../../shared/client-kernel/index";
+import { DecisionRecordApi } from "./deployment-orchestrator.decisions.adapter";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
@@ -21,6 +22,7 @@ export interface DeploymentOrchestratorApiPort {
 }
 
 export interface AppDeploymentApiPort {
+  readonly decisions: DecisionRecordApi;
   listAppDeployments(token: string): Promise<Result<AppDeploymentRow[], Error>>;
   listApplications(token: string): Promise<Result<AppSummary[], Error>>;
   listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>>;
@@ -34,9 +36,11 @@ export interface AppDeploymentApiPort {
 export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort, AppDeploymentApiPort {
   private readonly baseUrl: string;
   private readonly pending = new Map<string, Promise<unknown[]>>();
+  public readonly decisions: DecisionRecordApi;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
+    this.decisions = new DecisionRecordApi(baseUrl);
   }
 
   public async triggerDeployment(input: DeployRunRequestModel, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {

@@ -769,7 +769,7 @@ func publishOutboxEvent(ctx context.Context, ev contracts.OutboxEvent, publishFn
 func (s *GitOpsReconciliationService) ExecuteFleetRingRollout(ctx context.Context, cmd contracts.FleetRolloutCommand) (*contracts.FleetRolloutResult, error) {
 	return observability.RunTraced(ctx, SpanPrefixGitOps+".fleet_rollout", func(ctx context.Context) (*contracts.FleetRolloutResult, error) {
 		if cmd.TenantID == "" || cmd.AppName == "" || cmd.TargetRevision == "" {
-			return nil, errors.NewValidationError("tenantId, appName, and targetRevision are required")
+			return nil, errors.NewValidationError("tenantId, appName, and targetRevision are required").At("appName", "targetRevision")
 		}
 		return s.runFleetRingPhases(ctx, cmd)
 	}, attribute.String("tenant.id", cmd.TenantID), attribute.String("app.name", cmd.AppName))

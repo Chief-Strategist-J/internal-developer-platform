@@ -24,7 +24,7 @@ type target struct {
 }
 
 func errWindow(max int) error {
-	return sharedErrors.NewValidationError("window must be a number of seconds from 1 to " + strconv.Itoa(max))
+	return sharedErrors.NewValidationError("window must be a number of seconds from 1 to " + strconv.Itoa(max)).AtQuery("window")
 }
 
 func (s *MeshService) find(ctx context.Context, scope contracts.Scope, id string) (target, error) {

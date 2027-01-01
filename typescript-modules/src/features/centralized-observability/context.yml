@@ -2,7 +2,13 @@ feature: centralized-observability
 type: frontend
 owners: "@platform-core"
 status: active
-provides: []
+provides:
+  - LogExplorerView
+  - ConnectionsView
+  - SignalsView
+  - MonitoringView
+  - HealthDiagnosticsView
+  - DashboardsAlertsView
 exposes: []
 asks: []
 contracts:

@@ -472,7 +472,47 @@ keycloak_uninstall() (
   docker network rm "${KEYCLOAK_NETWORK}"
 )
 
+# Secrets already in the cluster are left as they are: new values would not match the data in it.
+without_existing_secrets() {
+  awk -v have=" $* " '
+    function flush() { if (!(secret && index(have, " " name " "))) printf "%s---\n", doc; doc=""; name=""; secret=0 }
+    /^---$/ { flush(); next }
+    /^kind: Secret$/ { secret=1 }
+    /^  name: / && name=="" { name=$2 }
+    { doc = doc $0 "\n" }
+    END { flush() }'
+}
+
+# Gives every secret field of a template a random value. A *_TOKENS field keeps its tenant names.
+fill_secret_values() {
+  local line key value pair filled
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ^\ \ ([A-Z0-9_a-z]*(PASSWORD|password|SECRET|KEY|TOKEN)[A-Z0-9_]*):\ (.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[3]//[\"\']/}"
+      if [[ "${key}" == *_TOKENS ]]; then
+        filled=""
+        for pair in ${value//,/ }; do filled+="${filled:+,}${pair%%:*}:$(openssl rand -hex 32)"; done
+      else
+        filled="$(openssl rand -hex 32)"
+      fi
+      line="  ${key}: \"${filled}\""
+    fi
+    printf '%s\n' "${line}"
+  done
+}
+
+create_missing_secrets() {
+  local dir="$1" namespace="$2" existing rendered
+  kubectl get namespace "${namespace}" >/dev/null 2>&1 || kubectl create namespace "${namespace}" >/dev/null
+  existing="$(kubectl -n "${namespace}" get secret -o jsonpath='{.items[*].metadata.name}')"
+  rendered="$(kubectl kustomize "${dir}" | without_existing_secrets "${existing}")"
+  grep -q '^kind: Secret$' <<<"${rendered}" || return 0
+  fill_secret_values <<<"${rendered}" | kubectl create -f - >/dev/null
+}
+
 case "${1:-}" in
+  secrets) create_missing_secrets "${2:?template directory}" "${3:?namespace}"; exit 0 ;;
   mesh-install) mesh_install; exit 0 ;;
   mesh-status) mesh_status; exit 0 ;;
   mesh-uninstall) mesh_uninstall; exit 0 ;;
@@ -480,6 +520,11 @@ case "${1:-}" in
   keycloak-uninstall) keycloak_uninstall; exit 0 ;;
   debug) shift; debug_cmd "$@"; exit 0 ;;
   urls) show_cluster_urls; exit 0 ;;
+  e2e)
+    # The window is yours: start a Chromium browser with --remote-debugging-port and sign in on it.
+    PORTAL_URL="${PORTAL_URL:-http://localhost:7007}" CDP_URL="${CDP_URL:-http://127.0.0.1:9333}" SCREEN_SETTLE_MS="${SCREEN_SETTLE_MS:-2500}" VIDEO_DIR="${VIDEO_DIR:-$HOME/Videos}" \
+      exec node --experimental-websocket "$(dirname "${BASH_SOURCE[0]}")/../test/test.e2e-screens.mjs"
+    ;;
   replay-dead-letters)
     cd "$(dirname "${BASH_SOURCE[0]}")/../.."
     exec go run ./src/cmd/replay-dead-letters
@@ -1009,33 +1054,19 @@ prepare_pgbouncer() {
 }
 
 # Applies this checkout's manifests and sets up sign-in. Builds nothing.
-# Secrets already in the cluster are left as they are: the values in Git would replace the ones its data was written with.
-without_existing_secrets() {
-  awk -v have=" $* " '
-    function flush() { if (!(secret && index(have, " " name " "))) printf "%s---\n", doc; doc=""; name=""; secret=0 }
-    /^---$/ { flush(); next }
-    /^kind: Secret$/ { secret=1 }
-    /^  name: / && name=="" { name=$2 }
-    { doc = doc $0 "\n" }
-    END { flush() }'
-}
-
 apply_dev_cluster() {
   local deployments=(platform-api local-git-worker orchestration-worker developer-portal) d
   cd "${REPO_ROOT}"
   stop_argocd_sync
+  create_missing_secrets deploy/k8s/overlays/dev/secrets "${NAMESPACE}"
   migrate_cluster_db
   sync_role_password idp_gateway GATEWAY_PASSWORD postgres-credentials
   prepare_cluster_sign_in
   prepare_pgbouncer
   # Old pods go first, so two copies never run side by side.
   kubectl -n "${NAMESPACE}" delete "${deployments[@]/#/deployment/}" --ignore-not-found --cascade=foreground >/dev/null
-  local secrets
-  secrets="$(kubectl -n "${NAMESPACE}" get secret -o jsonpath='{.items[*].metadata.name}')"
-  kubectl kustomize deploy/k8s/overlays/dev | without_existing_secrets "${secrets}" |
-    kubectl apply -f - --server-side --force-conflicts >/dev/null
+  kubectl kustomize deploy/k8s/overlays/dev | kubectl apply -f - --server-side --force-conflicts >/dev/null
   kubectl apply -f deploy/k8s/overlays/dev/kms-rbac.yaml >/dev/null
-  # Its secret comes with the manifests above.
   sync_role_password idp_monitor MONITOR_PASSWORD postgres-monitor-credentials
   # It reads its settings and password only at start.
   kubectl -n "${NAMESPACE}" rollout restart deployment/pgbouncer >/dev/null
@@ -1528,9 +1559,21 @@ sign_in_ready() {
   curl -sf -o /dev/null --retry 10 --retry-delay 2 --retry-connrefused "${issuer}/.well-known/openid-configuration"
 }
 
+# Says what will be installed and what it means for the app, and asks before doing it.
+ensure_portal_packages() {
+  local dir="${REPO_ROOT}/typescript-modules" answer=""
+  [[ ! "${dir}/node_modules/.package-lock.json" -nt "${dir}/package-lock.json" ]] || return 0
+  log_info "The portal packages are missing or out of date. This downloads them into ${dir}/node_modules (npm ci)."
+  log_info "The portal starts afterwards. A portal that is already running must be stopped and started again."
+  [[ ! -t 0 ]] || read -r -p "Install them now? [Y/n]: " answer
+  [[ "${answer}" != [nN]* ]] || die "nothing was installed; the portal cannot start without its packages"
+  (cd "${dir}" && npm ci)
+  log_success "Packages installed. Starting the portal."
+}
+
 prepare_portal() {
   use_cluster_sign_in
-  [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
+  ensure_portal_packages
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
   # A cluster deploy leaves a forward to the built portal on this port; the live one takes over.
   pkill -f "svc/developer-portal 7007:7007" 2>/dev/null || true

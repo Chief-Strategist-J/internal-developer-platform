@@ -27,7 +27,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/adapters"
 )
 
-const sciDefaultDSN = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+const sciDefaultDSN = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 
 func sciReadMigrationNamed(t *testing.T, base, suffix string) string {
 	t.Helper()

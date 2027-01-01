@@ -5,11 +5,15 @@ import { Alert, Badge, Code, Grid, Group, Paper, SimpleGrid, Stack, Table, Text 
 import { IconLock, IconShieldCheck, IconUserCheck } from "@tabler/icons-react";
 import { ProviderSignIn } from "../../../shared/ui/provider-sign-in";
 import { AppButton } from "../../../shared/ui/action-button";
+import { PersonName, usePeople } from "../../../shared/ui/people";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { RoleBasedAccessControlController } from "../controller/role-based-access-control.controller";
 import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
+import { RoleMatrix } from "./role-matrix";
+import { AccessRequests } from "./access-requests";
+import { GuestExtensions } from "./guest-extensions";
 
 export interface RBACViewProps {
   state: RoleBasedAccessControlState;
@@ -23,6 +27,8 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
 
   const [evalResource, setEvalResource] = useState("service-catalog");
   const [evalAction, setEvalAction] = useState("write");
+
+  const people = usePeople(state.token ?? "");
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -67,6 +73,10 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
 
   return (
     <Stack gap={16} w="100%">
+      <AccessRequests state={state} controller={controller} />
+      <GuestExtensions state={state} controller={controller} />
+      <RoleMatrix state={state} controller={controller} />
+
       <Paper withBorder w="100%" p={16} bg="var(--bg-surface-elevated)">
         <Stack gap={16}>
           <SectionHeader
@@ -75,7 +85,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
             badge={<Badge size="xs" variant="dot" color="green">Signed in</Badge>}
           />
           <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
-            <div><Text size="sm" c="dimmed">Subject ID</Text><Code className="tabular-nums">{state.identity?.subjectId}</Code></div>
+            <div><Text size="sm" c="dimmed">You</Text><PersonName people={people} subject={state.identity?.subjectId ?? ""} token={state.token} /></div>
             <div><Text size="sm" c="dimmed">Tenant ID</Text><Code className="tabular-nums">{state.identity?.tenantId}</Code></div>
             <div><Text size="sm" c="dimmed">Roles</Text><Group gap={8} wrap="wrap">{state.identity?.roles.map((r) => <Badge key={r} size="xs" variant="light">{r}</Badge>)}</Group></div>
           </SimpleGrid>
@@ -86,7 +96,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
         <Stack gap={16}>
           <SectionHeader title="Check a permission" icon={<IconShieldCheck size={15} aria-hidden="true" />} />
           <form onSubmit={handleEvaluate}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 5 }}>
                 <AppSelect searchable label="Resource" description="Platform resource area being checked for authorization" data={[{ value: "service-catalog", label: "Service catalog" }, { value: "infrastructure", label: "Infrastructure" }, { value: "*", label: "Everything" }]} value={evalResource} onChange={(v) => setEvalResource(v ?? "service-catalog")} allowDeselect={false} />
               </Grid.Col>

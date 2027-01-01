@@ -121,7 +121,7 @@ func opsMatched[T any](run func(ctx context.Context, r *http.Request, tenantID, 
 }
 
 func (h *OperationsHandler) routes() []opsRoute {
-	return slices.Concat(h.logRoutes(), h.checkRoutes(), h.healthRoutes(), h.investigationRoutes(), h.dashboardRoutes(), h.ruleRoutes())
+	return slices.Concat(h.logRoutes(), h.checkRoutes(), h.healthRoutes(), h.investigationRoutes(), h.dashboardRoutes(), h.ruleRoutes(), h.overviewRoutes(), h.uptimeRoutes())
 }
 
 func (h *OperationsHandler) logRoutes() []opsRoute {

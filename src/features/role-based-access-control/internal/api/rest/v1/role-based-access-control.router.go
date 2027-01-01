@@ -51,6 +51,8 @@ func (r *RBACRouter) guard(res authz.Resource, act authz.Action, next http.Handl
 func (r *RBACRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerAuthRoutes(mux)
 	r.registerBindingRoutes(mux)
+	r.registerRoleRoutes(mux)
+	r.registerAccessRoutes(mux)
 	r.registerPolicyGovernanceRoutes(mux)
 }
 
@@ -74,6 +76,33 @@ func (r *RBACRouter) jitGrantDispatch() http.HandlerFunc {
 			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
 		}
 	}
+}
+
+func (r *RBACRouter) registerRoleRoutes(mux *http.ServeMux) {
+	list := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.ListRoles)
+	create := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointAuthRoles, r.handler.CreateRole))
+	update := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointAuthRolesPrefix, r.handler.UpdateRole))
+	remove := r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointAuthRolesPrefix, r.handler.DeleteRole))
+	mux.HandleFunc(constants.EndpointAuthRoles, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			list(w, req)
+		case http.MethodPost:
+			create(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	mux.HandleFunc(constants.EndpointAuthRolesPrefix, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodPatch:
+			update(w, req)
+		case http.MethodDelete:
+			remove(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodDelete, http.MethodPatch)
+		}
+	})
 }
 
 func (r *RBACRouter) registerBindingRoutes(mux *http.ServeMux) {
@@ -107,4 +136,30 @@ func (r *RBACRouter) registerPolicyGovernanceRoutes(mux *http.ServeMux) {
 	mux.HandleFunc(constants.EndpointRBACLeasesEvaluate, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateTaskLease)))
 	mux.HandleFunc(constants.EndpointRBACJobsEvaluateDrift, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodPost, r.handler.EvaluateAsyncJobDrift)))
 	mux.HandleFunc(constants.EndpointRBACSessionsStream, r.guard(authz.ResourceInfrastructure, authz.ActionExecute, allowMethod(http.MethodGet, r.handler.StreamTerminalSession)))
+}
+
+func (r *RBACRouter) registerAccessRoutes(mux *http.ServeMux) {
+	list := r.guard(authz.ResourceAuth, authz.ActionRead, r.handler.ListAccessRequests)
+	file := r.guard(authz.ResourceAuth, authz.ActionRead, r.wrapIdem(constants.EndpointAuthAccessRequests, r.handler.FileAccessRequest))
+	mux.HandleFunc(constants.EndpointAuthAccessRequests, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			list(w, req)
+		case http.MethodPost:
+			file(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	post := func(path string, action authz.Action, next http.HandlerFunc) {
+		mux.HandleFunc(path, r.guard(authz.ResourceAuth, action, r.wrapIdem(path, allowMethod(http.MethodPost, next))))
+	}
+	post(constants.EndpointAuthAccessRequestsPrefix, authz.ActionRead, r.handler.DecideAccessRequest)
+	post(constants.EndpointAuthJITGrantsExtend, authz.ActionWrite, r.handler.ExtendGuests)
+	post(constants.EndpointAuthJITGrantsRevoke, authz.ActionWrite, r.handler.RevokeGuests)
+	post(constants.EndpointAuthJITGrantsUndo, authz.ActionWrite, r.handler.UndoGuestExtension)
+	mux.HandleFunc(constants.EndpointAuthJITGrantsPreview, r.guard(authz.ResourceAuth, authz.ActionWrite, allowMethod(http.MethodPost, r.handler.PreviewGuestExtension)))
+	mux.HandleFunc(constants.EndpointAuthJITGuests, r.guard(authz.ResourceAuth, authz.ActionWrite, allowMethod(http.MethodGet, r.handler.ListGuestGrants)))
+	mux.HandleFunc(constants.EndpointAuthAccessSummary, r.guard(authz.ResourceAuth, authz.ActionRead, allowMethod(http.MethodGet, r.handler.AccessSummary)))
+	mux.HandleFunc(constants.EndpointAuthAccessSettings, r.guard(authz.ResourceAuth, authz.ActionWrite, r.wrapIdem(constants.EndpointAuthAccessSettings, allowMethod(http.MethodPut, r.handler.SaveAccessSettings))))
 }

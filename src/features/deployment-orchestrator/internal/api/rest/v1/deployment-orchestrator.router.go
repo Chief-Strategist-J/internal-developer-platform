@@ -23,6 +23,7 @@ type DeploymentOrchestratorRouter struct {
 	handler     *DeploymentOrchestratorHandler
 	rbacMiddle  *middleware.RBACMiddleware
 	idempMiddle *middleware.IdempotencyMiddleware
+	decisions   *DecisionRecordHandler
 }
 
 func NewDeploymentOrchestratorRouter(
@@ -96,6 +97,7 @@ func (r *DeploymentOrchestratorRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerDeploymentByID(mux)
 	r.registerAppsAndDeployRoutes(mux)
 	r.registerBuildsAndComposeRoutes(mux)
+	r.registerDecisionRoutes(mux)
 }
 
 func (r *DeploymentOrchestratorRouter) registerInventory(mux *http.ServeMux) {

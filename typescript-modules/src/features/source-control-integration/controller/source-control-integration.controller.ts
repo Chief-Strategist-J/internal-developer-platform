@@ -577,6 +577,38 @@ export class SourceControlIntegrationController extends BaseController<SourceCon
     }
   }
 
+  public async loadConnectionsContext(token: string): Promise<void> {
+    if (!token) return;
+    const { seq, signal } = this.beginSlice("bootstrap");
+    this.setPending();
+    this.emit();
+    const [providersRes, connRes, secretPaths] = await Promise.all([
+      this.api.providers(token, signal),
+      this.api.connectionsPage(token, "", 30, "", signal),
+      this.secretRefsPort ? this.secretRefsPort.listActiveSecretPaths(token).catch(() => []) : Promise.resolve([])
+    ]);
+    if (!this.isCurrent("bootstrap", seq)) return;
+    this.endSlice("bootstrap", seq);
+    if (!providersRes.success) {
+      this.failWith(providersRes.error);
+      return;
+    }
+    this.state.providers = providersRes.data;
+    this.state.secretPaths = [...secretPaths];
+    if (connRes.success) {
+      this.state.connections = [...connRes.data.items];
+      this.state.connectionsCursor = connRes.data.nextCursor;
+      this.state.connectionsHasMore = connRes.data.hasMore;
+    } else {
+      this.failWith(connRes.error);
+    }
+    if (!this.state.selectedConn && this.state.connections[0]) {
+      this.state.selectedConn = this.state.connections[0].publicId;
+    }
+    this.setSuccess();
+    this.emit();
+  }
+
   public async loadConnections(token: string, stateFilter = "", append = false): Promise<void> {
     if (!token) return;
     const cursor = append ? this.state.connectionsCursor : "";

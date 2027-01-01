@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: IDP INSTALL SECRETS
 
  1. Role:
-    - Gives a new installation its own random passwords and keys instead of the development values kept in Git.
+    - Gives a new installation its own random passwords and keys from the empty templates kept in Git.
  2. Invariants:
     - A secret already in the cluster is left exactly as it is: replacing it would lock the platform out of its own data.
     - Names such as the database and user stay. Zero inline comments below this header.

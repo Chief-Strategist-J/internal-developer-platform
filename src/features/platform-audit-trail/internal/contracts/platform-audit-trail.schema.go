@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +62,7 @@ func normalizeStrings(ev AuditEvent) AuditEvent {
 	ev.Data.Actor.SubjectID = strings.TrimSpace(ev.Data.Actor.SubjectID)
 	ev.Data.Target.Type = strings.TrimSpace(ev.Data.Target.Type)
 	ev.Data.Target.ResourceID = strings.TrimSpace(ev.Data.Target.ResourceID)
+	ev.Data.Category = strings.ToLower(strings.TrimSpace(ev.Data.Category))
 	return ev
 }
 
@@ -122,6 +124,9 @@ func validateShape(ev AuditEvent) error {
 	}
 	if ev.Time.IsZero() {
 		return invalid("time is required")
+	}
+	if ev.Data.Category != "" && !slices.Contains(Categories, ev.Data.Category) {
+		return invalid("category %q is not recognized", ev.Data.Category)
 	}
 	return validateFieldLengths(ev)
 }

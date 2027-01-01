@@ -105,7 +105,7 @@ func FromAPIRequest(body RequestBody) (CreateInput, error) {
 
 func FromAPIPatch(body PatchResourceBody) (map[string]any, error) {
 	if len(body.Inputs) == 0 || len(body.Inputs) > maxInputKeys {
-		return nil, sharederrors.NewValidationError("inputs required", fieldErr("/inputs", "must contain at least one and a bounded number of keys"))
+		return nil, sharederrors.NewValidationError("inputs required", fieldErr("/inputs", "must contain at least one and a bounded number of keys")).At("inputs")
 	}
 	return body.Inputs, nil
 }
@@ -113,7 +113,7 @@ func FromAPIPatch(body PatchResourceBody) (map[string]any, error) {
 func FromAPIApprove(body ApproveBody) (string, error) {
 	hash := strings.TrimSpace(body.PlanHash)
 	if hash == "" {
-		return "", sharederrors.NewValidationError("planHash required", fieldErr("/planHash", "required"))
+		return "", sharederrors.NewValidationError("planHash required", fieldErr("/planHash", "required")).At("planHash")
 	}
 	return hash, nil
 }
@@ -128,7 +128,7 @@ func FromAPIResolve(body ResolveDriftBody) (string, error) {
 	case ResolveCodify, ResolveRevert, ResolveImport:
 		return action, nil
 	}
-	return "", sharederrors.NewValidationError("invalid action", fieldErr("/action", "must be codify, revert or import"))
+	return "", sharederrors.NewValidationError("invalid action", fieldErr("/action", "must be codify, revert or import")).At("action")
 }
 
 func FromAPISettings(body SettingsBody) (float64, float64, error) {

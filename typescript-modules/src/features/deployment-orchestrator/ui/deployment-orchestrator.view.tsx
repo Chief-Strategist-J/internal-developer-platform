@@ -272,7 +272,7 @@ export function DeploymentOrchestratorViewComponent({ state, controller, token, 
     <Stack gap={UI_SPACE.lg} w="100%">
       {/* Two separate ways to deploy; each keeps its own screens inside it. */}
       <Tabs defaultValue="code" variant="pills" w="100%">
-        <Tabs.List aria-label="What you deploy from">
+        <Tabs.List aria-label="What you deploy from" mb="sm">
           <Tabs.Tab value="code">{DEPLOYMENT_TABS.fromCode}</Tabs.Tab>
           <Tabs.Tab value="image">{DEPLOYMENT_TABS.fromImage}</Tabs.Tab>
         </Tabs.List>

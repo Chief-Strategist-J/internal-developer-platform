@@ -1,7 +1,7 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
-import { Anchor, Badge, Group, Paper, SimpleGrid, Stack, Tabs, Text } from "@mantine/core";
+import { useEffect } from "react";
+import { Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -12,13 +12,9 @@ import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import type { ServerDeploymentController } from "../controller/server-deployment.controller";
 import { DEPLOY_SOURCES, POLL_MS, RUNTIME_LABELS, TRUNCATED, appErrors, oneImage, type App, type Commit, type DeploySource } from "../models/server-deployment.model";
 import type { ServerDeploymentState } from "../state/server-deployment.state";
-import { AgentsCollectorsPanel } from "./agents-collectors-panel";
 import { AppDomain } from "./app-domain";
-import { JobsAuditPanel } from "./jobs-audit-panel";
-import { MonitoringPanel } from "./monitoring-panel";
-import { ServerConnections, useServerDeployment } from "./server-connections";
+import { useServerDeployment } from "./server-connections";
 import { LogBox, statusColor } from "./status";
-import { useOpsAdapter } from "./use-ops";
 
 const commitOptions = (commits: readonly Commit[]) => commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]}` }));
 
@@ -48,6 +44,7 @@ function AppCard({ state, controller, app }: Readonly<{ state: ServerDeploymentS
           <Group gap={UI_SPACE.sm} wrap="wrap">
             <Text fw={600}>{app.name}</Text>
             <Badge color={statusColor(app.status)}>{app.status}</Badge>
+            <Text size="sm" c="dimmed">on {state.servers.find((x) => x.id === app.serverId)?.name ?? app.serverId}</Text>
             {app.runtime && <Badge color={THEME_STATUS_COLOR.info}>{RUNTIME_LABELS[app.runtime]}</Badge>}
             {live && <Anchor size="sm" href={app.url} target="_blank" rel="noopener noreferrer">{app.url}</Anchor>}
             {app.certExpiresAt && <Text size="sm" c="dimmed">Certificate expires {new Date(app.certExpiresAt).toLocaleDateString()}</Text>}
@@ -95,72 +92,50 @@ function AppCard({ state, controller, app }: Readonly<{ state: ServerDeploymentS
 
 export function ServerDeploymentsView({ token, baseUrl, onSignIn }: Readonly<{ token: string; baseUrl: string; onSignIn: () => void }>) {
   const { state, controller } = useServerDeployment(baseUrl, token);
-  const ops = useOpsAdapter(baseUrl, token);
   const { apps, servers, repositories, formCommits, appForm: form } = state;
-  const refreshChoices = useCallback(() => { if (token) controller.loadChoices(); }, [controller, token]);
 
   useEffect(() => { if (token) { void controller.loadApps(); controller.loadChoices(); } }, [token, controller]);
   useEffect(() => { void controller.loadFormCommits(); }, [controller, form.repositoryId, form.branch]);
 
   if (!token) return <SignInRequired title="Server deployments" onSignIn={onSignIn} />;
 
+  const trustedServers = servers.filter((s) => s.trusted);
   const errors = appErrors(form);
   const text = (key: "name" | "containerPort" | "hostname" | "dockerfile", label: string, required: boolean, description?: string) => (
     <AppTextInput label={label} required={required} description={description} value={form[key]} error={form[key] ? errors[key] : undefined} onChange={(e) => controller.editApp({ [key]: e.currentTarget.value })} />
   );
 
   return (
-    <Tabs defaultValue="deployments">
-      <Tabs.List mb={UI_SPACE.lg}>
-        <Tabs.Tab value="deployments">Deployments &amp; Servers</Tabs.Tab>
-        <Tabs.Tab value="monitoring">Monitoring</Tabs.Tab>
-        <Tabs.Tab value="agents">Agents &amp; Collectors</Tabs.Tab>
-        <Tabs.Tab value="jobs">Jobs &amp; Audit</Tabs.Tab>
-      </Tabs.List>
-
-      <Tabs.Panel value="deployments">
-        <Stack gap={UI_SPACE.lg}>
-          <ServerConnections token={token} baseUrl={baseUrl} onChanged={refreshChoices} />
-          <SectionHeader title="Deploy to a server" subtitle="Build a repository on your server, or send an existing image; it is published through the web server of that server." actions={<AppButton intent="secondary" onClick={() => { controller.loadChoices(); void controller.loadApps(); }}>Refresh</AppButton>} />
-          {["apps", "create", "servers"].map((scope) => state.errors[scope] && <NoticeAlert key={scope} notice={{ ok: false, text: state.errors[scope]! }} onClose={() => controller.dismiss(scope)} />)}
-          <SimpleGrid cols={{ base: 1, sm: 2 }}>
-            <AppSelect label="Server" required emptyMessage="Add a server and confirm its fingerprint first" data={servers.filter((s) => s.trusted).map((s) => ({ value: s.id, label: `${s.name} (${s.host})${s.kubernetes ? `, ${RUNTIME_LABELS.kubernetes}` : ""}` }))} value={form.serverId || null} onChange={(v) => controller.editApp({ serverId: v ?? "" })} />
-            <AppSelect label="What to deploy" allowDeselect={false} data={DEPLOY_SOURCES} value={form.source} onChange={(v) => controller.editApp({ source: (v ?? "commit") as DeploySource })} />
-            {form.source === "commit" ? (
-              <>
-                <AppSelect label="Repository" required searchable emptyMessage="Connect a repository under Source control" data={repositories.map((r) => ({ value: r.repositoryId, label: `${r.owner}/${r.name}` }))} value={form.repositoryId || null} onChange={(v) => { const r = repositories.find((x) => x.repositoryId === v); controller.editApp({ repositoryId: v ?? "", commitSha: "", branch: r?.defaultBranch ?? "", name: r?.name.toLowerCase().replace(/[^a-z0-9-]/g, "-") ?? "" }); }} />
-                <AppSelect label="Commit" required searchable emptyMessage="Choose a repository first" data={commitOptions(formCommits)} value={form.commitSha || null} onChange={(v) => controller.editApp({ commitSha: v ?? "" })} />
-              </>
-            ) : (
-              <>
-                <AppTextInput label="Image reference" description="With a tag or digest. Leave empty when choosing a deployment." value={form.image} error={form.image ? errors.image : undefined} onChange={(e) => controller.editApp({ image: e.currentTarget.value })} />
-                <RefInput label="Deployment ID of the built image" value={form.runId} error={form.runId ? errors.image : undefined} onChange={(e) => controller.editApp({ runId: e.currentTarget.value })} />
-              </>
-            )}
-            {text("name", "Application name", true)}
-            {text("containerPort", "Port the application listens on", true)}
-            {text("hostname", "Hostname for the URL", false, "Empty uses the server address. Point DNS at the server first.")}
-            {form.source === "commit" && text("dockerfile", "Dockerfile path", false, "Empty uses Dockerfile at the repository root.")}
-          </SimpleGrid>
-          <Group justify="flex-end">
-            <AppButton loading={state.busy["create"]} disabled={Object.keys(errors).length > 0} confirmTitle="Deploy to server" confirmLabel="Deploy" confirmMessage={`Build and publish ${form.name} on the selected server?`} onClick={() => void controller.createApp()}>Deploy</AppButton>
-          </Group>
-          {state.appsTruncated && <Text size="sm" c="dimmed">{TRUNCATED}</Text>}
-          {apps.map((a) => <AppCard key={a.id} state={state} controller={controller} app={a} />)}
-        </Stack>
-      </Tabs.Panel>
-
-      <Tabs.Panel value="monitoring">
-        <MonitoringPanel ops={ops} servers={servers} />
-      </Tabs.Panel>
-
-      <Tabs.Panel value="agents">
-        <AgentsCollectorsPanel ops={ops} servers={servers} />
-      </Tabs.Panel>
-
-      <Tabs.Panel value="jobs">
-        <JobsAuditPanel ops={ops} />
-      </Tabs.Panel>
-    </Tabs>
+    <Stack gap={UI_SPACE.lg}>
+      <SectionHeader title="Deploy to a server" subtitle="Build a repository on your server, or send an existing image; it is published through the web server of that server." actions={<AppButton intent="secondary" onClick={() => { controller.loadChoices(); void controller.loadApps(); }}>Refresh</AppButton>} />
+      {["apps", "create", "servers"].map((scope) => state.errors[scope] && <NoticeAlert key={scope} notice={{ ok: false, text: state.errors[scope]! }} onClose={() => controller.dismiss(scope)} />)}
+      {!state.busy["servers"] && trustedServers.length === 0 && (
+        <NoticeAlert notice={{ ok: true, severity: "info", text: "No trusted SSH server yet. Add a server and confirm its fingerprint under Connectors → SSH servers before deploying." }} />
+      )}
+      <SimpleGrid cols={{ base: 1, sm: 2 }}>
+        <AppSelect label="Server" required emptyMessage="Add and trust a server under Connectors → SSH servers" data={trustedServers.map((s) => ({ value: s.id, label: `${s.name} (${s.host})${s.kubernetes ? `, ${RUNTIME_LABELS.kubernetes}` : ""}` }))} value={form.serverId || null} onChange={(v) => controller.editApp({ serverId: v ?? "" })} />
+        <AppSelect label="What to deploy" allowDeselect={false} data={DEPLOY_SOURCES} value={form.source} onChange={(v) => controller.editApp({ source: (v ?? "commit") as DeploySource })} />
+        {form.source === "commit" ? (
+          <>
+            <AppSelect label="Repository" required searchable emptyMessage="Connect a repository under Source control" data={repositories.map((r) => ({ value: r.repositoryId, label: `${r.owner}/${r.name}` }))} value={form.repositoryId || null} onChange={(v) => { const r = repositories.find((x) => x.repositoryId === v); controller.editApp({ repositoryId: v ?? "", commitSha: "", branch: r?.defaultBranch ?? "", name: r?.name.toLowerCase().replace(/[^a-z0-9-]/g, "-") ?? "" }); }} />
+            <AppSelect label="Commit" required searchable emptyMessage="Choose a repository first" data={commitOptions(formCommits)} value={form.commitSha || null} onChange={(v) => controller.editApp({ commitSha: v ?? "" })} />
+          </>
+        ) : (
+          <>
+            <AppTextInput label="Image reference" description="With a tag or digest. Leave empty when choosing a deployment." value={form.image} error={form.image ? errors.image : undefined} onChange={(e) => controller.editApp({ image: e.currentTarget.value })} />
+            <RefInput label="Deployment ID of the built image" value={form.runId} error={form.runId ? errors.image : undefined} onChange={(e) => controller.editApp({ runId: e.currentTarget.value })} />
+          </>
+        )}
+        {text("name", "Application name", true)}
+        {text("containerPort", "Port the application listens on", true)}
+        {text("hostname", "Hostname for the URL", false, "Empty uses the server address. Point DNS at the server first.")}
+        {form.source === "commit" && text("dockerfile", "Dockerfile path", false, "Empty uses Dockerfile at the repository root.")}
+      </SimpleGrid>
+      <Group justify="flex-end">
+        <AppButton loading={state.busy["create"]} disabled={Object.keys(errors).length > 0} confirmTitle="Deploy to server" confirmLabel="Deploy" confirmMessage={`Build and publish ${form.name} on the selected server?`} onClick={() => void controller.createApp()}>Deploy</AppButton>
+      </Group>
+      {state.appsTruncated && <Text size="sm" c="dimmed">{TRUNCATED}</Text>}
+      {apps.map((a) => <AppCard key={a.id} state={state} controller={controller} app={a} />)}
+    </Stack>
   );
 }

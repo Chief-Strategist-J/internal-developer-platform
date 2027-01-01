@@ -11,7 +11,15 @@ package selfserviceprovisioning
 import (
 	"context"
 	"time"
+
+	"internal-developer-platform/src/features/self-service-provisioning/internal/contracts"
 )
+
+type CloudAccess = contracts.CloudAccess
+
+type CloudSessionBridge interface {
+	CloudAccess(ctx context.Context, tenantID, connectionID string) (CloudAccess, error)
+}
 
 type RegisteredClusterSummary struct {
 	ClusterID string

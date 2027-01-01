@@ -230,7 +230,7 @@ func resolveKMSClient(cfg *config.AppConfig, kubeCS k8s.Interface) kms.KMSClient
 }
 
 func buildSecurityModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
-	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW, Events: auditEvents(mw.broker, cfg.Messaging)})
+	out.AuditTrailModule = platformaudittrail.BuildModule(platformaudittrail.ModuleDeps{IdempotencyMiddleware: mw.idempMW, DB: db, Config: cfg.PlatformAuditTrail, RBACMiddleware: mw.rbacMW, Events: auditEvents(mw.broker, cfg.Messaging)})
 	kubeCS := resolveLocalKubeClientset(cfg, mw.resCfg)
 	var err error
 	out.SecretsModule, err = secretsmanagement.BuildModule(secretsmanagement.ModuleDeps{
@@ -262,7 +262,7 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 		DB: db, Broker: mw.broker, Config: cfg, RegistrySecrets: bridges.NewImageSecuritySecretsBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
-	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{
+	out.IdentityModule = identityintegration.BuildModule(identityintegration.ModuleDeps{Secrets: bridges.NewIdentitySecretsBridge(out.SecretsModule.Secrets(), hop),
 		DB: db, Config: cfg, DirectoryBaseURL: cfg.Identity.DirectoryBaseURL, WIFBaseURL: cfg.Identity.WIFBaseURL,
 		GitHostBaseURL: cfg.Identity.GitHostBaseURL, BearerToken: cfg.Identity.ClientBearerToken,
 		DownstreamRevoker: bridges.NewIdentityRBACRevocationBridge(out.RBACModule.RevocationProvider()),
@@ -334,6 +334,7 @@ func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware
 		GCPAllowedAPIBaseURLs: cfg.GCP.AllowedAPIBaseURLs,
 		GCPCredentials:        bridges.NewSelfServiceSecretsBridge(out.SecretsModule.Secrets(), time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds))*time.Second),
 		Broker:                mw.broker,
+		CloudSessions:         bridges.NewSelfServiceCloudSessionBridge(func() *infrastructureascode.InfrastructureAsCodeModule { return out.InfrastructureAsCodeModule }),
 	})
 	out.AutoscalingModule = autoscaling.BuildModule(autoscaling.ModuleDeps{RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 	out.DeploymentStrategiesModule = deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{
@@ -374,7 +375,7 @@ func buildOrchestratorModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlew
 		Rollback: out.AutomatedRollbackModule.BridgeProvider(), SLO: out.SLOManagementModule.BridgeProvider(),
 	}
 	imageSec := bridges.NewOrchestratorImageSecurityBridge(out.ImageSecModule.BridgeProvider())
-	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
+	out.OrchestratorModule = deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{Members: bridges.NewOrchestratorMemberDirectory(out.IdentityModule),
 		Broker: mw.broker,
 		DB:     db, Config: cfg, ResilienceCfg: mw.resCfg, AllowImageTags: strings.TrimSpace(cfg.Environment) != "" && isLocalKubeFallbackAllowed(cfg.Environment),
 		SecurityGate: imageSec, ImageGate: bridges.NewOrchestratorImageGate(imageSec),
@@ -414,9 +415,11 @@ func wirePostBuildBridges(cfg *config.AppConfig, out *PlatformServices) {
 	hop := time.Duration(max(1, cfg.SourceControl.VerifyTimeoutSeconds)) * time.Second
 	appLookup := bridges.NewOrchestratorAppLookupBridge(appCatalogProvider(out), hop)
 	out.CatalogModule.SetAppLookupBridge(appLookup)
+	out.IdentityModule.SetOwnershipSource(bridges.NewIdentityServiceOwnership(out.CatalogModule.BridgeProvider()))
 	out.EnvironmentMgmtModule.SetEnvAppLookupBridge(appLookup)
 	out.ObservabilityModule.SetAppLookupBridge(appLookup)
 	out.IncidentModule.SetAppLookupBridge(appLookup)
+	out.SLOManagementModule.SetIncidentLookup(bridges.NewSLOIncidentBridge(out.IncidentModule))
 	out.ObservabilityModule.SetDockerMetricsBridge(bridges.NewObservabilityDockerMetricsBridge(out.WorkloadModule.DockerBridgeProvider(), hop))
 	out.ImageSecModule.SetRegistryUsageBridge(bridges.NewImageSecurityUsageBridge(registryUsageProvider(out), hop))
 	out.PolicyModule.SetTerraformPlanBridge(bridges.NewPolicyTerraformPlanBridge(out.InfrastructureAsCodeModule.PlanBridge(), hop))

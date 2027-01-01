@@ -171,7 +171,7 @@ func openServiceTemplatesDB(t *testing.T) *sql.DB {
 	requireDB := os.Getenv("SERVICE_TEMPLATES_REQUIRE_DB") == "1"
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		dsn = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+		dsn = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err == nil {
@@ -331,8 +331,9 @@ func TestPostgres_TenantRefRestrictAndActiveGuard(t *testing.T) {
 	suffix := uuid.NewString()[:8]
 	tenant := "guard-" + suffix
 	seedTenantFixtureTx(t, tx, tenant, suffix)
-	if err := tryExec(t, tx, `DELETE FROM service_templates.tenant_ref WHERE tenant_id = $1`, tenant); pgConstraint(err) != "st_templates_tenant_fk" {
-		t.Fatalf("DC-71: expected st_templates_tenant_fk on tenant delete, got %q (%v)", pgConstraint(err), err)
+	// Several children restrict the delete; which one Postgres names first depends on how the schema was created.
+	if err := tryExec(t, tx, `DELETE FROM service_templates.tenant_ref WHERE tenant_id = $1`, tenant); !isPGCode(err, "23001") || !strings.HasSuffix(pgConstraint(err), "_tenant_fk") {
+		t.Fatalf("DC-71: expected a tenant foreign key to restrict the tenant delete, got %q (%v)", pgConstraint(err), err)
 	}
 	execMust(t, tx, `UPDATE service_templates.tenant_ref SET status = 'SUSPENDED' WHERE tenant_id = $1`, tenant)
 	err := tryExec(t, tx, `INSERT INTO service_templates.service_templates (tenant_id, id, public_id, template_id, name, runtime, variant, semver, commit_sha, tag_signature, signed_by_key_id, owner_group, repo_url, policy_sha) VALUES ($1, $2, $3, 'tpl-2', 'n', 'go', 'STATELESS', 'v2.0.0', 's', 'sig', 'k', 'g', 'u', 'p')`, tenant, uuid.NewString(), "pub_s_"+suffix)

@@ -2,7 +2,7 @@
 
 A self-hosted platform that takes a service from **application code + `Dockerfile`** to a **scanned, policy-checked, observable Kubernetes workload** with one command, one API call or one click in the portal. Developers don't write Kubernetes YAML, Terraform, policy rules or rollback scripts.
 
-> **Status (module, migration, and stack counts checked on 2026-12-30):** **28 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `218` feature `.up.sql` migrations and `59` shared ones (`277` total). The [Known gaps](#known-gaps) were not all re-checked on this date, and the platform is still being hardened before production use; see also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
+> **Status (module, migration, and stack counts checked on 2027-01-01):** **28 feature modules** are built and wired into the API in [`src/app/compose.go`](src/app/compose.go), with `253` feature `.up.sql` migrations and `60` shared ones (`313` total). The [Known gaps](#known-gaps) combine earlier `failure-cases.md` notes with gaps verified on 2027-01-01; the platform is still being hardened before production use. See also [`docs/processes/pending-work.md`](docs/processes/pending-work.md).
 
 ---
 
@@ -77,23 +77,29 @@ DEPS_MODE=local bash scripts/run/dev.sh portal   # needs the local cluster; comp
 
 | I want to | Where |
 |---|---|
-| Connect a repository | **Source control** |
-| Connect a cloud account or a server | **Connectors** |
-| Deploy an app | **Deployments**: pick the repository and environment, press **Deploy** |
+| Connect a repository | **Source control** (6-tab vertical rail) or **Infrastructure → Connectors → Git providers** |
+| Connect a cloud account, SSH server, monitoring source, or Docker host | **Infrastructure → Connectors** (`Cloud & HTTP`, `SSH servers`, `Monitoring sources`, `Git providers`, `Docker hosts`) |
+| Deploy an app | **Deployments** (vertical rail: `Quick deploy`, `Manual deploy`, `Live & images`, `SSH servers`) |
 | Start an app again after a stop or a machine restart | **Deployments** → run history → **Start / restart** (a platform-built image is rebuilt from the stored commit) |
-| See logs and what is running | **Clusters and Docker** |
+| Record release approval votes & decisions | **Deployments → Decision records** |
+| Inspect logs, traces, probes, server logs, or mesh | **Observability** (vertical rail: `Logs`, `Compare`, `Explore`, `Signals`, `Monitoring`, `Health & Diagnostics`, `Dashboards & Alerts`, `Servers & Agents`, `Mesh`) |
+| Manage Kubernetes nodes, capacity, and Docker hosts | **Infrastructure → Clusters & Docker** (vertical rail, including **Capacity**) |
+| Manage members, org directory, offboarding, roles, and access | **Security → Identity** (`Members`, `Org directory`, `Offboarding`) & **RBAC** (`Access requests`, `Guest extensions`, custom roles matrix) |
+| Review incidents & on-call handoffs | **Incidents** (`Incidents`, `App incidents`, `On-call handoff`) |
+| Review audit history, export, and retention | **Governance → Audit trail** (`Platform events`, `Identity audit`) |
+| Vote on provisioning priorities | **Self-service → Priority voting** |
 
 Add and edit forms open as full pages; the back arrow leaves without saving.
 
 ### Production readiness: not ready yet
 
-As of 2026-12-30:
+As of 2027-01-01 (see also [Known gaps](#known-gaps)):
 
 - Browser tests of the portal still have failures in several screens, and the full deploy, rollback, autoscaling and routing path has not been re-run.
 - Some features stay off until an administrator supplies settings: preview environments (Cloud DNS project and zone), infrastructure runs (stack file name and source-control target) and access alerts (SIEM webhook).
 - Images built only on your machine can fail the image scan, because the scanner cannot download them.
 - Nothing restarts by itself after a machine restart.
-- See also [Known gaps](#known-gaps).
+- Newly added IAM/RBAC/audit/observability work has known wiring gaps listed below (e.g., offboarding ownership checks wired for `services` only, unmounted `ServiceStatusCard`, and no automated audit retention purge).
 
 ---
 
@@ -150,7 +156,7 @@ flowchart TD
 | Data | `database/`, per-feature migrations | PostgreSQL with row-level security, Redis |
 | Messaging | `messaging/` | NATS, transactional outbox |
 | Observability | `src/infra`, `deploy/` | OpenTelemetry, Prometheus, Grafana |
-| Developer portal | `typescript-modules/` | Next.js 16 (`^16.5.3`), React 19 (`^19.3.1`), Mantine 8 (`^8.3.18`), TypeScript (`^7.1.2`) |
+| Developer portal | `typescript-modules/` | Next.js 16 (`^16.5.3`), React 19 (`^19.3.1`), Mantine 9 (`^9.9.2`), TypeScript (`^7.1.2`) |
 | CLI | `src/cmd/idp` | Go |
 | Deployment | `deploy/` | Helm, Kustomize (`deploy/k8s`), Argo CD app-of-apps (`deploy/argocd`), Terraform (`deploy/terraform`) |
 | API contracts | `src/api/contracts` (also `contracts/`) | OpenAPI and AsyncAPI per feature |
@@ -166,34 +172,34 @@ Each feature has docs in `docs/features/<feature>/` (`overview.md`, `adr.md`, `d
 
 | Feature | Wired | Notes |
 |---|---|---|
-| `deployment-orchestrator` | Yes | Deploy pipeline, build modes, run history, apps/builds/compose & workload endpoints |
-| `source-control-integration` | Yes | GitHub connect, webhooks with dead-letter queue, Dockerfile/Compose discovery |
+| `deployment-orchestrator` | Yes | Deploy pipeline, build modes, run history, apps/builds/compose, workload endpoints, and change-approval decision records |
+| `source-control-integration` | Yes | GitHub connect (centralized under `Connectors → Git providers`), webhooks with dead-letter queue, Dockerfile/Compose discovery |
 | `service-catalog` | Yes | Service entries plus custom app domains, DNS verification, and SSL lifecycle |
-| `role-based-access-control` | Yes | |
-| `identity-integration` | Yes | |
+| `role-based-access-control` | Yes | Built-in/custom roles matrix, two-person access requests, guest grant preview/extend/revoke/undo, and `RBACMiddleware.Allows()` |
+| `identity-integration` | Yes | Members & invites, profile photos, Keycloak admin connection (`secret_ref`), org directory/reporting line, and scheduled member offboarding |
 | `platform-regime` | Yes | |
 | `image-security` | Yes | Vulnerability scans, waivers, VEX, quarantine, registries, and image inventory |
 | `policy-as-code` | Yes | CEL policies, violations/exceptions, and Terraform plan policy-check |
 | `disaster-recovery` | Yes | |
-| `health-checks` | Yes | |
+| `health-checks` | Yes | Platform liveness/readiness probes (grouped under `Observability → Health & Diagnostics → Platform probes`) |
 | `secrets-management` | Yes | Static secrets with envelope encryption, lease management, K8s KMS client when configured |
 | `environment-management` | Yes | Environments plus app env variables, config summary, and secret rotation |
-| `self-service-provisioning` | Yes | Cloud resources, async ops, AWS/GCP discovery, cluster infra & posture |
-| `kubernetes-workload-provisioning` | Yes | Kubernetes workloads, cluster management, per-tenant GKE, Docker hosts/settings |
+| `self-service-provisioning` | Yes | Cloud resources, async ops, AWS/GCP discovery, cluster infra & posture, priority voting, and backend-only choice lists |
+| `kubernetes-workload-provisioning` | Yes | Kubernetes workloads, cluster management, per-node team CPU capacity limits & pinning, per-tenant GKE, Docker hosts/settings |
 | `gitops-reconciliation` | Yes | |
-| `deployment-strategies` | Yes | Rolling, blue-green, canary |
-| `infrastructure-as-code` | Yes | Legacy `/iac` stacks plus Terraform program cloud connections, templates, workspaces (templates & repos), plans, runs, drift, targets |
+| `deployment-strategies` | Yes | Rolling, blue-green, canary (combined `Rollouts` view) |
+| `infrastructure-as-code` | Yes | Unified `Connectors` hub plus legacy `/iac` stacks and Terraform cloud connections, templates, workspaces, plans, runs, drift, targets |
 | `automated-rollback` | Partial | See known gaps |
 | `autoscaling` | Yes | |
 | `cost-allocation` | Yes | Cost-allocation runs plus `/cloud-costs` overview, trends, forecasts, and budgets |
-| `centralized-observability` | Yes | Loki logs, Tempo traces, Prometheus app health/metrics/logs/alerts & Docker host metrics |
-| `slo-management` | Yes | |
-| `incident-management` | Yes | Incident lifecycle, webhooks, and per-app incident queries |
-| `platform-audit-trail` | Yes | Append-only ledger with hash chain, redaction, and broker recorder wiring in `src/app/compose.go` |
+| `centralized-observability` | Yes | Loki logs, Tempo traces, Istio mesh `p50`/`p95`/`p99` quantiles, monitoring/diagnostics/health checks, Docker host metrics, and overview API (card UI unmounted) |
+| `slo-management` | Yes | SLO definitions, fixed-point error budget & burn-rate evaluation, freezes, scorecards, and PagerDuty/Jira dispatch |
+| `incident-management` | Yes | Incident lifecycle, webhooks, per-app incident queries, on-call handoffs with read-back/confirm/accept, and escalation settings |
+| `platform-audit-trail` | Yes | Append-only ledger with hash chain, redaction, timeline with diffs, formula-safe CSV/JSON export, retention settings, and broker recorder wiring |
 | `service-templates` | Yes | Golden-path template registry, scaffolding, and portal screens wired via `TemplatesModule` |
 | `mesh` | Yes | Service mesh settings and traffic control |
 | `routing` | Yes | Gateways, routes and network changes |
-| `server-deployment` | Yes | SSH host registry (trust-on-confirm host keys), commit-archive Docker build/run, nginx switch, rollback, and logs (no `context.yml` yet) |
+| `server-deployment` | Yes | SSH host registry (trust-gated discovery/log/setup flags), key rotation, commit-archive Docker build/run, nginx switch, rollback, app detail, top errors, and server log collection |
 
 "Wired" means the module is built in `src/app` and serves its routes. It does not mean every path has been verified against a real cloud.
 
@@ -207,8 +213,13 @@ These come from each feature's `failure-cases.md`. Read them before running this
 - **Approvals:** `environment-management` and `automated-rollback` take the approver's identity from the request body instead of the authenticated caller.
 - **Rollback (`automated-rollback`):** the abort pipeline can't resume after a crash, the revert pull request's branch and commit aren't created by the Git adapters, and quarantine isolation isn't implemented. The module registers an outbox relay lifecycle (`config/default.yaml` sets `relay_interval_seconds: 5`, `batch_size: 50`, `max_attempts: 10`), and `src/app/compose.go` wires `Publisher: rollbackEvents(mw.broker)`, which returns `nil` (leaving events unpublished in the outbox) when `messaging.url` is empty (the shipped default in `config/default.yaml`). Several `rollback:` settings (forensics, feature flags, peer check, reaper) are not set in `config/default.yaml`, so those features stay off (`saturation_max: 0.8` and `outbox:` are set). See [`docs/features/automated-rollback/failure-cases.md`](docs/features/automated-rollback/failure-cases.md).
 - **New endpoint live `curl` & runtime hardening:** Go DB integration tests cover the newer endpoints, while several live `curl` suites, CLI commands, and integration checks listed in [`docs/processes/pending-work.md`](docs/processes/pending-work.md) remain in progress.
+- **Offboarding ownership wiring (`identity-integration`):** `contracts.OwnershipCategories` lists 6 categories, but only `services` is currently wired via `SetOwnershipSource` in `src/app/compose.go`; `repositories`, `servers`, `connectors`, `secrets`, and `clusters` are skipped during handover checks.
+- **Audit permission mismatch (`platform-audit-trail` / `identity-integration` / `role-based-access-control`):** `/api/v1/audit/*` checks `audit:read` / `audit:update` / `audit:read-sensitive`, while `/api/v1/identity/audit-logs` checks `audit-logs:read`, and RBAC's custom role `PermissionCatalog` exposes `audit-logs:read` and `audit:read-sensitive` (not `audit:read` or `audit:update`).
+- **Audit retention not enforced (`platform-audit-trail`):** `retention_settings` stores `retention_days` and emits `retention_changed`, but no automated purge/archival job removes expired rows yet.
+- **Unmounted / backend-only additions:** `ServiceStatusCard` (`centralized-observability`) and `/api/v1/observability/views` are not mounted inside `LogExplorerView` yet (`overview.adapter.ts` also omits `PUT /views/{id}`); `/api/v1/choice-lists` (`self-service-provisioning`) has no frontend UI yet.
+- **Server log retention validation quirk (`server-deployment`):** `log_retention_hours` is validated against `maxWindowDays` instead of an hour-based bound.
 - **Service catalog:** Deploys do not yet block on catalog ownership checks.
-- **Docs & metadata drift:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status. The header comment in `src/app/compose.go` (line 5) still says `all 19 feature modules` despite 28 wired modules, and `src/features/server-deployment/` does not yet have a `context.yml`.
+- **Docs & metadata drift:** [`TODO.md`](TODO.md) tracks long-term interview prep and architecture study milestones rather than live feature status. The header comment in `src/app/compose.go` (line 5) still says `all 19 feature modules` despite 28 wired modules.
 
 ---
 

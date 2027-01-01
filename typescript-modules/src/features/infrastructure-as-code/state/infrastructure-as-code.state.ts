@@ -14,7 +14,10 @@ export class CloudConnectionsState extends BaseState {
   public editing: CloudConnectionModel | null = null;
   public details: ConnectionDetailsModel | null = null;
 
+  public loaded = false;
+
   public reset(): void {
+    this.loaded = false;
     this.isLoading = false;
     this.hasError = false;
     this.errorMessage = null;

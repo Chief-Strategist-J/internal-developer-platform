@@ -21,6 +21,7 @@ import (
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
 
@@ -73,6 +74,18 @@ func NewRBACMiddleware(authorizer authz.Authorizer) *RBACMiddleware {
 
 func (m *RBACMiddleware) RequirePermission(resource authz.Resource, action authz.Action, next http.HandlerFunc) http.HandlerFunc {
 	return m.require(buildRouteCheckRequest(resource, action), next)
+}
+
+// Allows asks the authorizer about a second permission of an already verified subject; any failure is a no.
+func (m *RBACMiddleware) Allows(ctx context.Context, subject *authz.SubjectContext, resource authz.Resource, action authz.Action) bool {
+	if m.authorizer == nil || subject == nil {
+		return false
+	}
+	decision, err := m.authorizer.Check(ctx, authz.CheckRequest{
+		Principal: kernel.Principal{Subject: subject.ID, TenantID: subject.TenantID, Roles: subject.Roles},
+		Resource:  string(resource), Action: string(action), TenantID: subject.TenantID,
+	})
+	return err == nil && (decision == authz.DecisionPermit || decision == authz.DecisionElevatedPermit)
 }
 
 // RequireAuthenticated admits any verified principal, for operations on the caller's own state.

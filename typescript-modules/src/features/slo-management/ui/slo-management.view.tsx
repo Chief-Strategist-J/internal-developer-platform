@@ -629,7 +629,7 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
             icon={<IconChartBar size={15} aria-hidden="true" />}
           />
           <form onSubmit={(e) => void handleGenerateScorecard(e)}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 9 }}>
                 <AppTextInput clearable label="Period month" description="Calendar month in year-month format for the reliability scorecard" required {...FIELD_RULES.month} value={periodMonth} onChange={(e) => setPeriodMonth(e.currentTarget.value)} />
               </Grid.Col>

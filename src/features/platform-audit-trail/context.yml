@@ -83,6 +83,8 @@ ports:
     adapters: [postgres]
   - name: inbox
     adapters: [postgres]
+  - name: retention
+    adapters: [postgres]
   - name: worm-anchor
     adapters: []
 
@@ -102,6 +104,21 @@ waivers: []
 integrations: [platform-audit-trail-postgres]
 
 entities:
+  - entity: retention_settings
+    owner_feature: platform-audit-trail
+    criticality: standard
+    nature: configuration
+    schema: platform_audit_trail
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-state
+    consistency_boundary: retention_settings
+    fields:
+      - {name: tenant_id, type: varchar(128), null: no, default: none, normalize: trim, constraints: [audit_retention_settings_pk, audit_retention_tenant_ck], mutability: immutable, data_class: internal}
+      - {name: retention_days, type: integer, null: no, default: none, constraints: [audit_retention_days_ck], mutability: mutable, data_class: internal}
+      - {name: version, type: bigint, null: no, default: 1, constraints: [audit_retention_version_ck], mutability: mutable, data_class: internal}
+    invariants:
+      - {text: "A tenant reads and writes only its own retention setting", enforced_by: retention_settings_tenant_isolation}
   - entity: audit_outbox
     owner_feature: platform-audit-trail
     criticality: critical

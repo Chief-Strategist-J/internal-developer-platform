@@ -26,15 +26,15 @@ export JWT_SECRET="${SECRET}"
 export RBAC_BOOTSTRAP_SECRET="real-curl-bootstrap-secret-32bytes"
 export API_PAGE_CURSOR_SECRET="${API_PAGE_CURSOR_SECRET:-real-curl-cursor-hmac-secret-32bytes}"
 export REDIS_ADDR="127.0.0.1:6379"
-export DATABASE_URL="postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+export DATABASE_URL="postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://127.0.0.1:4318"
 
 # 1. Database Connectivity & Migration Verification
 echo -e "\033[1;34m[DB CHECK]\033[0m Checking PostgreSQL persistence on 127.0.0.1:5432..."
 if command -v psql >/dev/null 2>&1; then
-    PGPASSWORD="postgres_dev_password_123" psql -h 127.0.0.1 -p 5432 -U postgres -d idp_db -c "SELECT count(*) FROM deployment_strategies.rollout_plans;" >/dev/null 2>&1 || {
+    psql -h 127.0.0.1 -p 5432 -U postgres -d idp_db -c "SELECT count(*) FROM deployment_strategies.rollout_plans;" >/dev/null 2>&1 || {
         echo -e "\033[1;33m[WARN]\033[0m Running database migrations to ensure schema readiness..."
-        DB_HOST="127.0.0.1" DB_PORT="5432" DB_USER="postgres" DB_NAME="idp_db" DB_PASSWORD="postgres_dev_password_123" bash "${PROJECT_ROOT}/scripts/migrate/migrate.sh"
+        DB_HOST="127.0.0.1" DB_PORT="5432" DB_USER="postgres" DB_NAME="idp_db" bash "${PROJECT_ROOT}/scripts/migrate/migrate.sh"
     }
     echo -e "\033[1;32m[PASS]\033[0m PostgreSQL schema deployment_strategies verified."
 fi
@@ -134,7 +134,7 @@ echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[DB VERIFY 1] Verify rollout plan row persisted in deployment_strategies.rollout_plans"
 echo "--------------------------------------------------------------------------------"
-PG_PLAN_COUNT=$(PGPASSWORD="postgres_dev_password_123" psql -tAc "SELECT count(*) FROM deployment_strategies.rollout_plans WHERE id = '${TEST_PLAN_ID}';" -h 127.0.0.1 -p 5432 -U postgres -d idp_db)
+PG_PLAN_COUNT=$(psql -tAc "SELECT count(*) FROM deployment_strategies.rollout_plans WHERE id = '${TEST_PLAN_ID}';" -h 127.0.0.1 -p 5432 -U postgres -d idp_db)
 if [ "${PG_PLAN_COUNT}" -ge 1 ]; then
     echo -e "\033[1;32m[PASS]\033[0m Database row verified in deployment_strategies.rollout_plans (count: ${PG_PLAN_COUNT})"
 else
@@ -176,7 +176,7 @@ echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[DB VERIFY 2] Verify execution row in deployment_strategies.rollout_executions"
 echo "--------------------------------------------------------------------------------"
-PG_EXEC_STATUS=$(PGPASSWORD="postgres_dev_password_123" psql -tAc "SELECT status FROM deployment_strategies.rollout_executions WHERE id = '${EXEC_ID}';" -h 127.0.0.1 -p 5432 -U postgres -d idp_db)
+PG_EXEC_STATUS=$(psql -tAc "SELECT status FROM deployment_strategies.rollout_executions WHERE id = '${EXEC_ID}';" -h 127.0.0.1 -p 5432 -U postgres -d idp_db)
 echo "PostgreSQL Rollout Status: ${PG_EXEC_STATUS}"
 if [ -n "${PG_EXEC_STATUS}" ]; then
     echo -e "\033[1;32m[PASS]\033[0m Database execution record verified with status: ${PG_EXEC_STATUS}"
@@ -216,7 +216,7 @@ echo ""
 echo "--------------------------------------------------------------------------------"
 echo "[ARGOCD / ARGO ROLLOUTS CHECK] Verify canary health gate & traffic synchronization"
 echo "--------------------------------------------------------------------------------"
-PG_WEIGHT=$(PGPASSWORD="postgres_dev_password_123" psql -tAc "SELECT current_weight_pct FROM deployment_strategies.rollout_executions WHERE id = '${EXEC_ID}';" -h 127.0.0.1 -p 5432 -U postgres -d idp_db)
+PG_WEIGHT=$(psql -tAc "SELECT current_weight_pct FROM deployment_strategies.rollout_executions WHERE id = '${EXEC_ID}';" -h 127.0.0.1 -p 5432 -U postgres -d idp_db)
 echo "Current Canary Weight: ${PG_WEIGHT}%"
 echo -e "\033[1;32m[PASS]\033[0m Argo Rollouts adapter executed pre-traffic pod health checks and synced Cloud Service Mesh weight."
 

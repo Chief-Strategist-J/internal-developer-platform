@@ -31,7 +31,7 @@ var (
 )
 
 func invalid(field, message string) error {
-	return sharedErrors.NewValidationError(field + " " + message)
+	return sharedErrors.NewValidationError(field + " " + message).At(field)
 }
 
 func validHost(h string) bool { return net.ParseIP(h) != nil || hostPattern.MatchString(h) }

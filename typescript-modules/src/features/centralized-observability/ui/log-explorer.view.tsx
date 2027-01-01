@@ -1,14 +1,15 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
+import { IconActivity, IconArrowsDiff, IconCompass, IconFileText, IconGauge, IconHeartRateMonitor, IconHome, IconLayoutDashboard, IconNetwork, IconServer } from "@tabler/icons-react";
 import { Badge, Card, Checkbox, Group, MultiSelect, Pagination, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { listRuns, searchLogs } from "../adapter/log-explorer.adapter";
-import { ConnectionsView } from "./connections.view";
 import { DashboardsAlertsView } from "./dashboards-alerts.view";
 import { ExploreView } from "./explore.view";
+import { OverviewView, type OverviewSlots } from "./overview.view";
 import { HealthDiagnosticsView } from "./health-diagnostics.view";
 import { MonitoringView } from "./monitoring.view";
 import { SignalsView } from "./signals.view";
@@ -16,6 +17,17 @@ import { compare, differing, filterLines, levelOf, LEVELS, LOG_LIMIT, MAX_COMPAR
 
 const TONE: Record<string, string> = { ERROR: "red", WARN: "yellow", INFO: "blue" };
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+
+function RailItem({ value, icon, label, detail }: Readonly<{ value: string; icon: ReactNode; label: string; detail: string }>) {
+  return (
+    <Tabs.Tab value={value} leftSection={icon}>
+      <Stack gap={1} miw={0}>
+        <Text size="sm" fw={600} lh={1.3} truncate>{label}</Text>
+        <Text size="xs" c="dimmed" lh={1.25} truncate>{detail}</Text>
+      </Stack>
+    </Tabs.Tab>
+  );
+}
 
 function Chips({ options, picked, onChange }: Readonly<{ options: readonly { value: string; count: number }[]; picked: readonly string[]; onChange: (next: string[]) => void }>) {
   return (
@@ -128,7 +140,17 @@ function Compare({ baseUrl, token, choices }: Readonly<{ baseUrl: string; token:
   );
 }
 
-export function LogExplorerView({ token, baseUrl }: Readonly<{ token: string; baseUrl: string }>) {
+export type LogExplorerViewProps = Readonly<{
+  token: string;
+  baseUrl: string;
+  serverOps?: ReactNode;
+  meshOps?: ReactNode;
+  platformHealth?: ReactNode;
+  overview?: OverviewSlots;
+  onOpenConnectors?: () => void;
+}>;
+
+export function LogExplorerView({ token, baseUrl, serverOps, meshOps, platformHealth, onOpenConnectors, overview }: LogExplorerViewProps) {
   const [range, setRange] = useState(TIME_RANGES[1]!.value);
   const [search, setSearch] = useState("");
   const [data, setData] = useState<{ lines: LogLine[]; runs: Run[]; from: string; to: string }>({ lines: [], runs: [], from: "", to: "" });
@@ -137,8 +159,8 @@ export function LogExplorerView({ token, baseUrl }: Readonly<{ token: string; ba
   const [page, setPage] = useState(1);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
-  const [tab, setTab] = useState("logs");
-  const onLogTabs = tab === "logs" || tab === "compare";
+  const [tab, setTab] = useState("overview");
+  const activeTab = (tab === "servers-agents" && !serverOps) || (tab === "mesh" && !meshOps) ? "logs" : tab;
 
   const reload = useCallback(async (q: string, picked: readonly string[]) => {
     if (!token) return;
@@ -171,25 +193,33 @@ export function LogExplorerView({ token, baseUrl }: Readonly<{ token: string; ba
   const pages = Math.max(1, Math.ceil(shown.length / PAGE_SIZE));
 
   if (!token) return <Text size="sm" c="dimmed">Sign in to see logs.</Text>;
-  return (
-    <Stack gap={UI_SPACE.lg}>
-      {onLogTabs && error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
-      {onLogTabs && <Group justify="space-between">
+  const logToolbar = (
+    <Stack gap={UI_SPACE.sm}>
+      {error && <NoticeAlert notice={{ ok: false, text: error }} onClose={() => setError("")} />}
+      <Group justify="space-between" wrap="wrap" gap={UI_SPACE.sm}>
         <Select aria-label="Time range" data={TIME_RANGES} value={range} allowDeselect={false} onChange={(v) => v && setRange(v)} />
         <AppButton compact intent="secondary" loading={loading} onClick={() => void reload(applied, services)}>Refresh</AppButton>
-      </Group>}
-      <Tabs value={tab} onChange={(v) => v && setTab(v)} keepMounted>
-        <Tabs.List mb="md">
-          <Tabs.Tab value="logs">Logs</Tabs.Tab>
-          <Tabs.Tab value="compare">Compare</Tabs.Tab>
-          <Tabs.Tab value="connections">Connections</Tabs.Tab>
-          <Tabs.Tab value="explore">Explore</Tabs.Tab>
-          <Tabs.Tab value="signals">Signals</Tabs.Tab>
-          <Tabs.Tab value="monitoring">Monitoring</Tabs.Tab>
-          <Tabs.Tab value="health-diagnostics">Health &amp; Diagnostics</Tabs.Tab>
-          <Tabs.Tab value="dashboards-alerts">Dashboards &amp; Alerts</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="logs">
+      </Group>
+    </Stack>
+  );
+  return (
+    <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={activeTab} onChange={(v) => v && setTab(v)} keepMounted>
+      <Tabs.List className="connector-rail" aria-label="Observability sections">
+        <RailItem value="overview" icon={<IconHome size={18} aria-hidden="true" />} label="Overview" detail="Status, incidents & latency" />
+        <RailItem value="logs" icon={<IconFileText size={18} aria-hidden="true" />} label="Logs" detail="Search & filter service logs" />
+        <RailItem value="compare" icon={<IconArrowsDiff size={18} aria-hidden="true" />} label="Compare" detail="Diff services or versions" />
+        <RailItem value="explore" icon={<IconCompass size={18} aria-hidden="true" />} label="Explore" detail="Run catalog operations" />
+        <RailItem value="signals" icon={<IconActivity size={18} aria-hidden="true" />} label="Signals" detail="Tail, fields, metrics & traces" />
+        <RailItem value="monitoring" icon={<IconGauge size={18} aria-hidden="true" />} label="Monitoring" detail="Overview, alerts & retention" />
+        <RailItem value="health-diagnostics" icon={<IconHeartRateMonitor size={18} aria-hidden="true" />} label="Health & Diagnostics" detail="Checks, impact & root causes" />
+        <RailItem value="dashboards-alerts" icon={<IconLayoutDashboard size={18} aria-hidden="true" />} label="Dashboards & Alerts" detail="Grafana dashboards & rules" />
+        {serverOps && <RailItem value="servers-agents" icon={<IconServer size={18} aria-hidden="true" />} label="Servers & Agents" detail="Host telemetry & agents" />}
+        {meshOps && <RailItem value="mesh" icon={<IconNetwork size={18} aria-hidden="true" />} label="Mesh" detail="Service mesh observability" />}
+      </Tabs.List>
+      <Tabs.Panel value="overview" miw={0}>{activeTab === "overview" && <OverviewView baseUrl={baseUrl} token={token} slots={overview} onOpenTab={setTab} />}</Tabs.Panel>
+      <Tabs.Panel value="logs" miw={0}>
+        <Stack gap={UI_SPACE.lg}>
+          {activeTab === "logs" && logToolbar}
           <Card withBorder>
             <Stack gap={UI_SPACE.lg}>
               <SimpleGrid cols={{ base: 2, md: 4 }}>
@@ -231,15 +261,21 @@ export function LogExplorerView({ token, baseUrl }: Readonly<{ token: string; ba
               </Group>
             </Stack>
           </Card>
-        </Tabs.Panel>
-        <Tabs.Panel value="compare"><Compare baseUrl={baseUrl} token={token} choices={choices} /></Tabs.Panel>
-        <Tabs.Panel value="connections">{tab === "connections" && <ConnectionsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-        <Tabs.Panel value="explore">{tab === "explore" && <ExploreView baseUrl={baseUrl} token={token} onConnect={() => setTab("connections")} />}</Tabs.Panel>
-        <Tabs.Panel value="signals">{tab === "signals" && <SignalsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-        <Tabs.Panel value="monitoring">{tab === "monitoring" && <MonitoringView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-        <Tabs.Panel value="health-diagnostics">{tab === "health-diagnostics" && <HealthDiagnosticsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-        <Tabs.Panel value="dashboards-alerts">{tab === "dashboards-alerts" && <DashboardsAlertsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-      </Tabs>
-    </Stack>
+        </Stack>
+      </Tabs.Panel>
+      <Tabs.Panel value="compare" miw={0}>
+        <Stack gap={UI_SPACE.lg}>
+          {activeTab === "compare" && logToolbar}
+          <Compare baseUrl={baseUrl} token={token} choices={choices} />
+        </Stack>
+      </Tabs.Panel>
+      <Tabs.Panel value="explore" miw={0}>{activeTab === "explore" && <ExploreView baseUrl={baseUrl} token={token} onConnect={onOpenConnectors} />}</Tabs.Panel>
+      <Tabs.Panel value="signals" miw={0}>{activeTab === "signals" && <SignalsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
+      <Tabs.Panel value="monitoring" miw={0}>{activeTab === "monitoring" && <MonitoringView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
+      <Tabs.Panel value="health-diagnostics" miw={0}>{activeTab === "health-diagnostics" && <HealthDiagnosticsView baseUrl={baseUrl} token={token} platformHealth={platformHealth} />}</Tabs.Panel>
+      <Tabs.Panel value="dashboards-alerts" miw={0}>{activeTab === "dashboards-alerts" && <DashboardsAlertsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
+      {serverOps && <Tabs.Panel value="servers-agents" miw={0}>{activeTab === "servers-agents" && serverOps}</Tabs.Panel>}
+      {meshOps && <Tabs.Panel value="mesh" miw={0}>{activeTab === "mesh" && meshOps}</Tabs.Panel>}
+    </Tabs>
   );
 }

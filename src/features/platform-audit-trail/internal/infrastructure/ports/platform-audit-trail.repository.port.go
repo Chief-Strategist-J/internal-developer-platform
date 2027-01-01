@@ -29,7 +29,14 @@ type AuditOutboxPort interface {
 
 type AuditEventStorePort interface {
 	Insert(ctx context.Context, ev contracts.AuditEvent) (bool, error)
-	ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error)
+	List(ctx context.Context, q contracts.ListQuery) ([]contracts.AuditEvent, error)
+	Summarize(ctx context.Context, tenantID string, hideSensitive bool) (contracts.Summary, error)
+}
+
+type RetentionPort interface {
+	RunTenant(ctx context.Context, tenantID string, fn func(tx *sql.Tx) error) error
+	GetRetention(ctx context.Context, tenantID string) (contracts.RetentionSetting, error)
+	SaveRetention(ctx context.Context, tx *sql.Tx, s contracts.RetentionSetting) error
 }
 
 type UnitOfWork interface {

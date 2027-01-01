@@ -44,7 +44,7 @@ export function ServerConnectionsPanel({
           {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
           <AppSelect label="Server / Connection" searchable emptyMessage="Add a server first" data={serverOptions} value={selectedServerId || null} onChange={(v) => { setSelectedServerId(v ?? ""); setConnection(null); setHealth(null); setPermissions(null); }} />
           <Tabs defaultValue="connection">
-            <Tabs.List>
+            <Tabs.List className="portal-tabs-list" mb="md">
               <Tabs.Tab value="connection">Connection</Tabs.Tab>
               <Tabs.Tab value="ssh">SSH tools</Tabs.Tab>
               <Tabs.Tab value="adopt">Adopt agent container</Tabs.Tab>

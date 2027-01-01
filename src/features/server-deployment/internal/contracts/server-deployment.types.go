@@ -108,6 +108,7 @@ type SettingOverrides struct {
 	ACMEHTTPPort        int    `json:"acme_http_port,omitempty"`
 	TraefikImage        string `json:"traefik_image,omitempty"`
 	CertAlertWindowDays int    `json:"cert_alert_window_days,omitempty"`
+	LogRetentionHours   int    `json:"log_retention_hours,omitempty"`
 }
 
 type UpdateSettingsRequest struct {
@@ -134,7 +135,10 @@ type Config struct {
 	StartupCheckSeconds   int    `yaml:"startup_check_seconds"`
 	LogFlushSeconds       int    `yaml:"log_flush_seconds"`
 	MaxLogBytes           int    `yaml:"max_log_bytes"`
+	LogTailLines          int    `yaml:"log_tail_lines"`
 	RuntimeLogLines       int    `yaml:"runtime_log_lines"`
+	LogRetentionHours     int    `yaml:"log_retention_hours"`
+	LogPollSeconds        int    `yaml:"log_poll_seconds"`
 	MaxArchiveBytes       int    `yaml:"max_archive_bytes"`
 	MaxPrivateKeyBytes    int    `yaml:"max_private_key_bytes"`
 	MaxListLimit          int    `yaml:"max_list_limit"`
@@ -185,6 +189,10 @@ type Server struct {
 	ActiveWeb   string    `json:"activeWebServer"`
 	Kubernetes  bool      `json:"kubernetes"`
 	CreatedAt   time.Time `json:"createdAt"`
+	CollectLogs bool      `json:"collectLogs"`
+	// Chosen at registration and done once, when the fingerprint is confirmed.
+	DiscoverOnTrust bool `json:"discoverOnTrust,omitempty"`
+	SetUpOnTrust    bool `json:"setUpOnTrust,omitempty"`
 }
 
 type App struct {
@@ -239,11 +247,14 @@ type Release struct {
 }
 
 type RegisterServerRequest struct {
-	Name       string `json:"name"`
-	Host       string `json:"host"`
-	Port       int    `json:"port"`
-	User       string `json:"user"`
-	PrivateKey string `json:"privateKey"`
+	Name        string `json:"name"`
+	Host        string `json:"host"`
+	Port        int    `json:"port"`
+	User        string `json:"user"`
+	PrivateKey  string `json:"privateKey"`
+	CollectLogs bool   `json:"collectLogs,omitempty"`
+	Discover    bool   `json:"discover,omitempty"`
+	SetUp       bool   `json:"setUp,omitempty"`
 }
 
 type TrustServerRequest struct {
@@ -273,8 +284,9 @@ type DeployRequest struct {
 
 // UpdateServerRequest changes only the fields that are sent.
 type UpdateServerRequest struct {
-	Name      string `json:"name,omitempty"`
-	WebServer string `json:"webServer,omitempty"`
+	Name        string `json:"name,omitempty"`
+	WebServer   string `json:"webServer,omitempty"`
+	CollectLogs *bool  `json:"collectLogs,omitempty"`
 }
 
 // SetupRequest is optional: an empty body sets up the server's stored web server without kubernetes.
@@ -358,6 +370,8 @@ type TestResult struct {
 	Server Server  `json:"server"`
 	Ready  bool    `json:"ready"`
 	Checks []Check `json:"checks"`
+	// Refused says why something ticked at registration did not start.
+	Refused []string `json:"refused,omitempty"`
 }
 
 type Actor struct {

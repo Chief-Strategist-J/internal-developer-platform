@@ -103,14 +103,14 @@ func (s *DockerService) ContainerLogs(ctx context.Context, tenant, hostID, conta
 			return zero, sharedErrors.NewValidationError("follow is not supported on this endpoint")
 		}
 		if req.Stream != "" && req.Stream != contracts.DockerLogStdout && req.Stream != contracts.DockerLogStderr {
-			return zero, sharedErrors.NewValidationError("stream must be STDOUT or STDERR")
+			return zero, sharedErrors.NewValidationError("stream must be STDOUT or STDERR").AtQuery("stream")
 		}
 		tail := t.Settings.DefaultLogTail
 		if req.Tail != nil {
 			tail = *req.Tail
 		}
 		if tail < 0 || tail > t.Settings.MaxLogTail {
-			return zero, sharedErrors.NewValidationError("tail must be between 0 and " + strconv.Itoa(t.Settings.MaxLogTail))
+			return zero, sharedErrors.NewValidationError("tail must be between 0 and " + strconv.Itoa(t.Settings.MaxLogTail)).AtQuery("tail")
 		}
 		lines, truncated, err := s.engine.ContainerLogs(c, t, containerID, contracts.DockerLogQuery{Since: req.Since, Tail: tail, Stream: req.Stream})
 		if lines == nil {

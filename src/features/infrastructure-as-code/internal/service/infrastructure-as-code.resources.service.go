@@ -34,7 +34,7 @@ func (s *InfrastructureAsCodeService) listResources(ctx context.Context, who con
 	}
 	if f.Env != "" {
 		if _, ok := s.deps.Policy.EnvClasses[f.Env]; !ok {
-			return nil, sharederrors.NewValidationError("unknown environment filter")
+			return nil, sharederrors.NewValidationError("unknown environment filter").AtQuery("environment")
 		}
 	}
 	items, err := s.deps.Repo.ListResources(ctx, who.TenantID, f, page)

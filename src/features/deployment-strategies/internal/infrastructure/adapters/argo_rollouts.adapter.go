@@ -173,7 +173,7 @@ func (a *ArgoRolloutsAdapter) ScaleCanaryReplicas(ctx context.Context, tenantID,
 	err := instrument.ClientSpan(ctx, "deployment_strategies.adapter.argo.scale_canary_replicas", func(spanCtx context.Context) error {
 		if replicas < 0 {
 			errKind = "rejected"
-			return instrument.FromExternal(errors.NewValidationError("replicas cannot be negative"))
+			return instrument.FromExternal(errors.NewValidationError("replicas cannot be negative").At("replicas"))
 		}
 		if preErr := a.preflight(&errKind); preErr != nil {
 			return preErr
@@ -200,7 +200,7 @@ func (a *ArgoRolloutsAdapter) PromoteStableRevision(ctx context.Context, tenantI
 	err := instrument.ClientSpan(ctx, "deployment_strategies.adapter.argo.promote_stable_revision", func(spanCtx context.Context) error {
 		if strings.TrimSpace(targetImage) == "" {
 			errKind = "rejected"
-			return instrument.FromExternal(errors.NewValidationError("targetImage must not be empty"))
+			return instrument.FromExternal(errors.NewValidationError("targetImage must not be empty").At("targetImage"))
 		}
 		if preErr := a.preflight(&errKind); preErr != nil {
 			return preErr

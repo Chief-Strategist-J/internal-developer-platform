@@ -21,6 +21,7 @@ import (
 	centralizedobservability "internal-developer-platform/src/features/centralized-observability"
 	infrastructureascode "internal-developer-platform/src/features/infrastructure-as-code"
 	"internal-developer-platform/src/features/mesh"
+	slomanagement "internal-developer-platform/src/features/slo-management"
 	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 )
@@ -40,6 +41,9 @@ func observabilityConfig(c config.CentralizedObservabilityConfig) centralizedobs
 			WorkerInterval: seconds(c.WorkerIntervalSeconds), WorkerBatch: c.WorkerBatch, WorkerLease: seconds(c.WorkerLeaseSeconds),
 			TailInterval: seconds(c.TailIntervalSeconds), ResultRetention: time.Duration(c.ResultRetentionHours) * time.Hour,
 			SaturationPercent: c.SaturationPercent, ErrorRateFactor: c.ErrorRateFactor,
+			StatusWindow: seconds(c.StatusWindowSeconds),
+			Overview: centralizedobservability.OverviewDefaults{HostAlertPercent: c.HostAlertPercent, HostTopN: c.HostTopN,
+				RegionDegradedPercent: c.RegionDegradedPercent, UptimeDays: c.UptimeDays, UptimeDownSeconds: c.UptimeDownSeconds},
 		},
 	}
 }
@@ -54,6 +58,7 @@ func buildObservabilityModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddle
 	out.ObservabilityModule, err = centralizedobservability.BuildModule(centralizedobservability.ModuleDeps{
 		Config: conf, RBACMiddleware: mw.rbacMW, LokiClient: client(), TempoClient: client(),
 		DB: db, IdempotencyMiddleware: mw.idempMW,
+		Thresholds:        bridges.NewObservabilitySLOBridge(func() *slomanagement.SLOManagementModule { return out.SLOManagementModule }, conf.RequestTimeout),
 		Servers:           bridges.NewObservabilityServerBridge(func() *serverdeployment.ServerDeploymentModule { return out.ServerDeploymentModule }, conf.RequestTimeout),
 		ApplicationChecks: bridges.NewObservabilityServerBridge(func() *serverdeployment.ServerDeploymentModule { return out.ServerDeploymentModule }, conf.RequestTimeout),
 		Retention:         bridges.NewObservabilityServerBridge(func() *serverdeployment.ServerDeploymentModule { return out.ServerDeploymentModule }, conf.RequestTimeout),

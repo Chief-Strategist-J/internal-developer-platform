@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20270101120000"
+feature: server-deployment
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: server_deployment.servers
+    mode: ACCESS_EXCLUSIVE
+    note: column with a constant default added, policy created
+  - object: server_deployment.server_logs
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "temporary server log copy"
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

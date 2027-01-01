@@ -26,10 +26,23 @@ func (m *MonitoringRouter) RegisterTelemetryRoutes(mux *http.ServeMux) {
 		if len(route.Items) == 0 {
 			handler = m.handler.telemetryObject(route)
 		}
+		monitoringQueryNames[route.Route] = telemetryQueryNames(route)
 		m.mount(mux, route.Route, http.MethodGet, authz.ActionRead, noStore(handler))
 	}
+	monitoringQueryNames[contracts.RouteTelemetryNetworkFlows] = []string{contracts.QueryParamLimit, contracts.QueryParamCursor}
 	m.mount(mux, contracts.RouteTelemetryNetworkFlows, http.MethodGet, authz.ActionRead, noStore(m.handler.networkFlows))
 	m.mount(mux, contracts.RouteTelemetryTarget, http.MethodGet, authz.ActionRead, noStore(m.handler.telemetryTarget))
+}
+
+func telemetryQueryNames(route contracts.TelemetryRoute) []string {
+	var names []string
+	for _, param := range route.Operation.Params {
+		names = append(names, param.Name)
+	}
+	if len(route.Items) > 0 {
+		names = append(names, contracts.QueryParamLimit, contracts.QueryParamCursor)
+	}
+	return names
 }
 
 func noStore(next http.HandlerFunc) http.HandlerFunc {

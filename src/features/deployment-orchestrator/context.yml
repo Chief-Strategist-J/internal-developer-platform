@@ -17,6 +17,7 @@ asks:
   - kubernetes-workload-provisioning
   - source-control-integration
   - audit-trail
+  - identity-integration
 
 processes:
   owns: ["deployment-orchestrator.deploy-workload"]
@@ -129,6 +130,10 @@ ports:
   - name: registry_lookup
     adapters: [bridge]
   - name: app_audit
+    adapters: [bridge]
+  - name: decision_records
+    adapters: [postgres]
+  - name: member_directory
     adapters: [bridge]
   - name: app_execution
     adapters: [postgres]
@@ -1333,3 +1338,99 @@ entities:
     invariants:
       - text: "Async operations always hold valid status state"
         enforced_by: do_async_ops_status_ck
+  - entity: decision_records
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: decision_records
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_decisions_pk, do_decisions_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_decisions_pk]
+        mutability: immutable
+        data_class: internal
+      - name: supersedes_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_decisions_supersedes_fk, do_decisions_supersedes_uk]
+        mutability: immutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: "'OPEN'"
+        normalize: none
+        constraints: [do_decisions_status_ck, do_decisions_adopted_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: [do_decisions_version_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "A record is superseded at most once"
+        enforced_by: do_decisions_supersedes_uk
+  - entity: decision_voters
+    owner_feature: deployment-orchestrator
+    nature: entity
+    schema: deployment_orchestrator
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: decision_records
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_decision_voters_pk]
+        mutability: immutable
+        data_class: internal
+      - name: record_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_decision_voters_pk, do_decision_voters_record_fk]
+        mutability: immutable
+        data_class: internal
+      - name: voter_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [do_decision_voters_pk]
+        mutability: immutable
+        data_class: internal
+      - name: choice
+        type: varchar(8)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [do_decision_voters_choice_ck, do_decision_voters_dissent_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One vote per eligible voter per record"
+        enforced_by: do_decision_voters_pk

@@ -425,7 +425,7 @@ function TracesAndNetworkPanel({ baseUrl, token }: Props) {
 export function SignalsView({ token, baseUrl }: Props) {
   return (
     <Tabs defaultValue="tail" keepMounted={false}>
-      <Tabs.List mb="md">
+      <Tabs.List className="portal-tabs-list" mb="md">
         <Tabs.Tab value="tail">Log tail</Tabs.Tab>
         <Tabs.Tab value="fields">Log fields</Tabs.Tab>
         <Tabs.Tab value="sources">Log sources</Tabs.Tab>

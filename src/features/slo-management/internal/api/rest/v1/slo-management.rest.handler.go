@@ -31,7 +31,8 @@ import (
 )
 
 type SLOManagementHandler struct {
-	svc *service.SLOManagementService
+	svc       *service.SLOManagementService
+	incidents contracts.IncidentLookup
 }
 
 func NewSLOManagementHandler(svc *service.SLOManagementService) *SLOManagementHandler {

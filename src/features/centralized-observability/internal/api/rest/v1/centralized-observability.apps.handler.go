@@ -94,14 +94,14 @@ func parseMetricsWindow(r *http.Request, lims contracts.Limits) (time.Time, time
 	if raw := strings.TrimSpace(r.URL.Query().Get("from")); raw != "" {
 		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return from, to, 0, errors.NewValidationError("from must be an RFC3339 timestamp")
+			return from, to, 0, errors.NewValidationError("from must be an RFC3339 timestamp").AtQuery("from")
 		}
 		from = parsed
 	}
 	if raw := strings.TrimSpace(r.URL.Query().Get("to")); raw != "" {
 		parsed, err := time.Parse(time.RFC3339, raw)
 		if err != nil {
-			return from, to, 0, errors.NewValidationError("to must be an RFC3339 timestamp")
+			return from, to, 0, errors.NewValidationError("to must be an RFC3339 timestamp").AtQuery("to")
 		}
 		to = parsed
 	}
@@ -115,7 +115,7 @@ func parseStepSeconds(raw string, defStep int) (int, error) {
 	}
 	v, err := strconv.Atoi(strings.TrimSpace(raw))
 	if err != nil {
-		return 0, errors.NewValidationError("stepSeconds must be a valid integer")
+		return 0, errors.NewValidationError("stepSeconds must be a valid integer").AtQuery("stepSeconds")
 	}
 	return v, nil
 }

@@ -63,7 +63,8 @@ func (s *IncidentService) Patch(ctx context.Context, cmd contracts.Command, req 
 			return err
 		}
 		if (req.Title != nil && !s.validText(*req.Title, true)) || (req.Note != nil && !s.validText(*req.Note, true)) ||
-			(req.Severity != nil && !validSeverity(*req.Severity)) || (req.Title == nil && req.Severity == nil && req.Status == nil && req.Note == nil) {
+			(req.Severity != nil && !validSeverity(*req.Severity)) || (req.Title == nil && req.Severity == nil && req.Status == nil && req.Note == nil && req.CommanderUserID == nil) ||
+			(req.CommanderUserID != nil && !s.validText(*req.CommanderUserID, false)) {
 			return contracts.ErrInvalid
 		}
 		return s.repo.RunTenant(ctx, cmd.TenantID, func(ctx context.Context) error {
@@ -100,7 +101,8 @@ func (s *IncidentService) applyPatch(ctx context.Context, cmd contracts.Command,
 }
 
 func (s *IncidentService) applyStatus(ctx context.Context, inc *contracts.Incident, status, actor string) (err error) {
-	command := map[string]string{contracts.StateAcknowledged: contracts.CommandAcknowledge, contracts.StateResolved: contracts.CommandResolve}[status]
+	command := map[string]string{contracts.StateAcknowledged: contracts.CommandAcknowledge, contracts.StateResolved: contracts.CommandResolve,
+		contracts.StateMonitoring: contracts.CommandMonitor}[status]
 	if command == "" {
 		return contracts.ErrInvalid
 	}
@@ -109,8 +111,13 @@ func (s *IncidentService) applyStatus(ctx context.Context, inc *contracts.Incide
 	}
 	now := s.rt.Clock.Now()
 	inc.NextEscalationAt = nil
+	if status == contracts.StateMonitoring {
+		return nil
+	}
 	if status == contracts.StateAcknowledged {
-		inc.AcknowledgedAt, inc.AcknowledgedBy = &now, actor
+		if inc.AcknowledgedAt == nil {
+			inc.AcknowledgedAt, inc.AcknowledgedBy = &now, actor
+		}
 		return nil
 	}
 	inc.ResolvedAt, inc.ResolvedBy = &now, actor
@@ -151,6 +158,12 @@ func (s *IncidentService) mergePatch(ctx context.Context, inc *contracts.Inciden
 	}
 	if req.Severity != nil {
 		inc.Severity, detail["severity"] = *req.Severity, *req.Severity
+	}
+	if req.CommanderUserID != nil {
+		inc.CommanderUserID, detail["commanderUserId"] = nil, *req.CommanderUserID
+		if *req.CommanderUserID != "" {
+			inc.CommanderUserID = req.CommanderUserID
+		}
 	}
 	if req.Status != nil && *req.Status != inc.State {
 		if err := s.applyStatus(ctx, inc, *req.Status, actor); err != nil {

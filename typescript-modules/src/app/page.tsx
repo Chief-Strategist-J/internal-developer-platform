@@ -7,13 +7,15 @@ import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, Ic
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
 import { authHeaders } from "../shared/utils.live";
 import { readyRunOptions } from "./run-options";
-import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
-import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
+import { ClusterOverviewView, DockerHostConnectionsPanel, type ClusterFocus } from "../features/cluster-overview/index";
 import { ConnectorsViewComponent } from "../features/infrastructure-as-code/index";
-import { ServerConnections, ServerDeploymentsView } from "../features/server-deployment/index";
+import { ServerConnections, ServerDeploymentsView, ServerObservabilityPanel } from "../features/server-deployment/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { QuickDeployView } from "../features/quick-deploy";
-import { LogExplorerView } from "../features/centralized-observability";
+import { ConnectionsView, LogExplorerView } from "../features/centralized-observability";
+import { ActiveIncidentsCard } from "../features/incident-management";
+import { ErrorBudgetCard } from "../features/slo-management";
+import { MeshViewComponent } from "../features/mesh/index";
 import { DeployedNow } from "../features/deployment-orchestrator";
 import { nextPollDelayMs, pollDecision } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import { DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorState, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
@@ -22,7 +24,7 @@ import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "..
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogState, ServiceCatalogViewComponent } from "../features/service-catalog/index";
 import { onRouterTransition, tracedFetch } from "../infra/observability/instrument/browser";
-import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
+import { SourceControlConnectionsPanel, SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
 import { AppActionIcon, AppButton } from "../shared/ui/action-button";
 import { DevTools } from "../shared/ui/dev-tools";
 import { FeaturePage } from "../shared/ui/feature-page";
@@ -79,7 +81,6 @@ const NAV = [
   ...LISTED.filter((f) => f.category !== "Delivery"),
   ...NETWORK_NAV,
   { id: CONNECTORS, name: "Connectors", category: "Infrastructure", planned: false },
-  { id: "server-deployment", name: "Server deployments", category: "Infrastructure", planned: false },
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
@@ -156,8 +157,31 @@ export default function DeveloperPortalPage() {
   const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
   const backendUrl = "";
 
+  const [deployCategory, setDeployCategory] = useState("quick");
+  const [strategiesDefaultTab, setStrategiesDefaultTab] = useState<"strategies" | "rollouts">("strategies");
+
   useEffect(() => {
-    const fromHash = () => { const id = window.location.hash.slice(1); if (NAV.some((f) => f.id === id)) setSelected(id); };
+    const fromHash = () => {
+      const id = window.location.hash.slice(1);
+      if (id === "server-deployment") {
+        window.location.hash = "deployment-orchestrator";
+        setDeployCategory("ssh");
+        setSelected("deployment-orchestrator");
+        return;
+      }
+      if (id === "rollouts") {
+        window.location.hash = "deployment-strategies";
+        setStrategiesDefaultTab("rollouts");
+        setSelected("deployment-strategies");
+        return;
+      }
+      if (id === "mesh-observability" || id === "health-checks") {
+        window.location.hash = "centralized-observability";
+        setSelected("centralized-observability");
+        return;
+      }
+      if (NAV.some((f) => f.id === id)) setSelected(id);
+    };
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
@@ -208,7 +232,7 @@ export default function DeveloperPortalPage() {
   const go = (id: string) => { onRouterTransition(selected, id); window.location.hash = id; setSelected(id); menu.close(); };
   const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
   const runOptions = readyRunOptions(apps.deployState.runs);
-  const needsRuns = selected === "deployment-orchestrator" || selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
+  const needsRuns = selected === "deployment-orchestrator" || selected === "deployment-strategies" || selected === "automated-rollback";
   useEffect(() => {
     if (token && needsRuns) void apps.deploy.fetchRuns(authHeaders(token)["X-Tenant-ID"] ?? "", token);
   }, [apps, token, needsRuns]);
@@ -350,24 +374,76 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <>
-    <DeployedNow state={apps.deployState} controller={apps.deploy} token={token} baseUrl={backendUrl} />
-    <Tabs defaultValue="quick" mt="md">
-      <Tabs.List className="portal-tabs-list" aria-label="Ways to deploy" mb="md">
-        <Tabs.Tab value="quick">Quick deploy</Tabs.Tab>
-        <Tabs.Tab value="manual">Manual deploy</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="quick"><QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} /></Tabs.Panel>
-      <Tabs.Panel value="manual"><DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} /></Tabs.Panel>
-    </Tabs></>,
+    "deployment-orchestrator": (
+      <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={deployCategory} onChange={(v) => v && setDeployCategory(v)} keepMounted={false}>
+        <Tabs.List className="connector-rail" aria-label="Deployment categories">
+          <Tabs.Tab value="quick" leftSection={<IconRocket size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>Quick deploy</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>One-click cluster deploy</Text>
+            </Stack>
+          </Tabs.Tab>
+          <Tabs.Tab value="manual" leftSection={<IconCpu size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>Manual deploy</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>Build, image, process &amp; history</Text>
+            </Stack>
+          </Tabs.Tab>
+          <Tabs.Tab value="live" leftSection={<IconStack2 size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>Live &amp; images</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>Running workloads &amp; builds</Text>
+            </Stack>
+          </Tabs.Tab>
+          <Tabs.Tab value="ssh" leftSection={<IconServer size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>SSH servers</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>Private host deployments</Text>
+            </Stack>
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="quick">
+          <QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} />
+        </Tabs.Panel>
+        <Tabs.Panel value="manual">
+          <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} />
+        </Tabs.Panel>
+        <Tabs.Panel value="live">
+          <DeployedNow state={apps.deployState} controller={apps.deploy} token={token} baseUrl={backendUrl} />
+        </Tabs.Panel>
+        <Tabs.Panel value="ssh">
+          <ServerDeploymentsView token={token} baseUrl={backendUrl} onSignIn={handleSignIn} />
+        </Tabs.Panel>
+      </Tabs>
+    ),
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
-    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
-    "centralized-observability": <LogExplorerView token={token} baseUrl={backendUrl} />,
+    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} onOpenConnectors={() => go(CONNECTORS)} />,
+    "centralized-observability": (
+      <LogExplorerView
+        token={token}
+        baseUrl={backendUrl}
+        serverOps={<ServerObservabilityPanel token={token} baseUrl={backendUrl} onSignIn={handleSignIn} />}
+        meshOps={<MeshViewComponent key="mesh-observability" state={network.meshState} controller={network.mesh} token={token} only="Observability" />}
+        platformHealth={<LiveData sources={FEATURE_SOURCES["health-checks"] ?? NO_SOURCES} token={token} onSignIn={handleSignIn} />}
+        onOpenConnectors={() => go(CONNECTORS)}
+        overview={{
+          errorBudget: () => <ErrorBudgetCard token={token} baseUrl={backendUrl} onOpen={() => go("slo-management")} />,
+          incidents: <ActiveIncidentsCard token={token} baseUrl={backendUrl} onOpen={() => go("incident-management")} />
+        }}
+      />
+    ),
     [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} onSignIn={handleSignIn} />,
-    ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
-    ...buildSecurityOpsConsoles(consoleProps)
+    ...buildDeliveryInfraConsoles({
+      ...consoleProps,
+      deployRuns: runOptions,
+      strategiesDefaultTab,
+      onOpenConnectors: () => go(CONNECTORS),
+      onOpenClusters: () => go(CLUSTER),
+      onOpenIncidents: () => go("incident-management")
+    }),
+    ...buildSecurityOpsConsoles({ ...consoleProps, onOpenAuditTrail: () => go("platform-audit-trail") })
   };
-  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions, privateServers: <ServerDeploymentsView token={token} baseUrl={backendUrl} onSignIn={handleSignIn} /> });
+  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog } });
   const paletteItems = useMemo(
     () => NAV.map((f) => ({ ...f, icon: <CategoryIcon category={f.category} /> })),
     []
@@ -422,7 +498,7 @@ export default function DeveloperPortalPage() {
           <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
               <ConnectGitHub token={token} baseUrl={backendUrl} />
-              <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go("self-service-provisioning")} />
+              <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go(CONNECTORS)} />
               <DevTools />
               {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
             </Group>
@@ -535,7 +611,7 @@ export default function DeveloperPortalPage() {
               <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed">Platform Tools</Text>
               <Group gap={8} wrap="wrap">
                 <ConnectGitHub token={token} baseUrl={backendUrl} />
-                <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go("self-service-provisioning")} />
+                <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go(CONNECTORS)} />
                 <DevTools />
                 {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
               </Group>
@@ -548,7 +624,29 @@ export default function DeveloperPortalPage() {
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
             <Box key={epoch} w="100%">
-              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} servers={<ServerConnections token={token} baseUrl={backendUrl} />} /> : def
+              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? (
+                <ConnectorsViewComponent
+                  {...consoleProps}
+                  servers={<ServerConnections token={token} baseUrl={backendUrl} />}
+                  monitoring={<ConnectionsView token={token} baseUrl={backendUrl} />}
+                  extraCategories={[
+                    {
+                      value: "git",
+                      label: "Git providers",
+                      phrase: "Git providers",
+                      description: "Connect GitHub, GitLab, and source control accounts.",
+                      content: <SourceControlConnectionsPanel {...consoleProps} secretRefsPort={secretRefsPort} />
+                    },
+                    {
+                      value: "docker",
+                      label: "Docker hosts",
+                      phrase: "Docker hosts",
+                      description: "Register and connect remote Docker engine hosts.",
+                      content: <DockerHostConnectionsPanel {...consoleProps} />
+                    }
+                  ]}
+                />
+              ) : def
                 ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
                 : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
             </Box>

@@ -92,6 +92,10 @@ var (
 		"audit_processed_events_tenant_ck": constraintValidation,
 		"audit_processed_events_id_ck":     constraintValidation,
 		"audit_processed_events_type_ck":   constraintValidation,
+		"audit_retention_settings_pk":      constraintConflict,
+		"audit_retention_tenant_ck":        constraintValidation,
+		"audit_retention_days_ck":          constraintValidation,
+		"audit_retention_version_ck":       constraintValidation,
 	}
 )
 
@@ -409,21 +413,29 @@ func eventArgs(ev contracts.AuditEvent, row contracts.Row) []any {
 	}
 }
 
-func (a *PostgresAdapter) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
+func (a *PostgresAdapter) List(ctx context.Context, q contracts.ListQuery) ([]contracts.AuditEvent, error) {
 	return traced(ctx, a.timeout, dbSpan{"list_by_tenant", "db.select audit_events"}, func(ctx context.Context) (out []contracts.AuditEvent, err error) {
-		err = a.withTenantTx(ctx, tenantID, func(tx *sql.Tx) error {
-			if cErr := requireCursorRow(ctx, tx, tenantID, afterID); cErr != nil {
-				return cErr
-			}
-			rows, qErr := tx.QueryContext(ctx, queries.FlowListAuditEventsByTenant, tenantID, afterID, limit)
-			if qErr != nil {
-				return mapError(qErr)
-			}
-			out, qErr = scanEvents(rows)
+		err = a.withTenantTx(ctx, q.TenantID, func(tx *sql.Tx) (qErr error) {
+			out, qErr = queryEvents(ctx, tx, q)
 			return qErr
 		})
 		return out, err
 	})
+}
+
+func queryEvents(ctx context.Context, tx *sql.Tx, q contracts.ListQuery) ([]contracts.AuditEvent, error) {
+	if err := requireCursorRow(ctx, tx, q.TenantID, q.AfterID); err != nil {
+		return nil, err
+	}
+	query := queries.FlowListAuditEventsAsc
+	if q.Descending {
+		query = queries.FlowListAuditEventsDesc
+	}
+	rows, err := tx.QueryContext(ctx, query, q.TenantID, q.AfterID, q.Limit, q.Category, q.SensitiveOnly, q.HideSensitive)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return scanEvents(rows)
 }
 
 func requireCursorRow(ctx context.Context, tx *sql.Tx, tenantID, afterID string) error {

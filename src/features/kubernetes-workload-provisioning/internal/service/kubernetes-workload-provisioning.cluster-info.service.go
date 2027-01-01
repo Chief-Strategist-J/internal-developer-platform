@@ -49,6 +49,7 @@ type ClusterInfoService struct {
 	audit   ports.ClusterAuditPort
 	ops     ports.ClusterOpsPort
 	catalog ports.ClusterCatalogPort
+	limits  ports.CapacityLimitPort
 	params  contracts.ClusterInfoParams
 	now     func() time.Time
 	mu      sync.Mutex
@@ -336,7 +337,7 @@ func (s *ClusterInfoService) Events(ctx context.Context, tenant, ns string) (con
 
 func (s *ClusterInfoService) Workloads(ctx context.Context, tenant string, q contracts.ListQuery) (contracts.ListPage[contracts.WorkloadInfo], error) {
 	if q.Kind != "" && !containsKind(q.Kind) {
-		return contracts.ListPage[contracts.WorkloadInfo]{}, sharedErrors.NewValidationError("kind is not a known workload kind")
+		return contracts.ListPage[contracts.WorkloadInfo]{}, sharedErrors.NewValidationError("kind is not a known workload kind").At("kind")
 	}
 	page, err := listScoped(ctx, s, scopedRead{tenant, q.Namespace, contracts.CachePartitionWork}, s.reader.Workloads)
 	if err != nil || q.Kind == "" {
@@ -401,7 +402,7 @@ func (s *ClusterInfoService) Footprint(ctx context.Context, tenant string, q con
 
 func (s *ClusterInfoService) footprint(ctx context.Context, tenant string, q contracts.FootprintQuery) (contracts.AppFootprint, error) {
 	if q.RunID == "" && q.Service == "" {
-		return contracts.AppFootprint{}, sharedErrors.NewValidationError("runId or service is required")
+		return contracts.AppFootprint{}, sharedErrors.NewValidationError("runId or service is required").AtQuery("runId", "service")
 	}
 	all, err := s.Workloads(ctx, tenant, contracts.ListQuery{Namespace: q.Namespace})
 	if err != nil {

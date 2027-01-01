@@ -23,6 +23,11 @@ var transitions = map[string]map[string]string{
 	},
 	contracts.StateAcknowledged: {
 		contracts.CommandResolve: contracts.StateResolved,
+		contracts.CommandMonitor: contracts.StateMonitoring,
+	},
+	contracts.StateMonitoring: {
+		contracts.CommandResolve:     contracts.StateResolved,
+		contracts.CommandAcknowledge: contracts.StateAcknowledged,
 	},
 }
 

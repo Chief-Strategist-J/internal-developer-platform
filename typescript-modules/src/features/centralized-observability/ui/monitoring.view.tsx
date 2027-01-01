@@ -397,19 +397,25 @@ function CoverageRetentionPanel({ baseUrl, token }: Props) {
 
 export function MonitoringView({ token, baseUrl }: Props) {
   return (
-    <Tabs defaultValue="overview" keepMounted={false}>
-      <Tabs.List mb="md">
-        <Tabs.Tab value="overview">Overview</Tabs.Tab>
-        <Tabs.Tab value="alerts">Alerts</Tabs.Tab>
-        <Tabs.Tab value="query">Metrics &amp; Query</Tabs.Tab>
-        <Tabs.Tab value="cloud">Cloud</Tabs.Tab>
-        <Tabs.Tab value="coverage">Coverage &amp; Retention</Tabs.Tab>
-      </Tabs.List>
-      <Tabs.Panel value="overview"><OverviewPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
-      <Tabs.Panel value="alerts"><AlertsPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
-      <Tabs.Panel value="query"><QueryAndInventoryPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
-      <Tabs.Panel value="cloud"><CloudPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
-      <Tabs.Panel value="coverage"><CoverageRetentionPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
-    </Tabs>
+    <Stack gap={UI_SPACE.sm}>
+      <Stack gap={2}>
+        <Title order={4}>Platform monitoring</Title>
+        <Text size="sm" c="dimmed">Platform metrics, alerts, coverage, and retention</Text>
+      </Stack>
+      <Tabs defaultValue="overview" keepMounted={false}>
+        <Tabs.List className="portal-tabs-list" mb="md">
+          <Tabs.Tab value="overview">Overview</Tabs.Tab>
+          <Tabs.Tab value="alerts">Alerts</Tabs.Tab>
+          <Tabs.Tab value="query">Metrics &amp; Query</Tabs.Tab>
+          <Tabs.Tab value="cloud">Cloud</Tabs.Tab>
+          <Tabs.Tab value="coverage">Coverage &amp; Retention</Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="overview"><OverviewPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
+        <Tabs.Panel value="alerts"><AlertsPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
+        <Tabs.Panel value="query"><QueryAndInventoryPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
+        <Tabs.Panel value="cloud"><CloudPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
+        <Tabs.Panel value="coverage"><CoverageRetentionPanel baseUrl={baseUrl} token={token} /></Tabs.Panel>
+      </Tabs>
+    </Stack>
   );
 }

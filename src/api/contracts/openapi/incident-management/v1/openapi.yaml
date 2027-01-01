@@ -722,9 +722,13 @@ paths:
                   type: "string"
                   enum:
                     - "acknowledged"
+                    - "monitoring"
                     - "resolved"
                 note:
                   type: "string"
+                commanderUserId:
+                  type: "string"
+                  description: "Incident commander; empty unassigns"
             example:
               title: "Checkout errors"
               severity: "sev2"
@@ -888,6 +892,10 @@ paths:
                         description: Last alert.
                         example: '2026-12-31T00:00:00Z'
                         format: date-time
+                      commanderUserId:
+                        type: [string, "null"]
+                        description: Commander; null means unassigned.
+                        example: null
                       acknowledgedBy:
                         type: string
                         description: Responder.
@@ -963,6 +971,137 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/incidents/{incidentId}/timeline:
+    post:
+      operationId: postIncidentUpdate
+      summary: Post an operator update
+      description: Appends an operator_update timeline row and an audit event; a resolved incident answers 422 (BR-INC-03).
+      parameters:
+      - name: incidentId
+        in: path
+        required: true
+        description: Incident id
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        description: Unique key of this write
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - message
+              properties:
+                message:
+                  type: string
+                  description: Operator update text
+                  example: Reindex throttled to 50%
+                  minLength: 1
+              example:
+                message: Reindex throttled to 50%
+      responses:
+        '201':
+          description: Post an operator update
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - message
+                    properties:
+                      message:
+                        type: string
+                        description: Operator update text
+                        example: Reindex throttled to 50%
+                        minLength: 1
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Not found
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: Conflict or duplicate request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: Unsupported media type
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: Rule violated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
     get:
       operationId: listIncidentTimeline
       summary: List incident timeline
@@ -1103,6 +1242,940 @@ paths:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/oncall-handoffs:
+    get:
+      operationId: listOncallHandoffs
+      summary: List on-call handoffs
+      description: Handoffs of the caller tenant, newest first, without their notes.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Success envelope.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: array
+                    items:
+                      $ref: '#/components/schemas/Handoff'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED, CURSOR_INVALID or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN (no permission, or not the named recipient)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    post:
+      operationId: createOncallHandoff
+      summary: Create an on-call handoff
+      description: Snapshots the unresolved incidents that are unacknowledged or acknowledged by the caller, then adds the free notes.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateHandoff'
+      responses:
+        '201':
+          description: Success envelope.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Handoff'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED, CURSOR_INVALID or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN (no permission, or not the named recipient)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: STATE_CONFLICT or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/oncall-handoffs/{handoffId}:
+    get:
+      operationId: getOncallHandoff
+      summary: Read an on-call handoff
+      description: The handoff with its notes and each incident current state; send the ETag as If-Match.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: handoffId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Success envelope.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Handoff'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED, CURSOR_INVALID or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN (no permission, or not the named recipient)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/oncall-handoffs:read-back:
+    post:
+      operationId: readBackOncallHandoffNote
+      summary: Read back one note
+      description: Only the named recipient.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Quoted handoff version last seen.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandoffReadBack'
+      responses:
+        '200':
+          description: Success envelope.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Handoff'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED, CURSOR_INVALID or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN (no permission, or not the named recipient)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: STATE_CONFLICT or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/oncall-handoffs:confirm:
+    post:
+      operationId: confirmOncallHandoffNote
+      summary: Assign an owner and confirm a flagged note
+      description: Only the named recipient.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Quoted handoff version last seen.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandoffConfirm'
+      responses:
+        '200':
+          description: Success envelope.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Handoff'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED, CURSOR_INVALID or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN (no permission, or not the named recipient)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: STATE_CONFLICT or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/oncall-handoffs:accept:
+    post:
+      operationId: acceptOncallHandoff
+      summary: Accept a handoff
+      description: Only the named recipient, after every note is read back and every flagged note confirmed.
+      security:
+      - bearerAuth: []
+      parameters:
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+      - name: If-Match
+        in: header
+        required: true
+        description: Quoted handoff version last seen.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/HandoffAccept'
+      responses:
+        '200':
+          description: Success envelope.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    $ref: '#/components/schemas/Handoff'
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED, CURSOR_INVALID or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN (no permission, or not the named recipient)
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: NOT_FOUND
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '409':
+          description: STATE_CONFLICT or IDEMPOTENCY_IN_PROGRESS
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '415':
+          description: UNSUPPORTED_MEDIA_TYPE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: RULE_VIOLATED or IDEMPOTENCY_KEY_REUSED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/oncall-handoff-settings:
+    get:
+      operationId: getOncallHandoffSettings
+      summary: Read the handoff escalation setting
+      description: The tenant's grace period and notify target. Nothing escalates while unset.
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: Success envelope. The ETag is the setting version, 0 while unset.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required: [graceMinutes, notifyTarget, version, targets]
+                    properties:
+                      graceMinutes: {type: [integer, 'null'], minimum: 1}
+                      notifyTarget: {type: string}
+                      version: {type: integer, minimum: 0}
+                      targets: {type: array, items: {type: string}, description: Pager target names configured for the tenant.}
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+    put:
+      operationId: putOncallHandoffSettings
+      summary: Save the handoff escalation setting
+      description: A handoff still unaccepted graceMinutes after it was created pages notifyTarget once. Needs incidents update permission.
+      security:
+      - bearerAuth: []
+      parameters:
+      - {name: If-Match, in: header, required: true, description: Quoted version from the read ETag., schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, description: Replay key., schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [graceMinutes, notifyTarget]
+              properties:
+                graceMinutes: {type: integer, minimum: 1}
+                notifyTarget: {type: string, minLength: 1}
+      responses:
+        '200':
+          description: Success envelope. The ETag is the setting version, 0 while unset.
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required: [graceMinutes, notifyTarget, version, targets]
+                    properties:
+                      graceMinutes: {type: [integer, 'null'], minimum: 1}
+                      notifyTarget: {type: string}
+                      version: {type: integer, minimum: 0}
+                      targets: {type: array, items: {type: string}, description: Pager target names configured for the tenant.}
+                  meta:
+                    $ref: '#/components/schemas/ResponseMeta'
+        '400':
+          description: VALIDATION_FAILED or IDEMPOTENCY_KEY_MISSING
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: PRECONDITION_FAILED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '422':
+          description: HANDOFF_UNKNOWN_TARGET
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: PRECONDITION_REQUIRED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: RATE_LIMITED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: DEPENDENCY_UNAVAILABLE
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/incidents/overview:
+    get:
+      operationId: getIncidentOverview
+      summary: Active incidents card
+      description: Open and resolved-today incidents (BR-INC-01, BR-INC-05).
+      responses:
+        '200':
+          description: Active incidents card
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                - success
+                - statusCode
+                - data
+                - meta
+                properties:
+                  success:
+                    type: boolean
+                    description: Always true
+                    example: true
+                  statusCode:
+                    type: integer
+                    description: HTTP status
+                    example: 200
+                  data:
+                    type: object
+                    additionalProperties: false
+                    required:
+                    - asOf
+                    - openCount
+                    - open
+                    - resolvedToday
+                    properties:
+                      asOf:
+                        type: string
+                        format: date-time
+                        description: Computation time, UTC
+                        example: '2027-01-02T10:00:00Z'
+                      openCount:
+                        type: integer
+                        description: Exact open incidents
+                        example: 1
+                      open:
+                        type: array
+                        items:
+                          type: object
+                          required:
+                          - incidentId
+                          - title
+                          - service
+                          - cluster
+                          - environment
+                          - severity
+                          - state
+                          - source
+                          - version
+                          - openedAt
+                          - lastAlertAt
+                          - commanderUserId
+                          properties:
+                            incidentId:
+                              type: string
+                              description: Incident id
+                              example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                            title:
+                              type: string
+                              description: Title
+                              example: Search results slow
+                            service:
+                              type: string
+                              description: Service
+                              example: search-api
+                            cluster:
+                              type: string
+                              description: Cluster
+                              example: ''
+                            environment:
+                              type: string
+                              description: Environment
+                              example: production
+                            severity:
+                              type: string
+                              description: Severity
+                              enum:
+                              - sev1
+                              - sev2
+                              - sev3
+                              - sev4
+                              example: sev2
+                            state:
+                              type: string
+                              description: State
+                              enum:
+                              - declared
+                              - on_call_paged
+                              - acknowledged
+                              - monitoring
+                              - resolved
+                              example: monitoring
+                            source:
+                              type: string
+                              description: Source
+                              example: manual
+                            version:
+                              type: integer
+                              description: Version
+                              example: 3
+                            openedAt:
+                              type: string
+                              format: date-time
+                              description: Opened
+                              example: '2027-01-02T10:00:00Z'
+                            lastAlertAt:
+                              type: string
+                              format: date-time
+                              description: Last alert
+                              example: '2027-01-02T10:00:00Z'
+                            commanderUserId:
+                              type:
+                              - string
+                              - 'null'
+                              description: Commander; null means Unassigned (BR-INC-04)
+                              example: null
+                            acknowledgedBy:
+                              type: string
+                              description: Responder
+                              example: user_1
+                            postMortemReviewDueAt:
+                              type: string
+                              format: date-time
+                              description: Review due
+                              example: '2027-01-02T10:00:00Z'
+                            postMortemActionsDueAt:
+                              type: string
+                              format: date-time
+                              description: Actions due
+                              example: '2027-01-02T10:00:00Z'
+                        description: sev1 first, then oldest; cut at the page maximum
+                        example: []
+                      resolvedToday:
+                        type: array
+                        items:
+                          type: object
+                          additionalProperties: false
+                          required:
+                          - incidentId
+                          - title
+                          - severity
+                          - resolvedAt
+                          - durationSeconds
+                          properties:
+                            incidentId:
+                              type: string
+                              description: Incident id
+                              example: 0192f0c1-7a2b-7c3d-8e4f-5a6b7c8d9e0f
+                            title:
+                              type: string
+                              description: Title
+                              example: Checkout errors
+                            severity:
+                              type: string
+                              description: Severity
+                              example: sev4
+                            resolvedAt:
+                              type: string
+                              format: date-time
+                              description: Resolved
+                              example: '2027-01-02T10:00:00Z'
+                            durationSeconds:
+                              type: integer
+                              description: Open to resolved
+                              example: 2460
+                        description: Resolved since UTC midnight
+                        example: []
+                  meta:
+                    type: object
+                    description: traceId and page {nextCursor, hasMore} on lists
+                    example:
+                      traceId: 4bf92f3577b34da6a3ce929d0e0e4736
+        '400':
+          description: Invalid request
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Not authenticated
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          description: Rate limited
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          description: Unexpected error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Dependency unavailable
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   securitySchemes:
     bearerAuth:
@@ -1112,6 +2185,72 @@ components:
       type: http
       scheme: bearer
   schemas:
+    HandoffNote:
+      type: object
+      additionalProperties: false
+      required: [position, text, needsConfirmation]
+      properties:
+        position: {type: integer, minimum: 1}
+        incidentId: {type: string}
+        text: {type: string}
+        severity: {type: string}
+        stateAtSnapshot: {type: string}
+        currentState: {type: string}
+        needsConfirmation: {type: boolean}
+        dueAt: {type: string, format: date-time}
+        readBackAt: {type: string, format: date-time}
+        ownerUserId: {type: string}
+        confirmedAt: {type: string, format: date-time}
+    Handoff:
+      type: object
+      additionalProperties: false
+      required: [handoffId, fromUserId, toUserId, state, version, createdAt]
+      properties:
+        handoffId: {type: string}
+        fromUserId: {type: string}
+        toUserId: {type: string}
+        state: {type: string, enum: [submitted, accepted]}
+        version: {type: integer, minimum: 1}
+        createdAt: {type: string, format: date-time}
+        acceptedAt: {type: string, format: date-time}
+        escalatedAt: {type: string, format: date-time, description: When the unaccepted handoff was escalated.}
+        notes: {type: array, items: {$ref: '#/components/schemas/HandoffNote'}}
+    NewHandoffNote:
+      type: object
+      additionalProperties: false
+      required: [text]
+      properties:
+        text: {type: string, maxLength: 1024}
+        needsConfirmation: {type: boolean}
+        dueAt: {type: string, format: date-time}
+    CreateHandoff:
+      type: object
+      additionalProperties: false
+      required: [toUserId]
+      properties:
+        toUserId: {type: string, maxLength: 128}
+        notes: {type: array, items: {$ref: '#/components/schemas/NewHandoffNote'}}
+    HandoffReadBack:
+      type: object
+      additionalProperties: false
+      required: [handoffId, position]
+      properties:
+        handoffId: {type: string, maxLength: 128}
+        position: {type: integer, minimum: 1}
+    HandoffConfirm:
+      type: object
+      additionalProperties: false
+      required: [handoffId, position, ownerUserId]
+      properties:
+        handoffId: {type: string, maxLength: 128}
+        position: {type: integer, minimum: 1}
+        ownerUserId: {type: string, maxLength: 128}
+    HandoffAccept:
+      type: object
+      additionalProperties: false
+      required: [handoffId]
+      properties:
+        handoffId: {type: string, maxLength: 128}
     ProblemDetails:
       type: object
       additionalProperties: false
@@ -1237,6 +2376,10 @@ components:
           type: string
         environment:
           type: string
+        commanderUserId:
+          type: [string, "null"]
+          description: Commander; null means unassigned.
+          example: null
         acknowledgedBy:
           type: string
         severity:

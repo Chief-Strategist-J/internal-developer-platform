@@ -55,6 +55,7 @@ type ModuleDeps struct {
 	Changes           ports.ChangeHistory
 	Retention         ports.RetentionPlanner
 	ApplicationChecks ports.ApplicationCheckSource
+	Thresholds        ports.LatencyThresholdSource
 }
 
 type MeshLimits = contracts.MeshLimits
@@ -233,6 +234,9 @@ func checkInjected(deps ModuleDeps, enabled bool) error {
 	if enabled && (deps.LokiClient == nil || deps.TempoClient == nil) {
 		return fmt.Errorf("%s: store HTTP clients must be injected", contracts.FeatureName)
 	}
+	if deps.DB != nil && deps.Thresholds == nil {
+		return fmt.Errorf("%s: SLO latency threshold source must be injected", contracts.FeatureName)
+	}
 	if enabled && (deps.DB == nil || deps.ConnectionSecrets == nil || deps.ConnectionAudit == nil) {
 		return fmt.Errorf("%s: database, secret store and audit recorder must be injected", contracts.FeatureName)
 	}
@@ -243,12 +247,13 @@ func attachOperations(module *CentralizedObservabilityModule, deps ModuleDeps, m
 	operations := service.NewOperationsService(service.OperationsDeps{
 		Store: adapters.NewOperationsPostgresAdapter(deps.DB), Monitor: monitor, Audit: deps.ConnectionAudit,
 		Servers: deps.Servers, Changes: deps.Changes, Planner: deps.Retention, AppChecks: deps.ApplicationChecks,
-		Settings: deps.Config.Operations,
+		Thresholds: deps.Thresholds,
+		Settings:   deps.Config.Operations,
 	})
 	module.operations = restv1.NewOperationsHandler(operations)
 	if interval := operations.Settings().WorkerInterval; interval > 0 {
 		adoption := db.NewExclusive(deps.DB, "centralized-observability.operations.adopt")
-		module.lifecycles = []kernel.Lifecycle{lifecycle.NewOperationsLifecycle(operations.RunDue, operations.AdoptApplicationChecks, adoption, module.kill.Enabled, interval)}
+		module.lifecycles = []kernel.Lifecycle{lifecycle.NewOperationsLifecycle(operations.RunDue, operations.Maintain, adoption, module.kill.Enabled, interval)}
 	}
 }
 

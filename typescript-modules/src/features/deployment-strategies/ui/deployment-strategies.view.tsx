@@ -2,7 +2,7 @@
 
 import { FormPage } from "../../../shared/ui/form-page";
 import React, { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from "@mantine/core";
 import { IconAdjustments, IconListDetails, IconRefresh, IconRocket, IconX } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
@@ -37,8 +37,27 @@ const STATUS_COLORS: Record<RolloutStatus, string> = {
   ABORTED: THEME_STATUS_COLOR.danger
 };
 
-export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, deployRuns = [] }: { token: string; baseUrl: string; onSignIn: () => void; deployRuns?: readonly DeployRunOption[] }) {
+export type DeploymentStrategiesTab = "strategies" | "rollouts";
+
+export type DeploymentStrategiesViewProps = Readonly<{
+  token: string;
+  baseUrl: string;
+  onSignIn: () => void;
+  deployRuns?: readonly DeployRunOption[];
+  rollouts?: React.ReactNode;
+  defaultTab?: DeploymentStrategiesTab;
+}>;
+
+export function DeploymentStrategiesViewComponent({
+  token,
+  baseUrl,
+  onSignIn,
+  deployRuns = [],
+  rollouts: rolloutsSlot,
+  defaultTab = "strategies"
+}: DeploymentStrategiesViewProps) {
   const api = useMemo(() => new DeploymentStrategiesHttpAdapter(baseUrl), [baseUrl]);
+  const [activeTab, setActiveTab] = useState<DeploymentStrategiesTab>(defaultTab);
   const [rollouts, setRollouts] = useState<readonly RolloutExecutionModel[]>([]);
   const [selected, setSelected] = useState<RolloutExecutionModel | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -142,7 +161,15 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
     <Stack gap={UI_SPACE.lg} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
 
-      <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
+      <Tabs value={activeTab} onChange={(v) => v && setActiveTab(v as DeploymentStrategiesTab)} keepMounted={false}>
+        <Tabs.List className="portal-tabs-list" mb="md">
+          <Tabs.Tab value="strategies">Rollout strategies</Tabs.Tab>
+          <Tabs.Tab value="rollouts">App rollouts</Tabs.Tab>
+        </Tabs.List>
+
+        <Tabs.Panel value="strategies">
+          <Stack gap={UI_SPACE.lg} w="100%">
+            <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={UI_SPACE.lg} verticalSpacing={UI_SPACE.lg}>
         <SectionCard
           title="Create rollout plan"
           subtitle="Define reusable canary or blue-green promotion steps and rollback gates."
@@ -315,8 +342,6 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
         )}
       </SectionCard>
 
-      <AppRolloutsPanel token={token} baseUrl={baseUrl} plans={plans} deployRuns={deployRuns} />
-
       {selected && (
         <SectionCard
           title={`Rollout ${selected.publicId || selected.id}`}
@@ -365,6 +390,13 @@ export function DeploymentStrategiesViewComponent({ token, baseUrl, onSignIn, de
           </Table.ScrollContainer>
         </SectionCard>
       )}
+          </Stack>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="rollouts">
+          {rolloutsSlot ?? <AppRolloutsPanel token={token} baseUrl={baseUrl} plans={plans} deployRuns={deployRuns} />}
+        </Tabs.Panel>
+      </Tabs>
     </Stack>
   );
 }

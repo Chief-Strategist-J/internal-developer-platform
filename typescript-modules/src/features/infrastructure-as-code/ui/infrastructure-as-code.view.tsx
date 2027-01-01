@@ -331,7 +331,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                         {optionalOpen ? "Hide" : "Show"} optional settings ({optional.length})
                       </AppButton>
                     </Group>
-                    <Collapse in={optionalOpen}>
+                    <Collapse expanded={optionalOpen}>
                       <SimpleGrid cols={{ base: 1, sm: 2, lg: 3 }} spacing={16} verticalSpacing={16}>
                         {optional.map(inputField)}
                       </SimpleGrid>

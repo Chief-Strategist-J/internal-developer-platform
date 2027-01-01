@@ -765,7 +765,7 @@ func (h *IdentityHandler) HandleUserByID(w http.ResponseWriter, r *http.Request)
 
 func (h *IdentityHandler) deleteUserResponse(ctx context.Context, w http.ResponseWriter, r *http.Request, meta utils.IngressMetadata, id string) error {
 	ver, _ := parseIfMatchVersion(meta.IfMatch)
-	if err := h.svc.SuspendUser(ctx, contracts.SuspendUserRequest{
+	if err := h.svc.RemoveUser(ctx, contracts.SuspendUserRequest{
 		TenantID: meta.TenantID, UserID: id, Actor: effectiveActor(meta, ""), Reason: "user_deleted", ExpectedVersion: ver,
 	}); err != nil {
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)
@@ -811,7 +811,7 @@ func (h *IdentityHandler) applyUserPatchTransition(ctx context.Context, w http.R
 		writeEnvelopeSuccess(w, r.WithContext(ctx), http.StatusOK, updated, updated.Version)
 		return nil
 	}
-	if err := h.svc.SuspendUser(ctx, contracts.SuspendUserRequest{
+	if err := h.svc.RemoveUser(ctx, contracts.SuspendUserRequest{
 		TenantID: meta.TenantID, UserID: in.id, Actor: effectiveActor(meta, ""), Reason: in.req.Reason, ExpectedVersion: in.ifVer,
 	}); err != nil {
 		return writeEnvelopeError(w, r.WithContext(ctx), meta, 0, err)

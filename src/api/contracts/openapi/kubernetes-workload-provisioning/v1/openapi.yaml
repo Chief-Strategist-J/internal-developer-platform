@@ -16,6 +16,8 @@ paths:
       description: Newest provisioned workloads of the caller's tenant, at most 100.
       operationId: listWorkloadProvisions
       parameters:
+      - $ref: "#/components/parameters/Limit"
+      - $ref: "#/components/parameters/Cursor"
       - $ref: '#/components/parameters/TenantHeader'
       responses:
         '200':
@@ -25398,6 +25400,194 @@ paths:
               $ref: '#/components/headers/RetryAfter'
           x-problem-codes:
           - DEPENDENCY_UNAVAILABLE
+  /api/v1/clusters/{clusterId}/capacity-limits:
+    get:
+      summary: List node capacity limits
+      description: Lists the CPU limits people entered for nodes. A node without an entry has no limit.
+      operationId: listClusterCapacityLimits
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Limits of this tenant
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, statusCode, data]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required: [items]
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          type: object
+                          required: [nodeName, cpuMillis, version]
+                          properties:
+                            nodeName:
+                              type: string
+                            cpuMillis:
+                              type: integer
+                              format: int64
+                              description: Entered limit; 0 in the reply to a clear.
+                            version:
+                              type: integer
+                              format: int64
+                  meta:
+                    type: object
+        '401':
+          description: Unauthenticated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Cluster not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Store unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/clusters/{clusterId}/nodes/{nodeName}/capacity-limit:
+    put:
+      summary: Set or clear a node capacity limit
+      description: Sets the CPU limit of one node, or clears it with a null cpuMillis. Platform operators only.
+      operationId: setClusterNodeCapacityLimit
+      parameters:
+      - name: clusterId
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: nodeName
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: Idempotency-Key
+        in: header
+        required: true
+        schema:
+          type: string
+          maxLength: 128
+      - name: If-Match
+        in: header
+        required: true
+        description: Quoted version of the current limit, "0" when none is set.
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [cpuMillis]
+              properties:
+                cpuMillis:
+                  type: [integer, 'null']
+                  format: int64
+                  minimum: 1
+      responses:
+        '200':
+          description: Saved limit
+          headers:
+            ETag:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, statusCode, data]
+                properties:
+                  success:
+                    type: boolean
+                  statusCode:
+                    type: integer
+                  data:
+                    type: object
+                    required: [nodeName, cpuMillis, version]
+                    properties:
+                      nodeName:
+                        type: string
+                      cpuMillis:
+                        type: integer
+                        format: int64
+                        description: Entered limit; 0 in the reply to a clear.
+                      version:
+                        type: integer
+                        format: int64
+                  meta:
+                    type: object
+        '400':
+          description: Validation failed.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Unauthenticated.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          description: Forbidden.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '404':
+          description: Cluster not found.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          description: Stale If-Match.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          description: If-Match missing.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          description: Store unavailable.
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
 components:
   schemas:
     ClusterList:
@@ -26308,6 +26498,9 @@ components:
       type: object
       additionalProperties: false
       properties:
+        nodeName:
+          type: string
+          description: Pins a Deployment or StatefulSet to this node (kubernetes.io/hostname selector), refused when the node cannot take it.
         image:
           type: string
         replicas:

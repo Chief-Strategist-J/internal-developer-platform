@@ -68,6 +68,7 @@ func TestExportedRequestTraceFollowsTheContract(t *testing.T) {
 	defer func() { _ = pool.Close() }()
 
 	var repositoryLine, serviceLine string
+	handlerLine := nextLine()
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		serviceLine = nextLine()
 		err := observability.WithSpan(r.Context(), "e2e.service.get", func(ctx context.Context) error {
@@ -83,7 +84,6 @@ func TestExportedRequestTraceFollowsTheContract(t *testing.T) {
 		w.WriteHeader(http.StatusNotFound)
 	}
 	mux := http.NewServeMux()
-	handlerLine := nextLine()
 	mux.HandleFunc("GET /e2e/items/{id}", instrument.TracedHandler("e2e.items.handler", handler))
 	mux.HandleFunc("GET /e2e/tenant/{id}", middleware.RequireTenantScope(handler))
 	base := serve(t, mux)

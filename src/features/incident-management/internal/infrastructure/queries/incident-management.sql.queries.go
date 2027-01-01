@@ -11,7 +11,7 @@ package queries
 
 const incidentColumns = `id, tenant_id, fingerprint, service, cluster, environment, title, severity, state, tier, attempts, version,
 	next_escalation_at, opened_at, last_alert_at, acknowledged_at, acknowledged_by, resolved_at, resolved_by,
-	postmortem_review_due_at, postmortem_actions_due_at, source`
+	postmortem_review_due_at, postmortem_actions_due_at, source, commander_user_id`
 
 const (
 	FlowSaveDelivery = `INSERT INTO incident_management.webhook_inbox AS i
@@ -51,7 +51,7 @@ const (
 	FOR UPDATE`
 
 	FlowInsertIncident = `INSERT INTO incident_management.incidents (` + incidentColumns + `)
-	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, COALESCE(NULLIF($22, ''), 'alertmanager'))`
+	VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, COALESCE(NULLIF($22, ''), 'alertmanager'), $23)`
 
 	FlowLockIncident = `SELECT ` + incidentColumns + `
 	FROM incident_management.incidents
@@ -61,7 +61,7 @@ const (
 	FlowUpdateIncident = `UPDATE incident_management.incidents
 	SET severity = $3, state = $4, tier = $5, attempts = $6, version = $7, next_escalation_at = $8, last_alert_at = $9,
 	acknowledged_at = $10, acknowledged_by = $11, resolved_at = $12, resolved_by = $13,
-	postmortem_review_due_at = $14, postmortem_actions_due_at = $15, title = $16
+	postmortem_review_due_at = $14, postmortem_actions_due_at = $15, title = $16, commander_user_id = $17
 	WHERE tenant_id = $1 AND id = $2`
 
 	FlowListIncidents = `SELECT ` + incidentColumns + `
@@ -77,12 +77,26 @@ const (
 	  AND (
 		$4 = ''
 		OR ($4 = 'OPEN' AND state IN ('declared', 'on_call_paged'))
-		OR ($4 = 'ACKNOWLEDGED' AND state = 'acknowledged')
+		OR ($4 = 'ACKNOWLEDGED' AND state IN ('acknowledged', 'monitoring'))
 		OR ($4 = 'RESOLVED' AND state = 'resolved')
 	  )
 	  AND id > $5
 	ORDER BY id
 	LIMIT $6`
+
+	FlowCountOpen = `SELECT COUNT(*) FROM incident_management.incidents WHERE tenant_id = $1 AND state <> 'resolved'`
+
+	FlowListOpen = `SELECT ` + incidentColumns + `
+	FROM incident_management.incidents
+	WHERE tenant_id = $1 AND state <> 'resolved'
+	ORDER BY severity, opened_at, id
+	LIMIT $2`
+
+	FlowListResolvedSince = `SELECT ` + incidentColumns + `
+	FROM incident_management.incidents
+	WHERE tenant_id = $1 AND state = 'resolved' AND resolved_at >= $2
+	ORDER BY resolved_at DESC, id
+	LIMIT $3`
 
 	FlowAppendTimeline = `INSERT INTO incident_management.incident_timeline
 	(tenant_id, id, incident_id, kind, alert_key, detail, occurred_at)
@@ -105,7 +119,7 @@ const (
 
 	FLOW_CHECK_INCIDENTS_STATE_DATA_DISAGREEMENT = `SELECT tenant_id, id, severity, state, next_escalation_at, acknowledged_at, acknowledged_by, resolved_at
 	FROM incident_management.incidents
-	WHERE (state = 'acknowledged' AND (acknowledged_at IS NULL OR acknowledged_by = '' OR next_escalation_at IS NOT NULL))
+	WHERE (state IN ('acknowledged', 'monitoring') AND (acknowledged_at IS NULL OR acknowledged_by = '' OR next_escalation_at IS NOT NULL))
 	   OR (state = 'resolved' AND (next_escalation_at IS NOT NULL OR resolved_at IS NULL))
 	   OR (state IN ('declared', 'on_call_paged') AND (acknowledged_at IS NOT NULL OR resolved_at IS NOT NULL))`
 

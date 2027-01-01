@@ -11,6 +11,7 @@ package service
 import (
 	"context"
 	"encoding/json"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -22,17 +23,21 @@ import (
 )
 
 type OperationsDeps struct {
-	Store     ports.OperationsStore
-	Monitor   *MonitoringService
-	Audit     ports.ConnectionAuditor
-	Servers   ports.ServerDirectory
-	Changes   ports.ChangeHistory
-	Planner   ports.RetentionPlanner
-	AppChecks ports.ApplicationCheckSource
-	Settings  contracts.OperationsSettings
+	Store      ports.OperationsStore
+	Monitor    *MonitoringService
+	Audit      ports.ConnectionAuditor
+	Servers    ports.ServerDirectory
+	Changes    ports.ChangeHistory
+	Planner    ports.RetentionPlanner
+	AppChecks  ports.ApplicationCheckSource
+	Thresholds ports.LatencyThresholdSource
+	Settings   contracts.OperationsSettings
 }
 
-type OperationsService struct{ d OperationsDeps }
+type OperationsService struct {
+	d          OperationsDeps
+	backfilled atomic.Bool
+}
 
 func NewOperationsService(d OperationsDeps) *OperationsService {
 	return &OperationsService{d: d}
@@ -194,6 +199,7 @@ func (s *OperationsService) PatchCheck(ctx context.Context, who Actor, id string
 	set(&spec.TimeoutSeconds, p.TimeoutSeconds)
 	set(&spec.FailureThreshold, p.FailureThreshold)
 	set(&spec.SuccessThreshold, p.SuccessThreshold)
+	set(&spec.DegradedLatencyMs, p.DegradedLatencyMs)
 	if err = rules.CheckHealthCheck(spec); err != nil {
 		return res, err
 	}

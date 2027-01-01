@@ -85,7 +85,7 @@ func toAppIncident(inc contracts.Incident, appID string) contracts.AppIncident {
 
 func mapIncidentStateToAppStatus(state string) string {
 	switch state {
-	case "acknowledged":
+	case "acknowledged", "monitoring":
 		return "ACKNOWLEDGED"
 	case "resolved":
 		return "RESOLVED"

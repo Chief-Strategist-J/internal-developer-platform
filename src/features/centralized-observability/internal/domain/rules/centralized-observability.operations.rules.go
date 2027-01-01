@@ -46,7 +46,7 @@ func CheckHealthCheck(s contracts.HealthCheckSpec) error {
 		return invalid("serviceName has characters that are not allowed")
 	case s.PeriodSeconds < 1 || s.TimeoutSeconds < 1 || s.TimeoutSeconds > s.PeriodSeconds:
 		return invalid("periodSeconds and timeoutSeconds must be positive and the timeout not above the period")
-	case s.FailureThreshold < 1 || s.SuccessThreshold < 1:
+	case s.FailureThreshold < 1 || s.SuccessThreshold < 1 || s.DegradedLatencyMs < 0:
 		return invalid("thresholds must be positive")
 	}
 	return checkTarget(s.Type, s.Target)

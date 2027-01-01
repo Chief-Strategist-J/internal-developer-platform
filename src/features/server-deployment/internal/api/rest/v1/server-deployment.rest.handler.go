@@ -31,13 +31,21 @@ func actor(w http.ResponseWriter, r *http.Request) (contracts.Actor, bool) {
 }
 
 func reply[T any](status int, fn func(context.Context, contracts.Actor, string) (T, error)) http.HandlerFunc {
+	next := replyQuery(status, fn)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
+			middleware.WriteDomainError(w, r, sharedErrors.NewValidationError("this route takes no query parameters"), http.StatusBadRequest)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// replyQuery is reply for the GET routes that declare query parameters.
+func replyQuery[T any](status int, fn func(context.Context, contracts.Actor, string) (T, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, ok := actor(w, r)
 		if !ok {
-			return
-		}
-		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
-			middleware.WriteDomainError(w, r, sharedErrors.NewValidationError("this route takes no query parameters"), http.StatusBadRequest)
 			return
 		}
 		out, err := fn(r.Context(), a, r.PathValue(contracts.PathID))
@@ -144,7 +152,18 @@ func pageRequest(w http.ResponseWriter, r *http.Request, filter string) (middlew
 	return page, true
 }
 
-func paged[T any](fn func(context.Context, contracts.Actor, string, string, int) ([]T, error), id func(T) string) http.HandlerFunc {
+type pageFn[T any] func(context.Context, contracts.Actor, string, string, int) ([]T, error)
+
+func paged[T any](fn pageFn[T], id func(T) string) http.HandlerFunc {
+	return pagedAs(fn, id, func(items []T, _ bool) any { return items })
+}
+
+// pagedList keeps the {items, truncated} shape of the routes that answered with it before paging.
+func pagedList[T any](fn pageFn[T], id func(T) string) http.HandlerFunc {
+	return pagedAs(fn, id, func(items []T, more bool) any { return contracts.Page[T]{Items: items, Truncated: more} })
+}
+
+func pagedAs[T any](fn pageFn[T], id func(T) string, shape func([]T, bool) any) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, ok := actor(w, r)
 		if !ok {
@@ -159,8 +178,14 @@ func paged[T any](fn func(context.Context, contracts.Actor, string, string, int)
 			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 			return
 		}
+		// A deleted cursor row matches nothing, which must not read as the end of the list.
+		if len(items) == 0 && page.LastID != "" {
+			middleware.WriteDomainError(w, r, sharedErrors.NewCursorInvalidError("restart the listing without a cursor"), http.StatusBadRequest)
+			return
+		}
+		more := len(items) > page.Limit
 		items, r = middleware.FinalizeCursorPage(r, page, items, id)
-		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, items)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, shape(items, more))
 	}
 }
 

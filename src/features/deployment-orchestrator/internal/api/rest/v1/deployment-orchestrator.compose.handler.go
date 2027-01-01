@@ -177,7 +177,7 @@ func parseTailParam(r *http.Request) (int, error) {
 	}
 	v, err := strconv.Atoi(raw)
 	if err != nil || v < 1 {
-		return 0, errors.NewValidationError("tail must be a positive integer")
+		return 0, errors.NewValidationError("tail must be a positive integer").AtQuery("tail")
 	}
 	return v, nil
 }

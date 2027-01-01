@@ -96,7 +96,7 @@ func hashToken(token string) string {
 
 func (s *Service) IssueEnrollment(ctx context.Context, a contracts.Actor, req contracts.EnrollmentRequest, dry bool) (contracts.Enrollment, error) {
 	if req.TTLSeconds <= 0 {
-		return contracts.Enrollment{}, sharedErrors.NewValidationError("ttlSeconds must be positive")
+		return contracts.Enrollment{}, sharedErrors.NewValidationError("ttlSeconds must be positive").At("ttlSeconds")
 	}
 	if _, err := s.store.Server(ctx, a.TenantID, req.ServerID); err != nil || dry {
 		return contracts.Enrollment{}, err

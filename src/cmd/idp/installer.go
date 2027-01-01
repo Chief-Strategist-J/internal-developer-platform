@@ -104,7 +104,12 @@ func extractEmbeddedDeployTree() (string, error) {
 }
 
 func ensureKindCluster() error {
-	choice := askClusterChoice(newAsker())
+	a := newAsker()
+	choice := askClusterChoice(a)
+	fmt.Printf("\nThis creates or starts the cluster '%s', downloads and installs the platform and the parts you chose,\nupdates its database and starts it. A platform already running there is restarted.\n", choice.name)
+	if answer := a.ask("Continue? [y/n]", "y"); strings.HasPrefix(strings.ToLower(answer), "n") {
+		return fmt.Errorf("install cancelled; nothing was installed")
+	}
 	if kindClusterExists(choice.name) {
 		startExistingKindCluster(choice.name)
 		choice.network, choice.ciliumVersion = savedNetwork(choice.name)

@@ -36,6 +36,8 @@ type ModuleDeps struct {
 	Config         config.PlatformAuditTrailConfig
 	RBACMiddleware *middleware.RBACMiddleware
 	Events         EventSource
+
+	IdempotencyMiddleware *middleware.IdempotencyMiddleware
 }
 
 type PlatformAuditTrailModule struct {
@@ -51,11 +53,12 @@ func BuildModule(deps ModuleDeps) *PlatformAuditTrailModule {
 	adapter := adapters.NewPostgresAdapter(deps.DB, time.Duration(c.RequestTimeoutSeconds)*time.Second)
 	svc := service.NewAuditService(adapter, adapter, adapter, rules.NewRedactor(nil), contracts.DefaultRuntime()).
 		WithInbox(adapter).
+		WithRetention(adapter).
 		WithLimits(contracts.Limits{MaxPayloadBytes: c.MaxPayloadBytes, StoreDisabled: !c.IsStoreEnabled()})
 	retention := time.Duration(c.OutboxRetentionDays) * hoursPerDay * time.Hour
 	relay := lifecycle.NewOutboxRelayLifecycle(svc, relayInterval(c), relayBatchSize(c), retention)
 	relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
-	router := restv1.NewAuditRouter(restv1.NewAuditHandler(svc), deps.RBACMiddleware)
+	router := restv1.NewAuditRouter(restv1.NewAuditHandler(svc), deps.RBACMiddleware).WithIdempotency(deps.IdempotencyMiddleware)
 	return &PlatformAuditTrailModule{router: router, lifecycles: withConsumer(relay, deps.Events, svc, c.IsStoreEnabled()), svc: svc, inbox: adapter}
 }
 

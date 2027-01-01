@@ -29,19 +29,19 @@ func ValidateDeploymentNetwork(n *contracts.DeploymentNetwork, targetType string
 		return nil
 	}
 	if targetType != "KUBERNETES" {
-		return sharedErrors.NewRuleViolationError("NETWORK_REQUIRES_KUBERNETES", "network settings apply to Kubernetes environments only")
+		return sharedErrors.NewRuleViolationError("NETWORK_REQUIRES_KUBERNETES", "network settings apply to Kubernetes environments only").At("network")
 	}
 	if n.DomainID != "" && !domainIDPattern.MatchString(n.DomainID) {
-		return sharedErrors.NewValidationError("network.domainId must be a domain id")
+		return sharedErrors.NewValidationError("network.domainId must be a domain id").At("network/domainId")
 	}
 	if n.GatewayID != "" && !gatewayIDPattern.MatchString(n.GatewayID) {
-		return sharedErrors.NewValidationError("network.gatewayId must be a gateway id")
+		return sharedErrors.NewValidationError("network.gatewayId must be a gateway id").At("network/gatewayId")
 	}
 	if n.Path != "" && (len(n.Path) > maxNetworkPathLen || !networkPathPattern.MatchString(n.Path)) {
-		return sharedErrors.NewValidationError("network.path must start with / and use URL path characters")
+		return sharedErrors.NewValidationError("network.path must start with / and use URL path characters").At("network/path")
 	}
 	if (n.GatewayID != "" || n.Path != "") && n.DomainID == "" {
-		return sharedErrors.NewValidationError("network.gatewayId and network.path need network.domainId")
+		return sharedErrors.NewValidationError("network.gatewayId and network.path need network.domainId").At("network/domainId")
 	}
 	return nil
 }

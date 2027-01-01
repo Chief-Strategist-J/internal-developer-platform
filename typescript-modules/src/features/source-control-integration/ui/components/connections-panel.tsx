@@ -61,7 +61,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
       >
         <Stack gap={8}>
           <Stack gap={8}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 9 }}>
                 <AppTextInput
                   clearable
@@ -88,7 +88,7 @@ export function ConnectionWizard({ providers, secretPaths, busy, onDetect, onSub
               {detectNote}
             </Text>
           )}
-          <Grid gutter={8} align="flex-start">
+          <Grid gap={8} align="flex-start">
             <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
               <AppTextInput
                 clearable
@@ -292,7 +292,7 @@ export function ConnectionsPanel(p: ConnectionsPanelProps) {
                     {oauthNotice}
                   </Alert>
                 )}
-                <Grid gutter={8} align="flex-start">
+                <Grid gap={8} align="flex-start">
                   <Grid.Col span={{ base: 12, sm: 6, md: 3 }}>
                     <AppTextInput
                       clearable

@@ -2,12 +2,14 @@
 
 import React, { useMemo, useState } from "react";
 import { Alert, Badge, Group, Stack, Tabs, Text } from "@mantine/core";
+import { IconBox, IconDatabase, IconNetwork, IconPackage, IconServer, IconSettings } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
+import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { DockerHostHttpAdapter } from "../adapter/docker-host.adapter";
 import { DESCRIPTIONS, type DescriptionKey } from "../constants/cluster-overview.constants";
-import { DOCKER_COLUMNS as C, DOCKER_STATUS_TONES, DOCKER_TABS, DOCKER_TEXT as T } from "../constants/docker-host.constants";
+import { DOCKER_COLUMNS as C, DOCKER_STATUS_TONES, DOCKER_TABS, DOCKER_TEXT as T, type DockerTabId } from "../constants/docker-host.constants";
 import { itemsOf } from "../controller/cluster-management.helpers";
 import { formatBytes, labelsText } from "../controller/cluster-overview.helpers";
 import { imageText, isConnected, portText, pullOutcome } from "../controller/docker-host.helpers";
@@ -33,8 +35,8 @@ const show = (c: Common, title: string, hint: DescriptionKey, load: ViewerSpec["
 const create = (label: string, open: () => void) => <AppButton compact onClick={open}>{label}</AppButton>;
 
 /** Hosts: GET/POST /api/v1/docker/hosts and the host-level reads, connect, edit and delete. */
-function HostsPanel(c: Common & { version: number; onChanged: () => void; onManage: (id: string) => void; onConnect: (id: string) => void }) {
-  const { api, version, onChanged, onManage, onConnect } = c;
+function HostsPanel(c: Common & { version: number; onChanged: () => void; onManage?: (id: string) => void; onConnect: (id: string) => void; connectionsOnly?: boolean }) {
+  const { api, version, onChanged, onManage, onConnect, connectionsOnly = false } = c;
   const act = useActions(onChanged);
   const [creating, setCreating] = useState(false);
   const [editing, setEditing] = useState<DockerHostWire | null>(null);
@@ -60,14 +62,22 @@ function HostsPanel(c: Common & { version: number; onChanged: () => void; onMana
           { header: C.engine, cell: (h) => none(h.engine?.engineVersion) }, { header: C.labels, cell: (h) => <Text size="xs">{labelsText(h.labels)}</Text> },
           { header: C.lastConnected, cell: (h) => none(h.lastConnectedAt) }, { header: C.version, align: "right", cell: (h) => String(h.version) }
         ]}
-        actionsFor={(h) => [
-          { label: T.manage, run: () => onManage(h.id) },
-          show(c, T.details, "dockerHostDetail", () => api.host(h.id)), show(c, T.info, "dockerHostInfo", () => api.hostInfo(h.id)), show(c, T.version, "dockerHostVersion", () => api.hostVersion(h.id)),
-          show(c, T.stats, "dockerHostStats", () => api.hostStats(h.id)), show(c, T.ping, "dockerHostPing", () => api.pingHost(h.id)),
-          show(c, T.diskUsage, "dockerHostDiskUsage", () => api.hostDiskUsage(h.id)), show(c, T.events, "dockerHostEvents", () => api.hostEvents(h.id)),
-          { label: T.connect, run: () => onConnect(h.id) }, { label: T.editHost, run: () => setEditing(h) },
-          { label: T.deleteHost, danger: true, confirm: T.deleteHostConfirm, run: () => remove(h) }
-        ]} />
+        actionsFor={(h) => (
+          connectionsOnly
+            ? [
+                { label: T.connect, run: () => onConnect(h.id) },
+                { label: T.editHost, run: () => setEditing(h) },
+                { label: T.deleteHost, danger: true, confirm: T.deleteHostConfirm, run: () => remove(h) }
+              ]
+            : [
+                ...(onManage ? [{ label: T.manage, run: () => onManage(h.id) }] : []),
+                show(c, T.details, "dockerHostDetail", () => api.host(h.id)), show(c, T.info, "dockerHostInfo", () => api.hostInfo(h.id)), show(c, T.version, "dockerHostVersion", () => api.hostVersion(h.id)),
+                show(c, T.stats, "dockerHostStats", () => api.hostStats(h.id)), show(c, T.ping, "dockerHostPing", () => api.pingHost(h.id)),
+                show(c, T.diskUsage, "dockerHostDiskUsage", () => api.hostDiskUsage(h.id)), show(c, T.events, "dockerHostEvents", () => api.hostEvents(h.id)),
+                { label: T.connect, run: () => onConnect(h.id) }, { label: T.editHost, run: () => setEditing(h) },
+                { label: T.deleteHost, danger: true, confirm: T.deleteHostConfirm, run: () => remove(h) }
+              ]
+        )} />
       <RegisterHostDialog api={api} opened={creating} onClose={() => setCreating(false)} onDone={onChanged} />
       <EditHostDialog api={api} host={editing} opened={editing !== null} onClose={() => setEditing(null)} onDone={onChanged} />
     </>
@@ -228,8 +238,56 @@ function HostGate({ host, onConnect, children }: { host: DockerHostWire | null; 
   return <>{children(host)}</>;
 }
 
+export type DockerHostConnectionsPanelProps = Readonly<{
+  token: string;
+  baseUrl: string;
+  onSignIn?: () => void;
+}>;
+
+/** Self-contained Docker host connection management (register, edit, connect, delete) for Connectors. */
+export function DockerHostConnectionsPanel({ token, baseUrl, onSignIn }: DockerHostConnectionsPanelProps) {
+  const api = useMemo(() => new DockerHostHttpAdapter(baseUrl, token), [baseUrl, token]);
+  const [version, setVersion] = useState(0);
+  const [connecting, setConnecting] = useState<string | null>(null);
+  const [viewing, setViewing] = useState<ViewerSpec | null>(null);
+  const hosts = useResource<ListPageWire<DockerHostWire>>(
+    (cursor) => (token ? api.hosts({}, cursor) : Promise.resolve({ ok: true as const, data: { items: [], truncated: false, partial: false } })),
+    false,
+    `${token}|${version}`
+  );
+  const bump = () => setVersion((v) => v + 1);
+  if (!token) {
+    return <SignInRequired title="Sign in to manage Docker host connections" onSignIn={onSignIn ?? (() => undefined)} />;
+  }
+  if (hosts.notice?.status === DOCKER_STATUS_NOT_CONFIGURED) {
+    return (
+      <Stack gap={8}>
+        <Alert color="yellow" title={T.notConfiguredTitle} role="alert">{T.notConfigured}</Alert>
+        <Group><AppButton compact intent="secondary" loading={hosts.loading} onClick={hosts.reload}>{T.refresh}</AppButton></Group>
+      </Stack>
+    );
+  }
+  const common: Common = { api, viewer: setViewing };
+  return (
+    <Stack gap={16}>
+      <HostsPanel {...common} version={version} onChanged={bump} onConnect={setConnecting} connectionsOnly />
+      <ConnectHostDialog opened={connecting !== null} onClose={() => setConnecting(null)} onDone={bump} submit={(timeoutSeconds, key) => api.connectHost(connecting ?? "", key, timeoutSeconds === undefined ? undefined : { timeoutSeconds })} />
+      <ViewerDialog view={viewing} onClose={() => setViewing(null)} />
+    </Stack>
+  );
+}
+
+const DOCKER_TAB_ICONS: Record<DockerTabId, React.ReactNode> = {
+  hosts: <IconServer size={18} aria-hidden="true" />,
+  containers: <IconBox size={18} aria-hidden="true" />,
+  networks: <IconNetwork size={18} aria-hidden="true" />,
+  volumes: <IconDatabase size={18} aria-hidden="true" />,
+  images: <IconPackage size={18} aria-hidden="true" />,
+  settings: <IconSettings size={18} aria-hidden="true" />
+};
+
 /** Manages Docker hosts through /api/v1/docker/hosts. Panels mount only while their tab is active. */
-export function DockerHostTab({ baseUrl, token }: { baseUrl: string; token: string }) {
+export function DockerHostTab({ baseUrl, token, onOpenConnectors }: { baseUrl: string; token: string; onOpenConnectors?: () => void }) {
   const api = useMemo(() => new DockerHostHttpAdapter(baseUrl, token), [baseUrl, token]);
   const [tab, setTab] = useState<string>(DOCKER_TABS[0].id);
   const [hostId, setHostId] = useState<string | null>(null);
@@ -252,16 +310,32 @@ export function DockerHostTab({ baseUrl, token }: { baseUrl: string; token: stri
   }
   return (
     <Stack gap={16}>
-      <AppSelect searchable clearable w={{ base: "100%", sm: 360 }} label={<LabelWithHint label={T.hostLabel} hint={DESCRIPTIONS.dockerHostPicker} />} placeholder={T.hostPlaceholder} value={hostId}
-        nothingFoundMessage={T.noHosts} data={items.map((h) => ({ value: h.id, label: `${h.name} (${h.status})` }))} onChange={setHostId} />
-      <Tabs value={tab} onChange={(v) => v && setTab(v)} keepMounted={false}>
-        <Tabs.List className="portal-tabs-list" aria-label={DESCRIPTIONS.dockerTabs}>{DOCKER_TABS.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}</Tabs.List>
-        <Tabs.Panel value="hosts" pt={16}><HostsPanel {...common} version={version} onChanged={bump} onConnect={setConnecting} onManage={(id) => { setHostId(id); setTab("containers"); }} /></Tabs.Panel>
-        <Tabs.Panel value="containers" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <ContainersPanel {...common} host={h} />}</HostGate></Tabs.Panel>
-        <Tabs.Panel value="networks" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <NetworksPanel {...common} host={h} />}</HostGate></Tabs.Panel>
-        <Tabs.Panel value="volumes" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <VolumesPanel {...common} host={h} />}</HostGate></Tabs.Panel>
-        <Tabs.Panel value="settings" pt={16}><DockerSettingsPanel api={api} /></Tabs.Panel>
-        <Tabs.Panel value="images" pt={16}><HostGate host={host} onConnect={setConnecting}>{(h) => <ImagesPanel {...common} host={h} />}</HostGate></Tabs.Panel>
+      <Group justify="space-between" align="flex-end" wrap="wrap" gap={8}>
+        <AppSelect searchable clearable w={{ base: "100%", sm: 360 }} label={<LabelWithHint label={T.hostLabel} hint={DESCRIPTIONS.dockerHostPicker} />} placeholder={T.hostPlaceholder} value={hostId}
+          nothingFoundMessage={T.noHosts} data={items.map((h) => ({ value: h.id, label: `${h.name} (${h.status})` }))} onChange={setHostId} />
+        {onOpenConnectors && (
+          <Group gap={8} wrap="nowrap">
+            <Text size="xs" c="dimmed">Host connections are also managed in Connectors.</Text>
+            <AppButton compact intent="subtle" onClick={onOpenConnectors}>Open Connectors</AppButton>
+          </Group>
+        )}
+      </Group>
+      <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={tab} onChange={(v) => v && setTab(v)} keepMounted={false}>
+        <Tabs.List className="connector-rail" aria-label={DESCRIPTIONS.dockerTabs}>
+          {DOCKER_TABS.map((t) => (
+            <Tabs.Tab key={t.id} value={t.id} leftSection={DOCKER_TAB_ICONS[t.id]}>
+              <Stack gap={1} miw={0}>
+                <Text size="sm" fw={600} lh={1.3} truncate>{t.label}</Text>
+              </Stack>
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+        <Tabs.Panel value="hosts" miw={0}><HostsPanel {...common} version={version} onChanged={bump} onConnect={setConnecting} onManage={(id) => { setHostId(id); setTab("containers"); }} /></Tabs.Panel>
+        <Tabs.Panel value="containers" miw={0}><HostGate host={host} onConnect={setConnecting}>{(h) => <ContainersPanel {...common} host={h} />}</HostGate></Tabs.Panel>
+        <Tabs.Panel value="networks" miw={0}><HostGate host={host} onConnect={setConnecting}>{(h) => <NetworksPanel {...common} host={h} />}</HostGate></Tabs.Panel>
+        <Tabs.Panel value="volumes" miw={0}><HostGate host={host} onConnect={setConnecting}>{(h) => <VolumesPanel {...common} host={h} />}</HostGate></Tabs.Panel>
+        <Tabs.Panel value="settings" miw={0}><DockerSettingsPanel api={api} /></Tabs.Panel>
+        <Tabs.Panel value="images" miw={0}><HostGate host={host} onConnect={setConnecting}>{(h) => <ImagesPanel {...common} host={h} />}</HostGate></Tabs.Panel>
       </Tabs>
       <ConnectHostDialog opened={connecting !== null} onClose={() => setConnecting(null)} onDone={bump} submit={(timeoutSeconds, key) => api.connectHost(connecting ?? "", key, timeoutSeconds === undefined ? undefined : { timeoutSeconds })} />
       <ViewerDialog view={viewing} onClose={() => setViewing(null)} />

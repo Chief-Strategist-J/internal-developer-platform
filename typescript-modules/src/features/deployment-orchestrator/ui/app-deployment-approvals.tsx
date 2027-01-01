@@ -5,6 +5,7 @@ import { Group, Table, Text } from "@mantine/core";
 import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppTextInput } from "../../../shared/ui/inputs";
+import { PersonName, usePeople } from "../../../shared/ui/people";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { DeploymentOrchestratorController } from "../controller/deployment-orchestrator.controller";
 import { AppDeploymentRow, AppDeploymentWire } from "../models/deployment-orchestrator.app-deployment.model";
@@ -16,6 +17,7 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
   const [pending, setPending] = useState<AppDeploymentWire[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const people = usePeople(token);
   const reload = useCallback(async () => {
     if (!token) return;
     const res = await controller.listApprovals(token);
@@ -54,7 +56,7 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
                   <Table.Td>{rows.find((row) => row.id === dep.id)?.appName ?? dep.appId}</Table.Td>
                   <Table.Td>{dep.environment}</Table.Td>
                   <Table.Td>{dep.image.repository}</Table.Td>
-                  <Table.Td>{dep.requestedBy?.id}</Table.Td>
+                  <Table.Td>{dep.requestedBy?.id && <PersonName people={people} subject={dep.requestedBy.id} token={token} />}</Table.Td>
                   <Table.Td>
                     <AppTextInput aria-label={`Reason for rejecting ${dep.id}`} value={reasons[dep.id] ?? ""} onChange={(event) => setReasons({ ...reasons, [dep.id]: event.currentTarget.value })} />
                   </Table.Td>

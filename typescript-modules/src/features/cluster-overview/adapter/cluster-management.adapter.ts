@@ -12,6 +12,7 @@ import {
   type StorageClassWire, type UpdateClusterMetadataRequest, type UpdateClusterWorkloadRequest, type UpdateConfigMapRequest, type UpdateNamespaceRequest, type UpdateServiceRequest,
   type VolumeWire, type WorkloadDetailWire, type WorkloadRef, type WorkloadRevisionWire, type WorkloadStatusWire, type WorkloadWire
 } from "../models/cluster-management.model";
+import type { CapacityLimitListWire, CapacityLimitWire } from "../models/cluster-capacity.model";
 import type { ClusterResult } from "./cluster-overview.adapter";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -68,6 +69,12 @@ export class ClusterManagementHttpAdapter {
   network() { return this.get<ClusterNetworkWire>("/network"); }
   events(q: EventQuery = {}, cursor?: string) { return this.list<EventWire>("/events", { namespace: q.namespace, type: q.type }, cursor); }
   refresh(key: string) { return this.post<ClusterRefreshResultWire>("/refresh", key); }
+
+  // Capacity limits: If-Match is the quoted version of the current limit, "0" when there is none.
+  capacityLimits() { return this.get<CapacityLimitListWire>("/capacity-limits"); }
+  setCapacityLimit(node: string, cpuMillis: number | null, version: number, key: string) {
+    return this.call<CapacityLimitWire>(`${nodePath(node)}/capacity-limit`, { method: "PUT", body: { cpuMillis }, key, ifMatch: `"${version}"` });
+  }
 
   // Nodes: the contract answers with a node page or, alternatively, the aggregate
   nodes(cursor?: string) { return this.list<NodeWire>("/nodes", {}, cursor) as Promise<ClusterResult<ListPageWire<NodeWire> | NodeAggregateWire>>; }

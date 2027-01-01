@@ -54,7 +54,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
         <Stack gap={16}>
           <SectionHeader title="New secret" icon={<IconLock size={15} aria-hidden="true" />} />
           <form onSubmit={(e) => { e.preventDefault(); void run(() => api.create(token, path, value), "Secret saved. Its value cannot be shown again."); }}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 5 }}>
                 <AppTextInput clearable label="Name" description="Logical secret path referenced by applications and connections" required {...FIELD_RULES.secretPath} value={path} onChange={(e) => setPath(e.currentTarget.value)} />
               </Grid.Col>
@@ -124,7 +124,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
           <Stack gap={16}>
             <SectionHeader title={`New value for ${editing.secret.path}`} icon={<IconKey size={15} aria-hidden="true" />} />
             <form onSubmit={(e) => { e.preventDefault(); void run(() => api.putVersion(token, editing.secret, replacement), "New version saved."); }}>
-              <Grid gutter={8} align="flex-end">
+              <Grid gap={8} align="flex-end">
                 <Grid.Col span={{ base: 12, sm: 8 }}>
                   <AppSecretInput label="Value" description="New secret value stored as the next active version" required autoComplete="off" value={replacement} onChange={(e) => setReplacement(e.currentTarget.value)} />
                 </Grid.Col>
@@ -147,7 +147,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
             icon={<IconKey size={15} aria-hidden="true" />}
           />
           <form onSubmit={(e) => { e.preventDefault(); void run(() => api.registerKey(token, keyUri), "Encryption key set."); }}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 10 }}>
                 <AppTextInput clearable label="Key address" description="Cloud Key Management Service URI encrypting this team's secrets" required value={keyUri} onChange={(e) => setKeyUri(e.currentTarget.value)} />
               </Grid.Col>

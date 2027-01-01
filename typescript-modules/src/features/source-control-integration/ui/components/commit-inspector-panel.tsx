@@ -190,7 +190,7 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
               ) : undefined
             }
           />
-          <Grid columns={24} gutter={8} align="flex-end">
+          <Grid columns={24} gap={8} align="flex-end">
             <Grid.Col span={{ base: 24, sm: 12, md: 6 }}>
               <AppSelect
                 label="Branch"
@@ -237,7 +237,7 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
         </Stack>
       </Paper>
 
-      <Grid gutter={16} align="flex-start" w="100%">
+      <Grid gap={16} align="flex-start" w="100%">
         <Grid.Col span={{ base: 12, md: 4 }}>
           <Paper withBorder w="100%" p={16}>
             <Stack gap={16}>
@@ -529,7 +529,7 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
               if (!hasProblems(cmpProblems)) p.onCompare(baseRef, headRef);
             }}
           >
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 5 }}>
                 <AppSelect
                   label="Base Git Reference"

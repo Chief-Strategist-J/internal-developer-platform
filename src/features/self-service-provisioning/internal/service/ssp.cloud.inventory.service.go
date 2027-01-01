@@ -45,18 +45,6 @@ const (
 	spanSvcListGcpLoadBalancers = "self_service.service.list_gcp_load_balancers"
 )
 
-func (s *CloudDiscoveryService) ListRegions(provider string) []contracts.CloudRegion {
-	codes := s.cfg.AWSRegions
-	if provider == "GCP" {
-		codes = s.cfg.GCPRegions
-	}
-	out := make([]contracts.CloudRegion, 0, len(codes))
-	for _, c := range codes {
-		out = append(out, contracts.CloudRegion{Provider: provider, RegionCode: c, DisplayName: strings.ToUpper(provider) + " " + c, Enabled: true})
-	}
-	return out
-}
-
 func (s *CloudDiscoveryService) listByProviderType(ctx context.Context, tenantID, provider, resType, region string) ([]contracts.CloudResource, error) {
 	items, err := s.repo.ListCloudResources(ctx, tenantID, contracts.CloudResourceFilter{Provider: provider, ResourceType: resType, Region: region})
 	if err != nil {

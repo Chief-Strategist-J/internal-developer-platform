@@ -119,3 +119,50 @@ export function formatIfMatch(versionOrEtag: number | string): string {
   if (trimmed.startsWith('"') && trimmed.endsWith('"')) return trimmed;
   return `"${trimmed}"`;
 }
+
+export const HANDOFFS_BASE = "/api/v1/oncall-handoffs";
+export const HANDOFF_SETTINGS = "/api/v1/oncall-handoff-settings";
+
+export interface HandoffSettingsDTO {
+  graceMinutes: number | null;
+  notifyTarget: string;
+  version: number;
+  targets: readonly string[];
+}
+
+export interface HandoffNoteDTO {
+  position: number;
+  incidentId?: string;
+  text: string;
+  severity?: string;
+  stateAtSnapshot?: string;
+  currentState?: string;
+  needsConfirmation: boolean;
+  dueAt?: string;
+  readBackAt?: string;
+  ownerUserId?: string;
+  confirmedAt?: string;
+}
+
+export interface HandoffDTO {
+  handoffId: string;
+  fromUserId: string;
+  toUserId: string;
+  state: "submitted" | "accepted";
+  version: number;
+  createdAt: string;
+  acceptedAt?: string;
+  escalatedAt?: string;
+  notes?: readonly HandoffNoteDTO[];
+}
+
+export interface CreateHandoffRequest {
+  toUserId: string;
+  notes: readonly { text: string; needsConfirmation: boolean; dueAt?: string }[];
+}
+
+export interface HandoffPage {
+  items: readonly HandoffDTO[];
+  nextCursor: string;
+  hasMore: boolean;
+}

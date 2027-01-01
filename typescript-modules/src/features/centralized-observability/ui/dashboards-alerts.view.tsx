@@ -316,7 +316,7 @@ function AlertRulesPanel({ baseUrl, token }: Props) {
 export function DashboardsAlertsView({ token, baseUrl }: Props) {
   return (
     <Tabs defaultValue="dashboards" keepMounted={false}>
-      <Tabs.List mb="md">
+      <Tabs.List className="portal-tabs-list" mb="md">
         <Tabs.Tab value="dashboards">Dashboards</Tabs.Tab>
         <Tabs.Tab value="alert-rules">Alert rules</Tabs.Tab>
       </Tabs.List>

@@ -8,6 +8,7 @@ asks: []
 contracts:
   - /api/v1/incidents
   - /api/v1/apps/{appId}/incidents
+  - /api/v1/oncall-handoffs
 tiers: []
 deviations: []
 waivers: []

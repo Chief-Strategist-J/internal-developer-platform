@@ -293,7 +293,7 @@ func DockerValidateCreateContainer(req contracts.CreateContainerRequest) error {
 		return err
 	}
 	if req.RegistryID != "" {
-		return sharedErrors.NewRuleViolationError("DOCKER_REGISTRY_CREDENTIALS_UNSUPPORTED", "registryId is not supported yet; pre-pull the image or use a public registry")
+		return sharedErrors.NewRuleViolationError("DOCKER_REGISTRY_CREDENTIALS_UNSUPPORTED", "registryId is not supported yet; pre-pull the image or use a public registry").At("registryId")
 	}
 	if err := dockerValidateCreateLimits(req); err != nil {
 		return err
@@ -378,7 +378,7 @@ func DockerValidatePull(req contracts.PullImageRequest) error {
 		if !dockerRegistryRe.MatchString(req.RegistryID) {
 			return dockerInvalid("registryId must match %s", contracts.DockerRegistryIDPattern)
 		}
-		return sharedErrors.NewRuleViolationError("DOCKER_REGISTRY_CREDENTIALS_UNSUPPORTED", "registryId is not supported yet; use a public registry")
+		return sharedErrors.NewRuleViolationError("DOCKER_REGISTRY_CREDENTIALS_UNSUPPORTED", "registryId is not supported yet; use a public registry").At("registryId")
 	}
 	if req.Platform != "" && !dockerPlatformRe.MatchString(req.Platform) {
 		return dockerInvalid("platform must match %s", contracts.DockerPlatformPattern)

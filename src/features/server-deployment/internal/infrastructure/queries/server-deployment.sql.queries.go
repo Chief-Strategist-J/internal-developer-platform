@@ -6,14 +6,16 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVER DEPLOYMENT SQL (V.3 role 12)
 */
 package queries
 
-const serverCols = `tenant_id, id, name, host, port, username, host_key, fingerprint, trusted, created_at, web_server, active_web_server, kubernetes`
+const serverCols = `tenant_id, id, name, host, port, username, host_key, fingerprint, trusted, created_at, web_server, active_web_server, kubernetes, collect_logs, discover_on_trust, set_up_on_trust`
 
 const (
-	SelectServers = `SELECT ` + serverCols + ` FROM server_deployment.servers WHERE tenant_id = $1 ORDER BY name LIMIT $2`
-	SelectServer  = `SELECT ` + serverCols + ` FROM server_deployment.servers WHERE tenant_id = $1 AND id = $2`
-	InsertServer  = `INSERT INTO server_deployment.servers (` + serverCols + `) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)`
-	TrustServer   = `UPDATE server_deployment.servers SET trusted = true WHERE tenant_id = $1 AND id = $2`
-	DeleteServer  = `DELETE FROM server_deployment.servers WHERE tenant_id = $1 AND id = $2
+	SelectServers = `SELECT ` + serverCols + ` FROM server_deployment.servers WHERE tenant_id = $1
+		AND ($2 = '' OR (created_at, id) > (SELECT created_at, id FROM server_deployment.servers WHERE tenant_id = $1 AND id = $2))
+		ORDER BY created_at, id LIMIT $3`
+	SelectServer = `SELECT ` + serverCols + ` FROM server_deployment.servers WHERE tenant_id = $1 AND id = $2`
+	InsertServer = `INSERT INTO server_deployment.servers (` + serverCols + `) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)`
+	TrustServer  = `UPDATE server_deployment.servers SET trusted = true, discover_on_trust = false, set_up_on_trust = false WHERE tenant_id = $1 AND id = $2`
+	DeleteServer = `DELETE FROM server_deployment.servers WHERE tenant_id = $1 AND id = $2
 		AND NOT EXISTS (SELECT 1 FROM server_deployment.setup_runs r WHERE r.tenant_id = $1 AND r.server_id = $2 AND r.status = 'RUNNING')`
 	SetActiveWeb = `UPDATE server_deployment.servers SET active_web_server = $3, kubernetes = kubernetes OR $4 WHERE tenant_id = $1 AND id = $2`
 )
@@ -31,13 +33,16 @@ const appSelect = `SELECT a.tenant_id, a.id, a.server_id, a.name, a.repository_i
 const releaseCols = `tenant_id, id, app_id, commit_sha, image, reuse_image, host_port, status, failure, created_at, source, run_id, runtime, image_ref`
 
 const (
-	SelectApps = appSelect + ` ORDER BY a.name LIMIT $2`
-	SelectApp  = appSelect + ` AND a.id = $2`
-	InsertApp  = `INSERT INTO server_deployment.apps (tenant_id, id, server_id, name, repository_id, dockerfile, container_port, hostname, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
-	DeleteApp  = `DELETE FROM server_deployment.apps WHERE tenant_id = $1 AND id = $2
+	SelectApps = appSelect + ` AND ($2 = '' OR (a.name, a.id) > (SELECT name, id FROM server_deployment.apps WHERE tenant_id = $1 AND id = $2))
+		ORDER BY a.name, a.id LIMIT $3`
+	SelectApp = appSelect + ` AND a.id = $2`
+	InsertApp = `INSERT INTO server_deployment.apps (tenant_id, id, server_id, name, repository_id, dockerfile, container_port, hostname, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)`
+	DeleteApp = `DELETE FROM server_deployment.apps WHERE tenant_id = $1 AND id = $2
 		AND NOT EXISTS (SELECT 1 FROM server_deployment.releases r WHERE r.tenant_id = $1 AND r.app_id = $2 AND r.status = 'DEPLOYING')`
 
-	SelectReleases = `SELECT ` + releaseCols + `, '' FROM server_deployment.releases WHERE tenant_id = $1 AND app_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3`
+	SelectReleases = `SELECT ` + releaseCols + `, '' FROM server_deployment.releases WHERE tenant_id = $1 AND app_id = $2
+		AND ($3 = '' OR (created_at, id) < (SELECT created_at, id FROM server_deployment.releases WHERE tenant_id = $1 AND id = $3))
+		ORDER BY created_at DESC, id DESC LIMIT $4`
 	SelectRelease  = `SELECT ` + releaseCols + `, log FROM server_deployment.releases WHERE tenant_id = $1 AND id = $2`
 	InsertRelease  = `INSERT INTO server_deployment.releases (` + releaseCols + `) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`
 	AppendLog      = `UPDATE server_deployment.releases SET log = right(log || $3, $4) WHERE tenant_id = $1 AND id = $2`
@@ -51,9 +56,11 @@ const (
 		WHERE tenant_id = $1 AND status = 'RUNNING' AND created_at < now() - make_interval(secs => $2)`
 
 	setupCols       = `tenant_id, id, server_id, web_server, status, failure, created_at, install_kubernetes`
-	SelectSetupRuns = `SELECT ` + setupCols + `, '' FROM server_deployment.setup_runs WHERE tenant_id = $1 AND server_id = $2 ORDER BY created_at DESC, id DESC LIMIT $3`
-	SelectSetupRun  = `SELECT ` + setupCols + `, log FROM server_deployment.setup_runs WHERE tenant_id = $1 AND server_id = $2 AND id = $3`
-	InsertSetupRun  = `INSERT INTO server_deployment.setup_runs (` + setupCols + `) SELECT $1,$2,$3,$4,$5,$6,$7,$8
+	SelectSetupRuns = `SELECT ` + setupCols + `, '' FROM server_deployment.setup_runs WHERE tenant_id = $1 AND server_id = $2
+		AND ($3 = '' OR (created_at, id) < (SELECT created_at, id FROM server_deployment.setup_runs WHERE tenant_id = $1 AND id = $3))
+		ORDER BY created_at DESC, id DESC LIMIT $4`
+	SelectSetupRun = `SELECT ` + setupCols + `, log FROM server_deployment.setup_runs WHERE tenant_id = $1 AND server_id = $2 AND id = $3`
+	InsertSetupRun = `INSERT INTO server_deployment.setup_runs (` + setupCols + `) SELECT $1,$2,$3,$4,$5,$6,$7,$8
 		WHERE NOT EXISTS (SELECT 1 FROM server_deployment.releases r JOIN server_deployment.apps a ON a.tenant_id = r.tenant_id AND a.id = r.app_id
 		WHERE r.tenant_id = $1 AND a.server_id = $3 AND r.status = 'DEPLOYING')`
 	AppendSetupLog = `UPDATE server_deployment.setup_runs SET log = right(log || $3, $4) WHERE tenant_id = $1 AND id = $2`
@@ -124,7 +131,7 @@ const (
 	SelectJob    = jobs + `SELECT ` + jobCols + ` FROM jobs WHERE id = $2`
 	SelectJobLog = jobs + `SELECT log FROM jobs WHERE id = $2`
 
-	RenameServer = `UPDATE server_deployment.servers SET name = COALESCE(NULLIF($3, ''), name), web_server = COALESCE(NULLIF($4, ''), web_server) WHERE tenant_id = $1 AND id = $2`
+	RenameServer = `UPDATE server_deployment.servers SET name = COALESCE(NULLIF($3, ''), name), web_server = COALESCE(NULLIF($4, ''), web_server), collect_logs = COALESCE($5, collect_logs) WHERE tenant_id = $1 AND id = $2`
 )
 
 const (

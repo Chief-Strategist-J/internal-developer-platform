@@ -46,6 +46,11 @@ const (
 		FROM identity_integration.identity_users
 		WHERE tenant_id = $1 AND id = $2`
 
+	ListActiveUsersBySubject = `
+		SELECT tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key, version
+		FROM identity_integration.identity_users
+		WHERE tenant_id = $1 AND status = 'ACTIVE' AND subject = ANY($2)`
+
 	ListActiveUsers = `
 		SELECT tenant_id, id, public_id, issuer, subject, email, display_name, status, groups_csv, roles_csv, approved_by, idempotency_key, version
 		FROM identity_integration.identity_users

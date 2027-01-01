@@ -79,7 +79,7 @@ func (h *ClusterInfoHandler) watch(w http.ResponseWriter, r *http.Request, resou
 		return
 	}
 	if r.URL.Query().Get(contracts.QueryWatch) != contracts.QueryWatchOn {
-		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("watch accepts only true"))
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("watch accepts only true").AtQuery("watch"))
 		return
 	}
 	stream := &watchStream{w: w, r: r}

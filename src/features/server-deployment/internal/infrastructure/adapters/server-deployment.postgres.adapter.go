@@ -129,7 +129,7 @@ func one[T any](ctx context.Context, p *PostgresStore, tenantID, op string, scan
 }
 
 func scanServer(row scanner) (s contracts.Server, err error) {
-	err = row.Scan(&s.TenantID, &s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.HostKey, &s.Fingerprint, &s.Trusted, &s.CreatedAt, &s.WebServer, &s.ActiveWeb, &s.Kubernetes)
+	err = row.Scan(&s.TenantID, &s.ID, &s.Name, &s.Host, &s.Port, &s.User, &s.HostKey, &s.Fingerprint, &s.Trusted, &s.CreatedAt, &s.WebServer, &s.ActiveWeb, &s.Kubernetes, &s.CollectLogs, &s.DiscoverOnTrust, &s.SetUpOnTrust)
 	return s, err
 }
 
@@ -144,8 +144,8 @@ func scanRelease(row scanner) (r contracts.Release, err error) {
 	return r, err
 }
 
-func (p *PostgresStore) Servers(ctx context.Context, t string, limit int) ([]contracts.Server, error) {
-	return list(ctx, p, t, "list_servers", scanServer, queries.SelectServers, t, limit)
+func (p *PostgresStore) Servers(ctx context.Context, t, after string, limit int) ([]contracts.Server, error) {
+	return list(ctx, p, t, "list_servers", scanServer, queries.SelectServers, t, after, limit)
 }
 
 func (p *PostgresStore) Server(ctx context.Context, t, id string) (contracts.Server, error) {
@@ -153,7 +153,7 @@ func (p *PostgresStore) Server(ctx context.Context, t, id string) (contracts.Ser
 }
 
 func (p *PostgresStore) InsertServer(ctx context.Context, s contracts.Server, e contracts.Event) error {
-	return p.change(ctx, s.TenantID, "insert_server", e, queries.InsertServer, s.TenantID, s.ID, s.Name, s.Host, s.Port, s.User, s.HostKey, s.Fingerprint, s.Trusted, s.CreatedAt, s.WebServer, s.ActiveWeb, s.Kubernetes)
+	return p.change(ctx, s.TenantID, "insert_server", e, queries.InsertServer, s.TenantID, s.ID, s.Name, s.Host, s.Port, s.User, s.HostKey, s.Fingerprint, s.Trusted, s.CreatedAt, s.WebServer, s.ActiveWeb, s.Kubernetes, s.CollectLogs, s.DiscoverOnTrust, s.SetUpOnTrust)
 }
 
 func (p *PostgresStore) TrustServer(ctx context.Context, t, id string, e contracts.Event) error {
@@ -164,8 +164,8 @@ func (p *PostgresStore) DeleteServer(ctx context.Context, t, id string, e contra
 	return p.change(ctx, t, "delete_server", e, queries.DeleteServer, t, id)
 }
 
-func (p *PostgresStore) Apps(ctx context.Context, t string, limit int) ([]contracts.App, error) {
-	return list(ctx, p, t, "list_apps", scanApp, queries.SelectApps, t, limit)
+func (p *PostgresStore) Apps(ctx context.Context, t, after string, limit int) ([]contracts.App, error) {
+	return list(ctx, p, t, "list_apps", scanApp, queries.SelectApps, t, after, limit)
 }
 
 func (p *PostgresStore) App(ctx context.Context, t, id string) (contracts.App, error) {
@@ -196,8 +196,8 @@ func (p *PostgresStore) DeleteApp(ctx context.Context, t, id string, e contracts
 	return p.change(ctx, t, "delete_app", e, queries.DeleteApp, t, id)
 }
 
-func (p *PostgresStore) Releases(ctx context.Context, t, appID string, limit int) ([]contracts.Release, error) {
-	return list(ctx, p, t, "list_releases", scanRelease, queries.SelectReleases, t, appID, limit)
+func (p *PostgresStore) Releases(ctx context.Context, t, appID, after string, limit int) ([]contracts.Release, error) {
+	return list(ctx, p, t, "list_releases", scanRelease, queries.SelectReleases, t, appID, after, limit)
 }
 
 func (p *PostgresStore) Release(ctx context.Context, t, id string) (contracts.Release, error) {
@@ -259,8 +259,8 @@ func (p *PostgresStore) ExpireStale(ctx context.Context, t string, olderThan tim
 	})
 }
 
-func (p *PostgresStore) UpdateServer(ctx context.Context, t, id, name, web string, e contracts.Event) error {
-	return p.change(ctx, t, "update_server", e, queries.RenameServer, t, id, name, web)
+func (p *PostgresStore) UpdateServer(ctx context.Context, t, id, name, web string, collectLogs *bool, e contracts.Event) error {
+	return p.change(ctx, t, "update_server", e, queries.RenameServer, t, id, name, web, collectLogs)
 }
 
 func scanSetupRun(row scanner) (r contracts.SetupRun, err error) {
@@ -268,8 +268,8 @@ func scanSetupRun(row scanner) (r contracts.SetupRun, err error) {
 	return r, err
 }
 
-func (p *PostgresStore) SetupRuns(ctx context.Context, t, serverID string, limit int) ([]contracts.SetupRun, error) {
-	return list(ctx, p, t, "list_setup_runs", scanSetupRun, queries.SelectSetupRuns, t, serverID, limit)
+func (p *PostgresStore) SetupRuns(ctx context.Context, t, serverID, after string, limit int) ([]contracts.SetupRun, error) {
+	return list(ctx, p, t, "list_setup_runs", scanSetupRun, queries.SelectSetupRuns, t, serverID, after, limit)
 }
 
 func (p *PostgresStore) SetupRun(ctx context.Context, t, serverID, id string) (contracts.SetupRun, error) {

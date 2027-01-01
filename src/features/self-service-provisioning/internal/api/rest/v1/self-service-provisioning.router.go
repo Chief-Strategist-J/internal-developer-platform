@@ -28,6 +28,8 @@ const (
 type SelfServiceProvisioningRouter struct {
 	handler      *SelfServiceProvisioningHandler
 	cloudHandler *SSPCloudHandler
+	choiceLists  *ChoiceListHandler
+	voting       *VotingHandler
 	rbacMiddle   *middleware.RBACMiddleware
 	idempMiddle  *middleware.IdempotencyMiddleware
 }
@@ -42,6 +44,14 @@ func NewSelfServiceProvisioningRouter(handler *SelfServiceProvisioningHandler, r
 
 func (r *SelfServiceProvisioningRouter) SetCloudHandler(ch *SSPCloudHandler) {
 	r.cloudHandler = ch
+}
+
+func (r *SelfServiceProvisioningRouter) SetChoiceListHandler(ch *ChoiceListHandler) {
+	r.choiceLists = ch
+}
+
+func (r *SelfServiceProvisioningRouter) SetVotingHandler(vh *VotingHandler) {
+	r.voting = vh
 }
 
 func methodOnlyHandler(method string, next http.HandlerFunc) http.HandlerFunc {
@@ -70,6 +80,8 @@ func (r *SelfServiceProvisioningRouter) wrapIdemp(pattern string, next http.Hand
 
 func (r *SelfServiceProvisioningRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerClusterRootRoutes(mux)
+	r.registerChoiceListRoutes(mux)
+	r.registerVotingRoutes(mux)
 	getPosture := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.ValidatePosture))
 	evalPosture := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointClustersPosture, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.handler.ValidatePosture)))
 	mux.HandleFunc(constants.EndpointClustersPosture, func(w http.ResponseWriter, req *http.Request) {
@@ -170,7 +182,7 @@ func (r *SelfServiceProvisioningRouter) registerCloudResourceRoutes(mux *http.Se
 
 func (r *SelfServiceProvisioningRouter) registerAWSRoutes(mux *http.ServeMux) {
 	r.sspGet(constants.EndpointCloudAWSAccounts, mux, r.cloudHandler.HandleListAwsAccounts)
-	r.sspGet(constants.EndpointCloudAWSRegions, mux, r.cloudHandler.HandleListAwsRegions)
+	r.sspGet(constants.EndpointCloudAWSRegions, mux, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleListAwsRegions))
 	r.sspGet(constants.EndpointCloudAWSEC2Instances, mux, r.cloudHandler.HandleListAwsEc2)
 	r.sspGet(constants.EndpointCloudAWSEC2InstanceByID, mux, r.cloudHandler.HandleGetAwsEc2)
 	r.sspPost(constants.EndpointCloudAWSEC2InstanceStart, mux, r.cloudHandler.HandleAwsEc2Power("INSTANCE_START"))
@@ -187,7 +199,7 @@ func (r *SelfServiceProvisioningRouter) registerAWSRoutes(mux *http.ServeMux) {
 
 func (r *SelfServiceProvisioningRouter) registerGCPRoutes(mux *http.ServeMux) {
 	r.sspGet(constants.EndpointCloudGCPProjects, mux, r.cloudHandler.HandleListGcpProjects)
-	r.sspGet(constants.EndpointCloudGCPRegions, mux, r.cloudHandler.HandleListGcpRegions)
+	r.sspGet(constants.EndpointCloudGCPRegions, mux, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.cloudHandler.HandleListGcpRegions))
 	r.sspGet(constants.EndpointCloudGCPComputeInstances, mux, r.cloudHandler.HandleListGcpCompute)
 	r.sspGet(constants.EndpointCloudGCPComputeInstanceByID, mux, r.cloudHandler.HandleGetGcpCompute)
 	r.sspPost(constants.EndpointCloudGCPComputeInstanceStart, mux, r.cloudHandler.HandleGcpComputePower("INSTANCE_START"))
@@ -206,4 +218,52 @@ func (r *SelfServiceProvisioningRouter) registerClusterInfraRoutes(mux *http.Ser
 	r.sspGet(constants.EndpointClusterInfrastructure, mux, r.cloudHandler.HandleGetClusterInfra)
 	r.sspPost(constants.EndpointClusterReconnect, mux, r.cloudHandler.HandleReconnectCluster)
 	r.sspGet(constants.EndpointClusterConnectionStatus, mux, r.cloudHandler.HandleGetClusterConnStatus)
+}
+
+func (r *SelfServiceProvisioningRouter) registerChoiceListRoutes(mux *http.ServeMux) {
+	if r.choiceLists == nil {
+		return
+	}
+	list := r.guard(authz.ActionRead, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.choiceLists.List))
+	put := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointChoiceListByKey, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.choiceLists.Put)))
+	mux.HandleFunc(constants.EndpointChoiceLists, methodOnlyHandler(http.MethodGet, list))
+	mux.HandleFunc(constants.EndpointChoiceListByKey, methodOnlyHandler(http.MethodPut, put))
+}
+
+func (r *SelfServiceProvisioningRouter) votingRoute(action authz.Action, next http.HandlerFunc) http.HandlerFunc {
+	return r.guard(action, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, next))
+}
+
+func (r *SelfServiceProvisioningRouter) registerVotingRoutes(mux *http.ServeMux) {
+	if r.voting == nil {
+		return
+	}
+	list := r.votingRoute(authz.ActionRead, r.voting.List)
+	create := r.guard(authz.ActionWrite, r.wrapIdemp(constants.EndpointVotingRounds, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.voting.Create)))
+	mux.HandleFunc(constants.EndpointVotingRounds, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			list(w, req)
+		case http.MethodPost:
+			create(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+		}
+	})
+	r.registerVoteRoute(mux)
+}
+
+func (r *SelfServiceProvisioningRouter) registerVoteRoute(mux *http.ServeMux) {
+	cast := r.guard(authz.ActionRead, r.wrapIdemp(constants.EndpointVotingItemVotes, middleware.BindPrincipalDBScope(middleware.IsPlatformPrincipal, r.voting.Cast)))
+	takeBack := r.votingRoute(authz.ActionRead, r.voting.TakeBack)
+	mux.HandleFunc(constants.EndpointVotingItemVotes, func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodPost:
+			cast(w, req)
+		case http.MethodDelete:
+			takeBack(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodPost, http.MethodDelete)
+		}
+	})
 }

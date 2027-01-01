@@ -55,7 +55,7 @@ export function MonitoringPanel({ ops, servers }: Readonly<{ ops: ServerDeployme
       {fb.notice && <NoticeAlert notice={{ ok: true, text: fb.notice }} onClose={fb.clear} />}
 
       <Tabs defaultValue="integrations">
-        <Tabs.List>
+        <Tabs.List className="portal-tabs-list" mb="md">
           <Tabs.Tab value="integrations">Integrations</Tabs.Tab>
           <Tabs.Tab value="plans">Plans</Tabs.Tab>
         </Tabs.List>
@@ -179,7 +179,7 @@ export function MonitoringPanel({ ops, servers }: Readonly<{ ops: ServerDeployme
                       <AppButton compact intent="danger" disabled={!allowed.reject} loading={fb.busy["pr"]} confirmTitle="Reject plan" confirmLabel="Reject" confirmMessage={`Reject monitoring plan ${selectedPlan.id}?`} onClick={() => void fb.run("pr", async () => refreshOne(await ops.rejectPlan(selectedPlan.id, selectedPlan.version)), "Plan rejected.")}>Reject</AppButton>
 
                       <AppButton compact intent="secondary" loading={fb.busy["pe-v"]} onClick={() => void fb.run("pe-v", () => ops.validateExecutePlan(selectedPlan.id), "Execute is valid.")}>Validate execute</AppButton>
-                      <AppButton compact disabled={!allowed.execute} loading={fb.busy["pe"]} confirmTitle="Execute monitoring plan" confirmLabel="Execute" confirmMessage={`Apply monitoring plan ${selectedPlan.id} on server ${selectedPlan.serverId}?`} onClick={() => void fb.run("pe", async () => refreshOne(await ops.executePlan(selectedPlan.id, selectedPlan.version)), "Plan execution started.")}>Execute</AppButton>
+                      <AppButton compact disabled={!allowed.execute} loading={fb.busy["pe"]} confirmTitle="Execute monitoring plan" confirmLabel="Execute" confirmMessage={`Apply monitoring plan ${selectedPlan.id} on server ${selectedPlan.serverId}? This runs the plan's steps there and can install monitoring software. Services it changes may restart.`} onClick={() => void fb.run("pe", async () => refreshOne(await ops.executePlan(selectedPlan.id, selectedPlan.version)), "Plan execution started.")}>Execute</AppButton>
 
                       <AppButton compact intent="secondary" loading={fb.busy["prb-v"]} onClick={() => void fb.run("prb-v", () => ops.validateRollbackPlan(selectedPlan.id), "Rollback is valid.")}>Validate rollback</AppButton>
                       <AppButton compact intent="danger" disabled={!allowed.rollback} loading={fb.busy["prb"]} confirmTitle="Rollback monitoring plan" confirmLabel="Rollback" confirmMessage={`Roll back monitoring plan ${selectedPlan.id}?`} onClick={() => void fb.run("prb", async () => refreshOne(await ops.rollbackPlan(selectedPlan.id, selectedPlan.version)), "Plan rollback started.")}>Rollback</AppButton>

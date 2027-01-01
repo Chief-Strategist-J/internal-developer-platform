@@ -44,6 +44,25 @@ export function formatProblemCode(code: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
+/** Maps Problem Details errors[] to { field: detail }, keyed by the first pointer segment. */
+export function fieldErrorsOf(payload: unknown): Record<string, string> {
+  const errors = (payload as { errors?: unknown } | null)?.errors;
+  const fields: Record<string, string> = {};
+  for (const item of Array.isArray(errors) ? errors : []) {
+    const { pointer, detail } = (item ?? {}) as { pointer?: unknown; detail?: unknown };
+    const name = typeof pointer === "string" ? pointer.replace(/^#?\/((query|path)\/)?/, "").split("/")[0] : "";
+    if (name && typeof detail === "string") fields[name] ??= detail;
+  }
+  return fields;
+}
+
+/** A failed request that knows which fields were refused. */
+export class FieldProblem extends Error {
+  constructor(message: string, readonly fields: Record<string, string>) {
+    super(message);
+  }
+}
+
 export function parseProblemPayload(
   status: number,
   payload: unknown,

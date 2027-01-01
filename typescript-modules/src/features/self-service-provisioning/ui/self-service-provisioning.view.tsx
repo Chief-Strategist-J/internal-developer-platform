@@ -23,6 +23,7 @@ import {
   buildGkeClusterSpec,
   validateGcpConnectionInput
 } from "../adapter/self-service-provisioning.adapter";
+import { VotingPanel } from "./self-service-provisioning.voting.view";
 import { RegionInput } from "../../../shared/ui/inputs/region-input";
 
 const STATUS_COLORS: Record<ClusterStatus, string> = {
@@ -199,7 +200,19 @@ export function GcpConnectionPanel({ connection, busy, onRefresh, onSave }: Read
   );
 }
 
-export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+export function SelfServiceProvisioningViewComponent({
+  token,
+  baseUrl,
+  onSignIn,
+  onOpenConnectors,
+  onOpenClusters
+}: {
+  token: string;
+  baseUrl: string;
+  onSignIn: () => void;
+  onOpenConnectors?: () => void;
+  onOpenClusters?: () => void;
+}) {
   const api = useMemo(() => new SelfServiceProvisioningHttpAdapter(baseUrl), [baseUrl]);
   const [clusters, setClusters] = useState<readonly GKEClusterRecordModel[]>([]);
   const [gcpConnection, setGcpConnection] = useState<GCPConnectionModel | null>(null);
@@ -339,16 +352,42 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
-      <GcpConnectionPanel
-        connection={gcpConnection}
-        busy={busy}
-        onRefresh={() => void load()}
-        onSave={handleSaveGcpConnection}
-      />
+      {onOpenConnectors ? (
+        <Alert
+          variant="light"
+          color={gcpConnection ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.warn}
+          title="Google Cloud Platform connection"
+        >
+          <Group justify="space-between" align="center" wrap="wrap" gap={8}>
+            <Text size="sm">
+              {gcpConnection
+                ? <>Connected to project <Code>{gcpConnection.projectId}</Code>. Manage credentials and polling settings centrally in Connectors.</>
+                : "Cloud provider credentials and connection settings are managed centrally in Connectors."}
+            </Text>
+            <AppButton intent="secondary" compact onClick={onOpenConnectors}>
+              Manage cloud connections in Connectors
+            </AppButton>
+          </Group>
+        </Alert>
+      ) : (
+        <GcpConnectionPanel
+          connection={gcpConnection}
+          busy={busy}
+          onRefresh={() => void load()}
+          onSave={handleSaveGcpConnection}
+        />
+      )}
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
           <Stack gap={16} style={{ flex: 1 }}>
-            <SectionHeader title="Provision hardened Google Kubernetes Engine cluster" />
+            <SectionHeader
+              title="Provision hardened Google Kubernetes Engine cluster"
+              actions={onOpenClusters ? (
+                <AppButton intent="secondary" compact onClick={onOpenClusters}>
+                  Manage existing clusters in Clusters &amp; Docker
+                </AppButton>
+              ) : undefined}
+            />
             <form onSubmit={(e) => void handleProvisionCluster(e)} style={{ display: "flex", flexDirection: "column", flex: 1 }}>
               <Stack gap={16} style={{ flex: 1 }}>
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
@@ -430,6 +469,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
           {!clusters.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No clusters provisioned yet.</Alert>}
         </Stack>
       </Paper>
+      <VotingPanel token={token} baseUrl={baseUrl} />
       {posture && (
         <Paper
           withBorder
@@ -508,7 +548,7 @@ export function SelfServiceProvisioningViewComponent({ token, baseUrl, onSignIn 
         <Stack gap={12}>
           <SectionHeader title="Reconcile cloud resource ledger" />
           <form onSubmit={(e) => void handleReconcile(e)}>
-            <Grid align="flex-end" gutter={8}>
+            <Grid align="flex-end" gap={8}>
               <Grid.Col span={{ base: 12, sm: 9 }}>
                 <AppTextInput clearable label="Active workload IDs (comma-separated)" description="Identifiers of currently active workloads used to detect orphaned cloud resources" value={activeIds} onChange={(e) => setActiveIds(e.currentTarget.value)} />
               </Grid.Col>

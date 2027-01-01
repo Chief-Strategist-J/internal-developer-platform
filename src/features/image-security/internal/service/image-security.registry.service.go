@@ -127,7 +127,7 @@ func (s *ImageSecurityService) ListRegistries(ctx context.Context, filter contra
 			return nil, err
 		}
 		if filter.Type != "" && !rules.IsValidRegistryType(contracts.RegistryType(filter.Type)) {
-			return nil, sharedErrors.NewValidationError("type filter must be a valid RegistryType")
+			return nil, sharedErrors.NewValidationError("type filter must be a valid RegistryType").AtQuery("type")
 		}
 		return s.regRepo.ListRegistries(ctx, filter)
 	})
@@ -139,7 +139,7 @@ func (s *ImageSecurityService) GetRegistry(ctx context.Context, tenantID, regist
 			return contracts.Registry{}, err
 		}
 		if !rules.IsValidRegistryID(registryID) {
-			return contracts.Registry{}, sharedErrors.NewValidationError("registryId must match ^reg_[0-9a-f]{26}$")
+			return contracts.Registry{}, sharedErrors.NewValidationError("registryId must match ^reg_[0-9a-f]{26}$").At("registryId")
 		}
 		return s.regRepo.GetRegistryByID(ctx, tenantID, registryID)
 	})
@@ -289,13 +289,13 @@ func (s *ImageSecurityService) ListImages(ctx context.Context, filter contracts.
 
 func validateImageListFilter(f contracts.ImageListFilter) error {
 	if f.RegistryID != "" && !rules.IsValidRegistryID(f.RegistryID) {
-		return sharedErrors.NewValidationError("registryId filter must match ^reg_[0-9a-f]{26}$")
+		return sharedErrors.NewValidationError("registryId filter must match ^reg_[0-9a-f]{26}$").AtQuery("registryId")
 	}
 	if f.AppID != "" && !rules.IsValidAppID(f.AppID) {
-		return sharedErrors.NewValidationError("appId filter must match ^app_[0-9a-f]{26}$")
+		return sharedErrors.NewValidationError("appId filter must match ^app_[0-9a-f]{26}$").AtQuery("appId")
 	}
 	if f.Digest != "" && !rules.IsValidDigest(f.Digest) {
-		return sharedErrors.NewValidationError("digest filter must match ^sha256:[0-9a-f]{64}$")
+		return sharedErrors.NewValidationError("digest filter must match ^sha256:[0-9a-f]{64}$").AtQuery("digest")
 	}
 	return nil
 }

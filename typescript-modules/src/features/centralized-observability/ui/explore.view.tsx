@@ -17,7 +17,7 @@ import { getCatalog, MonitoringError, problemOf, runOperation } from "../adapter
 import { PAGE_SIZE } from "../models/log-explorer.model";
 import { fieldsOf, filterOperations, groupsOf, tableOf, type Operation } from "../models/monitoring.model";
 
-type Props = Readonly<{ token: string; baseUrl: string; onConnect: () => void }>;
+type Props = Readonly<{ token: string; baseUrl: string; onConnect?: () => void }>;
 
 function Result({ body }: Readonly<{ body: unknown }>) {
   const [page, setPage] = useState(1);
@@ -49,11 +49,15 @@ function Result({ body }: Readonly<{ body: unknown }>) {
   );
 }
 
-function NotConfigured({ source, onConnect }: Readonly<{ source: string; onConnect: () => void }>) {
+function NotConfigured({ source, onConnect }: Readonly<{ source: string; onConnect?: () => void }>) {
   return (
     <Group gap={UI_SPACE.sm}>
-      <Text size="sm">Not configured: add the connection for {source}.</Text>
-      <AppButton compact intent="secondary" onClick={onConnect}>Open Connections</AppButton>
+      <Text size="sm">
+        {onConnect
+          ? `Not configured: add the connection for ${source} in Connectors.`
+          : `Not configured: add the connection for ${source} on the Connectors page.`}
+      </Text>
+      {onConnect && <AppButton compact intent="secondary" onClick={onConnect}>Open Connectors</AppButton>}
     </Group>
   );
 }

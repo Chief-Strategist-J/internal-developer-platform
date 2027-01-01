@@ -525,6 +525,7 @@ type BranchDetail struct {
 	Name      string `json:"name"`
 	CommitSHA string `json:"commitSha"`
 	Protected bool   `json:"protected"`
+	IsDefault bool   `json:"isDefault"`
 }
 
 type CommitSummary struct {

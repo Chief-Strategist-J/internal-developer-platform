@@ -257,7 +257,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
               </Stack>
             </form>
             <form onSubmit={(e) => void handleInitiateFailover(e)} style={{ marginTop: "auto", paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
-              <Grid align="flex-end" gutter={16}>
+              <Grid align="flex-end" gap={16}>
                 <Grid.Col span={{ base: 12, sm: 5 }}>
                   <AppTextInput clearable label="Incident ID" description="Filled in when you declare an incident above" required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
                 </Grid.Col>

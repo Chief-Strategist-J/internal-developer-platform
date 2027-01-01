@@ -12,7 +12,7 @@ DB_NAME="${DB_NAME:-idp_db}"
 DB_SSLMODE="${DB_SSLMODE:-${PGSSLMODE:-disable}}"
 DB_ENV="${DB_ENV:-development}"
 MIGRATE_OPERATOR="${MIGRATE_OPERATOR:-${USER:-idp-migrate}}"
-export PGPASSWORD="${DB_PASSWORD:-postgres_dev_password_123}"
+export PGPASSWORD="${DB_PASSWORD:-${PGPASSWORD:-}}"
 export PGCONNECT_TIMEOUT="${DB_CONNECT_TIMEOUT:-10}"
 
 DSN="postgres://${DB_USER}@${DB_HOST}:${DB_PORT}/${DB_NAME}?sslmode=${DB_SSLMODE}"

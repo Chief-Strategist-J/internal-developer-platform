@@ -3,8 +3,8 @@ import type { ServerDeploymentHttpAdapter } from "../adapter/server-deployment.a
 import {
   EMPTY_APP, PATHS,
   type App, type AppCardModel, type AppForm, type Certificate, type CloudConnection, type Commit, type DnsForm, type DnsState, type DomainModel,
-  type Release, type Repository, type Server, type ServerForm, type SetupDraft, type SetupHistory, type SetupRun, type TestResult
-} from "../models/server-deployment.model";
+  type Release, type Repository, type Server, type ServerForm, type SetupDraft, type SetupHistory, type SetupRun, type TestResult,
+  EMPTY_LOG_VIEW, type LogPage, type LogView } from "../models/server-deployment.model";
 import type { ServerDeploymentState } from "../state/server-deployment.state";
 
 const enc = encodeURIComponent;
@@ -42,7 +42,7 @@ export class ServerDeploymentController {
 
   private async readServers() {
     const page = await this.api.page<Server>(PATHS.servers);
-    this.state.servers = page.items;
+    this.state.servers = [...page.items].sort((a, b) => a.name.localeCompare(b.name));
     this.state.serversTruncated = page.truncated;
   }
 
@@ -59,7 +59,7 @@ export class ServerDeploymentController {
     const form = this.state.serverForm;
     if (!form) return false;
     return this.act("add", async () => {
-      await this.api.post(PATHS.servers, { ...form, port: Number(form.port) });
+      await this.api.post<Server>(PATHS.servers, { ...form, port: Number(form.port) });
       this.state.serverForm = null;
       await this.readServers();
     });
@@ -74,10 +74,40 @@ export class ServerDeploymentController {
 
   private readonly serverPath = (id: string) => `${PATHS.servers}/${enc(id)}`;
 
-  public checkServer(id: string, action: "test" | "trust", body?: object) {
+  public setCollectLogs(id: string, collectLogs: boolean) {
+    return this.serverAct(id, () => this.api.patch(this.serverPath(id), { collectLogs }));
+  }
+
+  public toggleLogs(id: string) {
+    const view = this.state.logs[id] ?? EMPTY_LOG_VIEW;
+    this.editLogs(id, { open: !view.open });
+    return view.open ? Promise.resolve(true) : this.readLogs(id);
+  }
+
+  public editLogs(id: string, change: Partial<LogView>) {
+    this.state.logs = { ...this.state.logs, [id]: { ...(this.state.logs[id] ?? EMPTY_LOG_VIEW), ...change } };
+    this.changed();
+  }
+
+  public readLogs(id: string, cursor = "") {
+    return this.act(`logs:${id}`, async () => {
+      const view = this.state.logs[id] ?? EMPTY_LOG_VIEW;
+      const query = new URLSearchParams({ source: view.source, q: view.text, cursor });
+      const page = await this.api.read<LogPage>(`${this.serverPath(id)}/logs?${query}`);
+      this.editLogs(id, { page: cursor && view.page ? { ...page, items: [...view.page.items, ...page.items] } : page });
+    });
+  }
+
+  public async checkServer(id: string, action: "test" | "trust", body?: object) {
+    // The server starts what was ticked when it was added; its setup run is shown here.
+    const setUp = action === "trust" && this.state.servers.find((s) => s.id === id)?.setUpOnTrust;
     return this.serverAct(id, async () => {
       const result = await this.api.post<TestResult>(`${this.serverPath(id)}/${action}`, body);
       this.state.results = { ...this.state.results, [id]: result };
+      if (setUp) {
+        this.history(id, { open: true });
+        await this.readHistory(id);
+      }
     });
   }
 
@@ -86,6 +116,10 @@ export class ServerDeploymentController {
       const result = await this.api.read<TestResult>(`${this.serverPath(id)}/status`);
       this.state.results = { ...this.state.results, [id]: result };
     });
+  }
+
+  public renameServer(id: string, name: string) {
+    return this.serverAct(id, () => this.api.patch(this.serverPath(id), { name }));
   }
 
   public removeServer(id: string) {

@@ -21,7 +21,7 @@ var cloudRegion = regexp.MustCompile(`^[a-z0-9-]*$`)
 
 func (s *MonitoringService) Cloud(ctx context.Context, tenantID, connectionID string, q contracts.CloudQuery) (contracts.CloudResult, error) {
 	if !cloudRegion.MatchString(q.Region) {
-		return contracts.CloudResult{}, sharedErrors.NewValidationError("region is not a valid name")
+		return contracts.CloudResult{}, sharedErrors.NewValidationError("region is not a valid name").AtQuery("region")
 	}
 	if err := rules.ValidateMetricWindow(q.Window.From, q.Window.To, q.Window.StepSeconds, s.limits.MaxStepSeconds); err != nil {
 		return contracts.CloudResult{}, err

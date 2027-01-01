@@ -107,3 +107,21 @@ test("GcpConnectionPanel and SelfServiceProvisioningViewComponent render GCP con
   assert.ok(viewHtml.includes("Google Cloud Platform connection"));
   assert.ok(viewHtml.includes("Provision hardened Google Kubernetes Engine cluster"));
 });
+
+test("SelfServiceProvisioningViewComponent delegates GCP connections and existing cluster management when callbacks are provided", () => {
+  const html = renderToStaticMarkup(
+    <MantineProvider>
+      <SelfServiceProvisioningViewComponent
+        token={makeToken()}
+        baseUrl=""
+        onSignIn={() => undefined}
+        onOpenConnectors={() => undefined}
+        onOpenClusters={() => undefined}
+      />
+    </MantineProvider>
+  );
+  assert.ok(html.includes("Manage cloud connections in Connectors"));
+  assert.ok(html.includes("Manage existing clusters in Clusters &amp; Docker"));
+  assert.ok(!html.includes("Save GCP connection"));
+  assert.ok(!html.includes("Container API base URL"));
+});

@@ -97,9 +97,85 @@ const (
 	CodeInternal           = "AUDIT_INTERNAL"
 	CodeStoreDisabled      = "AUDIT_STORE_DISABLED"
 	CodeCursorNotFound     = "AUDIT_CURSOR_NOT_FOUND"
+	CodeRetentionStale     = "AUDIT_RETENTION_STALE"
 )
 
-var ListQueryParams = []string{QueryParamLimit, QueryParamCursor}
+const (
+	CategoryMembers        = "members"
+	CategoryRoles          = "roles"
+	CategorySecurity       = "security"
+	CategoryDeployments    = "deployments"
+	CategoryInfrastructure = "infrastructure"
+	CategoryConnectors     = "connectors"
+	CategoryBilling        = "billing"
+	CategoryWorkspace      = "workspace"
+)
+
+const (
+	QueryParamCategory   = "category"
+	QueryParamSensitive  = "sensitive"
+	QueryParamOrder      = "order"
+	QueryValueTrue       = "true"
+	OrderAsc             = "asc"
+	OrderDesc            = "desc"
+	ListSortKeyDesc      = "-occurred_at,-id"
+	MsgInvalidCategory   = "category is not one of the audit categories"
+	MsgInvalidSensitive  = "sensitive accepts only true"
+	MsgInvalidOrder      = "order must be asc or desc"
+	MsgRetentionDays     = "retentionDays must be a whole number of at least 1"
+	MsgRetentionStale    = "retention setting changed since it was read"
+	PointerRetentionDays = "/retentionDays"
+	SpanAPISummary       = FeatureName + ".api.summary.handler"
+	SpanAPIRetention     = FeatureName + ".api.retention.handler"
+	OpSummary            = "summary"
+	OpSetRetention       = "set_retention"
+	VerbRetentionChanged = "retention_changed"
+	TargetRetention      = "audit_retention"
+	FieldRetentionDays   = "retentionDays"
+
+	QueryParamFormat = "format"
+	FormatCSV        = "csv"
+	FormatJSON       = "json"
+	MsgInvalidFormat = "format must be csv or json"
+	HeaderNextCursor = "X-Next-Cursor"
+	SpanAPIExport    = FeatureName + ".api.export.handler"
+	OpExport         = "export"
+	VerbExported     = "exported"
+	TargetExport     = "audit_export"
+)
+
+var Categories = []string{CategoryMembers, CategoryRoles, CategorySecurity, CategoryDeployments, CategoryInfrastructure, CategoryConnectors, CategoryBilling, CategoryWorkspace}
+
+var ExportQueryParams = []string{QueryParamFormat, QueryParamCursor, QueryParamCategory, QueryParamSensitive}
+
+var ListQueryParams = []string{QueryParamLimit, QueryParamCursor, QueryParamCategory, QueryParamSensitive, QueryParamOrder}
+
+type ListQuery struct {
+	TenantID      string
+	AfterID       string
+	Limit         int
+	Category      string
+	SensitiveOnly bool
+	HideSensitive bool
+	Descending    bool
+}
+
+type CategoryCount struct {
+	Category string `json:"category"`
+	Count    int64  `json:"count"`
+}
+
+type Summary struct {
+	Total      int64           `json:"total"`
+	Sensitive  int64           `json:"sensitive"`
+	Categories []CategoryCount `json:"categories"`
+}
+
+type RetentionSetting struct {
+	TenantID string
+	Days     int
+	Version  int64
+}
 
 type Retention = time.Duration
 
@@ -152,6 +228,7 @@ var (
 	ErrDuplicateEvent error = &DomainError{Code: CodeDuplicateEvent, Kind: kernel.PortErrorConflict, Message: "audit event already recorded"}
 	ErrTxRequired     error = &DomainError{Code: CodeTxRequired, Kind: kernel.PortErrorRejected, Message: "tier-0 audit append requires the caller transaction"}
 	ErrCursorNotFound error = &DomainError{Code: CodeCursorNotFound, Kind: kernel.PortErrorInvalid, Message: "pagination cursor does not reference an existing event"}
+	ErrRetentionStale error = &DomainError{Code: CodeRetentionStale, Kind: kernel.PortErrorConflict, Message: MsgRetentionStale}
 	ErrStoreDisabled  error = &DomainError{Code: CodeStoreDisabled, Kind: kernel.PortErrorUnavailable, Message: "audit store is disabled by its kill switch"}
 )
 
@@ -189,6 +266,11 @@ type EventData struct {
 	Action  Action         `json:"action"`
 	Target  TargetResource `json:"target"`
 	Outcome Outcome        `json:"outcome"`
+
+	Category  string         `json:"category,omitempty"`
+	Sensitive bool           `json:"sensitive,omitempty"`
+	Before    map[string]any `json:"before,omitempty"`
+	After     map[string]any `json:"after,omitempty"`
 }
 
 type AuditEvent struct {

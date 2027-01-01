@@ -22,8 +22,10 @@ func (s *MeshService) SaveSettings(ctx context.Context, scope contracts.Scope, c
 		if !scope.Platform {
 			return contracts.PlatformSettings{}, sharedErrors.NewForbiddenError("only a PlatformAdmin can change mesh settings")
 		}
-		if problem := rules.ValidSettings(cmd); problem != "" {
-			return contracts.PlatformSettings{}, sharedErrors.NewRuleViolationError(contracts.RuleSettings, problem)
+		if issues := rules.ValidSettings(cmd); len(issues) > 0 {
+			problem := sharedErrors.NewRuleViolationError(contracts.RuleSettings, issues[0].Detail)
+			problem.Fields = issues
+			return contracts.PlatformSettings{}, problem
 		}
 		next := contracts.PlatformSettings{
 			Configured: true, RequestTimeoutSeconds: cmd.RequestTimeoutSeconds, MaxItems: cmd.MaxItems,

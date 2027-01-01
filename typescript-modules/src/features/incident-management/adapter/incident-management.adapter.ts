@@ -3,12 +3,18 @@ import { parseProblemPayload } from "../../../shared/errors/problem";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import {
   APP_INCIDENTS_BASE,
+  HANDOFFS_BASE,
+  HANDOFF_SETTINGS,
   INCIDENTS_BASE,
   formatIfMatch,
   type AppIncidentListQuery,
   type AppIncidentPage,
   type AppIncidentPageWire,
+  type CreateHandoffRequest,
   type CreateIncidentRequest,
+  type HandoffDTO,
+  type HandoffPage,
+  type HandoffSettingsDTO,
   type IncidentDTO,
   type IncidentListQuery,
   type IncidentPage,
@@ -191,6 +197,65 @@ export class IncidentManagementHttpAdapter {
       nextCursor,
       hasMore
     });
+  }
+
+  public async listHandoffs(token: string, query: IncidentListQuery = {}): Promise<Result<HandoffPage, Error>> {
+    const qs = buildQuery({ limit: query.limit, cursor: query.cursor });
+    const res = await this.call<HandoffDTO[]>("GET", `${HANDOFFS_BASE}${qs}`, token);
+    if (!res.success) return res;
+    return ok({ items: res.data.payload.data ?? [], ...pageMetaOf(res.data.payload) });
+  }
+
+  public async getHandoff(token: string, handoffId: string): Promise<Result<HandoffDTO, Error>> {
+    return this.handoff("GET", `${HANDOFFS_BASE}/${encodeURIComponent(handoffId)}`, token);
+  }
+
+  public async createHandoff(token: string, body: CreateHandoffRequest): Promise<Result<HandoffDTO, Error>> {
+    return this.handoff("POST", HANDOFFS_BASE, token, { body, idempotencyKey: newIdempotencyKey() });
+  }
+
+  public async getHandoffSettings(token: string): Promise<Result<HandoffSettingsDTO, Error>> {
+    return this.settings("GET", token);
+  }
+
+  public async saveHandoffSettings(token: string, graceMinutes: number, notifyTarget: string, version: number): Promise<Result<HandoffSettingsDTO, Error>> {
+    return this.settings("PUT", token, { body: { graceMinutes, notifyTarget }, ifMatch: `"${version}"`, idempotencyKey: newIdempotencyKey() });
+  }
+
+  private async settings(
+    method: string,
+    token: string,
+    options: { body?: unknown; ifMatch?: string; idempotencyKey?: string } = {}
+  ): Promise<Result<HandoffSettingsDTO, Error>> {
+    const res = await this.call<HandoffSettingsDTO>(method, HANDOFF_SETTINGS, token, options);
+    if (!res.success) return res;
+    const data = res.data.payload.data;
+    return data ? ok(data) : err(new IncidentApiError("Missing handoff settings in response"));
+  }
+
+  public async changeHandoff(
+    token: string,
+    action: "read-back" | "confirm" | "accept",
+    current: HandoffDTO,
+    extra: { position?: number; ownerUserId?: string } = {}
+  ): Promise<Result<HandoffDTO, Error>> {
+    return this.handoff("POST", `${HANDOFFS_BASE}:${action}`, token, {
+      body: { handoffId: current.handoffId, ...extra },
+      ifMatch: formatIfMatch(current.version),
+      idempotencyKey: newIdempotencyKey()
+    });
+  }
+
+  private async handoff(
+    method: string,
+    path: string,
+    token: string,
+    options: { body?: unknown; ifMatch?: string; idempotencyKey?: string } = {}
+  ): Promise<Result<HandoffDTO, Error>> {
+    const res = await this.call<HandoffDTO>(method, path, token, options);
+    if (!res.success) return res;
+    const data = res.data.payload.data;
+    return data ? ok(data) : err(new IncidentApiError("Missing handoff in response"));
   }
 
   private async command(

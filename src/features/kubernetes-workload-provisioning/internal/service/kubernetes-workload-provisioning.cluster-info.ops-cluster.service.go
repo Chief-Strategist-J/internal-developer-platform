@@ -508,7 +508,7 @@ func (s *ClusterInfoService) DrainNode(ctx context.Context, who CreateActor, clu
 			return contracts.DrainNodeResult{}, err
 		}
 		if req.GracePeriodSeconds != nil && *req.GracePeriodSeconds < 0 {
-			return contracts.DrainNodeResult{}, sharedErrors.NewValidationError("gracePeriodSeconds must be 0 or greater")
+			return contracts.DrainNodeResult{}, sharedErrors.NewValidationError("gracePeriodSeconds must be 0 or greater").At("gracePeriodSeconds")
 		}
 		out, err := s.ops.DrainNode(ctx, nodeName, req)
 		if err == nil {

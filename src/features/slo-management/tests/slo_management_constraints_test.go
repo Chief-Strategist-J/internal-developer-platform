@@ -197,7 +197,7 @@ func openSLOManagementDB(t *testing.T) *sql.DB {
 	requireDB := os.Getenv("SLO_MANAGEMENT_REQUIRE_DB") == "1"
 	dsn := os.Getenv("DATABASE_URL")
 	if dsn == "" {
-		dsn = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+		dsn = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err == nil {
@@ -502,6 +502,19 @@ func TestPostgres_RepositoryAdapterRoundTripAndRLSIsolation(t *testing.T) {
 	}
 	if _, err := repo.GetSLODefinitionByID(ctx, tenantB, slo.ID); !isSLOPortKindErr(err, kernel.PortErrorNotFound) {
 		t.Fatalf("expected PortErrorNotFound for cross-tenant lookup, got %v", err)
+	}
+}
+
+func TestBRSLO01_BaselineReadsAreEmptyNotErrors(t *testing.T) {
+	repo := adapters.NewPostgresSLORepositoryAdapter(openSLOManagementDB(t))
+	ctx, tenant := context.Background(), "pg-slo-c-"+uuid.NewString()[:8]
+	before, err := repo.GetEvaluationBefore(ctx, tenant, uuid.NewString(), time.Now())
+	if err != nil || before != nil {
+		t.Fatalf("want no evaluation and no error, got %+v %v", before, err)
+	}
+	card, err := repo.GetScorecardByMonth(ctx, tenant, "2026-12")
+	if err != nil || card != nil {
+		t.Fatalf("want no scorecard and no error, got %+v %v", card, err)
 	}
 }
 

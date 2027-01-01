@@ -21,7 +21,7 @@ export PORT="${DB_PORT}"
 export ADMIN_PORT="${DB_ADMIN_PORT}"
 export JWT_SECRET="${SECRET}"
 export REDIS_ADDR="127.0.0.1:6379"
-export DATABASE_URL="postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+export DATABASE_URL="postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 
 echo -e "\033[1;34m[BUILD]\033[0m Compiling platform binary..."
 go build -o /tmp/platform-postgres-api ./src/main.go
@@ -90,7 +90,7 @@ echo -e "\033[1;34m[TEST 3]\033[0m Direct PSQL query to verify actual row on dis
 if docker ps --format '{{.Names}}' 2>/dev/null | grep -q '^idp-db-1$'; then
     QUERY_RESULT=$(docker exec idp-db-1 psql -U postgres -d idp_db -c "SELECT id, tenant_id, name, owner, status, version FROM service_descriptors WHERE id = '${SVC_ID}';")
 else
-    QUERY_RESULT=$(PGPASSWORD="${DB_PASSWORD:-postgres_dev_password_123}" psql -h "${DB_HOST:-127.0.0.1}" -p "${DB_PORT_PG:-5432}" -U "${DB_USER:-postgres}" -d "${DB_NAME:-idp_db}" -c "SELECT id, tenant_id, name, owner, status, version FROM service_descriptors WHERE id = '${SVC_ID}';")
+    QUERY_RESULT=$(PGPASSWORD="${DB_PASSWORD:-${PGPASSWORD:-}}" psql -h "${DB_HOST:-127.0.0.1}" -p "${DB_PORT_PG:-5432}" -U "${DB_USER:-postgres}" -d "${DB_NAME:-idp_db}" -c "SELECT id, tenant_id, name, owner, status, version FROM service_descriptors WHERE id = '${SVC_ID}';")
 fi
 echo "${QUERY_RESULT}"
 

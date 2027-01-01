@@ -1,5 +1,30 @@
 # Pending Work — Internal Developer Platform (Updated 2026-12-22)
 
+## 0. Stopped here on 2027-01-01, continue next (branch `fix/deployment-followups`)
+
+**Stacks Watch plan** (`docs/stacks-watch-observability-plan.html`)
+- Owner decisions: on-call from PagerDuty and a native rota, chosen per tenant; regional probes built now; status pages for signed-in users and private links only; incidents get a `monitoring` state and a commander; slow = SLO latency limit, else the check's own.
+- Backend done: saved views (01), service status (02), active incidents (04). Apply their migrations by restarting the app.
+- Backend cut off mid-work: uptime (07) and hot hosts (05) have code and OpenAPI entries, but the routes are not registered and they are untested.
+- Not started: error budget (03), latency (06), on-call (08), regional probes (09), status pages (10).
+- Screens: cut off mid-edit and not seen in a browser. They typecheck.
+- End-to-end test: `scripts/run/dev.sh e2e` records a video to `~/Videos`. Needs a browser on debug port 9333 that you signed in on. Plan rules beyond incidents and presence checks are not automated and count as failures.
+- Open questions: limits for saved views and `pinnedCards` keys; must a commander be a real tenant user; who may edit tenant views.
+
+**API contracts**
+- About 457 error messages name no field (mostly business rules). Invalid JSON does not say which field.
+- Lists without a cap: mesh dependencies and callers, reconciliation diff, repository dockerfiles and services. Needs a limit value.
+- Log summary API lacks `meta.next`, field examples and a database test.
+- Rule-by-rule verification of the contracts has not been done.
+
+**Other**
+- CI run history is never sent by the backend.
+- Platform admin approval probably does not make the person an admin (roles come from the sign-in token); temporary access is not enforced.
+- The Cluster capacity "Move" action has no undo. Offboarding blocks only on services.
+- Server health checks are not created automatically; log sources need no URL but Loki, Tempo and Prometheus addresses are still typed.
+- Private server: database `leave` is missing, so `blute-hrms-leave-1` fails; `blute-hrms-appraisal-1` has a 40 GB log file.
+- `.env` `KUBERNETES_API_URL` points at an old cluster port. `session-cookie.test.ts` fails.
+
 > **Snapshot notice (2026-12-30):** This file reflects a 2026-12-22 snapshot on `fix/contract-remediation-verification`. Several statements below are now **outdated** compared to the codebase:
 > - Migrations on disk total **277** `.up.sql` files (`218` feature + `59` shared), not `151`.
 > - `service-templates` **is** composed in `src/app/compose.go`.

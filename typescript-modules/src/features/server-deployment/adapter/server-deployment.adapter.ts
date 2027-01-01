@@ -1,6 +1,7 @@
 import { listRows } from "../../../shared/backend-lists";
 import { keyForAttempt } from "../../../shared/utils.keys";
 import { authHeaders } from "../../../shared/utils.live";
+import { fetchAllPages } from "../../../shared/utils.pages";
 import { buildCursorQuery, formatIfMatch, type CursorPage, type CursorQuery } from "../models/server-deployment.discovery.model";
 import type { Page } from "../models/server-deployment.model";
 
@@ -18,7 +19,7 @@ export class ServerDeploymentHttpAdapter {
 
   constructor(private readonly baseUrl: string, private readonly token: string) {}
 
-  private async call(path: string, method = "GET", body?: object, options?: RequestOptions): Promise<any> {
+  private async call(path: string, method = "GET", body?: object, options?: RequestOptions, allPages = false): Promise<any> {
     const needsIdempotency = (method === "POST" || method === "PATCH") && options?.idempotent !== false;
     const serialized = options?.noBody || body === undefined ? undefined : JSON.stringify(body);
     const attempt = needsIdempotency ? `${method} ${path} ${serialized ?? ""}` : "";
@@ -29,14 +30,11 @@ export class ServerDeploymentHttpAdapter {
       ...(ifMatch ? { "If-Match": ifMatch } : {}),
       ...(attempt ? { "Idempotency-Key": keyForAttempt(this.attempts, attempt) } : {})
     };
-    const response = await fetch(`${this.baseUrl}${path}`, {
-      method,
-      headers,
-      body: serialized,
-      cache: "no-store"
-    }).catch(() => null);
-    if (!response) throw new Error("The server could not be reached.");
-    const json = await response.json().catch(() => null);
+    const url = `${this.baseUrl}${path}`;
+    const init: RequestInit = { method, headers, body: serialized, cache: "no-store" };
+    const result = await (allPages ? fetchAllPages(url, init) : fetch(url, init).then(async (response) => ({ response, body: await response.json().catch(() => null) }))).catch(() => null);
+    if (!result) throw new Error("The server could not be reached.");
+    const { response, body: json } = result;
     // A 5xx or a lost response leaves the outcome unknown, so a retry keeps its key.
     if (attempt && response.status < 500) this.attempts.delete(attempt);
     if (!response.ok) throw new Error(`${json?.detail ?? json?.title ?? `Request failed: HTTP ${response.status}`}${json?.traceId ? ` (trace ${json.traceId})` : ""}`);
@@ -44,12 +42,12 @@ export class ServerDeploymentHttpAdapter {
   }
 
   public async list<T>(path: string): Promise<T[]> {
-    const json = await this.call(path);
+    const json = await this.call(path, "GET", undefined, undefined, true);
     return (json?.data?.items ?? listRows(json)) as T[];
   }
 
   public async page<T>(path: string): Promise<Page<T>> {
-    const json = await this.call(path);
+    const json = await this.call(path, "GET", undefined, undefined, true);
     return { items: (json?.data?.items ?? listRows(json)) as T[], truncated: json?.data?.truncated === true };
   }
 

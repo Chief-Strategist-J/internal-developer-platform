@@ -68,7 +68,7 @@ func windowed[T any](load func(context.Context, contracts.Scope, string, int) (T
 		if raw := r.URL.Query().Get(contracts.QueryWindow); raw != "" {
 			parsed, err := strconv.Atoi(raw)
 			if err != nil || parsed <= 0 {
-				respond(w, r, nil, sharedErrors.NewValidationError("window must be a positive number of seconds"))
+				respond(w, r, nil, sharedErrors.NewValidationError("window must be a positive number of seconds").AtQuery("window"))
 				return
 			}
 			window = parsed

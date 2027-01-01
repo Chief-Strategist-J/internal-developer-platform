@@ -23,6 +23,7 @@ import (
 const (
 	RouteIncidentByID     = "/api/v1/incidents/{incidentId}"
 	RouteIncidentTimeline = "/api/v1/incidents/{incidentId}/timeline"
+	RouteIncidentOverview = "/api/v1/incidents/overview"
 	cursorSeparator       = "~"
 )
 

@@ -266,9 +266,18 @@ func opsReply(w http.ResponseWriter, r *http.Request, status int, call opsCall) 
 		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
 		return
 	}
+	opsWrite(w, r, status, out)
+}
+
+func opsWrite(w http.ResponseWriter, r *http.Request, status int, out any) {
 	switch v := out.(type) {
 	case nil:
 		w.WriteHeader(status)
+	case contracts.SavedView:
+		if status == http.StatusCreated {
+			w.Header().Set("Location", contracts.RouteOverviewViews+"/"+v.ID)
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
 	case contracts.Resource:
 		if status == http.StatusCreated || status == http.StatusAccepted {
 			w.Header().Set("Location", opsLocation(r, v))
@@ -440,7 +449,7 @@ func (h *OperationsHandler) tail(w http.ResponseWriter, r *http.Request) {
 	}
 	query := r.URL.Query().Get("query")
 	if query == "" {
-		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("query is required"))
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("query is required").AtQuery("query"))
 		return
 	}
 	limit := middleware.CurrentAPIConfig().Page.MaxLimit

@@ -37,6 +37,9 @@ type IncidentStore interface {
 	ListIncidents(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error)
 	GetIncident(ctx context.Context, tenantID, id string) (contracts.Incident, error)
 	ListTimeline(ctx context.Context, q contracts.TimelineQuery) ([]contracts.TimelineEntry, error)
+	CountOpen(ctx context.Context, tenantID string) (int, error)
+	ListOpen(ctx context.Context, tenantID string, limit int) ([]contracts.Incident, error)
+	ListResolvedSince(ctx context.Context, tenantID string, since time.Time, limit int) ([]contracts.Incident, error)
 	AppendTimeline(ctx context.Context, entry contracts.TimelineEntry) error
 	AppendOutbox(ctx context.Context, ev contracts.OutboxEvent) error
 }
@@ -45,9 +48,24 @@ type EscalationQueue interface {
 	ClaimDue(ctx context.Context, now, leaseUntil time.Time, limit int) ([]contracts.Incident, error)
 }
 
+type HandoffStore interface {
+	SnapshotOpenIncidents(ctx context.Context, tenantID, userID string, limit int) ([]contracts.HandoffNote, error)
+	InsertHandoff(ctx context.Context, h contracts.Handoff) error
+	GetHandoff(ctx context.Context, tenantID, id string) (contracts.Handoff, error)
+	LockHandoff(ctx context.Context, tenantID, id string) (contracts.Handoff, error)
+	ListHandoffs(ctx context.Context, q contracts.HandoffQuery) ([]contracts.Handoff, error)
+	UpdateHandoffNote(ctx context.Context, tenantID, handoffID string, note contracts.HandoffNote) error
+	UpdateHandoff(ctx context.Context, h contracts.Handoff) error
+	DueHandoffs(ctx context.Context, now time.Time, limit int) ([]contracts.DueHandoff, error)
+	MarkHandoffEscalation(ctx context.Context, tenantID, id string, escalatedAt *time.Time, triedAt time.Time) error
+	GetHandoffSettings(ctx context.Context, tenantID string) (contracts.HandoffSettings, error)
+	SaveHandoffSettings(ctx context.Context, s contracts.HandoffSettings, actor string, at time.Time) (int, error)
+}
+
 type Repository interface {
 	UnitOfWork
 	Inbox
 	IncidentStore
 	EscalationQueue
+	HandoffStore
 }

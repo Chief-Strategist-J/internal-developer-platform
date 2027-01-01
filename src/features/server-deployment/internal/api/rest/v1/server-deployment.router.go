@@ -42,7 +42,7 @@ func (rt *Router) handleAs(mux *http.ServeMux, change authz.Action, path string,
 	wrapped := make(map[string]http.HandlerFunc, len(methods))
 	for method, fn := range methods {
 		action := change
-		if method == http.MethodGet {
+		if method == http.MethodGet && !strings.HasPrefix(path, contracts.PathServerLogs) {
 			action = authz.ActionRead
 		}
 		h := instrument.TracedHandler(contracts.FeatureName+".api "+method+" "+path, fn)
@@ -69,6 +69,7 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 	rt.registerDiscovery(mux)
 	rt.registerHistory(mux)
 	rt.registerMonitoring(mux)
+	rt.registerLogs(mux)
 	rt.handle(mux, contracts.PathSettings, map[string]http.HandlerFunc{
 		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.SettingsView, error) {
 			return s.Settings(ctx, a.TenantID)
@@ -76,9 +77,9 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 		http.MethodPut: body(http.StatusOK, s.SaveSettings),
 	})
 	rt.handle(mux, contracts.PathServers, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.Page[contracts.Server], error) {
-			return s.Servers(ctx, a.TenantID)
-		}),
+		http.MethodGet: pagedList(func(ctx context.Context, a contracts.Actor, _, after string, limit int) ([]contracts.Server, error) {
+			return s.Servers(ctx, a.TenantID, after, limit)
+		}, func(v contracts.Server) string { return v.ID }),
 		http.MethodPost: body(http.StatusCreated, func(ctx context.Context, a contracts.Actor, _ string, req contracts.RegisterServerRequest) (contracts.Server, error) {
 			return s.RegisterServer(ctx, a, req)
 		}),
@@ -100,9 +101,9 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 		})(w, r)
 	}})
 	rt.handle(mux, contracts.PathSetupRuns, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Page[contracts.SetupRun], error) {
-			return s.SetupRuns(ctx, a.TenantID, id)
-		}),
+		http.MethodGet: pagedList(func(ctx context.Context, a contracts.Actor, id, after string, limit int) ([]contracts.SetupRun, error) {
+			return s.SetupRuns(ctx, a.TenantID, id, after, limit)
+		}, func(v contracts.SetupRun) string { return v.ID }),
 	})
 	rt.handle(mux, contracts.PathSetupRun, map[string]http.HandlerFunc{
 		http.MethodGet: func(w http.ResponseWriter, r *http.Request) {
@@ -131,9 +132,9 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 	rt.handle(mux, contracts.PathServerTrust, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusOK, s.TrustServer)})
 	rt.handle(mux, contracts.PathServerTest, map[string]http.HandlerFunc{http.MethodPost: reply(http.StatusOK, s.TestServer)})
 	rt.handle(mux, contracts.PathApps, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.Page[contracts.App], error) {
-			return s.Apps(ctx, a.TenantID)
-		}),
+		http.MethodGet: pagedList(func(ctx context.Context, a contracts.Actor, _, after string, limit int) ([]contracts.App, error) {
+			return s.Apps(ctx, a.TenantID, after, limit)
+		}, func(v contracts.App) string { return v.ID }),
 		http.MethodPost: body(http.StatusAccepted, func(ctx context.Context, a contracts.Actor, _ string, req contracts.CreateAppRequest) (contracts.Release, error) {
 			return s.CreateApp(ctx, a, req)
 		}),
@@ -147,9 +148,9 @@ func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
 	rt.handle(mux, contracts.PathAppDeploy, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusAccepted, s.Deploy)})
 	rt.handle(mux, contracts.PathAppRollback, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusAccepted, s.Rollback)})
 	rt.handle(mux, contracts.PathAppReleases, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Page[contracts.Release], error) {
-			return s.Releases(ctx, a.TenantID, id)
-		}),
+		http.MethodGet: pagedList(func(ctx context.Context, a contracts.Actor, id, after string, limit int) ([]contracts.Release, error) {
+			return s.Releases(ctx, a.TenantID, id, after, limit)
+		}, func(v contracts.Release) string { return v.ID }),
 	})
 	rt.handle(mux, contracts.PathAppLogs, map[string]http.HandlerFunc{
 		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.RuntimeLog, error) {

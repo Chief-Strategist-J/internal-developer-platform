@@ -25,7 +25,7 @@ func DecideAppDeployment(dep contracts.ApplicationDeployment, decision contracts
 	}
 	reason := strings.TrimSpace(decision.Reason)
 	if reason == "" || len(reason) > contracts.MaxApprovalReasonLen {
-		return dep, sharedErrors.NewValidationError("reason is required and must not exceed the maximum length")
+		return dep, sharedErrors.NewValidationError("reason is required and must not exceed the maximum length").At("reason")
 	}
 	failure := DeploymentFailureFor(contracts.FailureApprovalRejected, contracts.PhaseValidate, reason)
 	dep.Status, dep.Failure = contracts.DeploymentRejected, &failure

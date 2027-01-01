@@ -87,6 +87,23 @@ WHERE tenant_id = $1 AND slo_id = $2
 ORDER BY evaluated_at DESC, created_at DESC
 LIMIT 1`
 
+	FlowSelectEvaluationBefore = `
+SELECT tenant_id, id, public_id, slo_id, service_name, total_requests, consumed_errors,
+       allowable_errors, sli_ppm, remaining_budget_ppm, long_1h_burn_milli, short_5m_burn_milli,
+       long_6h_burn_milli, short_30m_burn_milli, slow_long_burn_milli, slow_short_burn_milli,
+       low_volume_deferred, budget_state, burn_classification, evaluated_at, created_at
+FROM slo_management.slo_evaluations
+WHERE tenant_id = $1 AND slo_id = $2 AND evaluated_at < $3
+ORDER BY evaluated_at DESC, created_at DESC
+LIMIT 1`
+
+	FlowSelectScorecardByMonth = `
+SELECT tenant_id, id, public_id, period_month, service_count, met_count,
+       breached_count, entries_json, generated_at, created_at
+FROM slo_management.slo_monthly_scorecards
+WHERE tenant_id = $1 AND period_month = $2
+LIMIT 1`
+
 	FlowInsertAlertDispatch = `
 INSERT INTO slo_management.slo_alert_dispatches (
     tenant_id, id, public_id, slo_id, evaluation_id, idempotency_key,

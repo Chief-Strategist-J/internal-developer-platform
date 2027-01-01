@@ -42,9 +42,10 @@ function Pods({ detail }: Readonly<{ detail: DeploymentRunModel | null }>) {
 
 export function RunInsights({ run, detail, clusterId, token }: Readonly<{ run: DeploymentRunModel; detail: DeploymentRunModel | null; clusterId: string; token: string }>) {
   const [shown, setShown] = useState("");
+  const [openedAt] = useState(() => new Date().toISOString());
   const enc = encodeURIComponent;
   const mesh = clusterId ? `/api/v1/clusters/${enc(clusterId)}/mesh/observability` : "";
-  const scope = `?namespace=${enc(run.namespace)}&service=${enc(run.service_name)}`;
+  const scope = `?namespace=${enc(run.namespace)}&service=${enc(run.service_name)}&from=${enc(run.created_at)}&to=${enc(openedAt)}`;
   const meshSources = (...kinds: [string, string][]) => (mesh ? kinds.map(([kind, label]) => ({ label, path: `${mesh}/${kind}${scope}` })) : []);
   const insights: readonly Insight[] = [
     { label: "Pods", feature: "cluster-overview", sources: [] },

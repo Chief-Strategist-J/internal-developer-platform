@@ -50,6 +50,11 @@ func NewGitOpsSecretsBridge(secrets secretsmanagement.Secrets, hopTimeout time.D
 		id: gitSecretsBridgeID, actor: gitSecretActor, subject: gitSecretSubjectRef, prefix: gitSecretPathPrefix}
 }
 
+func NewIdentitySecretsBridge(secrets secretsmanagement.Secrets, hopTimeout time.Duration) *ObservabilitySecretsBridge {
+	return &ObservabilitySecretsBridge{secrets: secrets, hopTimeout: hopTimeout, id: "identity-integration-secrets-management",
+		actor: "identity-integration", subject: "idp-system/identity-integration", prefix: "identity-integration/"}
+}
+
 func (b *ObservabilitySecretsBridge) call(ctx context.Context, tenantID, operation string, fn func(context.Context) (string, error)) (string, error) {
 	return runBridgeCall(ctx, bridgeCallSpec{
 		spanName: "bridge.observability_secrets." + operation, integrationID: b.id,

@@ -4,6 +4,30 @@ info:
   version: 1.0.0
 paths:
   /api/v1/services:
+    get:
+      summary: List services in the catalog
+      tags:
+      - service-catalog
+      parameters:
+      - name: limit
+        in: query
+        schema:
+          type: integer
+      - name: cursor
+        in: query
+        schema:
+          type: string
+      responses:
+        '200':
+          description: Page of services with meta.page
+        '400':
+          description: Request validation or cursor failure
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+      description: List services in the catalog
+      operationId: listServices
     post:
       summary: Register a service in the catalog
       description: Register a service in the catalog

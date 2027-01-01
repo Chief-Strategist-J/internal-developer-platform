@@ -32,9 +32,9 @@ func registryEnv(key, fallback string) string {
 
 func openRegistryDB(t *testing.T) *sql.DB {
 	t.Helper()
-	dsn := fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable connect_timeout=3",
+	dsn := fmt.Sprintf("host=%s port=%s user=%s password='%s' dbname=%s sslmode=disable connect_timeout=3",
 		registryEnv("DB_HOST", "127.0.0.1"), registryEnv("DB_PORT", "5432"), registryEnv("DB_USER", "postgres"),
-		registryEnv("DB_PASSWORD", "postgres_dev_password_123"), registryEnv("DB_NAME", "idp_db"))
+		os.Getenv("DB_PASSWORD"), registryEnv("DB_NAME", "idp_db"))
 	conn, err := sql.Open("postgres", dsn)
 	if err != nil {
 		t.Skipf("database unavailable: %v", err)

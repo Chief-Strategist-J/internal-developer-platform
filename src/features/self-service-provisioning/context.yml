@@ -18,6 +18,14 @@ ports:
     adapters: [tenant-gke, gke-client]
   - name: gcp_connection
     adapters: [postgres]
+  - name: choice_list
+    adapters: [postgres]
+  - name: voting
+    adapters: [postgres]
+  - name: cloud_access
+    adapters: [cloudconnection-bridge]
+  - name: cloud_region
+    adapters: [cloud-sdk]
   - name: gcp_credential
     adapters: [secrets-bridge]
   - name: cloudresource
@@ -247,6 +255,266 @@ entities:
     invariants:
       - text: "The credential value is never stored here; only the secrets-management path is, and FORCE RLS isolates tenants (SSP-04)"
         enforced_by: gcp_connections_credential_ref_ck
+  - entity: choice_lists
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: none
+    consistency_boundary: choice_lists
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [choice_lists_pkey, choice_lists_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: list_key
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [choice_lists_pkey, choice_lists_key_ck]
+        mutability: immutable
+        data_class: internal
+      - name: list_values
+        type: jsonb
+        null: no
+        default: none
+        normalize: none
+        constraints: [choice_lists_values_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: none
+        constraints: [choice_lists_version_ck]
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Values are user-managed, start empty, and FORCE RLS isolates tenants"
+        enforced_by: choice_lists_pkey
+  - entity: voting_rounds
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: none
+    consistency_boundary: voting_rounds
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_rounds_pkey, voting_rounds_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_rounds_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: title
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_rounds_title_ck]
+        mutability: immutable
+        data_class: internal
+      - name: votes_per_person
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_rounds_budget_ck]
+        mutability: immutable
+        data_class: internal
+      - name: max_votes_per_item
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_rounds_budget_ck]
+        mutability: immutable
+        data_class: internal
+      - name: closes_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_rounds_closes_ck]
+        mutability: immutable
+        data_class: internal
+      - name: created_by
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: [voting_rounds_closes_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "The creator sets both vote limits; the per-item limit never exceeds the per-person limit"
+        enforced_by: voting_rounds_budget_ck
+  - entity: voting_items
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: none
+    consistency_boundary: voting_rounds
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_items_pkey, voting_items_round_fk]
+        mutability: immutable
+        data_class: internal
+      - name: round_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_items_pkey, voting_items_round_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_items_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: title
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_items_title_ck]
+        mutability: immutable
+        data_class: internal
+      - name: description
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: position
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [voting_items_position_ck]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "An item belongs to one round of the same tenant"
+        enforced_by: voting_items_round_fk
+  - entity: votes
+    owner_feature: self-service-provisioning
+    criticality: standard
+    nature: entity
+    schema: self_service_provisioning
+    tenancy: tenant-scoped
+    distribution: local
+    history: none
+    consistency_boundary: voting_rounds
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [votes_pkey, votes_item_fk]
+        mutability: immutable
+        data_class: internal
+      - name: round_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [votes_pkey, votes_item_fk]
+        mutability: immutable
+        data_class: internal
+      - name: voter_id
+        type: varchar(255)
+        null: no
+        default: none
+        normalize: none
+        constraints: [votes_pkey]
+        mutability: immutable
+        data_class: internal
+      - name: item_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [votes_pkey, votes_item_fk]
+        mutability: immutable
+        data_class: internal
+      - name: vote_count
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [votes_count_ck]
+        mutability: mutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: now()
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One row per voter and item with a positive count; a per-voter transaction lock guards the round budget"
+        enforced_by: votes_pkey
   - entity: registered_clusters
     owner_feature: self-service-provisioning
     criticality: critical

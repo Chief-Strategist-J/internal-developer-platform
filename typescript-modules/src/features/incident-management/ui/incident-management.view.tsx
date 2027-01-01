@@ -22,6 +22,7 @@ import {
   type IncidentState,
   type IncidentTimelineEntryDTO
 } from "../models/incident-management.model";
+import { OncallHandoffPanel } from "./incident-handoff.view";
 
 const SEVERITY_COLOR: Record<string, string> = {
   sev1: THEME_STATUS_COLOR.danger,
@@ -331,9 +332,10 @@ export function IncidentManagementViewComponent({
       </SimpleGrid>
 
       <Tabs value={tab} onChange={(v) => v && setTab(v)}>
-        <Tabs.List>
+        <Tabs.List className="portal-tabs-list" mb="md">
           <Tabs.Tab value="incidents" leftSection={<IconAlertTriangle size={14} aria-hidden="true" />}>Incidents</Tabs.Tab>
           <Tabs.Tab value="apps" leftSection={<IconAppWindow size={14} aria-hidden="true" />}>App incidents</Tabs.Tab>
+          <Tabs.Tab value="handoff" leftSection={<IconClock size={14} aria-hidden="true" />}>On-call handoff</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="incidents" pt={16}>
@@ -533,6 +535,10 @@ export function IncidentManagementViewComponent({
               {appCursor && <AppButton compact intent="secondary" w="fit-content" onClick={() => void loadAppIncidents(appCursor)}>Load more</AppButton>}
             </Stack>
           </Paper>
+        </Tabs.Panel>
+
+        <Tabs.Panel value="handoff" pt={16}>
+          {tab === "handoff" && <OncallHandoffPanel api={api} token={token} />}
         </Tabs.Panel>
       </Tabs>
 

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { createContext, useContext, useEffect, useRef, useState } from "react";
-import { Anchor, type ComboboxStringData, Stack } from "@mantine/core";
+import { Anchor, type ComboboxData, Stack } from "@mantine/core";
 import { toSnapshot, type InventoryWire } from "../cluster-inventory";
 import { CREATE_PATHS, OPEN_FEATURES, createdRef, kindFor, listPathFor, optionsFor, rowsToRefs, type RefKind, type RefRow, type RefSources } from "../ref-options";
 import { UI_SPACE } from "../theme/theme";
@@ -9,7 +9,7 @@ import { AppButton } from "./action-button";
 import { createFields } from "./add-record";
 import { CreateRecordDialog } from "./create-dialog";
 import { authHeaders } from "../utils.live";
-import { AppAutocomplete, type AppAutocompleteProps } from "./inputs";
+import { AppAutocomplete, AppSelect, type AppAutocompleteProps } from "./inputs";
 import { fetchAllPages } from "../utils.pages";
 
 const EMPTY: RefSources = { tenant: "", snapshot: null, services: [], repositories: [] };
@@ -77,11 +77,12 @@ export function RefDataProvider({ token, baseUrl, children }: { token: string; b
 export const useRefSession = () => useContext(RefContext);
 
 type Change = { currentTarget: { value: string }; target: { value: string } };
-export type RefInputProps = Omit<AppAutocompleteProps, "onChange" | "data"> & { onChange?: (event: Change) => void; data?: ComboboxStringData };
+export type RefInputProps = Omit<AppAutocompleteProps, "onChange" | "data"> & { onChange?: (event: Change) => void; data?: ComboboxData };
 
 export function RefInput({ label, value, onChange, monospace, ...rest }: RefInputProps) {
   const sources = useContext(RefContext);
-  const kind = typeof label === "string" ? kindFor(label) : null;
+  const name = label ?? rest["aria-label"];
+  const kind = typeof name === "string" ? kindFor(name) : null;
   const [rows, setRows] = useState<RefRow[]>([]);
   const [creating, setCreating] = useState(false);
   const { token, baseUrl, version, refresh } = sources;
@@ -121,7 +122,9 @@ export function RefInput({ label, value, onChange, monospace, ...rest }: RefInpu
   }, [picked]);
   return (
     <Stack gap={UI_SPACE.sm}>
-      <AppAutocomplete
+      {kind === "serverId" ? (
+        <AppSelect label={label} required={rest.required} disabled={rest.disabled} error={rest.error} searchable placeholder="Choose a server" data={rows} value={value ? String(value) : null} onChange={(next) => emit(next ?? "")} />
+      ) : <AppAutocomplete
         clearable
         {...rest}
         label={label}
@@ -136,7 +139,7 @@ export function RefInput({ label, value, onChange, monospace, ...rest }: RefInpu
           const q = search.trim().toLowerCase();
           return !q || items.some((o) => o.value === search) ? items : items.filter((o) => `${names.get(o.value) ?? ""} ${o.value}`.toLowerCase().includes(q));
         }}
-      />
+      />}
       {canCreate && <AppButton intent="subtle" compact w="fit-content" onClick={() => setCreating(true)}>{options.length ? "Create new" : "None yet: create one"}</AppButton>}
       {!canCreate && token && feature && <Anchor size="sm" w="fit-content" href={`#${feature.id}`} target="_blank" onClick={() => { before.current = new Set(options); window.addEventListener("focus", refresh, { once: true }); }}>{options.length ? "Add" : "None yet: add one"} in {feature.name} (new tab)</Anchor>}
       {canCreate && creating && <CreateRecordDialog opened title={`Create new ${String(label).replace(/ (ID|name)$/i, "").toLowerCase()}`} path={createPath!} token={token} onClose={() => setCreating(false)} onCreated={(values, response) => { refresh(); const made = createdRef(kind!, { ...values, ...response }); if (made) emit(made); }} />}

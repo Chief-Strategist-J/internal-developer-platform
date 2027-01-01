@@ -111,7 +111,7 @@ func namespaceRefs(scope contracts.Scope, resource contracts.Resource) []ports.S
 
 func (s *RoutingService) check(ctx context.Context, scope contracts.Scope, resource contracts.Resource) error {
 	if findings := rules.Validate(resource); len(findings) > 0 {
-		return sharedErrors.NewRuleViolationError(contracts.RuleInvalid, findings[0].Field+": "+findings[0].Detail)
+		return sharedErrors.NewRuleViolationError(contracts.RuleInvalid, findings[0].Field+": "+findings[0].Detail).At(findings[0].Field)
 	}
 	if err := s.guardNamespaces(ctx, scope, resource); err != nil {
 		return err

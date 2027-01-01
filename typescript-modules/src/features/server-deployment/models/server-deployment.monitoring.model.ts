@@ -74,6 +74,21 @@ export interface Application {
   processes: string[];
 }
 
+export interface LogActivity { source: string; lines: number; errors: number; hourly: number[] }
+export interface LogErrorGroup { source: string; pattern: string; count: number; firstSeen: string; lastSeen: string }
+export interface LogSummary { since: string; sources: LogActivity[]; topErrors: LogErrorGroup[]; errorGroups: number }
+
+/** The longest part of a grouped error line that has no replaced number, for the substring search. */
+export function errorSearchText(pattern: string): string {
+  return pattern.split("#").reduce((best, part) => (part.length > best.length ? part : best), "").trim();
+}
+
+/** Docker reports "Up 2 hours" or "Exited (1) …"; systemd services report their sub state. */
+export function applicationState(status: string): "Running" | "Stopped" | "Other" {
+  if (/^(up|running)\b/i.test(status) && !/paused|unhealthy/i.test(status)) return "Running";
+  return /^(exited|dead)\b/i.test(status) ? "Stopped" : "Other";
+}
+
 export interface ApplicationPorts {
   ports: string;
 }
@@ -160,6 +175,8 @@ export const MONITORING_PATHS = {
   planExecuteValidate: (id: string) => `${API_BASE}/monitoring-plans/${enc(id)}/execute:validate`,
   planRollback: (id: string) => `${API_BASE}/monitoring-plans/${enc(id)}/rollback`,
   planRollbackValidate: (id: string) => `${API_BASE}/monitoring-plans/${enc(id)}/rollback:validate`,
+  logSummary: (serverId: string) => `${API_BASE}/servers/${enc(serverId)}/logs/summary`,
+  logSearch: (serverId: string, source: string, q: string) => `${API_BASE}/servers/${enc(serverId)}/logs?${new URLSearchParams({ source, q }).toString()}`,
   applications: (serverId: string) => `${API_BASE}/servers/${enc(serverId)}/applications`,
   application: (serverId: string, appId: string) => `${API_BASE}/servers/${enc(serverId)}/applications/${enc(appId)}`,
   applicationProcesses: (serverId: string, appId: string) => `${API_BASE}/servers/${enc(serverId)}/applications/${enc(appId)}/processes`,

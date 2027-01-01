@@ -43,7 +43,7 @@ func NewSSHAdapter(cfg contracts.Config) *SSHAdapter {
 
 func (a *SSHAdapter) ValidateKey(privateKey []byte) error {
 	if _, err := ssh.ParsePrivateKey(privateKey); err != nil {
-		return sharedErrors.NewValidationError("privateKey must be an unencrypted PEM or OpenSSH private key")
+		return sharedErrors.NewValidationError("privateKey must be an unencrypted PEM or OpenSSH private key").At("privateKey")
 	}
 	return nil
 }

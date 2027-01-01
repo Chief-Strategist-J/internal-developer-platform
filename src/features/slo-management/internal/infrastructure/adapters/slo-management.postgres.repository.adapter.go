@@ -465,6 +465,42 @@ func (a *PostgresSLORepositoryAdapter) ListMonthlyScorecards(ctx context.Context
 	}, attribute.String("tenant.id", filter.TenantID))
 }
 
+func (a *PostgresSLORepositoryAdapter) GetEvaluationBefore(ctx context.Context, tenantID, sloID string, before time.Time) (*contracts.SLOEvaluation, error) {
+	return instrument.ClientSpanResult(ctx, "db.slo_management.get_eval_before", func(c context.Context) (*contracts.SLOEvaluation, error) {
+		var out *contracts.SLOEvaluation
+		err := a.withTenantTx(c, tenantID, func(tx *sql.Tx) error {
+			rec, sErr := scanEvaluation(tx.QueryRowContext(c, queries.FlowSelectEvaluationBefore, tenantID, sloID, before))
+			if stderrors.Is(sErr, sql.ErrNoRows) {
+				return nil
+			}
+			if sErr != nil {
+				return mapPGError("select evaluation before", sErr)
+			}
+			out = &rec
+			return nil
+		})
+		return out, err
+	}, attribute.String("tenant.id", tenantID), attribute.String("slo.id", sloID))
+}
+
+func (a *PostgresSLORepositoryAdapter) GetScorecardByMonth(ctx context.Context, tenantID, month string) (*contracts.MonthlyScorecard, error) {
+	return instrument.ClientSpanResult(ctx, "db.slo_management.get_scorecard_month", func(c context.Context) (*contracts.MonthlyScorecard, error) {
+		var out *contracts.MonthlyScorecard
+		err := a.withTenantTx(c, tenantID, func(tx *sql.Tx) error {
+			rec, sErr := scanScorecard(tx.QueryRowContext(c, queries.FlowSelectScorecardByMonth, tenantID, month))
+			if stderrors.Is(sErr, sql.ErrNoRows) {
+				return nil
+			}
+			if sErr != nil {
+				return mapPGError("select scorecard by month", sErr)
+			}
+			out = &rec
+			return nil
+		})
+		return out, err
+	}, attribute.String("tenant.id", tenantID))
+}
+
 func collectScorecardRows(rows *sql.Rows, out *[]contracts.MonthlyScorecard) error {
 	for rows.Next() {
 		rec, err := scanScorecard(rows)
