@@ -680,6 +680,7 @@ source_control_integration:
   webhook_secret_overlap_seconds: 3600
   webhook_rate_per_minute: 600
   webhook_deadline_seconds: 5
+  webhook_max_attempts: 10 # decision: owner (0 retries forever)
   inbox_retention_days: 14
   relay_interval_seconds: 5
   relay_batch_size: 100

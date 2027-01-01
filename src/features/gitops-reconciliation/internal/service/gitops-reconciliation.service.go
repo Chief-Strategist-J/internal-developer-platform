@@ -43,6 +43,7 @@ type GitOpsReconciliationService struct {
 	outboxPort    ports.OutboxPort
 	webhookInbox  ports.WebhookInboxPort
 	taskLeasePort ports.TaskLeaseGuardPort
+	maxAttempts   int
 }
 
 func NewGitOpsReconciliationService(store ports.GitOpsStorePort, argoCD ports.ArgoCDClientPort) *GitOpsReconciliationService {
@@ -67,6 +68,11 @@ func (s *GitOpsReconciliationService) SetOutboxPort(port ports.OutboxPort) {
 
 func (s *GitOpsReconciliationService) SetWebhookInboxPort(port ports.WebhookInboxPort) {
 	s.webhookInbox = port
+}
+
+// SetWebhookMaxAttempts stops retrying a webhook after this many failures; 0 retries forever.
+func (s *GitOpsReconciliationService) SetWebhookMaxAttempts(attempts int) {
+	s.maxAttempts = attempts
 }
 
 func (s *GitOpsReconciliationService) SetTaskLeasePort(port ports.TaskLeaseGuardPort) {
@@ -180,7 +186,7 @@ func (s *GitOpsReconciliationService) ProcessPendingWebhooks(ctx context.Context
 		if s.webhookInbox == nil {
 			return 0, errors.NewDownstreamUnavailableError("webhook inbox store is not configured")
 		}
-		items, err := s.webhookInbox.FetchPendingWebhooks(ctx, limit)
+		items, err := s.webhookInbox.FetchPendingWebhooks(ctx, s.maxAttempts, limit)
 		if err != nil {
 			return 0, err
 		}

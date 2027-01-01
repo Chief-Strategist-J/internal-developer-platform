@@ -145,33 +145,6 @@ argo_rollouts_install() (
   kubectl -n "${ARGO_ROLLOUTS_NAMESPACE}" wait --for=condition=Available deployment --all --timeout="${ISTIO_READY_TIMEOUT}"
 )
 
-# Downloads a pinned release file once and refuses it when its checksum differs.
-pinned_download() {
-  local url="$1" sum="$2" out="$3"
-  [[ -f "${out}" ]] && echo "${sum}  ${out}" | sha256sum -c --quiet - 2>/dev/null && return 0
-  mkdir -p "$(dirname "${out}")"
-  curl -fsSL -o "${out}" "${url}"
-  echo "${sum}  ${out}" | sha256sum -c --quiet - || die "checksum mismatch for ${out}"
-}
-
-# A local cluster whose network is Cilium with Hubble Relay. Other clusters are left as they are.
-cluster_create() (
-  load_tool_defaults cluster
-  local dir="${REPO_ROOT}/bin/cluster" kind_bin cilium_bin
-  kind_bin="${dir}/kind-${KIND_VERSION}" cilium_bin="${dir}/cilium-${CILIUM_CLI_VERSION}"
-  pinned_download "https://github.com/kubernetes-sigs/kind/releases/download/${KIND_VERSION}/kind-linux-amd64" "${KIND_SHA256}" "${kind_bin}"
-  pinned_download "https://github.com/cilium/cilium-cli/releases/download/${CILIUM_CLI_VERSION}/cilium-linux-amd64.tar.gz" "${CILIUM_CLI_SHA256}" "${cilium_bin}.tar.gz"
-  chmod +x "${kind_bin}"
-  tar -xzf "${cilium_bin}.tar.gz" -C "${dir}" cilium && mv "${dir}/cilium" "${cilium_bin}"
-  "${kind_bin}" get clusters 2>/dev/null | grep -qx "${CLUSTER_NAME}" ||
-    "${kind_bin}" create cluster --name "${CLUSTER_NAME}" --image "${KIND_NODE_IMAGE}" --config "${REPO_ROOT}/deploy/kind/cluster.yaml"
-  kubectl config use-context "kind-${CLUSTER_NAME}"
-  kubectl -n kube-system get daemonset/cilium >/dev/null 2>&1 ||
-    "${cilium_bin}" install --version "${CILIUM_VERSION}" \
-      --set cni.exclusive=false --set socketLB.hostNamespaceOnly=true --set hubble.relay.enabled=true
-  "${cilium_bin}" status --wait --wait-duration "${CILIUM_READY_TIMEOUT}"
-)
-
 mesh_install() (
   local operator="${REPO_ROOT}/deploy/mesh/istio-operator.yaml"
   load_tool_defaults mesh
@@ -500,7 +473,6 @@ keycloak_uninstall() (
 )
 
 case "${1:-}" in
-  cluster-create) cluster_create; exit 0 ;;
   mesh-install) mesh_install; exit 0 ;;
   mesh-status) mesh_status; exit 0 ;;
   mesh-uninstall) mesh_uninstall; exit 0 ;;
@@ -587,10 +559,32 @@ stop_stale_forward() {
   ! port_listening "${port}"
 }
 
+# kubectl gives up on the whole forward when one connection is reset, so it is started again.
+keep_port_forward() {
+  local child=""
+  trap 'kill "${child}" 2>/dev/null; exit 0' INT TERM
+  while true; do
+    kubectl -n "$1" port-forward "svc/$2" "$3" &
+    child=$!
+    wait "${child}" || true
+    sleep 1
+  done
+}
+
+# A forward that was just reset needs a moment to come back; connecting to test it could reset it again.
+wait_for_forward() {
+  local i=0
+  sleep 2
+  until port_listening "$1"; do
+    (( ++i < 20 )) || return 0
+    sleep 0.5
+  done
+}
+
 start_port_forward() {
   local ns="$1" svc="$2" local_port="$3" remote_port="$4" i=0 pf_pid
   echo "[INFO] Port-forwarding ${ns}/svc/${svc} to 127.0.0.1:${local_port}..."
-  kubectl -n "${ns}" port-forward "svc/${svc}" "${local_port}:${remote_port}" >/dev/null 2>&1 &
+  keep_port_forward "${ns}" "${svc}" "${local_port}:${remote_port}" >/dev/null 2>&1 &
   pf_pid=$!
   CHILD_PIDS+=("${pf_pid}")
   while (( i < 20 )); do
@@ -754,7 +748,8 @@ forward_observability() {
 start_cluster_if_stopped() {
   kubectl cluster-info >/dev/null 2>&1 && return 0
   local node i=0
-  node="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
+  node="$(kubectl config current-context 2>/dev/null | sed -n 's/^kind-\(.*\)/\1-control-plane/p' || true)"
+  [[ -n "${node}" ]] || node="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
   if [[ -z "${node}" ]]; then
     log_error "No local cluster found. Run 'idp install' first, or choose cloud dependencies."
     return 1
@@ -1014,6 +1009,17 @@ prepare_pgbouncer() {
 }
 
 # Applies this checkout's manifests and sets up sign-in. Builds nothing.
+# Secrets already in the cluster are left as they are: the values in Git would replace the ones its data was written with.
+without_existing_secrets() {
+  awk -v have=" $* " '
+    function flush() { if (!(secret && index(have, " " name " "))) printf "%s---\n", doc; doc=""; name=""; secret=0 }
+    /^---$/ { flush(); next }
+    /^kind: Secret$/ { secret=1 }
+    /^  name: / && name=="" { name=$2 }
+    { doc = doc $0 "\n" }
+    END { flush() }'
+}
+
 apply_dev_cluster() {
   local deployments=(platform-api local-git-worker orchestration-worker developer-portal) d
   cd "${REPO_ROOT}"
@@ -1024,7 +1030,10 @@ apply_dev_cluster() {
   prepare_pgbouncer
   # Old pods go first, so two copies never run side by side.
   kubectl -n "${NAMESPACE}" delete "${deployments[@]/#/deployment/}" --ignore-not-found --cascade=foreground >/dev/null
-  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
+  local secrets
+  secrets="$(kubectl -n "${NAMESPACE}" get secret -o jsonpath='{.items[*].metadata.name}')"
+  kubectl kustomize deploy/k8s/overlays/dev | without_existing_secrets "${secrets}" |
+    kubectl apply -f - --server-side --force-conflicts >/dev/null
   kubectl apply -f deploy/k8s/overlays/dev/kms-rbac.yaml >/dev/null
   # Its secret comes with the manifests above.
   sync_role_password idp_monitor MONITOR_PASSWORD postgres-monitor-credentials
@@ -1141,6 +1150,7 @@ backend_sources() {
 # Runs the backend; with reload on, a save rebuilds and restarts it, and a failed build leaves the old one running.
 # Migrations are not watched: a half-written one must not reach the database, so they apply on the next start.
 serve_backend() {
+  [[ "${DEPS:-}" != "local" ]] || wait_for_forward 5432
   [[ "${DEV_RELOAD}" == "yes" ]] || exec "${BINARY}" > >(ship_logs)
   local pid seen now next="${BINARY}.next"
   seen="$(backend_sources)"

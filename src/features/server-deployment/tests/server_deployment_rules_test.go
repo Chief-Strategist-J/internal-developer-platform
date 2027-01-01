@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
@@ -195,4 +196,26 @@ func TestGoneNeedsDockerToSayIt(t *testing.T) {
 	item := contracts.PlanItem{Action: contracts.ActionReplace}
 	require.True(t, rules.Judge(item, "p.1", rules.ObservedGone, "", true).Absent)
 	require.False(t, rules.Judge(item, "p.1", rules.ObservedUnknown, "", true).Restore)
+}
+
+func TestCertificateImageAndAddressRules(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	expires, err := rules.NotAfter("notAfter=Jan  5 10:00:00 2027 GMT\n")
+	require.NoError(t, err)
+	require.Equal(t, contracts.CertExpiring, rules.CertState(&expires, "", 30*24*time.Hour, now))
+	require.Equal(t, contracts.CertActive, rules.CertState(&expires, "", time.Hour, now))
+	require.Equal(t, contracts.CertExpired, rules.CertState(&now, "", time.Hour, now))
+	require.Equal(t, contracts.CertFailed, rules.CertState(nil, "challenge failed", time.Hour, now))
+	require.Equal(t, contracts.CertNone, rules.CertState(nil, "", time.Hour, now))
+
+	require.Equal(t, "repo/web:run_a", rules.ImageTag("repo/web", "RUN_A"))
+	require.Equal(t, "host:5000/web:v1", rules.ImageTag("host:5000/web:v1", "RUN_A"))
+	require.Equal(t, "A", rules.RecordType("10.0.0.5"))
+	require.Equal(t, "AAAA", rules.RecordType("2001:db8::1"))
+	require.Equal(t, "CNAME", rules.RecordType("app.example.com"))
+	require.Equal(t, "http://[2001:db8::1]:8080", rules.URL("2001:db8::1", 8080, 443, false))
+	require.Equal(t, "https://app.example.com", rules.URL("app.example.com", 80, 443, true))
+	require.Equal(t, []string{"docker", "ps"}, rules.Privileged(contracts.RootUser, "docker", "ps"))
+	require.Equal(t, []string{"sudo", "-n", "docker", "ps"}, rules.Privileged("deploy", "docker", "ps"))
+	require.Error(t, rules.Commit("main"))
 }

@@ -721,6 +721,13 @@ func (s *RBACService) closeMatchingStreams(ctx context.Context, subjectID, sessi
 	})
 }
 
+func (s *RBACService) HandleInvalidation(subjectID string) {
+	s.InvalidateLocalCache(subjectID)
+	if subjectID != "" {
+		s.closeMatchingStreams(context.Background(), subjectID, "")
+	}
+}
+
 func (s *RBACService) InvalidateLocalCache(subjectID string) {
 	if s.permitCache != nil && subjectID != "" {
 		s.permitCache.invalidateSubject(subjectID)

@@ -687,6 +687,7 @@ type SourceControlIntegrationConfig struct {
 	WebhookRatePerMinute         int                                    `yaml:"webhook_rate_per_minute"`
 	WebhookDeadlineSeconds       int                                    `yaml:"webhook_deadline_seconds"`
 	InboxRetentionDays           int                                    `yaml:"inbox_retention_days"`
+	WebhookMaxAttempts           int                                    `yaml:"webhook_max_attempts"`
 	RelayIntervalSeconds         int                                    `yaml:"relay_interval_seconds"`
 	RelayBatchSize               int                                    `yaml:"relay_batch_size"`
 	OutboxRetentionDays          int                                    `yaml:"outbox_retention_days"`
@@ -980,6 +981,9 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 }
 
 func BuildRevision() string { return strings.TrimSpace(os.Getenv("APP_BUILD_REVISION")) }
+
+// HasSetting reports whether the environment already provides a setting.
+func HasSetting(name string) bool { return os.Getenv(name) != "" }
 
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
 
@@ -1664,6 +1668,7 @@ type CLISettings struct {
 	PortForwardEnabled  bool
 	PortForwardBindAddr string
 	ExcludedTargets     string
+	SkippedParts        string
 	LocalAPIPort        string
 	LocalAdminPort      string
 	LocalMetricsPort    string
@@ -1737,6 +1742,7 @@ func LoadCLISettings() CLISettings {
 		PortForwardEnabled:  envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
 		PortForwardBindAddr: envSettingOrDefault("IDP_PF_BIND_ADDR", "127.0.0.1"),
 		ExcludedTargets:     envSettingOrDefault("IDP_PF_EXCLUDED_TARGETS", ""),
+		SkippedParts:        envSettingOrDefault("IDP_SKIPPED_PARTS", ""),
 		LocalAPIPort:        envSettingOrDefault("LOCAL_API_PORT", "8090"),
 		LocalAdminPort:      envSettingOrDefault("LOCAL_ADMIN_PORT", "8091"),
 		LocalMetricsPort:    envSettingOrDefault("LOCAL_METRICS_PORT", "9091"),

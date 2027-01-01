@@ -42,19 +42,6 @@ const (
 	argoCDApplicationManifest   = "app.dev.yaml"
 )
 
-const kindClusterManifest = `kind: Cluster
-apiVersion: kind.x-k8s.io/v1alpha4
-nodes:
-- role: control-plane
-  extraPortMappings:
-  - containerPort: 30080
-    hostPort: 30080
-    protocol: TCP
-  - containerPort: 30443
-    hostPort: 30443
-    protocol: TCP
-`
-
 type namedInstallStep struct {
 	name string
 	run  func() error
@@ -117,11 +104,20 @@ func extractEmbeddedDeployTree() (string, error) {
 }
 
 func ensureKindCluster() error {
-	name := clusterName()
-	if kindClusterExists(name) {
-		startExistingKindCluster(name)
-	} else if err := createKindCluster(name); err != nil {
+	choice := askClusterChoice(newAsker())
+	if kindClusterExists(choice.name) {
+		startExistingKindCluster(choice.name)
+		choice.network, choice.ciliumVersion = savedNetwork(choice.name)
+	} else if err := createKindCluster(choice); err != nil {
 		return err
+	}
+	if err := rememberChoice(choice); err != nil {
+		return err
+	}
+	if choice.network == networkCilium {
+		if err := installCilium(choice); err != nil {
+			return err
+		}
 	}
 	_ = runKubectlStreamed("cluster-info")
 	patchCoreDNSForwarder()
@@ -145,15 +141,6 @@ func startExistingKindCluster(name string) {
 	_ = waitForClusterControlPlane("kind-" + name)
 }
 
-func createKindCluster(name string) error {
-	fmt.Printf("[INFO] Creating Kind cluster '%s'...\n", name)
-	cmd := exec.Command("kind", "create", "cluster", "--name", name, "--config=-")
-	cmd.Stdin = strings.NewReader(kindClusterManifest)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	return cmd.Run()
-}
-
 func patchCoreDNSForwarder() {
 	cmOut, err := kubectlContextCmd("get", "configmap", "coredns", "-n", "kube-system", "-o", "yaml").Output()
 	if err != nil || !strings.Contains(string(cmOut), "forward . /etc/resolv.conf") {
@@ -171,13 +158,18 @@ func installClusterAddons(force bool) error {
 		fmt.Println("[INFO] Installing External Secrets CRDs...")
 		_ = runKubectlStreamed("apply", "-f", "https://raw.githubusercontent.com/external-secrets/external-secrets/v0.9.11/deploy/crds/bundle.yaml", "--server-side", "--force-conflicts")
 	}
-	if err := ensureMetricsServerAddon(force); err != nil {
-		return err
+	for _, addon := range []struct {
+		part    string
+		install func(bool) error
+	}{{partMetrics, ensureMetricsServerAddon}, {partIngress, ensureIngressNginxAddon}, {partArgoCD, ensureArgoCDAddon}} {
+		if skipped(addon.part) {
+			continue
+		}
+		if err := addon.install(force); err != nil {
+			return err
+		}
 	}
-	if err := ensureIngressNginxAddon(force); err != nil {
-		return err
-	}
-	return ensureArgoCDAddon(force)
+	return nil
 }
 
 func ensureMetricsServerAddon(force bool) error {
@@ -185,7 +177,7 @@ func ensureMetricsServerAddon(force bool) error {
 		return nil
 	}
 	fmt.Println("[INFO] Installing metrics-server...")
-	if err := runKubectlStreamed("apply", "-f", "https://github.com/kubernetes-sigs/metrics-server/releases/latest/download/components.yaml", "--server-side", "--force-conflicts"); err != nil {
+	if err := runKubectlStreamed("apply", "-f", "https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml", "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
 	argsOut, _ := kubectlContextCmd("-n", "kube-system", "get", "deployment", "metrics-server", "-o", "jsonpath={.spec.template.spec.containers[0].args}").Output()
@@ -200,7 +192,7 @@ func ensureIngressNginxAddon(force bool) error {
 		return nil
 	}
 	fmt.Println("[INFO] Installing ingress-nginx controller...")
-	if err := runKubectlStreamed("apply", "-f", "https://raw.githubusercontent.com/kubernetes/ingress-nginx/main/deploy/static/provider/kind/deploy.yaml", "--server-side", "--force-conflicts"); err != nil {
+	if err := runKubectlStreamed("apply", "-f", "https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/kind/deploy.yaml", "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
 	return runKubectlStreamed("wait", "--namespace", "ingress-nginx", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/component=controller", "--timeout=180s")
@@ -214,14 +206,18 @@ func ensureArgoCDAddon(force bool) error {
 	if kubectlContextCmd("get", "ns", "argocd").Run() != nil {
 		_ = kubectlContextCmd("create", "namespace", "argocd").Run()
 	}
-	if err := runKubectlStreamed("apply", "-n", "argocd", "-f", "https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml", "--server-side", "--force-conflicts"); err != nil {
+	if err := runKubectlStreamed("apply", "-n", "argocd", "-f", "https://raw.githubusercontent.com/argoproj/argo-cd/v3.6.7/manifests/install.yaml", "--server-side", "--force-conflicts"); err != nil {
 		return err
 	}
 	return runKubectlStreamed("wait", "--for=condition=available", "deployment/argocd-server", "-n", "argocd", "--timeout=300s")
 }
 
 func pullAndLoadPlatformImages() error {
-	for _, img := range []string{platformAPIImage, developerPortalImage} {
+	images := []string{platformAPIImage}
+	if !skipped(partPortal) {
+		images = append(images, developerPortalImage)
+	}
+	for _, img := range images {
 		if exec.Command("docker", "image", "inspect", img).Run() != nil {
 			fmt.Printf("[INFO] Pulling %s...\n", img)
 			if err := runStreamed("docker", "pull", img); err != nil {
@@ -237,16 +233,13 @@ func pullAndLoadPlatformImages() error {
 
 func applyPlatformManifests(root string) error {
 	fmt.Println("[INFO] Applying Kustomize dev overlay...")
-	if err := runKubectlStreamed("apply", "-f", filepath.Join(root, "deploy", "argocd", "projects", argoCDProjectManifest)); err != nil {
-		return fmt.Errorf("apply Argo CD project: %w", err)
-	}
-	if err := runKubectlStreamed("apply", "-f", filepath.Join(root, "deploy", "argocd", "applications", argoCDApplicationManifest)); err != nil {
-		return fmt.Errorf("apply Argo CD application: %w", err)
+	if err := applyArgoCDManifests(root); err != nil {
+		return err
 	}
 	if kubectlContextCmd("get", "ns", "dev").Run() != nil {
 		_ = kubectlContextCmd("create", "namespace", "dev").Run()
 	}
-	if err := runKubectlStreamed("apply", "-k", filepath.Join(root, "deploy", "k8s", "overlays", "dev"), "--server-side", "--force-conflicts"); err != nil {
+	if err := applyOverlay(root); err != nil {
 		return err
 	}
 	_ = kubectlContextCmd("delete", "externalsecret", "platform-credentials", "-n", "dev", "--ignore-not-found=true").Run()
@@ -254,9 +247,41 @@ func applyPlatformManifests(root string) error {
 	return nil
 }
 
+func applyArgoCDManifests(root string) error {
+	if skipped(partArgoCD) {
+		return nil
+	}
+	if err := runKubectlStreamed("apply", "-f", filepath.Join(root, "deploy", "argocd", "projects", argoCDProjectManifest)); err != nil {
+		return fmt.Errorf("apply Argo CD project: %w", err)
+	}
+	if err := applyArgoCDApplication(filepath.Join(root, "deploy", "argocd", "applications", argoCDApplicationManifest)); err != nil {
+		return fmt.Errorf("apply Argo CD application: %w", err)
+	}
+	return nil
+}
+
+// Automatic sync installs everything in Git, so it is turned off when a part was skipped.
+func applyArgoCDApplication(path string) error {
+	if !skipped(partPortal) && !skipped(partMonitoring) && !skipped(partScanner) {
+		return runKubectlStreamed("apply", "-f", path)
+	}
+	manifest, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	manual, err := withoutAutomatedSync(manifest)
+	if err != nil {
+		return err
+	}
+	fmt.Println("[INFO] Argo CD automatic sync is off, so the skipped parts stay out.")
+	cmd := kubectlContextCmd("apply", "-f", "-")
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = bytes.NewReader(manual), os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
 func restartPlatformWorkloads(force bool) error {
 	for _, dep := range []string{"platform-api", "developer-portal"} {
-		if force || !clusterDeploymentReady("dev", dep) {
+		if !skipped(dep) && (force || !clusterDeploymentReady("dev", dep)) {
 			_ = kubectlContextCmd("rollout", "restart", "deployment/"+dep, "-n", "dev").Run()
 		}
 	}
@@ -293,16 +318,22 @@ func ensureDatabaseExists() error {
 
 func waitForPlatformServices() error {
 	fmt.Println("[INFO] Waiting for cluster services in namespaces 'dev' and 'argocd'...")
-	checks := [][]string{
-		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s"},
-		{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=redis", "-n", "dev", "--timeout=300s"},
-		{"rollout", "status", "deployment/platform-api", "-n", "dev", "--timeout=300s"},
-		{"rollout", "status", "deployment/developer-portal", "-n", "dev", "--timeout=300s"},
-		{"rollout", "status", "deployment/grafana", "-n", "dev", "--timeout=180s"},
-		{"rollout", "status", "deployment/argocd-server", "-n", "argocd", "--timeout=180s"},
+	checks := []struct {
+		part string
+		args []string
+	}{
+		{"", []string{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=postgres", "-n", "dev", "--timeout=300s"}},
+		{"", []string{"wait", "--for=condition=ready", "pod", "-l", "app.kubernetes.io/name=redis", "-n", "dev", "--timeout=300s"}},
+		{"", []string{"rollout", "status", "deployment/platform-api", "-n", "dev", "--timeout=300s"}},
+		{partPortal, []string{"rollout", "status", "deployment/developer-portal", "-n", "dev", "--timeout=300s"}},
+		{partMonitoring, []string{"rollout", "status", "deployment/grafana", "-n", "dev", "--timeout=180s"}},
+		{partArgoCD, []string{"rollout", "status", "deployment/argocd-server", "-n", "argocd", "--timeout=180s"}},
 	}
-	for _, args := range checks {
-		if err := runKubectlStreamed(args...); err != nil {
+	for _, check := range checks {
+		if skipped(check.part) {
+			continue
+		}
+		if err := runKubectlStreamed(check.args...); err != nil {
 			return err
 		}
 	}
@@ -342,6 +373,18 @@ func liveConfigMapKeys(namespace, name string) (map[string]bool, error) {
 }
 
 func verifyPlatformIntegrations() error {
+	if !skipped(partMonitoring) {
+		if err := verifyDashboards(); err != nil {
+			return err
+		}
+	}
+	if !skipped(partArgoCD) && kubectlContextCmd("get", "application", argoCDApplicationName, "-n", argoCDNamespace).Run() != nil {
+		return fmt.Errorf("argo cd application %s/%s is missing", argoCDNamespace, argoCDApplicationName)
+	}
+	return nil
+}
+
+func verifyDashboards() error {
 	expected, err := embeddedDashboardFiles()
 	if err != nil {
 		return err
@@ -362,10 +405,7 @@ func verifyPlatformIntegrations() error {
 	if _, err := liveConfigMapKeys(platformNamespace, grafanaDatasourcesConfigMap); err != nil {
 		return err
 	}
-	if kubectlContextCmd("get", "application", argoCDApplicationName, "-n", argoCDNamespace).Run() != nil {
-		return fmt.Errorf("argo cd application %s/%s is missing", argoCDNamespace, argoCDApplicationName)
-	}
-	fmt.Printf("[INFO] Verified %d Grafana dashboards, datasources and the Argo CD application.\n", len(expected))
+	fmt.Printf("[INFO] Verified %d Grafana dashboards and datasources.\n", len(expected))
 	return nil
 }
 
@@ -394,7 +434,13 @@ func runStreamed(name string, args ...string) error {
 func printInstallSummary() {
 	fmt.Println("[SUCCESS] Internal Developer Platform installed.")
 	fmt.Printf("  Platform API     : %s\n", apiURL())
-	fmt.Printf("  Developer Portal : %s\n", portalURL())
-	fmt.Println("  Grafana          : http://127.0.0.1:3000")
-	fmt.Println("  ArgoCD           : https://127.0.0.1:8085")
+	if !skipped(partPortal) {
+		fmt.Printf("  Developer Portal : %s\n", portalURL())
+	}
+	if !skipped(partMonitoring) {
+		fmt.Println("  Grafana          : http://127.0.0.1:3000")
+	}
+	if !skipped(partArgoCD) {
+		fmt.Println("  ArgoCD           : https://127.0.0.1:8085")
+	}
 }

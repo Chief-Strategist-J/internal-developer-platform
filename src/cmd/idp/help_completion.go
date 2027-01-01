@@ -36,6 +36,12 @@ Install local prerequisites (docker, kubectl, kind), provision the Kind cluster,
 install addons, load images, apply Kustomize manifests, run migrations, and start
 durable port-forwards. Already-healthy components and addons are skipped unless --force is set.
 
+It asks for the cluster name, and for a new cluster its network (standard, or Cilium with
+Hubble to see network flows) and the ports on this computer. It then asks which parts to
+install: web portal, monitoring, Argo CD, image scanner, ingress controller and metrics server.
+Enter keeps the default. A part you skip is not removed if the cluster already has it.
+A new installation gets its own random passwords and keys; existing ones are kept.
+
 Options:
   --force            Re-apply cluster addons and restart workloads even if already healthy
   --bootstrap-gcp    Provision GCP control-plane service accounts via platform API

@@ -175,7 +175,7 @@ func buildModuleLifecycles(
 	siemEmitter *adapters.HTTPSIEMAlertAdapter,
 ) []kernel.Lifecycle {
 	return []kernel.Lifecycle{
-		rbacLifecycle.NewInvalidationListenerLifecycle(revocationRepo, svc.InvalidateLocalCache),
+		rbacLifecycle.NewInvalidationListenerLifecycle(revocationRepo, svc.HandleInvalidation),
 		rbacLifecycle.NewPruneSchedulerLifecycle(svc, revocationRepo, 24*time.Hour),
 		rbacLifecycle.NewStreamingReaperLifecycle(svc, 60*time.Second),
 		rbacLifecycle.NewAuditOutboxRelayLifecycle(outbox, siemEmitter, 5*time.Second),

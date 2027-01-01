@@ -110,7 +110,7 @@ WHERE gitops_reconciliation.webhook_inbox.expires_at <= $8
 	FLOW_FETCH_PENDING_WEBHOOKS = `
 SELECT tenant_id, id, delivery_key, repository_url, branch, commit_sha, body, received_at, processed_at, attempts, expires_at
 FROM gitops_reconciliation.webhook_inbox
-WHERE processed_at IS NULL
+WHERE processed_at IS NULL AND ($2::int = 0 OR attempts < $2::int)
 ORDER BY attempts ASC, received_at ASC
 LIMIT $1
 FOR UPDATE SKIP LOCKED

@@ -76,6 +76,9 @@ func BuildModule(deps ModuleDeps) *GitOpsModule {
 	svc.SetSecretAdapter(adapters.NewConfigurableSecretAdapterWithDB(deps.DB))
 	svc.SetOutboxPort(adapters.NewPostgresOutboxAdapter(deps.DB))
 	svc.SetWebhookInboxPort(store)
+	if deps.Config != nil {
+		svc.SetWebhookMaxAttempts(deps.Config.SourceControl.WebhookMaxAttempts)
+	}
 	if deps.TaskLeasePort != nil {
 		svc.SetTaskLeasePort(&taskLeasePortAdapter{bridge: deps.TaskLeasePort})
 	}
