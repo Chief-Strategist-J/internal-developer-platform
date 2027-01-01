@@ -4,7 +4,7 @@ go 1.27.0
 
 require (
 	cel.dev/cel-go v0.33.5
-	github.com/XSAM/otelsql v0.29.0
+	github.com/XSAM/otelsql v0.44.0
 	github.com/aws/aws-sdk-go-v2 v1.51.5
 	github.com/aws/aws-sdk-go-v2/credentials v1.22.6
 	github.com/aws/aws-sdk-go-v2/service/cloudwatch v1.79.6
