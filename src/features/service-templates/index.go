@@ -2,7 +2,7 @@
 ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES FEATURE INDEX (V.3 role 13, X-05)
 
  1. Public Surface:
-    - Exports only ServiceTemplatesModule, BuildModule, ModuleDeps, PolicyConfig,
+    - Exports only ServiceTemplatesModule, BuildModule, ModuleDeps, PolicyAuditor,
     and ServiceTemplatesBridgeProvider.
     - Keeps internal domain, service, ports, and adapters encapsulated behind internal/.
  2. Invariants:

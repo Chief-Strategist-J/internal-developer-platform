@@ -27,7 +27,7 @@ func scanBinding(rows *sql.Rows) (contracts.CIBinding, error) {
 
 func scanRun(rows *sql.Rows) (contracts.CIRun, error) {
 	var r contracts.CIRun
-	err := rows.Scan(&r.ID, &r.PublicID, &r.TenantID, &r.BindingID, &r.RepositoryID, &r.Ref, &r.CommitSHA, &r.IdempotencyKey, &r.ProviderRunID, &r.URL, &r.State, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.FinishedAt)
+	err := rows.Scan(&r.ID, &r.PublicID, &r.TenantID, &r.BindingID, &r.RepositoryID, &r.Ref, &r.CommitSHA, &r.IdempotencyKey, &r.ProviderRunID, &r.URL, &r.State, &r.Version, &r.CreatedAt, &r.UpdatedAt, &r.FinishedAt, (*[]byte)(&r.History))
 	return r, err
 }
 

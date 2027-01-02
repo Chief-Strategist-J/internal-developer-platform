@@ -466,7 +466,11 @@ func mergeStrings(into, from map[string]string) map[string]string {
 func patchMetaAndTemplate(meta *metav1.ObjectMeta, spec *corev1.PodSpec, req contracts.UpdateClusterWorkloadRequest) {
 	meta.Labels = mergeStrings(meta.Labels, req.Labels)
 	meta.Annotations = mergeStrings(meta.Annotations, req.Annotations)
-	if req.NodeName != nil {
+	switch {
+	case req.NodeName == nil:
+	case *req.NodeName == "":
+		delete(spec.NodeSelector, corev1.LabelHostname)
+	default:
 		if spec.NodeSelector == nil {
 			spec.NodeSelector = map[string]string{}
 		}

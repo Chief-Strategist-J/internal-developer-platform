@@ -58,6 +58,14 @@ paths:
                         page:
                           $ref: '#/components/schemas/PageMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -68,6 +76,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -78,6 +94,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -88,6 +112,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -98,6 +130,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -108,6 +148,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -155,6 +203,14 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -172,6 +228,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -182,6 +246,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -192,6 +264,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -202,6 +282,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -212,6 +300,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -222,6 +318,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -232,6 +336,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -242,6 +354,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -252,6 +372,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -307,6 +435,14 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -321,6 +457,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -331,6 +475,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -341,6 +493,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -351,6 +511,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -361,6 +529,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -371,6 +547,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -381,6 +565,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -391,6 +583,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -401,6 +601,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -411,6 +619,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -421,6 +637,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -431,6 +655,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -486,6 +718,14 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -496,6 +736,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -506,6 +754,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -516,6 +772,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -526,6 +790,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -536,6 +808,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -546,6 +826,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -556,6 +844,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -566,6 +862,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -576,6 +880,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -586,6 +898,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -596,6 +916,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -606,6 +934,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -654,6 +990,14 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -667,6 +1011,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -677,6 +1029,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -687,6 +1047,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -697,6 +1065,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -707,6 +1083,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -717,6 +1101,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -727,6 +1119,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -737,6 +1137,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -747,6 +1155,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -796,6 +1212,18 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -806,6 +1234,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -816,6 +1252,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -826,6 +1270,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -836,6 +1288,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -846,6 +1306,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -856,6 +1324,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -866,6 +1342,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -876,6 +1360,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -886,6 +1378,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
             X-Trace-Id:
               schema:
                 type: string
@@ -938,6 +1442,14 @@ paths:
                         page:
                           $ref: '#/components/schemas/PageMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -948,6 +1460,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -958,6 +1478,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -968,6 +1496,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -978,6 +1514,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -988,6 +1532,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
             X-Trace-Id:
               schema:
                 type: string
@@ -1033,6 +1589,18 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1051,6 +1619,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1061,6 +1637,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1071,6 +1655,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1081,6 +1673,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1091,6 +1691,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1101,6 +1709,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1111,6 +1727,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1121,6 +1745,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1131,6 +1763,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
             X-Trace-Id:
               schema:
                 type: string
@@ -1183,6 +1827,14 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1197,6 +1849,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1207,6 +1867,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1217,6 +1885,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1227,6 +1903,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1237,6 +1921,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1247,6 +1939,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1257,6 +1957,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1267,6 +1975,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1277,6 +1993,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1287,6 +2011,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1297,6 +2029,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
             X-Trace-Id:
               schema:
                 type: string
@@ -1330,6 +2074,18 @@ paths:
         '200':
           description: Success envelope.
           headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             Cache-Control:
               description: Always no-store.
               schema:
@@ -1366,6 +2122,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1376,6 +2140,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1386,6 +2158,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1396,6 +2176,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1406,6 +2194,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1416,6 +2212,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1426,6 +2230,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1436,6 +2248,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1446,6 +2266,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1456,6 +2284,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1466,6 +2302,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
             X-Trace-Id:
               schema:
                 type: string
@@ -1519,6 +2367,14 @@ paths:
                   meta:
                     $ref: '#/components/schemas/ResponseMeta'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1533,6 +2389,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1543,6 +2407,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1553,6 +2425,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1563,6 +2443,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1573,6 +2461,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1583,6 +2479,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1593,6 +2497,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1603,6 +2515,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1613,6 +2533,14 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id:
               schema:
                 type: string
@@ -1623,6 +2551,18 @@ paths:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
           headers:
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
             X-Trace-Id:
               schema:
                 type: string

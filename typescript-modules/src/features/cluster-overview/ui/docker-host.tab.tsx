@@ -1,8 +1,9 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Alert, Badge, Group, Stack, Tabs, Text } from "@mantine/core";
+import { Badge, Group, Stack, Tabs, Text } from "@mantine/core";
 import { IconBox, IconDatabase, IconNetwork, IconPackage, IconServer, IconSettings } from "@tabler/icons-react";
+import { EmptyState, NoticeAlert } from "../../../shared/ui/problem-alert";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { LabelWithHint } from "../../../shared/ui/info-hint";
@@ -198,10 +199,7 @@ function ImagesPanel(c: HostCommon) {
   const [outcome, setOutcome] = useState<AsyncOperationWire | null>(null);
   const result = outcome ? pullOutcome(outcome) : null;
   const pullBanner = result && (
-    <Alert color={result.ok ? "green" : "red"} role={result.ok ? "status" : "alert"}>
-      <Text size="sm" fw={600}>{result.ok ? T.pullSucceeded : T.pullFailed}</Text>
-      <Text size="sm">{outcome?.resource.id} {result.status}{result.detail ? `: ${result.detail}` : ""}</Text>
-    </Alert>
+    <NoticeAlert notice={{ ok: result.ok, text: `${result.ok ? T.pullSucceeded : T.pullFailed}: ${outcome?.resource.id} ${result.status}${result.detail ? ` (${result.detail})` : ""}` }} />
   );
   return (
     <>
@@ -224,15 +222,10 @@ function ImagesPanel(c: HostCommon) {
 
 /** Host-scoped panels need a CONNECTED host: otherwise the API answers 409, so Connect is offered first. */
 function HostGate({ host, onConnect, children }: { host: DockerHostWire | null; onConnect: (id: string) => void; children: (host: DockerHostWire) => React.ReactNode }) {
-  if (!host) return <Alert variant="light" color="gray">{T.pickHost}</Alert>;
+  if (!host) return <EmptyState message={T.pickHost} />;
   if (!isConnected(host)) {
     return (
-      <Alert color="yellow" title={T.notConnectedTitle} role="alert">
-        <Stack gap={8}>
-          <Text size="sm">{T.notConnected}</Text>
-          <Group><AppButton compact onClick={() => onConnect(host.id)}>{T.connect}</AppButton></Group>
-        </Stack>
-      </Alert>
+      <EmptyState message={T.notConnected} action={{ label: T.connect, onClick: () => onConnect(host.id) }} />
     );
   }
   return <>{children(host)}</>;
@@ -262,8 +255,7 @@ export function DockerHostConnectionsPanel({ token, baseUrl, onSignIn }: DockerH
   if (hosts.notice?.status === DOCKER_STATUS_NOT_CONFIGURED) {
     return (
       <Stack gap={8}>
-        <Alert color="yellow" title={T.notConfiguredTitle} role="alert">{T.notConfigured}</Alert>
-        <Group><AppButton compact intent="secondary" loading={hosts.loading} onClick={hosts.reload}>{T.refresh}</AppButton></Group>
+        <EmptyState message={T.notConfigured} action={{ label: T.refresh, onClick: hosts.reload }} />
       </Stack>
     );
   }
@@ -303,8 +295,7 @@ export function DockerHostTab({ baseUrl, token, onOpenConnectors }: { baseUrl: s
   if (hosts.notice?.status === DOCKER_STATUS_NOT_CONFIGURED) {
     return (
       <Stack gap={8}>
-        <Alert color="yellow" title={T.notConfiguredTitle} role="alert">{T.notConfigured}</Alert>
-        <Group><AppButton compact intent="secondary" loading={hosts.loading} onClick={hosts.reload}>{T.refresh}</AppButton></Group>
+        <EmptyState message={T.notConfigured} action={{ label: T.refresh, onClick: hosts.reload }} />
       </Stack>
     );
   }

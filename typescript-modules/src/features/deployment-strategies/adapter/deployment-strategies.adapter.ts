@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { fetchAllPages } from "../../../shared/utils.pages";
@@ -136,7 +137,7 @@ export class DeploymentStrategiesHttpAdapter {
         return ok(payload.data);
       }
       const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      return err(httpError(response.status, payload, payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

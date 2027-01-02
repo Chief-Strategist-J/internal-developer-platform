@@ -45,7 +45,7 @@ function Line({ label, children }: Readonly<{ label: React.ReactNode; children: 
 }
 
 export function BudgetBody({ data, onOpen }: Readonly<{ data: BudgetSummary; onOpen?: () => void }>) {
-  const banner = BANNER[data.banner];
+  const banner = BANNER[data.banner ?? "None"];
   const incident = data.incident?.incidentId;
   const parts = [
     { label: "Left", ms: data.remainingMs, color: "var(--mantine-color-green-3)" },
@@ -98,10 +98,9 @@ export function ErrorBudgetCard({ token, baseUrl, onOpen }: Readonly<{ token: st
     });
   }, [baseUrl, token]);
   const picked = options?.some((o) => o.value === sloId) ? sloId : options?.[0]?.value ?? "";
-  const load = useCardLoad(useCallback(() => (picked ? getBudgetSummary(baseUrl, token, picked) : new Promise<BudgetSummary>(() => undefined)), [baseUrl, token, picked]));
+  const load = useCardLoad(["budget.card:1", baseUrl, token, picked].join("|"), useCallback(() => (picked ? getBudgetSummary(baseUrl, token, picked) : new Promise<BudgetSummary>(() => undefined)), [baseUrl, token, picked]));
   return (
     <Stack gap={8} h="100%">
-      {options && options.length > 1 && <Select aria-label="SLO" size="xs" radius="xl" allowDeselect={false} data={options} value={picked} onChange={(v) => v && setSloId(v)} />}
       {failed && <ProblemAlert problem={{ detail: failed }} />}
       {options && options.length === 0 ? (
         <Text size="sm" c="dimmed">Error budget: not configured. Create an SLO first.</Text>
@@ -110,8 +109,15 @@ export function ErrorBudgetCard({ token, baseUrl, onOpen }: Readonly<{ token: st
           title="Error budget"
           icon={<IconGauge size={16} color="var(--mantine-color-cyan-4)" aria-hidden="true" />}
           load={load}
-          sub={(d) => `${d.serviceName} · SLO ${percent(d.targetPpm, 1)} · ${d.windowDays} days`}
-          badge={(d) => <Pill tone={BANNER[d.banner].tone} icon={d.banner === "OK" ? "check" : "warn"}>{BANNER[d.banner].badge}</Pill>}
+          sub={(d) => (
+            <Group gap={4} wrap="wrap">
+              {options && options.length > 1
+                ? <Select aria-label="SLO" variant="unstyled" size="xs" w={120} className="watch-pick" allowDeselect={false} comboboxProps={{ width: 260 }} data={options} value={picked} onChange={(v) => v && setSloId(v)} />
+                : <span>{d.serviceName}</span>}
+              <span>· SLO {percent(d.targetPpm, 1)} · {d.windowDays} days</span>
+            </Group>
+          )}
+          badge={(d) => <Pill tone={BANNER[d.banner ?? "None"].tone} icon={d.banner === "OK" ? "check" : "warn"}>{BANNER[d.banner ?? "None"].badge}</Pill>}
           asOf={(d) => d.asOf}
         >
           {(d) => <BudgetBody data={d} onOpen={onOpen} />}

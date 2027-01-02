@@ -1,7 +1,7 @@
 /**
  * Mesh adapter: calls the published mesh and mesh observability contracts.
  */
-import { FieldProblem, fieldErrorsOf } from "../../../shared/errors/problem";
+import { FieldProblem, fieldErrorsOf, parseProblemPayload } from "../../../shared/errors/problem";
 import { err, ok, type Result } from "../../../shared/client-kernel/index";
 import { fetchAllPages } from "../../../shared/utils.pages";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
@@ -17,7 +17,8 @@ type Envelope = { data?: unknown; detail?: string; title?: string; traceId?: str
 function outcome(response: Response, body: Envelope): Result<unknown, Error> {
   if (response.ok && body) return ok(body.data);
   const trace = body?.traceId ? ` (trace ${body.traceId})` : "";
-  return err(new FieldProblem(`${body?.detail ?? body?.title ?? `Request failed: HTTP ${response.status}`}${trace}`, fieldErrorsOf(body)));
+  const failed = new FieldProblem(`${body?.detail ?? body?.title ?? `Request failed: HTTP ${response.status}`}${trace}`, fieldErrorsOf(body));
+  return err(Object.assign(failed, { problem: parseProblemPayload(response.status, body, failed.message) }));
 }
 
 export class MeshHttpAdapter implements MeshApiPort {

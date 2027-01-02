@@ -57,6 +57,18 @@ const (
 )
 
 var namedConstraints = map[string]constraintClass{
+	"oncall_settings_pk":                 constraintConflict,
+	"oncall_settings_tenant_ck":          constraintValidation,
+	"oncall_settings_provider_ck":        constraintValidation,
+	"oncall_settings_quiet_ck":           constraintValidation,
+	"oncall_settings_delay_ck":           constraintValidation,
+	"oncall_settings_pagerduty_ck":       constraintValidation,
+	"oncall_settings_version_ck":         constraintValidation,
+	"oncall_shifts_pk":                   constraintConflict,
+	"oncall_shifts_tenant_ck":            constraintValidation,
+	"oncall_shifts_user_ck":              constraintValidation,
+	"oncall_shifts_role_ck":              constraintValidation,
+	"oncall_shifts_window_ck":            constraintValidation,
 	"webhook_inbox_pk":                   constraintConflict,
 	"incidents_pk":                       constraintConflict,
 	"incident_timeline_pk":               constraintConflict,

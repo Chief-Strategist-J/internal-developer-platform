@@ -82,8 +82,11 @@ func validateRegimeCommandTopology(cmd CreateRegimePolicyCommand) error {
 	default:
 		return errors.NewValidationError("invalid clusterMode; must be GKE_STANDARD or GKE_AUTOPILOT").At("clusterMode")
 	}
-	if cmd.PrimaryRegionCount < 1 || cmd.StandbyRegionCount < 1 {
-		return errors.NewValidationError("primary and standby region count must be at least 1")
+	if cmd.PrimaryRegionCount < 1 {
+		return errors.NewValidationError("primary and standby region count must be at least 1").At("primaryRegionCount")
+	}
+	if cmd.StandbyRegionCount < 1 {
+		return errors.NewValidationError("primary and standby region count must be at least 1").At("standbyRegionCount")
 	}
 	switch cmd.TenantIsolationMode {
 	case TenancyModeInternalOnly, TenancyModeSharedExternal:

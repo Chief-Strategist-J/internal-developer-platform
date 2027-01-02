@@ -17,25 +17,119 @@ paths:
       - $ref: '#/components/parameters/LimitQuery'
       - $ref: '#/components/parameters/CursorQuery'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO definitions returned
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation or cursor error
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Dependency unavailable
           content:
             application/problem+json:
@@ -57,37 +151,161 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateSLORequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '201':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
           description: SLO definition created
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Conflict or duplicate SLO name
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Policy rule violated
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Dependency unavailable
           content:
             application/problem+json:
@@ -95,6 +313,8 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/slo-management/slos/{sloId}:
     patch:
+      x-rate-limit-class: write
+      x-deadline-class: write
       summary: "Update an SLO definition"
       description: "Changes the objective, window or description. Identity and service are fixed; a retired SLO answers 422."
       operationId: "patchSLODefinition"
@@ -134,7 +354,39 @@ paths:
               windowDays: 30
               description: "Checkout availability"
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Update an SLO definition"
           content:
             application/json:
@@ -146,54 +398,175 @@ paths:
                   meta:
                     type: "object"
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Invalid request"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Not authenticated"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Forbidden"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Not found"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '409':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Conflict or duplicate request"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '412':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "If-Match does not match"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '422':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "Rule violated"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '428':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: "If-Match required"
           content:
             application/problem+json:
               schema:
                 $ref: "#/components/schemas/ProblemDetails"
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: "Dependency unavailable"
           content:
             application/problem+json:
@@ -209,25 +582,119 @@ paths:
       - $ref: '#/components/parameters/AuthorizationHeader'
       - $ref: '#/components/parameters/SLOIdPath'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO definition returned
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO definition not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Dependency unavailable
           content:
             application/problem+json:
@@ -252,43 +719,172 @@ paths:
             schema:
               $ref: '#/components/schemas/LifecycleTransitionRequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO lifecycle transitioned
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO definition not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Illegal lifecycle state transition
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '412':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Expected version mismatch
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Rule violated
           content:
             application/problem+json:
@@ -312,37 +908,161 @@ paths:
             schema:
               $ref: '#/components/schemas/EvaluateSLORequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '201':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
           description: SLO evaluation recorded
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO definition not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Policy rule violated
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Prometheus or alert notifier unavailable
           content:
             application/problem+json:
@@ -359,19 +1079,96 @@ paths:
       - $ref: '#/components/parameters/AuthorizationHeader'
       - $ref: '#/components/parameters/SLOIdPath'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Rendered Sloth/Pyrra CRD manifest
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: SLO definition not found
           content:
             application/problem+json:
@@ -397,25 +1194,115 @@ paths:
         schema:
           $ref: '#/components/schemas/DeploymentType'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Budget gate decision returned without side effects
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Service or freeze record not found
           content:
             application/problem+json:
@@ -438,31 +1325,134 @@ paths:
             schema:
               $ref: '#/components/schemas/EnforceBudgetGateRequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Deployment permitted by error budget gate
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Deployment blocked by error budget exhaustion
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Service or override not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Override consumption conflict
           content:
             application/problem+json:
@@ -485,31 +1475,138 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateOverrideRequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '201':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
           description: Override token created and returned once
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Principal lacks VP/Director override authority
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Active freeze or SLO not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Override TTL or policy rule violated
           content:
             application/problem+json:
@@ -538,37 +1635,153 @@ paths:
             schema:
               $ref: '#/components/schemas/RevokeOverrideRequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Override revoked
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Override not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Illegal override state transition
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '412':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Expected version mismatch
           content:
             application/problem+json:
@@ -586,19 +1799,96 @@ paths:
       - $ref: '#/components/parameters/LimitQuery'
       - $ref: '#/components/parameters/CursorQuery'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Monthly scorecards returned
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation or cursor error
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
@@ -620,31 +1910,138 @@ paths:
             schema:
               $ref: '#/components/schemas/GenerateScorecardRequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '201':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
           description: Monthly scorecard generated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/GenericEnvelope'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation failed
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '409':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Scorecard period conflict
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '422':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Rule violated
           content:
             application/problem+json:
@@ -652,6 +2049,8 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/slo-management/slos/{sloId}/history:
     get:
+      x-rate-limit-class: read
+      x-deadline-class: read
       operationId: listSLOHistory
       summary: List SLO history
       description: Past evaluations, newest first.
@@ -682,6 +2081,19 @@ paths:
         example: opaque-cursor
       responses:
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Success envelope
           content:
             application/json:
@@ -771,54 +2183,179 @@ paths:
                     example:
                       traceId: 4bf92f3577b34da6a3ce929d0e0e4736
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '405':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '504':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
@@ -826,6 +2363,8 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/slo-management/slos/{sloId}/error-budget:
     get:
+      x-rate-limit-class: read
+      x-deadline-class: read
       operationId: getSLOErrorBudget
       summary: Get SLO error budget
       description: The latest evaluation; 404 when the SLO has none yet.
@@ -841,6 +2380,19 @@ paths:
         example: slo_01
       responses:
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Success envelope
           content:
             application/json:
@@ -926,54 +2478,179 @@ paths:
                     example:
                       traceId: 4bf92f3577b34da6a3ce929d0e0e4736
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '405':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Problem details
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '504':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Problem details
           content:
             application/problem+json:
@@ -981,6 +2658,8 @@ paths:
                 $ref: '#/components/schemas/ProblemDetails'
   /api/v1/slo-management/slos/{id}/budget-summary:
     get:
+      x-rate-limit-class: read
+      x-deadline-class: read
       operationId: getSLOBudgetSummary
       summary: Error budget card
       description: BR-SLO-01..05.
@@ -993,6 +2672,19 @@ paths:
           type: string
       responses:
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Error budget card
           content:
             application/json:
@@ -1155,42 +2847,141 @@ paths:
                     example:
                       traceId: 4bf92f3577b34da6a3ce929d0e0e4736
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Invalid request
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Not authenticated
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Forbidden
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '404':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Not found
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '429':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Rate limited
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '500':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Unexpected error
           content:
             application/problem+json:
               schema:
                 $ref: '#/components/schemas/ProblemDetails'
         '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
           description: Dependency unavailable
           content:
             application/problem+json:

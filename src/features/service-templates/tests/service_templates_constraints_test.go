@@ -332,7 +332,8 @@ func TestPostgres_TenantRefRestrictAndActiveGuard(t *testing.T) {
 	tenant := "guard-" + suffix
 	seedTenantFixtureTx(t, tx, tenant, suffix)
 	// Several children restrict the delete; which one Postgres names first depends on how the schema was created.
-	if err := tryExec(t, tx, `DELETE FROM service_templates.tenant_ref WHERE tenant_id = $1`, tenant); !isPGCode(err, "23001") || !strings.HasSuffix(pgConstraint(err), "_tenant_fk") {
+	// PostgreSQL 18 reports RESTRICT as 23001, earlier versions as 23503.
+	if err := tryExec(t, tx, `DELETE FROM service_templates.tenant_ref WHERE tenant_id = $1`, tenant); !(isPGCode(err, "23001") || isPGCode(err, "23503")) || !strings.HasSuffix(pgConstraint(err), "_tenant_fk") {
 		t.Fatalf("DC-71: expected a tenant foreign key to restrict the tenant delete, got %q (%v)", pgConstraint(err), err)
 	}
 	execMust(t, tx, `UPDATE service_templates.tenant_ref SET status = 'SUSPENDED' WHERE tenant_id = $1`, tenant)

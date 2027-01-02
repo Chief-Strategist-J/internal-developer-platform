@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// AnalysisWindow is the metric window of one canary analysis and the default hold of a step without a pause.
+const AnalysisWindow = time.Minute
+
 type StrategyType string
 
 const (
@@ -115,6 +118,7 @@ type StartRolloutInput struct {
 	Environment       string `json:"-"`
 	Namespace         string `json:"-"`
 	ClusterID         string `json:"-"`
+	Manifest          string `json:"-"`
 }
 
 type DeployRunSummary struct {

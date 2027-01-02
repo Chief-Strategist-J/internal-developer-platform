@@ -1,6 +1,7 @@
 package constants
 
 const (
+	PagerDutyAPIURL                    = "https://api.pagerduty.com"
 	EndpointNetDomains                 = "/api/v1/domains"
 	EndpointNetDomainByID              = "/api/v1/domains/{id}"
 	EndpointNetDomainVerify            = "/api/v1/domains/{id}/verify"

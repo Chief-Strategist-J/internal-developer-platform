@@ -30,6 +30,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/types"
 )
 
 type PromQLConfig = adapters.PromQLConfig
@@ -117,7 +118,7 @@ func BuildModule(deps ModuleDeps) (*SLOManagementModule, error) {
 }
 
 func buildPromQLPort(cfg PromQLConfig) (ports.PrometheusQueryPort, error) {
-	if strings.TrimSpace(cfg.BaseURL) == "" {
+	if strings.TrimSpace(cfg.BaseURL) == "" && cfg.Tenant == nil {
 		return adapters.NewFailClosedPrometheusAdapter(), nil
 	}
 	return adapters.NewHTTPPrometheusQueryAdapter(cfg)
@@ -188,3 +189,5 @@ func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecyc
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }
+
+func (m *SLOManagementModule) Ownership() types.OwnershipSource { return m.svc }

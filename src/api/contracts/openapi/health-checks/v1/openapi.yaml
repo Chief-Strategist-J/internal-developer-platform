@@ -23,6 +23,8 @@ paths:
       description: Readiness probe
   /health/startup:
     get:
+      x-rate-limit-class: read
+      x-deadline-class: read
       summary: Startup probe
       operationId: checkStartup
       responses:

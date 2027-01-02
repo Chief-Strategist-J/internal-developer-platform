@@ -79,8 +79,10 @@ func (s *AppRolloutService) Create(ctx context.Context, cmd CreateCommand) (cont
 		return contracts.RolloutView{}, err
 	}
 	target := ports.RolloutTarget{TenantID: cmd.TenantID, ClusterID: input.ClusterID, Namespace: input.Namespace, WorkloadID: input.WorkloadID}
-	if err := s.subsets.SetDestinationWeights(ctx, target, startSplit()); err != nil {
-		return contracts.RolloutView{}, err
+	if s.core.canary == nil {
+		if err := s.subsets.SetDestinationWeights(ctx, target, startSplit()); err != nil {
+			return contracts.RolloutView{}, err
+		}
 	}
 	exec, err := s.core.StartRollout(ctx, input)
 	if err != nil {

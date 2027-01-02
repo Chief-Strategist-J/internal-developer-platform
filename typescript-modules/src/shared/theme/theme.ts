@@ -1,6 +1,9 @@
-import { createTheme, MantineColorsTuple } from "@mantine/core";
+import { createTheme, defaultVariantColorsResolver, MantineColorsTuple, type VariantColorsResolver } from "@mantine/core";
 
-const olive: MantineColorsTuple = ["#f4f9ea", "#e8f1d8", "#cfe3b0", "#b5d385", "#9fc562", "#8bb34a", "#6f9435", "#567526", "#43591f", "#2f3f14"];
+// shortcut: the accent keeps its old name `olive` but is neutral (white buttons in dark); rename with a TASK-15 pass.
+const olive: MantineColorsTuple = ["#f4f4f5", "#e8e8ea", "#d4d4d6", "#b9b9bb", "#a1a1a4", "#808083", "#5c5c5f", "#404043", "#333336", "#29292b"];
+/** Mantine's dark scale, sampled from docs/assets/stacks-watch: text, dimmed, border, card, page. */
+const dark: MantineColorsTuple = ["#f4f4f5", "#d4d4d6", "#b9b9bb", "#96969a", "#3b3b3b", "#333333", "#292929", "#141416", "#101012", "#0a0a0c"];
 const sand: MantineColorsTuple = ["#ffffff", "#fafafa", "#f4f4f5", "#e4e4e7", "#d4d4d8", "#a1a1aa", "#71717a", "#52525b", "#27272a", "#09090b"];
 
 export const THEME_STATUS_COLOR = {
@@ -21,10 +24,17 @@ export const UI_SPACE = {
 /** Rows a rich table shows before "View all". */
 export const TABLE_PREVIEW_ROWS = 5;
 
+/** Text on the filled accent follows the scheme: autoContrast cannot see that the dark accent is white. */
+const variantColorResolver: VariantColorsResolver = (input) => {
+  const resolved = defaultVariantColorsResolver(input);
+  return input.variant === "filled" && (input.color ?? "olive") === "olive" ? { ...resolved, color: "var(--on-primary)" } : resolved;
+};
+
 export const theme = createTheme({
+  variantColorResolver,
   primaryColor: "olive",
-  primaryShade: { light: 7, dark: 5 },
-  colors: { olive, sand },
+  primaryShade: { light: 7, dark: 1 },
+  colors: { olive, sand, dark },
   fontFamily: "var(--font-sans), Inter, system-ui, -apple-system, 'Segoe UI', sans-serif",
   fontFamilyMonospace: "var(--font-mono), 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace",
   fontSizes: { xs: "11px", sm: "12px", md: "13px", lg: "15px", xl: "17px" },

@@ -93,6 +93,16 @@ type opsRoute struct {
 }
 
 func (m *MonitoringRouter) RegisterOperationsRoutes(mux *http.ServeMux, h *OperationsHandler) {
+	h.tenantAdmin = func(ctx context.Context) bool {
+		return m.rbac != nil && m.rbac.Allows(ctx, middleware.GetSubjectFromContext(ctx), authz.ResourceAuth, authz.ActionWrite)
+	}
+	mux.HandleFunc(http.MethodGet+" "+contracts.RouteSharedStatus, func(w http.ResponseWriter, r *http.Request) {
+		if !m.kill.Enabled() {
+			monitoringUnavailable(w, r)
+			return
+		}
+		h.sharedStatus(w, r)
+	})
 	for _, route := range h.routes() {
 		key := route.method + " " + route.pattern
 		monitoringQueryNames[key] = route.query
@@ -121,7 +131,7 @@ func opsMatched[T any](run func(ctx context.Context, r *http.Request, tenantID, 
 }
 
 func (h *OperationsHandler) routes() []opsRoute {
-	return slices.Concat(h.logRoutes(), h.checkRoutes(), h.healthRoutes(), h.investigationRoutes(), h.dashboardRoutes(), h.ruleRoutes(), h.overviewRoutes(), h.uptimeRoutes())
+	return slices.Concat(h.logRoutes(), h.checkRoutes(), h.healthRoutes(), h.investigationRoutes(), h.dashboardRoutes(), h.ruleRoutes(), h.overviewRoutes(), h.uptimeRoutes(), h.extraRoutes(), h.tenantSettingsRoutes())
 }
 
 func (h *OperationsHandler) logRoutes() []opsRoute {

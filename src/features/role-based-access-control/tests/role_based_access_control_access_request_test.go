@@ -2,7 +2,10 @@ package tests
 
 import (
 	"context"
+	"slices"
 	"testing"
+
+	"github.com/google/uuid"
 
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	rbacAdapters "internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/adapters"
@@ -14,6 +17,7 @@ func TestRoleBasedAccessControl_PlatformAdminNeedsTwoPeopleOnPostgres(t *testing
 	repo := rbacAdapters.NewPostgresRBACAdapter(openDatabase(t))
 	svc := rbacService.NewRBACServiceWithDeps(rbacService.RBACServiceDeps{
 		BindingRepo: repo, GrantRepo: repo, UnitOfWork: repo, RoleDefRepo: repo, CustomRoles: repo, AccessRequests: repo,
+		TokenVerifier: rbacAdapters.NewJWTTokenVerifierAdapter(uuid.NewString(), ""),
 	})
 	tenant := uniqueID("tenant-req")
 	admins := []rbacContracts.RoleName{rbacContracts.RolePlatformAdmin}
@@ -40,5 +44,24 @@ func TestRoleBasedAccessControl_PlatformAdminNeedsTwoPeopleOnPostgres(t *testing
 	}
 	if _, err := svc.DecideAccessRequest(ctx, approver, filed.ID, rbacContracts.RequestDeclined, "", filed.Version); err == nil {
 		t.Fatal("a decided request is final")
+	}
+
+	// Bound roles apply to a token that does not carry them, and stop as soon as the binding is removed.
+	token, err := svc.IssueToken(rbacContracts.Subject{ID: requester.ID, TenantID: tenant, Roles: []rbacContracts.RoleName{"none"}})
+	if err != nil {
+		t.Fatalf("token: %v", err)
+	}
+	holdsAdmin := func() bool {
+		got, err := svc.AuthenticateToken(ctx, token)
+		if err != nil {
+			t.Fatalf("authenticate: %v", err)
+		}
+		return slices.Contains(got.Roles, rbacContracts.RolePlatformAdmin)
+	}
+	if !holdsAdmin() {
+		t.Fatal("an approved binding must apply")
+	}
+	if err := repo.UnbindUserRole(ctx, tenant, requester.ID, rbacContracts.RolePlatformAdmin); err != nil || holdsAdmin() {
+		t.Fatalf("a removed binding must not apply: %v", err)
 	}
 }

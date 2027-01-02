@@ -120,11 +120,18 @@ func originateSecret(err error) error {
 		return nil
 	}
 	cause := fmt.Errorf("%w: %w", contracts.ErrSecretUnresolved, err)
-	var port *kernel.PortError
-	if sharederrors.IsNotFoundError(err) || errors.As(err, &port) && port.Kind == kernel.PortErrorNotFound {
-		cause = fmt.Errorf("%w: %v", contracts.ErrSecretUnresolved, err)
+	if de, ok := contracts.AsDomainError(contracts.ErrSecretUnresolved); ok && permanentSecretFailure(err) {
+		cause = fmt.Errorf("%w: %w: %v", contracts.ErrSecretUnresolved, sharederrors.NewRuleViolationError(de.Rule, de.Message), err)
 	}
 	return instrument.Originate(contracts.ErrorType(contracts.ErrSecretUnresolved), cause)
+}
+
+func permanentSecretFailure(err error) bool {
+	if sharederrors.IsNotFoundError(err) {
+		return true
+	}
+	var port *kernel.PortError
+	return errors.As(err, &port) && (port.Kind == kernel.PortErrorNotFound || port.Kind == kernel.PortErrorInvalid || port.Kind == kernel.PortErrorRejected)
 }
 
 type auditRecord struct {

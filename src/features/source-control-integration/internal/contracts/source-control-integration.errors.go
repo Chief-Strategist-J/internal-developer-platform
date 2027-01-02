@@ -68,7 +68,7 @@ var (
 	ErrUnsupportedAuth     = domainError("SCI_UNSUPPORTED_AUTH", "SCI-AUTH-SCHEME", kernel.PortErrorInvalid, "auth scheme is not supported by the provider")
 	ErrUnsupportedCI       = domainError("SCI_UNSUPPORTED_CI", "SCI-CI-SYSTEM", kernel.PortErrorInvalid, "ci system is not in the catalogue")
 	ErrHostNotAllowed      = domainError("SCI_HOST_NOT_ALLOWED", "SCI-HOST-NOT-ALLOWED", kernel.PortErrorRejected, "provider host is not allowed for this tenant")
-	ErrSecretUnresolved    = domainError("SCI_SECRET_UNRESOLVED", "SCI-SECRET-UNRESOLVED", kernel.PortErrorRejected, "credential reference does not resolve for this tenant")
+	ErrSecretUnresolved    = domainError("SCI_SECRET_UNRESOLVED", "SCI-SECRET-UNRESOLVED", kernel.PortErrorRejected, "credential reference does not resolve for this tenant; enter the token again")
 	ErrCredentialRejected  = domainError("SCI_CREDENTIAL_REJECTED", "SCI-CREDENTIAL-REJECTED", kernel.PortErrorCredential, "provider rejected the credential")
 	ErrProviderUnavailable = domainError("SCI_PROVIDER_UNAVAILABLE", "", kernel.PortErrorUnavailable, "provider is unavailable")
 	ErrThrottled           = domainError("SCI_THROTTLED", "", kernel.PortErrorThrottled, "provider rate limit reached")

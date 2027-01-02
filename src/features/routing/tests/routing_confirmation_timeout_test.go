@@ -31,6 +31,16 @@ func TestUnconfirmedChangeFailsAfterTimeout(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	ctx := context.Background()
+	t.Cleanup(func() {
+		for _, statement := range []string{
+			"DELETE FROM routing.platform_settings WHERE updated_by = 'timeout-test'",
+			"DELETE FROM routing.gitops_allowed_hosts WHERE created_by = 'timeout-test'",
+		} {
+			if _, err := db.ExecContext(ctx, statement); err != nil {
+				t.Error(err)
+			}
+		}
+	})
 	clock := adapters.SystemClockAdapter{}
 	repo := adapters.NewPostgresRoutingRepositoryAdapter(db)
 	svc := service.NewRoutingService(service.Ports{

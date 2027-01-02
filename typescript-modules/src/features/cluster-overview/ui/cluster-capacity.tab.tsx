@@ -167,6 +167,7 @@ export function CapacityTab({ api, version }: { api: ClusterManagementHttpAdapte
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [selection, setSelection] = useState<Selection>(null);
+  const [moved, setMoved] = useState<CapacityWorkload | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -187,7 +188,10 @@ export function CapacityTab({ api, version }: { api: ClusterManagementHttpAdapte
     if (res.ok) setSelection(null);
     else setError(res.problem);
     setBusy(false);
+    return res.ok;
   };
+  const pin = (w: CapacityWorkload, nodeName: string) =>
+    act(api.updateWorkload({ kind: w.kind as "Deployment", namespace: w.namespace, name: w.name }, { nodeName }, newIdempotencyKey()));
 
   if (!board) return error ? <NoticeAlert notice={{ ok: false, text: `Capacity is unavailable. ${error}` }} /> : <TableSkeleton />;
   const over = board.nodes.filter((n) => n.usedMillis > ceilingOf(n)).length;
@@ -212,6 +216,12 @@ export function CapacityTab({ api, version }: { api: ClusterManagementHttpAdapte
             </Group>
           </Group>
           {error && <NoticeAlert notice={{ ok: false, text: error }} />}
+          {moved && (
+            <Group gap="sm">
+              <Text size="sm">{moved.name} is pinned to a node.</Text>
+              <AppButton size="xs" loading={busy} onClick={() => void pin(moved, "").then((ok) => ok && setMoved(null))}>Undo: remove the pin</AppButton>
+            </Group>
+          )}
           <SimpleGrid cols={{ base: 1, lg: 2 }} spacing="sm">
             {board.nodes.map((n) => (
               <NodeCard key={n.name} node={n} selection={selection} onSelect={setSelection}
@@ -222,7 +232,7 @@ export function CapacityTab({ api, version }: { api: ClusterManagementHttpAdapte
       </Paper>
       {source && workload && (
         <MoveBar nodes={board.nodes} workload={workload} source={source} busy={busy}
-          onMove={(target) => void act(api.updateWorkload({ kind: workload.kind as "Deployment", namespace: workload.namespace, name: workload.name }, { nodeName: target }, newIdempotencyKey()))} />
+          onMove={(target) => void pin(workload, target).then((ok) => ok && setMoved(workload))} />
       )}
     </Stack>
   );

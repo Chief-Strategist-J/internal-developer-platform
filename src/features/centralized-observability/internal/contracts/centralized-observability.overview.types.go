@@ -24,7 +24,10 @@ const (
 	ServiceUnknown     = "UNKNOWN"
 	ServiceOperational = "OPERATIONAL"
 
-	MsgViewOwnerOnly = "only the owner changes or deletes a saved view"
+	MsgViewOwnerOnly = "only the owner changes or deletes a private saved view"
+	MsgViewAdminOnly = "only a tenant admin creates or changes a tenant saved view"
+	MsgViewLimit     = "the saved view limit is reached; delete a view first"
+	MsgPinnedLimit   = "too many pinned cards"
 	MsgViewNotFound  = "the saved view was not found"
 	MsgViewInvalid   = "a view needs a name, scope private or tenant and timeRange 1h, 6h, 24h, 7d or 30d"
 )

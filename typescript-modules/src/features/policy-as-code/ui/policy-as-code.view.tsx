@@ -52,7 +52,7 @@ function isJson(text: string): boolean {
 }
 
 export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanReport }>) {
-  const hasFindings = report.findings.length > 0;
+  const hasFindings = (report.findings ?? []).length > 0;
   return (
     <Paper
       withBorder
@@ -69,7 +69,7 @@ export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanRep
             Audit scan report
           </Text>
           <Badge size="xs" radius="sm" variant="dot" color={hasFindings ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok}>
-            {hasFindings ? `${report.findings.length} finding${report.findings.length === 1 ? "" : "s"}` : "Clean"}
+            {hasFindings ? `${(report.findings ?? []).length} finding${(report.findings ?? []).length === 1 ? "" : "s"}` : "Clean"}
           </Badge>
         </Group>
         <SimpleGrid cols={{ base: 2, sm: 4 }} spacing={8} verticalSpacing={8}>
@@ -94,7 +94,7 @@ export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanRep
           <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
             <Stack gap={4}>
               <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Findings</Text>
-              <Text fz={20} lh={1.2} fw={600} c={hasFindings ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{report.findings.length}</Text>
+              <Text fz={20} lh={1.2} fw={600} c={hasFindings ? THEME_STATUS_COLOR.warn : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{(report.findings ?? []).length}</Text>
             </Stack>
           </Paper>
         </SimpleGrid>
@@ -116,7 +116,7 @@ export function AuditScanReportPanel({ report }: Readonly<{ report: AuditScanRep
                 </Table.Tr>
               </Table.Thead>
               <Table.Tbody>
-                {report.findings.map((finding, index) => (
+                {(report.findings ?? []).map((finding, index) => (
                   <Table.Tr key={`${finding.policyId}-${finding.workloadId}-${finding.namespace}-${index}`}>
                     <Table.Td>
                       <Badge size="xs" radius="sm" variant="light" color={severityColor(finding.severity)}>
@@ -551,13 +551,13 @@ export function PolicyAsCodeViewComponent({ token, baseUrl, onSignIn }: { token:
                   <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
                     <Stack gap={4}>
                       <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Violations</Text>
-                      <Text fz={20} lh={1.2} fw={600} c={verdict.violations.length > 0 ? THEME_STATUS_COLOR.danger : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{verdict.violations.length}</Text>
+                      <Text fz={20} lh={1.2} fw={600} c={(verdict.violations ?? []).length > 0 ? THEME_STATUS_COLOR.danger : THEME_STATUS_COLOR.ok} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{(verdict.violations ?? []).length}</Text>
                     </Stack>
                   </Paper>
                   <Paper withBorder radius="md" p={12} bg="var(--bg-canvas)">
                     <Stack gap={4}>
                       <Text fz={11} c="var(--text-muted)" fw={500} tt="uppercase" style={{ letterSpacing: "0.05em" }}>Warnings</Text>
-                      <Text fz={20} lh={1.2} fw={600} c={verdict.warnings.length > 0 ? THEME_STATUS_COLOR.warn : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{verdict.warnings.length}</Text>
+                      <Text fz={20} lh={1.2} fw={600} c={(verdict.warnings ?? []).length > 0 ? THEME_STATUS_COLOR.warn : "var(--text-primary)"} className="tabular-nums" style={{ letterSpacing: "-0.02em" }}>{(verdict.warnings ?? []).length}</Text>
                     </Stack>
                   </Paper>
                 </SimpleGrid>

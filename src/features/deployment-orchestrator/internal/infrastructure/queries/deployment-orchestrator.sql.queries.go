@@ -98,7 +98,7 @@ const (
 		       prev.strategy_id, prev.rolled_back_from_run_id, prev.rollback_reason
 		FROM deployment_orchestrator.deployment_runs cur
 		JOIN deployment_orchestrator.deployment_runs prev
-		  ON prev.tenant_id = cur.tenant_id AND prev.service_name = cur.service_name AND prev.environment = cur.environment
+		  ON prev.tenant_id = cur.tenant_id AND prev.service_name = cur.service_name AND prev.environment = cur.environment AND prev.namespace = cur.namespace
 		WHERE cur.tenant_id = $1 AND cur.id = $2
 		  AND prev.status = 'READY' AND prev.image_digest <> '' AND prev.id <> cur.id
 		  AND prev.image_digest <> cur.image_digest AND prev.rolled_back_from_run_id IS NULL

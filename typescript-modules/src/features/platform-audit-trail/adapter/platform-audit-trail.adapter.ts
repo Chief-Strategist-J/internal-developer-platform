@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 
@@ -136,7 +137,7 @@ export class PlatformAuditTrailHttpAdapter {
       });
       if (!response.ok) {
         const payload = (await response.json().catch(() => null)) as Envelope<never> | null;
-        return err(new Error(payload?.detail ?? `Export failed: HTTP ${response.status}`));
+        return err(httpError(response.status, payload, payload?.detail ?? `Export failed: HTTP ${response.status}`));
       }
       return ok({ content: await response.blob(), nextCursor: response.headers.get("X-Next-Cursor") ?? "" });
     } catch (e) {
@@ -175,7 +176,7 @@ export class PlatformAuditTrailHttpAdapter {
       if (response.ok && payload) return ok(payload);
       const fieldText = payload?.errors?.map((item) => item.detail ?? item.pointer ?? "").filter(Boolean).join("; ");
       const baseMsg = fieldText || payload?.detail || `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
+      return err(httpError(response.status, payload, payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

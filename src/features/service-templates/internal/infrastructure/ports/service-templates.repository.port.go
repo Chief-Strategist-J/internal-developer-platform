@@ -16,9 +16,11 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/service-templates/internal/contracts"
+	"internal-developer-platform/src/shared/types"
 )
 
 type TemplateRepositoryPort interface {
+	types.OwnershipSource
 	UpsertTenantRef(ctx context.Context, tenantID string, status string, now time.Time) error
 	SaveTemplateVersionWithOutbox(ctx context.Context, tpl contracts.TemplateVersion, evt contracts.OutboxEvent) error
 	GetTemplateVersionByID(ctx context.Context, tenantID string, id string) (*contracts.TemplateVersion, error)

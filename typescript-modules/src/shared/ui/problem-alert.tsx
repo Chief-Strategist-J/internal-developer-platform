@@ -8,8 +8,9 @@
 import React from "react";
 import { Alert, Badge, CopyButton, Group, Stack, Text, Tooltip } from "@mantine/core";
 import { IconAlertTriangle, IconCheck, IconCopy } from "@tabler/icons-react";
-import { formatProblemCode, parseErrorMessage, type ProblemDetails } from "../errors/problem";
-import { AppActionIcon } from "./action-button";
+import { CARD_TEXT } from "../constants/overview.constants";
+import { canRetry, explainProblem, formatProblemCode, parseErrorMessage, type ProblemDetails } from "../errors/problem";
+import { AppActionIcon, AppButton } from "./action-button";
 
 export type AlertSeverity = "error" | "warning" | "success" | "info";
 
@@ -152,8 +153,12 @@ export function ProblemAlert({
   p = 16,
   onClose,
   actions,
-  extraBadges
+  extraBadges,
+  onRetry,
+  retryLabel
 }: Readonly<{
+  onRetry?: (() => void) | undefined;
+  retryLabel?: string | undefined;
   problem: ProblemDetails;
   severity?: AlertSeverity;
   p?: number;
@@ -162,11 +167,15 @@ export function ProblemAlert({
   extraBadges?: React.ReactNode;
 }>) {
   const isAlert = severity === "error" || severity === "warning";
+  // A message made by an adapter may carry "(HTTP 409 · Code: … · Trace: …)".
+  const parsed = parseErrorMessage(problem.detail);
+  const full: ProblemDetails = { ...parsed, ...problem, detail: parsed.message };
+  const shown = explainProblem(full);
   return (
     <Alert
       p={p}
       color={SEVERITY_COLOR[severity]}
-      title={problem.title}
+      title={isAlert ? shown.title : problem.title}
       role={isAlert ? "alert" : "status"}
       withCloseButton={Boolean(onClose)}
       onClose={onClose}
@@ -175,15 +184,19 @@ export function ProblemAlert({
       <Stack gap={8}>
         <Group justify="space-between" align="flex-start" wrap="wrap" gap={8}>
           <Text size="sm" fw={500} style={{ flex: 1 }}>
-            {problem.detail}
+            {shown.detail}
           </Text>
           {actions}
+          {onRetry && canRetry(full) && (
+            <AppButton compact intent="secondary" aria-label={retryLabel} onClick={onRetry}>{CARD_TEXT.retry}</AppButton>
+          )}
         </Group>
+        {isAlert && shown.todo && <Text size="sm">What to do: {shown.todo}</Text>}
         <TraceMeta
-          status={problem.status}
-          code={problem.code}
-          traceId={problem.traceId}
-          requestId={problem.requestId}
+          status={full.status}
+          code={full.code}
+          traceId={full.traceId}
+          requestId={full.requestId}
           severity={severity}
           extraBadges={extraBadges}
         />
@@ -216,6 +229,9 @@ export function NoticeAlert({
   const severity: AlertSeverity =
     notice.severity ?? (notice.ok ? "success" : code === "SCI_KILL_SWITCH" ? "warning" : "error");
   const isAlert = severity === "error" || severity === "warning";
+  const shown = isAlert
+    ? explainProblem({ detail: parsed.message, ...(status === undefined ? {} : { status }), ...(code ? { code } : {}) })
+    : { detail: parsed.message, todo: undefined };
   const hasMeta =
     Boolean(code) ||
     Boolean(extraBadges) ||
@@ -236,8 +252,9 @@ export function NoticeAlert({
       <Group justify="space-between" align="flex-start" wrap="wrap" gap={8}>
         <Stack gap={8} style={{ flex: 1, minWidth: 0 }}>
           <Text size="sm" fw={hasMeta ? 500 : 400}>
-            {parsed.message}
+            {shown.detail}
           </Text>
+          {shown.todo && <Text size="sm">What to do: {shown.todo}</Text>}
           {hasMeta && (
             <TraceMeta
               status={status}
@@ -254,4 +271,19 @@ export function NoticeAlert({
       </Group>
     </Alert>
   );
+}
+
+/** Says what is missing and offers the action that already creates or connects it. */
+export function EmptyState({ message, action }: Readonly<{ message: string; action?: { label: string; onClick: () => void } }>) {
+  return (
+    <Stack gap={8} align="flex-start" role="status">
+      <Text size="sm" c="dimmed">{message}</Text>
+      {action && <AppButton compact intent="secondary" className="watch-button" onClick={action.onClick}>{action.label}</AppButton>}
+    </Stack>
+  );
+}
+
+/** A failed read or write: title, detail, trace ID, and Retry only when sending again can work. */
+export function ErrorState({ problem, onRetry, retryLabel }: Readonly<{ problem: ProblemDetails; onRetry?: () => void; retryLabel?: string }>) {
+  return <ProblemAlert problem={problem} onRetry={onRetry} retryLabel={retryLabel} />;
 }

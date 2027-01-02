@@ -45,7 +45,7 @@ export function HotHostsBody({ data, onOpen }: Readonly<{ data: HotHostSummary; 
         <Legend color={OVER}>Over {data.alertPercent}%</Legend>
         <Text className="watch-sub">¦ Alert line at {data.alertPercent}%</Text>
       </Group>
-      {data.hosts.length === 0 ? (
+      {(data.hosts ?? []).length === 0 ? (
         <Text size="sm" c="dimmed">No host reports metrics.</Text>
       ) : (
         <Table.ScrollContainer minWidth={380}>
@@ -59,7 +59,7 @@ export function HotHostsBody({ data, onOpen }: Readonly<{ data: HotHostSummary; 
               </Table.Tr>
             </Table.Thead>
             <Table.Tbody>
-              {data.hosts.map((h) => (
+              {(data.hosts ?? []).map((h) => (
                 <Table.Tr key={h.instance}>
                   <Table.Td>
                     <UnstyledButton onClick={onOpen} title={h.instance}>
@@ -82,7 +82,7 @@ export function HotHostsBody({ data, onOpen }: Readonly<{ data: HotHostSummary; 
 }
 
 export function HotHostsCard({ token, baseUrl, onOpen }: Readonly<{ token: string; baseUrl: string; onOpen?: () => void }>) {
-  const load = useCardLoad(useCallback(() => getHotHosts(baseUrl, token), [baseUrl, token]));
+  const load = useCardLoad(["hot-hosts.card:1", baseUrl, token].join("|"), useCallback(() => getHotHosts(baseUrl, token), [baseUrl, token]));
   return (
     <WatchCard
       title="Hot hosts"

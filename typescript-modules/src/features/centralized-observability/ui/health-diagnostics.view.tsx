@@ -41,6 +41,7 @@ import {
   type HealthCheckSpec,
   type InvestigationResource
 } from "../models/health-diagnostics.model";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 
 type Props = Readonly<{ token: string; baseUrl: string }>;
 export type HealthDiagnosticsViewProps = Readonly<{ token: string; baseUrl: string; platformHealth?: ReactNode }>;
@@ -193,8 +194,8 @@ function HealthChecksPanel({ baseUrl, token }: Props) {
         </form>
       </Card>
       {notice && <NoticeAlert notice={{ ok: true, text: notice }} onClose={() => setNotice("")} />}
-      {error && <ProblemAlert problem={error} />}
-      {!checks && <Text size="sm" c="dimmed">Loading…</Text>}
+      {error && <ProblemAlert problem={error} onRetry={() => void load()} />}
+      {!checks && !error && <TableSkeleton rows={3} columns={3} />}
       {checks?.length === 0 && <Text size="sm" c="dimmed">No health checks configured.</Text>}
       {checks?.map((item) => <HealthCheckRow key={item.id} item={item} baseUrl={baseUrl} token={token} onChanged={load} />)}
     </Stack>
@@ -351,9 +352,9 @@ function InvestigationsPanel({ baseUrl, token }: Props) {
         </form>
       </Card>
       {notice && <NoticeAlert notice={{ ok: true, text: notice }} onClose={() => setNotice("")} />}
-      {error && <ProblemAlert problem={error} />}
+      {error && <ProblemAlert problem={error} onRetry={() => void load()} />}
       {rootCauses !== undefined && <Card withBorder><Stack gap={UI_SPACE.sm}><Title order={5}>Root causes</Title><JsonBox data={rootCauses} /></Stack></Card>}
-      {!items && <Text size="sm" c="dimmed">Loading…</Text>}
+      {!items && !error && <TableSkeleton rows={3} columns={3} />}
       {items?.length === 0 && <Text size="sm" c="dimmed">No investigations yet.</Text>}
       {items?.map((item) => <InvestigationRow key={item.id} item={item} baseUrl={baseUrl} token={token} onChanged={load} />)}
     </Stack>

@@ -1,6 +1,7 @@
 package servicecatalog
 
 import (
+	"strings"
 	"time"
 
 	"internal-developer-platform/src/shared/errors"
@@ -16,16 +17,16 @@ func (systemClock) Now() time.Time { return time.Now().UTC() }
 func DefaultClock() kernel.Clock { return systemClock{} }
 
 func ValidateRegisterServiceInput(input RegisterServiceInput) error {
-	if input.ID == "" {
+	if strings.TrimSpace(input.ID) == "" {
 		return errors.NewValidationError("id is required")
 	}
 	if input.TenantID == "" {
 		return errors.NewValidationError("tenantId is required")
 	}
-	if input.Name == "" {
+	if strings.TrimSpace(input.Name) == "" {
 		return errors.NewValidationError("name is required").At("name")
 	}
-	if input.Owner == "" {
+	if strings.TrimSpace(input.Owner) == "" {
 		return errors.NewValidationError("owner is required").At("owner")
 	}
 	return nil

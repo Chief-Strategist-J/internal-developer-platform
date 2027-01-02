@@ -345,6 +345,7 @@ type Settings struct {
 	UpdatedBy       string    `json:"updatedBy"`
 	UpdatedAt       time.Time `json:"updatedAt"`
 	Version         int64     `json:"version"`
+	Setup           []string  `json:"setup,omitempty"`
 }
 
 type Savings struct {

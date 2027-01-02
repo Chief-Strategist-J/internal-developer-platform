@@ -11,6 +11,7 @@ package service
 
 import (
 	"context"
+	"slices"
 	"time"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
@@ -24,6 +25,9 @@ func (s *OperationsService) Maintain(ctx context.Context) error {
 	if err := s.AdoptApplicationChecks(ctx); err != nil {
 		return err
 	}
+	if err := s.AdoptServerChecks(ctx); err != nil {
+		return err
+	}
 	return s.RollupUptime(ctx)
 }
 
@@ -32,7 +36,17 @@ func (s *OperationsService) RollupUptime(ctx context.Context) error {
 	if s.backfilled.Load() {
 		since = midnight(time.Now()).AddDate(0, 0, -1)
 	}
-	if err := s.d.Store.RollupUptime(ctx, since); err != nil {
+	services, err := s.d.Store.CheckedServices(ctx, since)
+	if err != nil {
+		return err
+	}
+	for i := range services {
+		if services[i].Ms, err = s.d.Thresholds.LatencyThresholdMs(ctx, services[i].TenantID, services[i].Service); err != nil {
+			return err
+		}
+	}
+	slo := slices.DeleteFunc(services, func(t contracts.SLOThreshold) bool { return t.Ms <= 0 })
+	if err := s.d.Store.RollupUptime(ctx, since, slo); err != nil {
 		return err
 	}
 	s.backfilled.Store(true)

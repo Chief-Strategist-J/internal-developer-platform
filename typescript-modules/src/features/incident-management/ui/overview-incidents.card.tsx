@@ -5,15 +5,16 @@
  */
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
-import { Box, Group, Modal, Stack, Text, Textarea } from "@mantine/core";
+import { useCallback, useState } from "react";
+import { Box, Group, Modal, Skeleton, Stack, Text, Textarea } from "@mantine/core";
 import { IconActivityHeartbeat, IconAlertCircle, IconBell, IconExternalLink, IconMessage, IconPoint, IconUserCheck } from "@tabler/icons-react";
 import { FieldProblem } from "../../../shared/errors/problem";
 import { AppButton } from "../../../shared/ui/action-button";
 import { MemberAvatar } from "../../../shared/ui/member-avatar";
 import { usePeople, type Person } from "../../../shared/ui/people";
-import { ProblemAlert } from "../../../shared/ui/problem-alert";
-import { Pill, useCardLoad, utcTime, WatchCard, type Tone } from "../../../shared/ui/watch-card";
+import { CARD_TEXT, ROW_GAP, ROW_HEIGHT, TIMELINE_ROWS } from "../../../shared/constants/overview.constants";
+import { ErrorState, ProblemAlert } from "../../../shared/ui/problem-alert";
+import { pendingMark, Pill, useCardLoad, utcTime, WatchCard, type CardLoad, type Tone } from "../../../shared/ui/watch-card";
 import { getIncidentOverview, getTimeline, postUpdate } from "../adapter/overview-incidents.adapter";
 import { formatDuration, timelineText, type IncidentOverview, type OpenIncident, type TimelineItem } from "../models/overview-incidents.model";
 
@@ -31,12 +32,9 @@ const LINE_ICON: Record<string, { Icon: typeof IconBell; tone: Tone }> = {
   created: { Icon: IconAlertCircle, tone: "red" },
   alert: { Icon: IconAlertCircle, tone: "red" }
 };
-/** Timeline lines shown on the card; the incident page holds them all. */
-const TIMELINE_ROWS = 4;
-
 const find = (people: readonly Person[], id: string) => people.find((p) => p.userId === id || p.subject === id);
 
-function PostUpdate({ token, baseUrl, incident, onClose, onPosted }: Readonly<{ token: string; baseUrl: string; incident: OpenIncident; onClose: () => void; onPosted: () => void }>) {
+function PostUpdate({ incident, onClose, onPost }: Readonly<{ incident: OpenIncident; onClose: () => void; onPost: (message: string) => Promise<void> }>) {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<FieldProblem>();
@@ -44,8 +42,7 @@ function PostUpdate({ token, baseUrl, incident, onClose, onPosted }: Readonly<{ 
     setBusy(true);
     setRefused(undefined);
     try {
-      await postUpdate(baseUrl, token, incident.incidentId, message.trim());
-      onPosted();
+      await onPost(message.trim());
       onClose();
     } catch (e) {
       setRefused(e instanceof FieldProblem ? e : new FieldProblem(e instanceof Error ? e.message : String(e), {}));
@@ -67,29 +64,25 @@ function PostUpdate({ token, baseUrl, incident, onClose, onPosted }: Readonly<{ 
   );
 }
 
-function Timeline({ token, baseUrl, incidentId, people, turn }: Readonly<{ token: string; baseUrl: string; incidentId: string; people: readonly Person[]; turn: string }>) {
-  const [items, setItems] = useState<readonly TimelineItem[]>();
-  const [failed, setFailed] = useState("");
-  useEffect(() => {
-    let live = true;
-    getTimeline(baseUrl, token, incidentId).then(
-      (next) => { if (live) { setItems(next); setFailed(""); } },
-      (e: Error) => { if (live) setFailed(e.message); }
+function Timeline({ log, people }: Readonly<{ log: CardLoad<readonly TimelineItem[]>; people: readonly Person[] }>) {
+  const items = log.data;
+  if (!items) {
+    return (
+      <Box mih={TIMELINE_ROWS * (ROW_HEIGHT + ROW_GAP)}>
+        {log.error ? <ErrorState problem={log.error} onRetry={log.reload} /> : <Skeleton height={TIMELINE_ROWS * ROW_HEIGHT} />}
+      </Box>
     );
-    return () => { live = false; };
-  }, [baseUrl, token, incidentId, turn]);
-  if (failed) return <Text size="xs" c="red" role="alert">Timeline unavailable: {failed}</Text>;
-  if (!items) return <Text size="xs" c="dimmed">Loading timeline…</Text>;
+  }
   const newest = [...items].sort((a, b) => Date.parse(b.occurredAt) - Date.parse(a.occurredAt)).slice(0, TIMELINE_ROWS);
   return (
-    <Stack component="ol" gap={6} m={0} p={0} aria-label="Incident timeline" style={{ listStyle: "none" }}>
+    <Stack component="ol" gap={ROW_GAP} mih={TIMELINE_ROWS * (ROW_HEIGHT + ROW_GAP)} m={0} p={0} aria-label="Incident timeline" style={{ listStyle: "none" }}>
       {newest.map((item, i) => {
         const { Icon, tone } = LINE_ICON[item.kind] ?? { Icon: IconPoint, tone: "gray" as const };
         return (
           <Group component="li" key={`${item.occurredAt}-${i}`} gap={8} wrap="nowrap" align="flex-start">
             <Text className="watch-sub" w={34} style={{ flexShrink: 0 }}>{utcTime(item.occurredAt)}</Text>
             <Icon size={14} color={`var(--mantine-color-${tone}-5)`} style={{ flexShrink: 0 }} aria-hidden="true" />
-            <Text className="watch-row" style={{ overflowWrap: "anywhere" }}>{timelineText(item, (s) => find(people, s)?.displayName ?? s)}</Text>
+            <Text className="watch-row" style={{ overflowWrap: "anywhere" }}>{timelineText(item, (s) => find(people, s)?.displayName ?? s)}{pendingMark(item) ? ` (${pendingMark(item)})` : ""}</Text>
           </Group>
         );
       })}
@@ -101,6 +94,17 @@ function Body({ data, token, baseUrl, onOpen, reload }: Readonly<{ data: Inciden
   const people = usePeople(token);
   const [posting, setPosting] = useState(false);
   const [first, ...others] = data.open;
+  const incidentId = first?.incidentId ?? "";
+  // A new card answer gives the reader a new identity, so the timeline is read again while the old lines stay.
+  const read = useCallback(async () => (incidentId && data.asOf ? getTimeline(baseUrl, token, incidentId) : []), [baseUrl, token, incidentId, data.asOf]);
+  const log = useCardLoad(["incident-timeline", baseUrl, token, incidentId].join("|"), read);
+  const post = async (message: string) => {
+    await log.mutate((lines) => {
+      const line = { kind: "operator_update", detail: { note: message }, occurredAt: new Date().toISOString(), pending: CARD_TEXT.saving };
+      return [...lines, line];
+    }, () => postUpdate(baseUrl, token, incidentId, message));
+    reload();
+  };
   const commander = first?.commanderUserId ? find(people, first.commanderUserId) : undefined;
   const commanderName = commander?.displayName ?? first?.commanderUserId ?? "Unassigned";
   return (
@@ -124,7 +128,7 @@ function Body({ data, token, baseUrl, onOpen, reload }: Readonly<{ data: Inciden
               <Text className="watch-sub">Commander</Text>
             </Box>
           </Group>
-          <Timeline token={token} baseUrl={baseUrl} incidentId={first.incidentId} people={people} turn={data.asOf} />
+          <Timeline log={log} people={people} />
         </>
       )}
       {others.length > 0 && (
@@ -141,8 +145,8 @@ function Body({ data, token, baseUrl, onOpen, reload }: Readonly<{ data: Inciden
       <Group justify="space-between" align="flex-start" wrap="nowrap" mt={4}>
         <Text className="watch-sub">Resolved today</Text>
         <Stack gap={2} align="flex-end">
-          {data.resolvedToday.length === 0 && <Text className="watch-row" c="dimmed">None</Text>}
-          {data.resolvedToday.map((i) => (
+          {(data.resolvedToday ?? []).length === 0 && <Text className="watch-row" c="dimmed">None</Text>}
+          {(data.resolvedToday ?? []).map((i) => (
             <Text key={i.incidentId} className="watch-row" title={i.title}>{i.incidentId} · {i.severity.toUpperCase()} · {formatDuration(i.durationSeconds)}</Text>
           ))}
         </Stack>
@@ -151,15 +155,16 @@ function Body({ data, token, baseUrl, onOpen, reload }: Readonly<{ data: Inciden
         {onOpen && <AppButton compact intent="secondary" className="watch-button" leftSection={<IconExternalLink size={14} aria-hidden="true" />} onClick={onOpen}>Open incident</AppButton>}
         {first && <AppButton compact color="dark" variant="white" className="watch-button watch-button-strong" leftSection={<IconMessage size={14} aria-hidden="true" />} onClick={() => setPosting(true)}>Post update</AppButton>}
       </Group>
-      {posting && first && <PostUpdate token={token} baseUrl={baseUrl} incident={first} onClose={() => setPosting(false)} onPosted={reload} />}
+      {posting && first && <PostUpdate incident={first} onClose={() => setPosting(false)} onPost={post} />}
     </Stack>
   );
 }
 
 export function ActiveIncidentsCard({ token, baseUrl, onOpen }: Readonly<{ token: string; baseUrl: string; onOpen?: () => void }>) {
-  const load = useCardLoad(useCallback(() => getIncidentOverview(baseUrl, token), [baseUrl, token]));
+  const load = useCardLoad(["overview-incidents.card:1", baseUrl, token].join("|"), useCallback(() => getIncidentOverview(baseUrl, token), [baseUrl, token]));
   return (
     <WatchCard
+      size="tall"
       title="Active incidents"
       icon={<IconBell size={16} color="var(--mantine-color-grape-4)" aria-hidden="true" />}
       load={load}

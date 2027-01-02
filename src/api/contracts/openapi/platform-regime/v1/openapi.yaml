@@ -32,13 +32,81 @@ paths:
             schema:
               $ref: '#/components/schemas/CreateRegimePolicyRequest'
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '201':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Location:
+              description: Address of the created or accepted resource.
+              schema:
+                type: string
           description: Regime policy successfully registered and activated
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RegimePolicyResponseWrapper'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation error
           content:
             application/problem+json:
@@ -66,13 +134,77 @@ paths:
         schema:
           type: string
       responses:
+        '500':
+          description: Unexpected failure; report the trace id.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          description: Missing or invalid credential.
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
         '200':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Active regime policy returned
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/RegimePolicyResponseWrapper'
         '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
           description: Validation error
           content:
             application/problem+json:

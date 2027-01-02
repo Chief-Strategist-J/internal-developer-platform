@@ -1,0 +1,24 @@
+format: idp-migration-meta/1
+migration: "20270102830000"
+feature: centralized-observability
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: centralized_observability.status_page_share_links
+    mode: ACCESS EXCLUSIVE
+    note: policy replacement, held for the catalog update only
+  - object: centralized_observability.check_defaults
+    mode: ACCESS EXCLUSIVE
+    note: policy replacement, held for the catalog update only
+replica_impact:
+  wal: negligible (catalog rows only)
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

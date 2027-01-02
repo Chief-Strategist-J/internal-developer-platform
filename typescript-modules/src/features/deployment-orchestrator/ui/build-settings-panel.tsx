@@ -69,7 +69,7 @@ export function BuildSettingsPanel({ settings, onSave }: Readonly<BuildSettingsP
         <AppButton size="xs" intent="subtle" onClick={() => setOpen((o) => !o)}>{open ? "Hide details" : "Show details"}</AppButton>
       </Alert>
       <Collapse expanded={open}>
-        {SETTING_LEVEL_ORDER.map((level) => settings.items.filter((i) => i.level === level).map((i) => <SettingRow key={i.key} item={i} onSave={(value) => onSave(i.key, value)} />))}
+        {SETTING_LEVEL_ORDER.map((level) => (settings.items ?? []).filter((i) => i.level === level).map((i) => <SettingRow key={i.key} item={i} onSave={(value) => onSave(i.key, value)} />))}
       </Collapse>
     </Stack>
   );

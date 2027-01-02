@@ -44,7 +44,7 @@ func (s *ConnectionService) Resolve(ctx context.Context, tenantID, source string
 		return contracts.SourceEndpoint{}, err
 	}
 	if !found {
-		return contracts.SourceEndpoint{}, sharedErrors.NewRuleViolationError(contracts.RuleSourceNotConfigured, contracts.MsgSourceNotConfigured)
+		return contracts.SourceEndpoint{}, sharedErrors.NewRuleViolationError(contracts.RuleSourceNotConfigured, contracts.MsgSourceNotConfigured+": "+string(source))
 	}
 	out := contracts.SourceEndpoint{Source: source, BaseURL: rec.BaseURL}
 	if rec.SecretRef != "" {

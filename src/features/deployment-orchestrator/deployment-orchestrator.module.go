@@ -40,6 +40,7 @@ import (
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 	kernelorch "internal-developer-platform/src/shared/kernel/orchestration"
+	"internal-developer-platform/src/shared/types"
 )
 
 type ProcessEngine interface {
@@ -82,6 +83,7 @@ type DeploymentOrchestratorModule struct {
 	processes  []kernelorch.ProcessBinding
 	lifecycles []kernel.Lifecycle
 	chainErr   error
+	rollout    ports.RolloutExecutorPort
 }
 
 func bindFinishSteps(steps *stepsv1.StepHandlerDeps, svc **service.DeploymentOrchestratorService) {
@@ -133,7 +135,7 @@ func BuildModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	wireService(svc, repo, rollout, deps)
 	router := restv1.NewDeploymentOrchestratorRouter(restv1.NewDeploymentOrchestratorHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	wireDecisions(router, repo, deps)
-	return &DeploymentOrchestratorModule{svc: svc, router: router, steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, outcomeReaper(svc, deps, tcfg)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
+	return &DeploymentOrchestratorModule{rollout: rollout, svc: svc, router: router, steps: rt.steps, processes: rt.processes, lifecycles: append([]kernel.Lifecycle{rt.workers, outcomeReaper(svc, deps, tcfg)}, append(append(buildWorkerLifecycles(svc, deps), appExecutorLifecycles(svc, repo, deps, tcfg)...), relayLifecycles(deps)...)...), chainErr: rt.chainErr}
 }
 
 func wireDecisions(router *restv1.DeploymentOrchestratorRouter, repo ports.OrchestratorRepositoryPort, deps ModuleDeps) {
@@ -446,6 +448,21 @@ func (m *DeploymentOrchestratorModule) SetAppNetworkBridge(b AppNetworkBridge) {
 	m.svc.WithAppNetwork(b)
 }
 
+type ProgressiveRollout struct {
+	TenantID, PlanID, DeployRunID, Namespace, Environment, Workload, Image, Manifest string
+}
+
+func (m *DeploymentOrchestratorModule) SetProgressiveRollout(start func(context.Context, ProgressiveRollout) error, stop func(ctx context.Context, tenantID, namespace, workload, reason string) error) {
+	if live, ok := m.rollout.(*adapters.LiveKubernetesRolloutAdapter); ok {
+		live.SetProgressiveRollout(func(ctx context.Context, req contracts.DeployRequest, image, manifest string) error {
+			return start(ctx, ProgressiveRollout{
+				TenantID: req.TenantID, PlanID: req.StrategyID, DeployRunID: req.RunID, Namespace: req.Namespace,
+				Environment: req.Environment, Workload: req.ServiceName, Image: image, Manifest: manifest,
+			})
+		}, stop)
+	}
+}
+
 func (m *DeploymentOrchestratorModule) SetDockerRuntimeBridge(b DockerRuntimeBridge) {
 	if b == nil {
 		return
@@ -667,3 +684,5 @@ func outcomeReaper(svc *service.DeploymentOrchestratorService, deps ModuleDeps, 
 	reaper.SetExclusive(db.NewExclusive(deps.DB, reaper.Name()))
 	return reaper
 }
+
+func (m *DeploymentOrchestratorModule) Ownership() types.OwnershipSource { return m.svc }

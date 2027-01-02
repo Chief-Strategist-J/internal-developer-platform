@@ -10,6 +10,7 @@ import { RoutingController, RoutingHttpAdapter, RoutingState, RoutingViewCompone
 import { DomainsPanel } from "../features/service-catalog/index";
 import { UI_SPACE } from "../shared/theme/theme";
 import { AppSegmentedControl } from "../shared/ui/inputs";
+import { OverviewTabs } from "./overview-tabs";
 
 export const NETWORK_NAV = [
   { id: "mesh", name: "Service mesh", category: "Infrastructure", planned: false },
@@ -21,11 +22,11 @@ export const NETWORK_NAV = [
 const KUBERNETES_PAGES = ["mesh", "routing", "domains"];
 const open = (id: string) => { window.location.hash = id; };
 
-function NetworkPage({ id, children }: Readonly<{ id: string; children: React.ReactNode }>) {
+function NetworkPage({ id, token, children }: Readonly<{ id: string; token: string; children: React.ReactNode }>) {
   return (
     <Stack gap={UI_SPACE.lg}>
       <AppSegmentedControl aria-label="Kubernetes networking" w="fit-content" value={id} onChange={open} data={KUBERNETES_PAGES.map((page) => ({ value: page, label: NETWORK_NAV.find((n) => n.id === page)!.name }))} />
-      {children}
+      <OverviewTabs id={id} label="Console" token={token} open={open}>{children}</OverviewTabs>
     </Stack>
   );
 }
@@ -50,7 +51,7 @@ type Props = Readonly<{
 
 export function buildNetworkConsoles({ token, apps, domains }: Props): Record<string, React.ReactNode> {
   const mesh = { state: apps.meshState, controller: apps.mesh, token };
-  const page = (id: string, children: React.ReactNode) => <NetworkPage key={id} id={id}>{children}</NetworkPage>;
+  const page = (id: string, children: React.ReactNode) => <NetworkPage key={id} id={id} token={token}>{children}</NetworkPage>;
   return {
     "mesh": page("mesh", <MeshViewComponent key="mesh" {...mesh} />),
     "routing": page("routing", <RoutingViewComponent state={apps.routingState} controller={apps.routing} token={token} />),

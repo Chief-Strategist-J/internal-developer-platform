@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { fetchAllPages } from "../../../shared/utils.pages";
@@ -37,7 +38,7 @@ export class VotingHttpAdapter {
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
       if (response.ok && payload?.data !== undefined) return ok(payload.data as T);
-      return err(new Error(payload?.detail ?? `Request failed: HTTP ${response.status}`));
+      return err(httpError(response.status, payload, payload?.detail ?? `Request failed: HTTP ${response.status}`));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

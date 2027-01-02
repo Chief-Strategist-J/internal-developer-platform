@@ -72,7 +72,9 @@ function validateFields(
 ): Record<string, string> {
   const errors: Record<string, string> = {};
   for (const f of visibleFields) {
-    const val = currentValues[f.name];
+    const raw = currentValues[f.name];
+    // Checked as it will be sent: surrounding spaces are dropped.
+    const val = typeof raw === "string" ? raw.trim() : raw;
     if (f.required && f.type !== "boolean") {
       const empty =
         f.type === "strings"

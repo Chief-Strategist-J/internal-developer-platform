@@ -28,6 +28,20 @@ func CheckView(v contracts.SavedViewSpec) error {
 	return nil
 }
 
+// CheckViewWrite lets tenant admins write tenant views and owners write their private ones.
+func CheckViewWrite(scope, ownerID, actorID string, admin bool) error {
+	if scope == contracts.ViewScopeTenant {
+		if !admin {
+			return sharedErrors.NewForbiddenError(contracts.MsgViewAdminOnly)
+		}
+		return nil
+	}
+	if ownerID != actorID {
+		return sharedErrors.NewForbiddenError(contracts.MsgViewOwnerOnly)
+	}
+	return nil
+}
+
 var serviceRank = map[string]int{contracts.ServiceDown: 0, contracts.ServiceDegraded: 1, contracts.ServiceUnknown: 2, contracts.ServiceOperational: 3}
 
 func ClassifyService(s contracts.ServiceSample, threshold *int, now time.Time) contracts.ServiceStatus {

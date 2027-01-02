@@ -196,7 +196,7 @@ func (s *IdentityService) offboardingRecord(cmd OffboardCommand) (contracts.Offb
 	case cmd.Request.Mode == contracts.OffboardingAt && at != nil && at.After(now):
 		record.Status, record.ExecuteAt = contracts.OffboardingScheduled, at.UTC().Truncate(time.Second)
 	default:
-		return record, errors.NewValidationError(errOffboardMode)
+		return record, errors.NewValidationError(errOffboardMode).At("mode")
 	}
 	return record, nil
 }
@@ -253,7 +253,7 @@ func (s *IdentityService) updateOffboarding(ctx context.Context, record contract
 func (s *IdentityService) CancelOffboarding(ctx context.Context, cmd OffboardCommand, reason string, version int64) (contracts.Offboarding, error) {
 	return observed(ctx, "cancel_offboarding", func(ctx context.Context) (contracts.Offboarding, error) {
 		if strings.TrimSpace(reason) == "" {
-			return contracts.Offboarding{}, errors.NewValidationError(errCancelReason)
+			return contracts.Offboarding{}, errors.NewValidationError(errCancelReason).At("reason")
 		}
 		found, err := s.repo.GetOffboarding(ctx, cmd.TenantID, cmd.UserID)
 		switch {

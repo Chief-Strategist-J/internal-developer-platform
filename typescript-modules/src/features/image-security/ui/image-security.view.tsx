@@ -134,7 +134,7 @@ export function ImageSecurityViewComponent({ token, baseUrl, onSignIn }: { token
     });
     setBusy(false);
     setNotice(res.success
-      ? { ok: true, text: `Quarantined ${digest} (${res.data.affectedWorkloads.length} workloads affected).` }
+      ? { ok: true, text: `Quarantined ${digest} (${(res.data.affectedWorkloads ?? []).length} workloads affected).` }
       : { ok: false, text: res.error.message });
     if (res.success) await load();
   };

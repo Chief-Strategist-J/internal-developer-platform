@@ -341,10 +341,10 @@ export function CommitInspectorPanel(p: CommitInspectorPanelProps) {
                   <Text size="xs" c="dimmed" className="tabular-nums">
                     {p.commitDetail.authorName} · {fmtDate(p.commitDetail.authoredAt)}
                   </Text>
-                  {p.commitDetail.parents.length > 0 && (
+                  {(p.commitDetail.parents ?? []).length > 0 && (
                     <Group gap={8}>
                       <Text size="xs" c="dimmed">Parents:</Text>
-                      {p.commitDetail.parents.map((parentSha) => (
+                      {(p.commitDetail.parents ?? []).map((parentSha) => (
                         <AppButton
                           key={parentSha}
                           compact

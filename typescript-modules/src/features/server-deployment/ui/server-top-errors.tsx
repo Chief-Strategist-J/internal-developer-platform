@@ -42,7 +42,7 @@ export function ServerTopErrors({ ops, serverId, summary }: Readonly<{ ops: Serv
           { header: "Last seen", cell: (e) => <Text size="xs">{when(e.lastSeen)}</Text>, sort: (e) => Date.parse(e.lastSeen) },
           { header: "Events", align: "right", cell: (e) => <Text size="sm">{e.count}</Text>, sort: (e) => e.count }
         ]}
-        detail={() => (page ? <LogBox text={page.items.map((l) => `${when(l.at)}  ${l.line}`).join("\n")} /> : <Text size="xs" c="dimmed">Loading lines…</Text>)}
+        detail={() => (page ? <LogBox text={(page.items ?? []).map((l) => `${when(l.at)}  ${l.line}`).join("\n")} /> : <Text size="xs" c="dimmed">Loading lines…</Text>)}
       />
     </Stack>
   );

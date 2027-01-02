@@ -52,7 +52,7 @@ func toEvaluationView(e contracts.SLOEvaluation) evaluationView {
 func sloSubresource(r *http.Request, suffix string, allowed ...string) (string, string, error) {
 	for name := range r.URL.Query() {
 		if !slices.Contains(allowed, name) {
-			return "", "", sharedErrors.NewValidationError("unknown query parameter")
+			return "", "", sharedErrors.NewValidationError("unknown query parameter").AtQuery(name)
 		}
 	}
 	tenantID, err := resolveTenant(r, "")

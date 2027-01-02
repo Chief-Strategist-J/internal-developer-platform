@@ -98,7 +98,7 @@ export interface SaveRoleInputModel {
 }
 
 export function roleAllows(role: RoleModel, wanted: PermissionModel): boolean {
-  return role.permissions.some((p) => (p.resource === "*" || p.resource === wanted.resource) && (p.action === "*" || p.action === wanted.action));
+  return (role.permissions ?? []).some((p) => (p.resource === "*" || p.resource === wanted.resource) && (p.action === "*" || p.action === wanted.action));
 }
 
 export function groupByArea(entries: readonly PermissionEntryModel[]): readonly (readonly [string, readonly PermissionEntryModel[]])[] {
@@ -108,17 +108,17 @@ export function groupByArea(entries: readonly PermissionEntryModel[]): readonly 
 }
 
 export function togglePermission(role: RoleModel, wanted: PermissionModel): SaveRoleInputModel {
-  const kept = role.permissions.filter((p) => p.resource !== wanted.resource || p.action !== wanted.action);
-  const permissions = kept.length < role.permissions.length ? kept : [...kept, { resource: wanted.resource, action: wanted.action }];
+  const kept = (role.permissions ?? []).filter((p) => p.resource !== wanted.resource || p.action !== wanted.action);
+  const permissions = kept.length < (role.permissions ?? []).length ? kept : [...kept, { resource: wanted.resource, action: wanted.action }];
   return { displayName: role.displayName, description: role.description, permissions };
 }
 
 export function matrixStats(matrix: RoleMatrixModel): { readonly people: number; readonly roles: number; readonly sensitive: number } {
-  const sensitive = matrix.permissions.filter((p) => p.sensitive);
+  const sensitive = (matrix.permissions ?? []).filter((p) => p.sensitive);
   const holders = (roles: readonly RoleModel[]) => new Set(roles.flatMap((r) => r.holders)).size;
   return {
     people: holders(matrix.roles),
-    roles: matrix.roles.length,
-    sensitive: holders(matrix.roles.filter((r) => sensitive.some((p) => roleAllows(r, p))))
+    roles: (matrix.roles ?? []).length,
+    sensitive: holders((matrix.roles ?? []).filter((r) => sensitive.some((p) => roleAllows(r, p))))
   };
 }

@@ -31,6 +31,8 @@ type OperationsDeps struct {
 	Planner    ports.RetentionPlanner
 	AppChecks  ports.ApplicationCheckSource
 	Thresholds ports.LatencyThresholdSource
+	Secrets    ports.ConnectionSecretStore
+	Regions    ports.RegionProber
 	Settings   contracts.OperationsSettings
 }
 
@@ -50,6 +52,10 @@ type Actor struct{ TenantID, ActorID string }
 type document struct {
 	body, status any
 	runAt        *time.Time
+}
+
+func entry(who Actor, verb, targetType, id string) contracts.AuditEntry {
+	return contracts.AuditEntry{ActorID: who.ActorID, Verb: verb, TargetType: targetType, TargetID: id}
 }
 
 func (s *OperationsService) audit(ctx context.Context, who Actor, verb, targetType, id string) error {

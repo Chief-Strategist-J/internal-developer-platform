@@ -4,12 +4,10 @@
  */
 "use client";
 
-import { useCallback } from "react";
 import { Box, Group, Text } from "@mantine/core";
 import { IconAlertTriangle, IconCircleCheck, IconCircleX, IconExternalLink, IconHelpCircle, IconListCheck } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
-import { isStale, Pill, useCardLoad, WatchCard, type Tone } from "../../../shared/ui/watch-card";
-import { getServiceStatus } from "../adapter/overview.adapter";
+import { isStale, Pill, WatchCard, type CardLoad, type Tone } from "../../../shared/ui/watch-card";
 import { formatMs, formatWindow, worstFirst, type ServiceState, type ServiceStatus, type ServiceStatusSummary } from "../models/overview.model";
 
 const STATE: Record<ServiceState, { label: string; tone: Tone; Icon: typeof IconCircleCheck }> = {
@@ -41,7 +39,10 @@ export function ServiceStatusBody({ data, onOpen }: Readonly<{ data: ServiceStat
         <Text className="watch-sub">services operational</Text>
       </Group>
       {services.length === 0 ? (
-        <Text size="sm" c="dimmed" mt={12}>Not configured: no health checks yet.</Text>
+        <>
+          <Box className="watch-segments" aria-hidden="true"><span style={{ background: "var(--border-subtle)" }} /></Box>
+          <Text size="sm" c="dimmed">Not configured: no health checks yet.</Text>
+        </>
       ) : (
         <>
           <Box className="watch-segments" role="img" aria-label={`Service states, worst first: ${services.map((s) => `${s.name} ${STATE[s.state].label}`).join(", ")}`}>
@@ -53,14 +54,13 @@ export function ServiceStatusBody({ data, onOpen }: Readonly<{ data: ServiceStat
         </>
       )}
       {onOpen && (
-        <AppButton compact intent="secondary" className="watch-button" mt={16} leftSection={<IconExternalLink size={14} aria-hidden="true" />} onClick={onOpen}>Open health checks</AppButton>
+        <AppButton compact intent="secondary" className="watch-button" mt={16} leftSection={<IconExternalLink size={14} aria-hidden="true" />} onClick={onOpen}>Open status page</AppButton>
       )}
     </>
   );
 }
 
-export function ServiceStatusCard({ token, baseUrl, onOpen }: Readonly<{ token: string; baseUrl: string; onOpen?: () => void }>) {
-  const load = useCardLoad(useCallback(() => getServiceStatus(baseUrl, token), [baseUrl, token]), (d) => d.checkIntervalSeconds);
+export function ServiceStatusCard({ load, onOpen }: Readonly<{ load: CardLoad<ServiceStatusSummary>; onOpen?: () => void }>) {
   return (
     <WatchCard
       title="Service status"
@@ -68,7 +68,7 @@ export function ServiceStatusCard({ token, baseUrl, onOpen }: Readonly<{ token: 
       load={load}
       sub={(d) => `${d.total} services · ${d.checkIntervalSeconds ? `health checks every ${d.checkIntervalSeconds} s` : "check interval unknown"} · response p95, last ${formatWindow(d.windowSeconds)}`}
       asOf={(d) => d.asOf}
-      stale={(d) => d.services.some((s) => s.stale) || isStale(d.asOf, d.checkIntervalSeconds)}
+      stale={(d) => (d.services ?? []).some((s) => s.stale) || isStale(d.asOf, d.checkIntervalSeconds)}
     >
       {(d) => <ServiceStatusBody data={d} onOpen={onOpen} />}
     </WatchCard>

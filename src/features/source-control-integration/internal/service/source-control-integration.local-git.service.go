@@ -10,6 +10,7 @@ package service
 
 import (
 	"context"
+	"errors"
 	"fmt"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -169,6 +170,11 @@ func (s *SourceControlService) LocalGitStatus(ctx context.Context, q contracts.L
 		var ws contracts.LocalWorkspace
 		if err := s.repo.RunTenant(ctx, q.TenantID, func(ctx context.Context) (e error) {
 			ws, e = s.repo.GetWorkspaceByOwner(ctx, q.TenantID, q.Actor, q.RepositoryID)
+			if errors.Is(e, contracts.ErrNotFound) {
+				if _, e = s.repo.GetRepository(ctx, q.TenantID, q.RepositoryID); e == nil {
+					return contracts.ErrWorkspaceMissing
+				}
+			}
 			return e
 		}); err != nil {
 			return err
@@ -233,13 +239,15 @@ func (s *SourceControlService) ProcessQueuedJobs(ctx context.Context, limit int)
 		}); err != nil {
 			return err
 		}
+		var failed []error
 		for _, job := range jobs {
 			if jErr := s.executeClaimedJob(ctx, job); jErr != nil {
-				return jErr
+				failed = append(failed, jErr)
+				continue
 			}
 			done++
 		}
-		return nil
+		return errors.Join(failed...)
 	})
 	return done, err
 }
@@ -428,12 +436,16 @@ func (s *SourceControlService) syncWorkspaceAfterJob(ctx context.Context, job co
 }
 
 func (s *SourceControlService) appendJobLogs(ctx context.Context, job contracts.ExecutionJob, logs []contracts.ExecutionLog) error {
+	written, err := s.repo.ListJobLogs(ctx, job.TenantID, job.PublicID)
+	if err != nil {
+		return err
+	}
 	for i, l := range logs {
 		id, pub, err := s.newID(contracts.IDPrefixLog)
 		if err != nil {
 			return err
 		}
-		l.ID, l.PublicID, l.TenantID, l.JobID, l.Seq, l.CreatedAt = id, pub, job.TenantID, job.PublicID, i, s.rt.Clock.Now()
+		l.ID, l.PublicID, l.TenantID, l.JobID, l.Seq, l.CreatedAt = id, pub, job.TenantID, job.PublicID, len(written)+i, s.rt.Clock.Now()
 		if err = s.repo.AppendLog(ctx, l); err != nil {
 			return err
 		}

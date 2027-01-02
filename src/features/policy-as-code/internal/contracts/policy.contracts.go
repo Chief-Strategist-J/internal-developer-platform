@@ -192,22 +192,22 @@ func (p PolicyRecord) validateEnums() error {
 	switch p.Source {
 	case PolicySourceGit, PolicySourceAPI, PolicySourceSystem:
 	default:
-		return errors.NewValidationError("invalid policy source")
+		return errors.NewValidationError("invalid policy source").At("source")
 	}
 	switch p.EnforcementPoint {
 	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD, EnforcementPointTFP:
 	default:
-		return errors.NewValidationError("invalid enforcement point")
+		return errors.NewValidationError("invalid enforcement point").At("enforcementPoint")
 	}
 	switch p.Severity {
 	case SeverityCritical, SeverityHigh, SeverityMedium, SeverityAdvisory:
 	default:
-		return errors.NewValidationError("invalid policy severity")
+		return errors.NewValidationError("invalid policy severity").At("severity")
 	}
 	switch p.LifecycleState {
 	case LifecycleDraft, LifecycleCIOnly, LifecycleAudit, LifecycleWarn, LifecycleDeny, LifecycleRolledBack, LifecycleRetired:
 	default:
-		return errors.NewValidationError("invalid lifecycle state")
+		return errors.NewValidationError("invalid lifecycle state").At("lifecycleState")
 	}
 	return nil
 }
@@ -259,17 +259,17 @@ func (e PolicyExceptionRecord) validateRequiredFields() error {
 func (e PolicyExceptionRecord) validateBounds() error {
 	trimmedWorkload := strings.TrimSpace(e.WorkloadID)
 	if trimmedWorkload == "" || len(trimmedWorkload) > MaxWorkloadIDLength {
-		return errors.NewValidationError("workload id must be between 1 and 256 characters")
+		return errors.NewValidationError("workload id must be between 1 and 256 characters").At("workloadId")
 	}
 	trimmedNamespace := strings.TrimSpace(e.Namespace)
 	if trimmedNamespace == "" || len(trimmedNamespace) > MaxNamespaceLength {
 		return errors.NewValidationError("namespace must be between 1 and 63 characters").At("namespace")
 	}
 	if len(strings.TrimSpace(e.Justification)) < MinJustificationLength {
-		return errors.NewValidationError("justification must be at least 10 characters")
+		return errors.NewValidationError("justification must be at least 10 characters").At("justification")
 	}
 	if !e.ExpiresAt.After(e.CreatedAt) {
-		return errors.NewValidationError("expires_at must be strictly after created_at")
+		return errors.NewValidationError("expires_at must be strictly after created_at").At("expiresAt")
 	}
 	switch e.Status {
 	case ExceptionStatusPending, ExceptionStatusActive, ExceptionStatusRevoked, ExceptionStatusExpired:

@@ -19,3 +19,8 @@ type OrchestratorPort interface {
 	ScaleCanaryReplicas(ctx context.Context, tenantID, workloadID string, replicas int) error
 	PromoteStableRevision(ctx context.Context, tenantID, workloadID, targetImage string) error
 }
+
+// CanaryProvisionerPort is the optional ability to create the canary workload and its mesh subsets.
+type CanaryProvisionerPort interface {
+	EnsureCanary(ctx context.Context, target RolloutTarget, image string, replicas int, manifest string) error
+}

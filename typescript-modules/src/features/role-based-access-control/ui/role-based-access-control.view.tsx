@@ -191,7 +191,7 @@ export function RoleBasedAccessControlViewComponent({ state, controller }: RBACV
             <Alert variant="light" color="gray">No active temporary access grants.</Alert>
           )}
           {state.hierarchyValid !== null && <Text size="sm">Role hierarchy: {state.hierarchyValid ? "valid" : "invalid"}</Text>}
-          {state.leastPrivilegeReport && <Text size="sm" className="tabular-nums">Least privilege findings: {state.leastPrivilegeReport.findings.length}</Text>}
+          {state.leastPrivilegeReport && <Text size="sm" className="tabular-nums">Least privilege findings: {(state.leastPrivilegeReport.findings ?? []).length}</Text>}
         </Stack>
       </Paper>
     </Stack>

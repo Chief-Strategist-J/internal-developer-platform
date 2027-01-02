@@ -67,6 +67,11 @@ func (s *IncidentService) Patch(ctx context.Context, cmd contracts.Command, req 
 			(req.CommanderUserID != nil && !s.validText(*req.CommanderUserID, false)) {
 			return contracts.ErrInvalid
 		}
+		if req.CommanderUserID != nil && *req.CommanderUserID != "" {
+			if err = s.requireMember(ctx, cmd.TenantID, *req.CommanderUserID); err != nil {
+				return err
+			}
+		}
 		return s.repo.RunTenant(ctx, cmd.TenantID, func(ctx context.Context) error {
 			out, err = s.applyPatch(ctx, cmd, req)
 			return err

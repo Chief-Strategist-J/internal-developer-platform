@@ -215,10 +215,16 @@ func (s *DeploymentOrchestratorService) requireOwnCluster(clusterID, pointer str
 }
 
 func (s *DeploymentOrchestratorService) StartDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
-	return s.startDeployment(ctx, rawReq, s.allowImageTags)
+	return s.startDeployment(ctx, rawReq, s.allowImageTags, false)
 }
 
-func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, rawReq contracts.DeployRequest, tagAllowed bool) (contracts.DeploymentRun, error) {
+func (s *DeploymentOrchestratorService) CanBackground() bool { return s.engine != nil }
+
+func (s *DeploymentOrchestratorService) SubmitDeployment(ctx context.Context, rawReq contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	return s.startDeployment(ctx, rawReq, s.allowImageTags, true)
+}
+
+func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, rawReq contracts.DeployRequest, tagAllowed, background bool) (contracts.DeploymentRun, error) {
 	defer s.invalidateInventory(ctx, rawReq.TenantID)
 	return instrument.SpanResult(ctx, "deployment-orchestrator.start_deployment", func(ctx context.Context) (contracts.DeploymentRun, error) {
 		rawReq, linkErr := s.resolveStrategy(ctx, rawReq)
@@ -239,7 +245,7 @@ func (s *DeploymentOrchestratorService) startDeployment(ctx context.Context, raw
 			attribute.String("service.name", run.ServiceName),
 			attribute.String("deployment.run_id", run.ID),
 		)
-		return s.saveAndDispatch(ctx, run, req)
+		return s.saveAndDispatch(ctx, run, req, background)
 	})
 }
 
@@ -265,7 +271,7 @@ func (s *DeploymentOrchestratorService) tagPermitted(ctx context.Context, req co
 	return s.repo.HasReadyPlatformBuild(ctx, tenant, strings.TrimSpace(req.ServiceName), repository, strings.ToLower(strings.TrimSpace(req.ImageDigest)))
 }
 
-func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
+func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest, background bool) (contracts.DeploymentRun, error) {
 	if err := s.repo.SaveRun(ctx, run); err != nil {
 		return contracts.DeploymentRun{}, err
 	}
@@ -273,6 +279,20 @@ func (s *DeploymentOrchestratorService) saveAndDispatch(ctx context.Context, run
 		return run, nil
 	}
 	ctx = context.WithoutCancel(ctx)
+	if background {
+		pending := run
+		pending.Stages = slices.Clone(run.Stages)
+		instrument.Launch(ctx, func(ctx context.Context) {
+			defer s.invalidateInventory(ctx, pending.TenantID)
+			_, err := s.dispatch(ctx, pending, req)
+			recovered(ctx, "background_deployment_failed", err)
+		})
+		return run, nil
+	}
+	return s.dispatch(ctx, run, req)
+}
+
+func (s *DeploymentOrchestratorService) dispatch(ctx context.Context, run contracts.DeploymentRun, req contracts.DeployRequest) (contracts.DeploymentRun, error) {
 	if s.engine != nil {
 		return s.executeViaProcessEngine(ctx, run, req)
 	}

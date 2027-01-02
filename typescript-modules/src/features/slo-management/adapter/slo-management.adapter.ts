@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 
@@ -417,7 +418,7 @@ export class SloManagementHttpAdapter {
       if (response.ok && payload) return ok(payload);
       const fieldText = payload?.errors?.map((item) => item.detail ?? item.pointer ?? "").filter(Boolean).join("; ");
       const baseMsg = fieldText || payload?.detail || `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
+      return err(httpError(response.status, payload, payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

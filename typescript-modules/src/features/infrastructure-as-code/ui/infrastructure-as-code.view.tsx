@@ -256,6 +256,15 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
     return <AppTextInput key={key} {...rest} clearable onChange={(e) => set(e.currentTarget.value)} />;
   };
 
+  // A refused row action is shown; the list is read again either way.
+  const act = async (work: Promise<{ success: boolean; error?: Error }>) => {
+    setBusy(true);
+    const res = await work;
+    await load();
+    setBusy(false);
+    if (!res.success) setNotice({ ok: false, text: res.error?.message ?? "The action was refused." });
+  };
+
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!settings) return;
@@ -277,6 +286,11 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
+      {settings?.setup?.length ? (
+        <Alert color="orange" title="Not configured: infrastructure runs cannot complete">
+          <Stack gap={4}>{settings.setup.map((gap) => <Text key={gap} size="sm">{gap}</Text>)}</Stack>
+        </Alert>
+      ) : null}
       {cost && (
         <Alert color={cost.warning ? "orange" : "olive"} title="Tenant Infrastructure as Code cost posture">
           <Group wrap="wrap" gap={16}>
@@ -406,10 +420,10 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
                     <Table.Td ta="right">
                       <Group gap={8} justify="flex-end" wrap="nowrap">
                         {r.status === "AWAITING_APPROVAL" && r.planHash && (
-                          <AppButton compact color="green" onClick={() => void api.approveRun(token, r.id, r.planHash ?? "").then(() => load())}>Approve</AppButton>
+                          <AppButton compact loading={busy} color="green" onClick={() => void act(api.approveRun(token, r.id, r.planHash ?? ""))}>Approve</AppButton>
                         )}
                         {(r.status === "AWAITING_APPROVAL" || r.status === "PLANNING" || r.status === "REQUESTED") && (
-                          <AppButton confirmMessage="Cancel this infrastructure run?" compact intent="danger" onClick={() => void api.cancelRun(token, r.id, "Cancelled by operator").then(() => load())}>Cancel</AppButton>
+                          <AppButton confirmMessage="Cancel this infrastructure run?" loading={busy} compact intent="danger" onClick={() => void act(api.cancelRun(token, r.id, "Cancelled by operator"))}>Cancel</AppButton>
                         )}
                       </Group>
                     </Table.Td>
@@ -456,7 +470,7 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
         <Group wrap="wrap" gap={16}>
           {savings.map((s) => (
             <Alert key={s.id} color="green" title={`Saving ${s.kind}: $${s.estimatedMonthlySaving}/mo`}>
-              <AppButton compact onClick={() => void api.acceptSavings(token, s.id).then(() => load())}>Accept saving</AppButton>
+              <AppButton compact loading={busy} onClick={() => void act(api.acceptSavings(token, s.id))}>Accept saving</AppButton>
             </Alert>
           ))}
         </Group>
@@ -466,8 +480,8 @@ export function InfrastructureAsCodeViewComponent({ token, baseUrl, onSignIn }: 
           {drift.map((d) => (
             <Alert key={d.id} color={d.securityRelevant ? "red" : "orange"} title={`Drift: ${d.address} (${d.kind})`}>
               <Group gap={8} wrap="wrap">
-                <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "codify").then(() => load())}>Codify</AppButton>
-                <AppButton compact intent="secondary" onClick={() => void api.resolveDrift(token, d.id, "revert").then(() => load())}>Revert</AppButton>
+                <AppButton compact loading={busy} intent="secondary" onClick={() => void act(api.resolveDrift(token, d.id, "codify"))}>Codify</AppButton>
+                <AppButton compact loading={busy} intent="secondary" onClick={() => void act(api.resolveDrift(token, d.id, "revert"))}>Revert</AppButton>
               </Group>
             </Alert>
           ))}

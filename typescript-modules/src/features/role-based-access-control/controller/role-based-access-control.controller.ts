@@ -295,18 +295,27 @@ export class RoleBasedAccessControlController extends BaseController<RoleBasedAc
     }, () => this.loadGuests());
   }
 
+  private changing = false;
+
   private async changeAccess(change: (token: string) => Promise<{ success: true } | { success: false; error: Error }>, reload: () => Promise<boolean>): Promise<boolean> {
     const token = this.state.token;
     if (!token) {
       this.setFailure(new Error("No active session"));
       return false;
     }
-    this.setPending();
-    const changed = await change(token);
-    this.setSuccess();
-    await reload();
-    if (!changed.success) this.setFailure(changed.error);
-    return changed.success;
+    // A second click while the first change is still in flight must not send it again.
+    if (this.changing) return false;
+    this.changing = true;
+    try {
+      this.setPending();
+      const changed = await change(token);
+      this.setSuccess();
+      await reload();
+      if (!changed.success) this.setFailure(changed.error);
+      return changed.success;
+    } finally {
+      this.changing = false;
+    }
   }
 
   // Reads the matrix again after every change, also a refused one, so the screen shows what the server holds.
@@ -316,18 +325,25 @@ export class RoleBasedAccessControlController extends BaseController<RoleBasedAc
       this.setFailure(new Error("No active session"));
       return false;
     }
-    this.setPending();
-    const changed = await change(token);
-    const matrix = await this.apiPort.getRoleMatrix(token);
-    if (matrix.success) {
-      this.state.roleMatrix = matrix.data;
+    // A second click while the first change is still in flight must not send it again.
+    if (this.changing) return false;
+    this.changing = true;
+    try {
+      this.setPending();
+      const changed = await change(token);
+      const matrix = await this.apiPort.getRoleMatrix(token);
+      if (matrix.success) {
+        this.state.roleMatrix = matrix.data;
+      }
+      const failure = !changed.success ? changed.error : !matrix.success ? matrix.error : null;
+      if (failure) {
+        this.setFailure(failure);
+        return false;
+      }
+      this.setSuccess();
+      return true;
+    } finally {
+      this.changing = false;
     }
-    const failure = !changed.success ? changed.error : !matrix.success ? matrix.error : null;
-    if (failure) {
-      this.setFailure(failure);
-      return false;
-    }
-    this.setSuccess();
-    return true;
   }
 }

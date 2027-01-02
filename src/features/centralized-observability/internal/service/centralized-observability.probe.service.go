@@ -89,11 +89,14 @@ func (s *OperationsService) adopt(ctx context.Context, page []contracts.Applicat
 }
 
 func (s *OperationsService) insertCheck(ctx context.Context, id string, c contracts.ApplicationCheck) error {
-	spec := applicationSpec(c)
+	return s.storeCheck(ctx, id, c.TenantID, applicationSpec(c))
+}
+
+func (s *OperationsService) storeCheck(ctx context.Context, id, tenantID string, spec contracts.HealthCheckSpec) error {
 	if err := rules.CheckHealthCheck(spec); err != nil {
 		return err
 	}
-	res := contracts.Resource{ID: id, TenantID: c.TenantID, Kind: contracts.KindHealthCheck}
+	res := contracts.Resource{ID: id, TenantID: tenantID, Kind: contracts.KindHealthCheck}
 	var err error
 	if res.Body, err = json.Marshal(spec); err != nil {
 		return err
@@ -179,6 +182,7 @@ func (s *OperationsService) runCheck(ctx context.Context, res contracts.Resource
 	if err != nil || !live {
 		return err
 	}
+	s.probeRegions(ctx, res.TenantID, res.ID, spec)
 	success, duration, err := s.probe(ctx, res.TenantID, spec)
 	if err != nil {
 		status = contracts.CheckStatus{State: contracts.StateUnknown, LastCheckedAt: status.LastCheckedAt}

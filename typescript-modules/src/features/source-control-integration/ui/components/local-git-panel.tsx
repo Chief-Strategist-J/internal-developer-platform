@@ -88,11 +88,11 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
                   {p.status.clean ? "Clean worktree" : "Dirty worktree"}
                 </Badge>
               </Group>
-              {(p.status.modified.length > 0 || p.status.untracked.length > 0 || p.status.staged.length > 0) && (
+              {((p.status.modified ?? []).length > 0 || (p.status.untracked ?? []).length > 0 || (p.status.staged ?? []).length > 0) && (
                 <Group gap={8} wrap="wrap">
-                  {p.status.staged.map((f) => <Badge key={`st-${f}`} size="xs" color="green" variant="dot">staged: {f}</Badge>)}
-                  {p.status.modified.map((f) => <Badge key={`mod-${f}`} size="xs" color="orange" variant="dot">modified: {f}</Badge>)}
-                  {p.status.untracked.map((f) => <Badge key={`un-${f}`} size="xs" color="gray" variant="dot">untracked: {f}</Badge>)}
+                  {(p.status.staged ?? []).map((f) => <Badge key={`st-${f}`} size="xs" color="green" variant="dot">staged: {f}</Badge>)}
+                  {(p.status.modified ?? []).map((f) => <Badge key={`mod-${f}`} size="xs" color="orange" variant="dot">modified: {f}</Badge>)}
+                  {(p.status.untracked ?? []).map((f) => <Badge key={`un-${f}`} size="xs" color="gray" variant="dot">untracked: {f}</Badge>)}
                 </Group>
               )}
             </Stack>
@@ -363,7 +363,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
               }}
             >
               <Box style={{ fontFamily: "var(--mantine-font-family-monospace)", fontSize: "var(--mantine-font-size-xs)", whiteSpace: "pre-wrap", fontVariantNumeric: "tabular-nums" }}>
-                {p.selectedJob.logs.map((l) => {
+                {(p.selectedJob.logs ?? []).map((l) => {
                   const scrubbed = stripAnsiAndFormatLog(l.chunk);
                   return (
                     <div key={l.logId}>
@@ -372,7 +372,7 @@ export function LocalGitPanel(p: LocalGitPanelProps) {
                     </div>
                   );
                 })}
-                {!p.selectedJob.logs.length && (
+                {!(p.selectedJob.logs ?? []).length && (
                   <Text size="sm" style={{ color: "var(--fg-terminal-muted)" }}>Waiting for execution logs...</Text>
                 )}
               </Box>

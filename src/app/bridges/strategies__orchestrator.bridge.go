@@ -38,3 +38,10 @@ func (b strategiesAppDirectory) AppExists(ctx context.Context, tenantID, appID s
 	_, found, err := b.provider.GetApplicationSummary(ctx, tenantID, appID)
 	return found, err
 }
+
+// WireProgressiveRollout sends deploys that name a rollout plan through the rollout engine.
+func WireProgressiveRollout(orch *orchestrator.DeploymentOrchestratorModule, strategies *deploymentstrategies.DeploymentStrategiesModule) {
+	orch.SetProgressiveRollout(func(ctx context.Context, in orchestrator.ProgressiveRollout) error {
+		return strategies.StartDeployRollout(ctx, deploymentstrategies.DeployRollout(in))
+	}, strategies.StopDeployRollout)
+}

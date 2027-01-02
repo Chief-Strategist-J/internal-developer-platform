@@ -49,7 +49,7 @@ export function RunInsights({ run, detail, clusterId, token }: Readonly<{ run: D
   const meshSources = (...kinds: [string, string][]) => (mesh ? kinds.map(([kind, label]) => ({ label, path: `${mesh}/${kind}${scope}` })) : []);
   const insights: readonly Insight[] = [
     { label: "Pods", feature: "cluster-overview", sources: [] },
-    { label: "Logs", feature: "centralized-observability", sources: [{ label: "Logs", path: `/api/v1/observability/logs?service=${enc(run.service_name)}` }] },
+    { label: "Logs", feature: "centralized-observability", sources: [{ label: "Logs", path: `/api/v1/observability/logs?service=${enc(run.service_name)}`, firstPageOnly: true }] },
     { label: "Metrics", feature: "centralized-observability", sources: meshSources(["errors", "Errors"], ["latency", "Latency"], ["traffic", "Traffic"], ["throughput", "Throughput"]) },
     { label: "Traces", feature: "centralized-observability", sources: meshSources(["traces", "Traces"]) },
     { label: "Service level objectives", feature: "slo-management", sources: [{ label: "Service level objectives", path: `/api/v1/slo-management/slos?serviceName=${enc(run.service_name)}`, find: run.service_name }] },

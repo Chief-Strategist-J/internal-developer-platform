@@ -151,6 +151,13 @@ func TestLogStorageSearchExpiryAndTrustChoices(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, kept, 3, "expired lines are deleted")
 
+	summary, err := svc.LogSummary(ctx, tenant, id)
+	require.NoError(t, err)
+	require.Equal(t, 1, summary.ErrorGroups)
+	require.Len(t, summary.TopErrors, 1)
+	require.Equal(t, 1, summary.TopErrors[0].Count)
+	require.Len(t, summary.Sources, 2)
+
 	srv, err := store.Server(ctx, tenant, id)
 	require.NoError(t, err)
 	require.True(t, srv.DiscoverOnTrust && srv.SetUpOnTrust)

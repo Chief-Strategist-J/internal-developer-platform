@@ -124,10 +124,10 @@ func (s *DeploymentOrchestratorService) UpdateBuildSettings(ctx context.Context,
 			return contracts.BuildSettingsView{}, sharedErrors.NewInternalError(contracts.MsgBuildGateOff)
 		}
 		if req.ImageRepositoryPrefix == "" && req.KeepImages == nil {
-			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixRequired)
+			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixRequired).At("image_repository_prefix")
 		}
 		if req.ImageRepositoryPrefix != "" && !rules.ValidImagePrefix(req.ImageRepositoryPrefix) {
-			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixInvalid)
+			return contracts.BuildSettingsView{}, sharedErrors.NewValidationError(contracts.MsgPrefixInvalid).At("image_repository_prefix")
 		}
 		err := store.SaveBuildSettings(ctx, contracts.TenantBuildSettings{TenantID: tenantID, ImageRepositoryPrefix: req.ImageRepositoryPrefix, KeepImages: req.KeepImages, Version: req.Version})
 		if err != nil {

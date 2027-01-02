@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { FeatureJourney } from "../page-objects/portal/feature_journey_page";
+import { FeatureJourney, unique } from "../page-objects/portal/feature_journey_page";
 
 test.use({ launchOptions: { executablePath: "/usr/bin/brave-browser" }, actionTimeout: 45_000 });
 
@@ -45,6 +45,40 @@ test("delivery settings are configured so changes can be published", async ({ pa
   const j = await open(page);
   await j.tab("Delivery settings");
   await expect(j.button("Edit delivery settings"), "delivery settings cannot be edited, so no network change can be published").toBeEnabled();
+  j.done();
+});
+
+test("Traffic policy: an application without a policy gets an empty state, not an error", async ({ page }) => {
+  const j = await open(page);
+  await j.tab("Traffic policy");
+  const id = unique("e2e-none");
+  await j.field("Application ID").fill(id);
+  await j.field("Environment").fill("dev");
+  await j.button("Load policy").click();
+  await expect(j.main.getByText("No traffic policy yet for this application and environment.")).toBeVisible();
+  await expect(j.button("Create policy")).toBeEnabled();
+  expect(j.problems.filter((p) => !p.includes(`/apps/${id}/traffic-policy 404`)), "page errors and unexpected 4xx/5xx").toEqual([]);
+});
+
+test("Gateways: a refused create shows the reason, and cancelling clears it", async ({ page }) => {
+  const j = await open(page);
+  await j.tab("Gateways");
+  await j.button("Create").click();
+  const dialog = j.dialog();
+  await j.field("Environment", dialog).fill("dev");
+  await j.field("Namespace", dialog).fill("default");
+  await j.field("Name", dialog).fill(unique("e2e-gw"));
+  await j.button("Submit", dialog).click();
+  await expect(dialog.getByText("at least one server is required")).toBeVisible();
+  await j.button("Cancel", dialog).click();
+  await expect(j.main.getByText("at least one server is required")).toBeHidden();
+  expect(j.problems.filter((p) => !/\/mesh\/gateways 422$/.test(p)), "page errors and unexpected 4xx/5xx").toEqual([]);
+});
+
+test("platform settings show saved values or say there are none", async ({ page }) => {
+  const j = await open(page);
+  await j.tab("Delivery settings");
+  await expect(j.main.getByText("No platform settings saved yet.").or(j.main.getByText('"applyLeaseSeconds"')).first()).toBeVisible();
   j.done();
 });
 

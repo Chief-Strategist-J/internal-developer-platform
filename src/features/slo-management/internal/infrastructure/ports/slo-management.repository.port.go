@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
+	"internal-developer-platform/src/shared/types"
 )
 
 type PersistEvaluationInput struct {
@@ -30,6 +31,7 @@ type PersistEvaluationInput struct {
 }
 
 type SLORepositoryPort interface {
+	types.OwnershipSource
 	UpsertTenantRef(ctx context.Context, tenantID string, status string, now time.Time) error
 
 	CreateSLODefinitionWithOutbox(ctx context.Context, slo contracts.SLODefinition, evt contracts.OutboxEvent) error

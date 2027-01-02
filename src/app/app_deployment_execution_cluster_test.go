@@ -30,6 +30,7 @@ import (
 	"internal-developer-platform/src/app/apptest"
 	"internal-developer-platform/src/app/bridges"
 	deploymentorchestrator "internal-developer-platform/src/features/deployment-orchestrator"
+	deploymentstrategies "internal-developer-platform/src/features/deployment-strategies"
 	identityintegration "internal-developer-platform/src/features/identity-integration"
 	imagesecurity "internal-developer-platform/src/features/image-security"
 	policyascode "internal-developer-platform/src/features/policy-as-code"
@@ -69,18 +70,21 @@ func executionModule(t *testing.T, client *k8sclient.KubernetesClient) *http.Ser
 	}
 	t.Cleanup(func() { _ = db.Close() })
 	idem := middlewaretest.NewIdempotencyMiddleware()
+	strategies := deploymentstrategies.BuildModule(deploymentstrategies.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: bridges.NewRBACMiddlewareFromDB(db, cfg), IdempotencyMiddleware: idem})
 	scanner := imagesecurity.BuildModule(imagesecurity.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idem})
 	policy := policyascode.BuildModule(policyascode.ModuleDeps{DB: db, IdempotencyMiddleware: idem})
 	identity := identityintegration.BuildModule(identityintegration.ModuleDeps{DB: db, Config: cfg, IdempotencyMiddleware: idem})
 	mod := deploymentorchestrator.BuildModule(deploymentorchestrator.ModuleDeps{
 		DB: db, Config: cfg, KubeClient: client, IdempotencyMiddleware: idem,
-		SecurityGate: bridges.NewOrchestratorImageSecurityBridge(scanner.BridgeProvider()),
-		PolicyGate:   bridges.NewOrchestratorPolicyBridge(policy.BridgeProvider()),
-		IdentityGate: bridges.NewOrchestratorIdentityBridge(identity.BridgeProvider()),
+		SecurityGate:  bridges.NewOrchestratorImageSecurityBridge(scanner.BridgeProvider()),
+		PolicyGate:    bridges.NewOrchestratorPolicyBridge(policy.BridgeProvider()),
+		IdentityGate:  bridges.NewOrchestratorIdentityBridge(identity.BridgeProvider()),
+		StrategyPlans: bridges.NewOrchestratorStrategyPlanBridge(strategies.PlanLookup),
 	})
 	startDeployExecutor(t, mod)
 	mux := http.NewServeMux()
 	mod.RegisterRoutes(mux)
+	strategies.RegisterRoutes(mux)
 	return mux
 }
 
@@ -204,4 +208,29 @@ func TestAppDeploymentBadImageReportsReason(t *testing.T) {
 		t.Fatalf("want an image failure reason, got %s %+v", d.Status, d.Failure)
 	}
 	t.Logf("%s: %s", d.Failure.Category, d.Failure.Message)
+}
+
+func TestStrategyDeployAnswersAccepted(t *testing.T) {
+	r := newDeployRun(t)
+	var created struct {
+		ID     string `json:"id"`
+		Status string `json:"status"`
+	}
+	decode := func(data []byte) {
+		if err := json.Unmarshal(data, &created); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+	}
+	decode(r.call(t, http.MethodPost, constants.EndpointDeploymentStrategiesPlans,
+		`{"name":"plan-`+uuid.NewString()[:8]+`","strategyType":"CANARY","replicas":1,"failureThreshold":1,"steps":[{"weightPct":10}]}`, http.StatusCreated))
+	repository, digest, _ := strings.Cut(os.Getenv("APP_EXECUTION_TEST_IMAGE"), "@")
+	decode(r.call(t, http.MethodPost, "/api/v1/deployments",
+		`{"service_name":"strategy-svc","namespace":"`+r.ns+`","environment":"dev","image_repository":"`+repository+`","image_digest":"`+digest+`","port":8080,"replicas":1,"strategy_id":"`+created.ID+`"}`, http.StatusAccepted))
+	for end := time.Now().Add(2 * time.Minute); time.Now().Before(end); time.Sleep(time.Second) {
+		decode(r.call(t, http.MethodGet, constants.EndpointDeploymentsPrefix+created.ID, "", http.StatusOK))
+		if created.Status != "PENDING" {
+			return
+		}
+	}
+	t.Fatalf("strategy deployment stayed %s", created.Status)
 }

@@ -53,6 +53,8 @@ func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
 		Pager:   adapters.NewHTTPPager(cfg, nil),
 		Runtime: contracts.DefaultRuntime(),
 		Config:  cfg,
+
+		Schedule: adapters.NewPagerDutySchedule(cfg, nil),
 	})
 	if deps.AppLookup != nil {
 		svc.SetAppLookup(deps.AppLookup)
@@ -64,6 +66,10 @@ func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
 
 func (m *IncidentManagementModule) SetAppLookupBridge(b IncidentAppLookupBridge) {
 	m.svc.SetAppLookup(b)
+}
+
+func (m *IncidentManagementModule) SetOncallBridges(members MemberLookup, secrets OncallSecrets, audit AuditRecorder) {
+	m.svc.SetOncall(members, secrets, audit)
 }
 
 func (m *IncidentManagementModule) ServiceIncident(ctx context.Context, tenantID, service string) (id, severity, title string, err error) {

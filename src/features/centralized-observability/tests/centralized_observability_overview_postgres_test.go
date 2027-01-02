@@ -98,7 +98,7 @@ func TestBRUPT01_RollupCountsRawResultsAndSettingsDefaultToNull(t *testing.T) {
 	now := time.Now().UTC()
 	failed := contracts.CheckResult{ID: uuid.NewString(), CheckedAt: now, DurationSeconds: 0.1}
 	overviewMust(t, store.AddResult(ctx, tenant, check.ID, failed, now.Add(-time.Hour)))
-	overviewMust(t, store.RollupUptime(ctx, now.Add(-time.Hour)))
+	overviewMust(t, store.RollupUptime(ctx, now.Add(-time.Hour), nil))
 	rows, err := store.Uptime(ctx, tenant, now.Add(-48*time.Hour))
 	overviewMust(t, err)
 	window := rules.UptimeWindow{From: now.Truncate(24 * time.Hour), Days: 1, DownSeconds: 60}

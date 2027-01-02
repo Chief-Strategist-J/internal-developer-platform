@@ -14,9 +14,11 @@ import (
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	"internal-developer-platform/src/shared/kernel/orchestration"
+	"internal-developer-platform/src/shared/types"
 )
 
 type OrchestratorRepositoryPort interface {
+	types.OwnershipSource
 	SaveRun(ctx context.Context, run contracts.DeploymentRun) error
 	UpdateRun(ctx context.Context, run contracts.DeploymentRun) error
 	GetRunByID(ctx context.Context, tenantID string, id string) (*contracts.DeploymentRun, error)

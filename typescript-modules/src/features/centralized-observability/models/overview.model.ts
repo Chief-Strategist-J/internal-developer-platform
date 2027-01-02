@@ -107,7 +107,7 @@ export interface UptimeSummary {
   readonly services: readonly UptimeService[];
 }
 
-export const downtimeOf = (service: UptimeService) => service.days.reduce((sum, d) => sum + d.downtimeSeconds, 0);
+export const downtimeOf = (service: UptimeService) => (service.days ?? []).reduce((sum, d) => sum + d.downtimeSeconds, 0);
 
 /** "33 min down", "1 h 57 min down". */
 export function formatDowntime(seconds: number): string {
@@ -148,4 +148,45 @@ export interface HotHostSummary {
   readonly aboveCount: number;
   readonly withoutMetrics: number;
   readonly hosts: readonly HotHost[];
+}
+
+export interface LatencyPoint {
+  readonly at: string;
+  readonly p50Ms: number | null;
+  readonly p95Ms: number | null;
+  readonly p99Ms: number | null;
+}
+
+export interface LatencySummary {
+  readonly asOf: string;
+  readonly range: TimeRange;
+  readonly serviceName: string;
+  readonly points: readonly LatencyPoint[];
+  readonly medianP95Ms: number | null;
+  readonly deltaPercent: number | null;
+  readonly thresholdMs: number | null;
+  readonly changes: readonly { readonly kind: string; readonly summary: string; readonly occurredAt: string }[];
+  readonly changesAvailable: boolean;
+}
+
+/** SVG path of one series in a width by height box; a gap breaks the line (BR-LAT-01). */
+export function linePath(values: readonly (number | null)[], max: number, width: number, height: number): string {
+  let open = false;
+  return values.map((v, i) => {
+    if (v === null) {
+      open = false;
+      return "";
+    }
+    const x = values.length > 1 ? (i * width) / (values.length - 1) : 0;
+    const command = `${open ? "L" : "M"}${x.toFixed(1)} ${(height - (v / max) * height).toFixed(1)}`;
+    open = true;
+    return command;
+  }).join("");
+}
+
+/** Top of a three step axis: 1, 2, 2.5 or 5 times a power of ten per step, covering the value. */
+export function niceMax(value: number): number {
+  const raw = value / 3 || 1;
+  const power = 10 ** Math.floor(Math.log10(raw));
+  return 3 * power * [1, 2, 2.5, 5, 10].find((m) => m * power >= raw)!;
 }

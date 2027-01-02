@@ -9,6 +9,8 @@ provides: []
 exposes: []
 asks:
   - deployment-orchestrator
+  - identity-integration
+  - secrets-management
 
 events:
   produces: []
@@ -53,6 +55,8 @@ ports:
     adapters: [postgres]
   - name: pager
     adapters: [http]
+  - name: schedule
+    adapters: [http]
 
 lifecycles:
   - name: worker
@@ -66,7 +70,7 @@ deviations:
     note: "Tenant GUC app.current_tenant_id varchar, as secrets-management ADR-D4"
 waivers: []
 
-integrations: [incident-management-alertmanager, incident-management-pagerduty, incident-management-opsgenie, incident-management-postgres, incident-management-deployment-orchestrator]
+integrations: [incident-management-alertmanager, incident-management-audit-trail, incident-management-pagerduty, incident-management-opsgenie, incident-management-postgres, incident-management-deployment-orchestrator]
 
 entities:
   - entity: webhook_inbox
@@ -647,6 +651,184 @@ entities:
     invariants:
       - text: "Note content is immutable: the service role may update only read-back, owner and confirmation"
         enforced_by: oncall_handoff_notes_pk
+  - entity: oncall_settings
+    owner_feature: incident-management
+    criticality: high
+    nature: entity
+    schema: incident_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: oncall_settings
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_settings_pk, oncall_settings_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: provider
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_settings_provider_ck]
+        mutability: mutable
+        data_class: internal
+      - name: quiet_start
+        type: varchar(5)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_settings_quiet_ck]
+        mutability: mutable
+        data_class: internal
+      - name: quiet_end
+        type: varchar(5)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_settings_quiet_ck]
+        mutability: mutable
+        data_class: internal
+      - name: time_zone
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+      - name: secondary_delay_minutes
+        type: integer
+        null: yes # native only
+        default: none
+        normalize: none
+        constraints: [oncall_settings_delay_ck]
+        mutability: mutable
+        data_class: internal
+      - name: pagerduty_policy_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [oncall_settings_pagerduty_ck]
+        mutability: mutable
+        data_class: internal
+      - name: pagerduty_token_ref
+        type: varchar(256)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_settings_pagerduty_ck]
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: integer
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_settings_version_ck]
+        mutability: mutable
+        data_class: internal
+      - name: updated_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: mutable
+        data_class: personal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "No row means on-call is not configured; only a secret reference is stored"
+        enforced_by: oncall_settings_pk
+  - entity: oncall_shifts
+    owner_feature: incident-management
+    criticality: high
+    nature: entity
+    schema: incident_management
+    tenancy: tenant-scoped
+    distribution: local
+    history: current-only
+    consistency_boundary: oncall_shifts
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_shifts_pk, oncall_shifts_tenant_ck]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_shifts_pk]
+        mutability: immutable
+        data_class: internal
+      - name: user_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_shifts_user_ck]
+        mutability: immutable
+        data_class: personal
+      - name: role
+        type: varchar(16)
+        null: no
+        default: none
+        normalize: none
+        constraints: [oncall_shifts_role_ck]
+        mutability: immutable
+        data_class: internal
+      - name: starts_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [oncall_shifts_window_ck]
+        mutability: immutable
+        data_class: internal
+      - name: ends_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [oncall_shifts_window_ck]
+        mutability: immutable
+        data_class: internal
+      - name: created_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [none]
+        mutability: immutable
+        data_class: personal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: utc
+        constraints: [none]
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "A shift is added or removed, never edited"
+        enforced_by: oncall_shifts_pk
   - entity: outbox
     owner_feature: incident-management
     criticality: critical

@@ -108,14 +108,17 @@ func (s *InfrastructureAsCodeService) getSettings(ctx context.Context, who contr
 		return contracts.Settings{}, translate(err)
 	}
 	if cur == nil {
-		return contracts.Settings{TenantID: who.TenantID, BudgetUSD: s.deps.Policy.DefaultBudget, ChangeThreshold: s.deps.Policy.ChangeThreshold}, nil
+		return contracts.Settings{TenantID: who.TenantID, BudgetUSD: s.deps.Policy.DefaultBudget, ChangeThreshold: s.deps.Policy.ChangeThreshold, Setup: s.deps.Setup}, nil
 	}
+	cur.Setup = s.deps.Setup
 	return *cur, nil
 }
 
 func (s *InfrastructureAsCodeService) PutSettings(ctx context.Context, who contracts.Principal, budget, threshold float64, expected int64) (contracts.Settings, error) {
 	return instrument.SpanResult(ctx, contracts.SpanServicePrefix+"put_settings", func(ctx context.Context) (contracts.Settings, error) {
-		return s.putSettings(ctx, who, budget, threshold, expected)
+		out, err := s.putSettings(ctx, who, budget, threshold, expected)
+		out.Setup = s.deps.Setup
+		return out, err
 	})
 }
 

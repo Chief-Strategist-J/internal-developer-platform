@@ -42,6 +42,12 @@ func (d OverviewDefaults) Complete() bool {
 	return d.HostAlertPercent > 0 && d.HostTopN > 0 && d.RegionDegradedPercent > 0 && d.UptimeDays > 0 && d.UptimeDownSeconds > 0
 }
 
+type SLOThreshold struct {
+	TenantID string `json:"tenant_id"`
+	Service  string `json:"service"`
+	Ms       int    `json:"ms"`
+}
+
 type UptimeRow struct {
 	Service         string
 	Day             time.Time

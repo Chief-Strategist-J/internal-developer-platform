@@ -45,7 +45,7 @@ function ResourceRows({ tools, rows, loaded }: Readonly<{ tools: Tools; rows: Ro
               <Table.Td ta="right">
                 <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
                   {rowActions(tools, row).map((a) => (
-                    <AppButton key={a.label} compact intent="subtle" onClick={a.run}>{a.label}</AppButton>
+                    <AppButton key={a.label} compact intent={a.confirm ? "danger" : "subtle"} confirmMessage={a.confirm} onClick={a.run}>{a.label}</AppButton>
                   ))}
                 </Group>
               </Table.Td>
@@ -78,7 +78,7 @@ export function RoutingResources(props: Props) {
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       {result && !result.success && <NoticeAlert notice={{ ok: false, text: result.error.message }} />}
       <ResourceRows tools={{ ...props, show, open: setForm, done }} rows={result?.success ? (result.data as RoutingRow[]) : []} loaded={Boolean(result?.success)} />
-      {form && <RoutingFormDialog request={form} onClose={() => setForm(null)} />}
+      {form && <RoutingFormDialog request={form} onClose={() => { setForm(null); setNotice((old) => (old?.ok ? old : null)); }} />}
       {detail && <RoutingDetail title={detail.title} data={detail.data} onClose={() => setDetail(null)} />}
     </Stack>
   );

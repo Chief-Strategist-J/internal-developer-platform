@@ -65,11 +65,11 @@ function DecisionCard({ api, token, record, write, onSupersede }: Readonly<{ api
       <Paper withBorder p={UI_SPACE.lg} radius="md">
         <Group justify="space-between">
           <Text fw={600} size="sm">Vote snapshot</Text>
-          <Text size="xs" c="dimmed">Policy: {record.quorum} yes of {record.voters.length} eligible</Text>
+          <Text size="xs" c="dimmed">Policy: {record.quorum} yes of {(record.voters ?? []).length} eligible</Text>
         </Group>
         <Text size="lg">{record.tally.yes} yes <Text span size="sm" c="dimmed">· {record.tally.no} no · {record.tally.abstain} abstain</Text></Text>
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.sm}>
-          {record.voters.map((voter) => (
+          {(record.voters ?? []).map((voter) => (
             <Paper key={voter.id} withBorder p={UI_SPACE.sm} radius="md">
               <Group justify="space-between" wrap="nowrap">
                 <Group gap={UI_SPACE.sm} wrap="nowrap">
@@ -99,7 +99,7 @@ function DecisionCard({ api, token, record, write, onSupersede }: Readonly<{ api
         <Stack gap={UI_SPACE.sm}>
           <Text fw={600} size="sm">Record</Text>
           <AppTextarea label="Rationale" value={rationale} onChange={(event) => setRationale(event.currentTarget.value)} />
-          <AppSelect label="Follow-up owner" placeholder="Choose an owner" value={owner} onChange={setOwner} data={record.voters.map((voter) => ({ value: voter.id, label: voter.name }))}
+          <AppSelect label="Follow-up owner" placeholder="Choose an owner" value={owner} onChange={setOwner} data={(record.voters ?? []).map((voter) => ({ value: voter.id, label: voter.name }))}
             leftSection={owner ? <PersonAvatar people={people} subject={owner} token={token} size="xs" /> : undefined}
             renderOption={({ option }) => <Group gap={UI_SPACE.sm} wrap="nowrap"><PersonAvatar people={people} subject={option.value} token={token} /><Text size="sm">{option.label}</Text></Group>} />
           <Group justify="space-between">

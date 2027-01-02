@@ -530,7 +530,7 @@
       </div>
 
       <header class="hero" id="overview">
-        <div class="eyebrow">Plan Only · Zero Code Changes · Part XIII Audited</div>
+        <div class="eyebrow">Plan with as-built notes · updated 2027-01-02</div>
         <h2>Reliability Overview ("Stacks Watch") Blueprint</h2>
         <p>
           Detailed section-by-section Business Requirements Specification mapping both uploaded reliability dashboard screenshots
@@ -540,15 +540,15 @@
         </p>
         <div class="kpis">
           <div class="kpi"><div class="v">2,016</div><div class="l">In-scope files scanned (Part XIII Rung 0+1)</div></div>
-          <div class="kpi"><div class="v">~55%</div><div class="l">Backed by real data today (Phases 1)</div></div>
+          <div class="kpi"><div class="v">10 / 10</div><div class="l">Sections with code; live data not verified</div></div>
           <div class="kpi"><div class="v">10</div><div class="l">Section-by-section BRD modules</div></div>
           <div class="kpi"><div class="v">4</div><div class="l">Delivery phases (0 → 3)</div></div>
-          <div class="kpi"><div class="v">5</div><div class="l">Open decisions before coding</div></div>
+          <div class="kpi"><div class="v">2027-01-02</div><div class="l">Status table last updated</div></div>
         </div>
       </header>
 
       <section class="block" id="gallery">
-        <h3>Exact Reference Screenshots (Full, Uncropped)</h3>
+        <h3>Target design (reference screenshots)</h3>
         <p class="sub">Click either image to open the full-screen lightbox (<code>←</code> / <code>→</code> / <code>Esc</code>).</p>
         <div class="shots-grid">
           <div class="shot-card">
@@ -560,24 +560,36 @@
             <button type="button" class="mod-shot" data-lightbox="1"><img src="assets/stacks-watch/02-overview-scrolled.png" alt="Stacks Watch Overview scrolled fold exact reference screenshot" /></button>
           </div>
         </div>
+        <h3>As built (2027-01-02)</h3>
+        <p class="sub">Captured from the running portal. This install has no health checks, probe regions, latency histogram or host metrics, so those cards read Not configured or Unknown. No sample data is shown. The On call card shows the error its API returned at capture time. Differences from the target: the portal keeps its own header and side menu around the view; there are no phone buttons, brand or cloud logos; the latency, uptime, region and host drawings appear only once there is data.</p>
+        <div class="shots-grid">
+          <div class="shot-card">
+            <div class="shot-head"><span><strong>As built · Top fold</strong></span><code>assets/stacks-watch/as-built-01-overview-top.png</code></div>
+            <button type="button" class="mod-shot" data-lightbox="2"><img src="assets/stacks-watch/as-built-01-overview-top.png" alt="As built: Observability Overview, top fold" /></button>
+          </div>
+          <div class="shot-card">
+            <div class="shot-head"><span><strong>As built · Scrolled</strong></span><code>assets/stacks-watch/as-built-02-overview-scrolled.png</code></div>
+            <button type="button" class="mod-shot" data-lightbox="3"><img src="assets/stacks-watch/as-built-02-overview-scrolled.png" alt="As built: Observability Overview, scrolled" /></button>
+          </div>
+        </div>
       </section>
 
       <section class="block" id="feasibility">
-        <h3>Verified Feasibility Matrix (Source Audit)</h3>
-        <p class="sub">Backed by Rung 0 inventory (<code>4,578</code> repo files → <code>go_prod=1302</code>, <code>sql_up=310</code>, <code>ts_prod=373</code>, <code>openapi=31</code>; <code>17.8 MB</code> scanned, <code>0</code> read errors) + <code>rg</code> false-positive pruning.</p>
+        <h3>Build status</h3>
+        <p class="sub">"Built" means the code is in the working tree. It does not mean it was verified end to end with real data.</p>
         <table>
-          <thead><tr><th>Widget / Nav</th><th>Status</th><th>Phase</th><th>Verified Backing Evidence / Gap</th></tr></thead>
+          <thead><tr><th>Widget / Nav</th><th>Status</th><th>Phase</th><th>Backing code and notes</th></tr></thead>
           <tbody>
-            <tr><td>Service Status card</td><td><span class="badge b-ready">Ready</span></td><td><span class="badge b-phase">P1</span></td><td><code>centralized_observability.health_check_results</code> + <code>operation_resources</code> (needs summary endpoint)</td></tr>
-            <tr><td>Error Budget &amp; Burn Rate</td><td><span class="badge b-ready">Ready</span></td><td><span class="badge b-phase">P1</span></td><td><code>slo_management.{slo_definitions,slo_evaluations,error_budget_freezes,slo_monthly_scorecards}</code></td></tr>
-            <tr><td>Hot Hosts (CPU / Mem / Zone)</td><td><span class="badge b-ready">Ready</span></td><td><span class="badge b-phase">P1</span></td><td><code>kubernetes-workload-provisioning</code> (<code>CPUUtilizationPct</code>, <code>MemoryUtilizationPct</code>) + <code>ZoneRef</code></td></tr>
-            <tr><td>Active Incidents card</td><td><span class="badge b-partial">Partial</span></td><td><span class="badge b-phase">P1</span></td><td><code>incident_management.{incidents,incident_timeline}</code>; missing <code>commander_user_id</code>, <code>monitoring</code> state, <code>POST /timeline</code></td></tr>
-            <tr><td>Latency (p50/p95/p99)</td><td><span class="badge b-partial">Partial</span></td><td><span class="badge b-phase">P2</span></td><td>Istio PromQL <code>histogram_quantile</code> exists in <code>centralized-observability.mesh.queries.go</code>; missing non-mesh, prior-24h delta &amp; overlays</td></tr>
-            <tr><td>90-Day Uptime Bars</td><td><span class="badge b-partial">Rollup needed</span></td><td><span class="badge b-phase">P2</span></td><td>Raw rows exist in <code>health_check_results</code>; requires <code>daily_uptime_rollups</code> table + worker</td></tr>
-            <tr><td>On-Call Schedule &amp; Night Pages</td><td><span class="badge b-missing">Missing</span></td><td><span class="badge b-phase">P2</span></td><td>Only <code>oncall_handoff</code> + outbound PagerDuty Events v2 exist — no shift rotation or paging counts</td></tr>
-            <tr><td>Multi-Region Latency Map</td><td><span class="badge b-missing">Missing</span></td><td><span class="badge b-purple">P3</span></td><td><code>health_check_results</code> has no <code>region</code> column; DR GCP hit was a readiness check false positive</td></tr>
-            <tr><td>Status Pages &amp; Share Links</td><td><span class="badge b-missing">Missing</span></td><td><span class="badge b-purple">P3</span></td><td><code>0</code> tables, <code>0</code> routes across Go, SQL, OpenAPI, TS</td></tr>
-            <tr><td>Saved Views (left nav)</td><td><span class="badge b-missing">Missing</span></td><td><span class="badge b-phase">P0</span></td><td><code>0</code> tables, <code>0</code> routes (<code>saved.View()</code> was a false positive)</td></tr>
+            <tr><td>Service Status card</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>GET /overview/service-status</code>. Empty until health checks are configured.</td></tr>
+            <tr><td>Error Budget &amp; Burn Rate</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>GET /slos/{id}/budget-summary</code>. Reads Unknown until the SLO is evaluated.</td></tr>
+            <tr><td>Hot Hosts (CPU / Mem / Zone)</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>GET /overview/hot-hosts</code>. Not configured on this install.</td></tr>
+            <tr><td>Active Incidents card</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>commander_user_id</code>, monitoring state and timeline updates.</td></tr>
+            <tr><td>Latency (p50/p95/p99)</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P2</span></td><td><code>GET /overview/latency</code>. Needs a latency histogram; not configured on this install.</td></tr>
+            <tr><td>90-Day Uptime Bars</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P2</span></td><td><code>daily_uptime_rollups</code>, <code>GET /overview/uptime</code>. Empty until checks run.</td></tr>
+            <tr><td>On-Call Schedule &amp; Night Pages</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P2</span></td><td><code>oncall_settings</code>, <code>oncall_shifts</code>, <code>GET /oncall/current</code>. Returned HTTP 500 during the 2027-01-02 capture.</td></tr>
+            <tr><td>Multi-Region Latency Map</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P3</span></td><td><code>probe_regions</code>, <code>GET /overview/regions</code>, dotted world map. No region registered.</td></tr>
+            <tr><td>Status Pages &amp; Share Links</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P3</span></td><td><code>status_pages</code>, <code>status_page_share_links</code>; private links open at <code>/status</code>.</td></tr>
+            <tr><td>Saved Views (left nav)</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P0</span></td><td><code>saved_views</code>, <code>/views</code>; listed in the Overview menu.</td></tr>
           </tbody>
         </table>
       </section>
@@ -644,7 +656,8 @@
       </section>
 
       <section class="block" id="decisions">
-        <h3>5 Open Decisions Needed Before Coding</h3>
+        <h3>5 Decisions (raised before coding)</h3>
+        <p class="sub">As built: on call supports both PagerDuty sync and a native rota; regions use signed regional runners; status pages use private signed links; incidents gained a monitoring state. Decision 5 (degraded threshold) was not re-checked.</p>
         <div class="grid-2">
           <div class="card-mini"><h4>1 · On-Call Source of Truth</h4><p>Read-only <strong>PagerDuty API sync</strong> (recommended — Events v2 notifier already exists) vs native IDP rotation tables (<code>oncall_schedules</code>, <code>oncall_shifts</code>).</p></div>
           <div class="card-mini"><h4>2 · Multi-Region Probing</h4><p>Self-host regional Go probe workers across AWS/GCP vs <strong>defer Phase 3</strong> and run single-region checks until customers require multi-region SLAs.</p></div>
@@ -940,7 +953,7 @@
       </article>
 
       <footer>
-        <span>Reliability Overview (Stacks Watch) · BRD Blueprint · Zero application code modified</span>
+        <span>Reliability Overview (Stacks Watch) · BRD Blueprint · see Build status for as-built notes</span>
         <span>Audited via Part XIII Rung 0+1 scan · 2,016 in-scope files · 0 read errors</span>
       </footer>
     </main>
@@ -1009,7 +1022,9 @@
 
     const shots = [
       { src: "assets/stacks-watch/01-overview-top.jpg", cap: "Reference #01 · Overview (Top Fold) — Service status, Error budget, On call, Active incidents, Latency" },
-      { src: "assets/stacks-watch/02-overview-scrolled.png", cap: "Reference #02 · Overview (Scrolled) — 90-day Uptime history, Regions map, Hot hosts" }
+      { src: "assets/stacks-watch/02-overview-scrolled.png", cap: "Reference #02 · Overview (Scrolled) — 90-day Uptime history, Regions map, Hot hosts" },
+      { src: "assets/stacks-watch/as-built-01-overview-top.png", cap: "As built · Overview (Top Fold), 2027-01-02" },
+      { src: "assets/stacks-watch/as-built-02-overview-scrolled.png", cap: "As built · Overview (Scrolled), 2027-01-02" }
     ];
     const lb = document.getElementById("lightbox");
     const lbImg = document.getElementById("lbImg");

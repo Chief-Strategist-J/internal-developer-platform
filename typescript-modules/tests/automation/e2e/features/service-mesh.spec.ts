@@ -31,3 +31,15 @@ test("Mesh settings: empty and bad values are blocked", async ({ page }) => {
   for (const n of names) await j.expectInlineError("Mesh settings", j.field(n), n, "-1");
   j.done();
 });
+
+test("Mesh settings: a default window above the maximum is refused and nothing is saved", async ({ page }) => {
+  const j = await open(page);
+  await j.tab("Settings");
+  const before = await j.api<{ data: unknown }>("/api/v1/mesh/settings");
+  const values = { "Request timeout (seconds)": "10", "Maximum items per list": "10", "Default telemetry window (seconds)": "100", "Maximum telemetry window (seconds)": "10", "Time window choices (minutes, comma separated)": "5" };
+  for (const [label, value] of Object.entries(values)) await j.field(label).fill(value);
+  await j.button("Save settings").click();
+  await expect(j.main.getByText("defaultWindowSeconds must be at most maxWindowSeconds").first()).toBeVisible();
+  expect((await j.api<{ data: unknown }>("/api/v1/mesh/settings")).data).toEqual(before.data);
+  expect(j.problems.filter((p) => p !== "PUT /api/v1/mesh/settings 422" && !/\/mesh\/(services|status|namespaces) 409$/.test(p)), "page errors and unexpected 4xx/5xx").toEqual([]);
+});

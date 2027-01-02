@@ -345,7 +345,18 @@ func (h *GitOpsReconciliationHandler) GetDriftDiff(w http.ResponseWriter, r *htt
 		h.writeError(ctx, w, r, newHandlerErr(status, code, err.Error(), start, meta).because(err))
 		return
 	}
-	middleware.WriteSuccessEnvelope(w, r.WithContext(ctx), http.StatusOK, diffReport)
+	items, paged, err := middleware.PaginateSlice(r.WithContext(ctx), diffReport.Items, driftItemID, id)
+	if err != nil {
+		middleware.WriteError(w, r.WithContext(ctx), err)
+		return
+	}
+	page := *diffReport
+	page.Items = items
+	middleware.WriteSuccessEnvelope(w, paged, http.StatusOK, page)
+}
+
+func driftItemID(item contracts.ClassifiedDriftItem) string {
+	return strings.Join([]string{item.ResourceKind, item.Namespace, item.ResourceName, item.FieldPath}, "/")
 }
 
 func (h *GitOpsReconciliationHandler) HandleWebhook(w http.ResponseWriter, r *http.Request) {

@@ -153,7 +153,7 @@ func stepApplyMutations(mutations rules.WorkloadMutations) (ProvisionStep, error
 
 func stepVerifyQuota(cmd contracts.WorkloadProvisionCommand) (ProvisionStep, error) {
 	if cmd.Replicas <= 0 {
-		return ProvisionStep{}, errors.NewValidationError(ErrInvalidReplicas)
+		return ProvisionStep{}, errors.NewValidationError(ErrInvalidReplicas).At("replicas")
 	}
 	return ProvisionStep{Name: StepVerifyQuota, Passed: true}, nil
 }

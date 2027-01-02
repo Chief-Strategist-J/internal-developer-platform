@@ -45,8 +45,8 @@ type promRow struct {
 	Value  []any             `json:"value"`
 }
 
-func (a *MeshPrometheusAdapter) rows(ctx context.Context, operation string, q url.Values) ([]promRow, error) {
-	raw, err := a.vendor.get(ctx, operation, a.baseURL+"/api/v1/"+operation+"?"+q.Encode())
+func (a *MeshPrometheusAdapter) rows(ctx context.Context, tenantID, operation string, q url.Values) ([]promRow, error) {
+	raw, err := a.vendor.get(ctx, tenantID, operation, a.baseURL, "/api/v1/"+operation+"?"+q.Encode())
 	if err != nil {
 		return nil, err
 	}
@@ -97,7 +97,7 @@ func meshFilter(scope ports.MeshScope, window ports.MeshWindow) queries.MeshFilt
 func (a *MeshPrometheusAdapter) Series(ctx context.Context, scope ports.MeshScope, window ports.MeshWindow, signal string) ([]contracts.MeshSeries, error) {
 	out := []contracts.MeshSeries{}
 	for _, expr := range queries.MeshSignal(signal, meshFilter(scope, window)) {
-		rows, err := a.rows(ctx, "query_range", url.Values{
+		rows, err := a.rows(ctx, scope.TenantID, "query_range", url.Values{
 			"query": {expr.PromQL}, "step": {strconv.Itoa(int(window.Step.Seconds()))},
 			"start": {strconv.FormatInt(window.From.Unix(), 10)}, "end": {strconv.FormatInt(window.To.Unix(), 10)},
 		})
@@ -123,8 +123,8 @@ func (r meshRate) ratio() *float64 {
 	return &v
 }
 
-func (a *MeshPrometheusAdapter) rates(ctx context.Context, promQL string, window ports.MeshWindow, key func(map[string]string) string) (map[string]meshRate, map[string]map[string]string, error) {
-	rows, err := a.rows(ctx, "query", url.Values{"query": {promQL}, "time": {strconv.FormatInt(window.To.Unix(), 10)}})
+func (a *MeshPrometheusAdapter) rates(ctx context.Context, tenantID, promQL string, window ports.MeshWindow, key func(map[string]string) string) (map[string]meshRate, map[string]map[string]string, error) {
+	rows, err := a.rows(ctx, tenantID, "query", url.Values{"query": {promQL}, "time": {strconv.FormatInt(window.To.Unix(), 10)}})
 	if err != nil {
 		return nil, nil, err
 	}
@@ -158,7 +158,7 @@ func (a *MeshPrometheusAdapter) Topology(ctx context.Context, scope ports.MeshSc
 	out := contracts.MeshTopologyView{From: window.From, To: window.To, Nodes: []contracts.MeshNode{}, Edges: []contracts.MeshEdge{}}
 	f := meshFilter(scope, window)
 	f.Seconds = int(window.To.Sub(window.From).Seconds())
-	rates, labels, err := a.rates(ctx, fmt.Sprintf(queries.FlowEdges, f.EdgeMatchers(), f.Seconds), window, edgeKey)
+	rates, labels, err := a.rates(ctx, scope.TenantID, fmt.Sprintf(queries.FlowEdges, f.EdgeMatchers(), f.Seconds), window, edgeKey)
 	if err != nil {
 		return out, err
 	}
@@ -181,7 +181,7 @@ func (a *MeshPrometheusAdapter) ServiceVersions(ctx context.Context, scope ports
 	f := meshFilter(scope, window)
 	f.Seconds = int(window.To.Sub(window.From).Seconds())
 	version := func(m map[string]string) string { return m["destination_version"] }
-	rates, _, err := a.rates(ctx, fmt.Sprintf(queries.FlowVersions, f.Matchers(), f.Seconds), window, version)
+	rates, _, err := a.rates(ctx, scope.TenantID, fmt.Sprintf(queries.FlowVersions, f.Matchers(), f.Seconds), window, version)
 	if err != nil {
 		return nil, err
 	}

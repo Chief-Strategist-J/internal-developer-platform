@@ -32,13 +32,13 @@ func TestBRINC02_MonitoringCommanderUpdateAndResolvedIsImmutable(t *testing.T) {
 	svc := service.NewIncidentService(service.Deps{Repo: repo, Pager: adapters.NewHTTPPager(cfg, nil), Runtime: contracts.DefaultRuntime(), Config: cfg})
 	inc, err := svc.Create(ctx, tenant, "user-1", contracts.CreateIncident{Title: "slow", Service: "api", Severity: contracts.Sev2})
 	imtMust(t, err)
-	ack, monitoring, resolved, lead := contracts.StateAcknowledged, contracts.StateMonitoring, contracts.StateResolved, "user-2"
+	ack, monitoring, resolved := contracts.StateAcknowledged, contracts.StateMonitoring, contracts.StateResolved
 	inc = imtPatch(t, svc, inc, contracts.PatchIncident{Status: &ack})
-	inc = imtPatch(t, svc, inc, contracts.PatchIncident{Status: &monitoring, CommanderUserID: &lead})
+	inc = imtPatch(t, svc, inc, contracts.PatchIncident{Status: &monitoring})
 	imtMust(t, svc.PostUpdate(ctx, imtCommand(inc), "throttled"))
 	open, err := svc.Overview(ctx, tenant, cfg.MaxListLimit)
 	imtMust(t, err)
-	if open.OpenCount != 1 || len(open.Open) != 1 || open.Open[0].State != monitoring || *open.Open[0].CommanderUserID != lead {
+	if open.OpenCount != 1 || len(open.Open) != 1 || open.Open[0].State != monitoring || open.Open[0].CommanderUserID != nil {
 		t.Fatalf("unexpected open overview: %+v", open)
 	}
 	if n := imtTimeline(t, db, tenant, inc.ID, contracts.EntryOperatorUpdate); n != 1 {

@@ -15,6 +15,7 @@ import { UI_SPACE } from "../../../shared/theme/theme";
 import type { ProblemDetails } from "../../../shared/errors/problem";
 import { deleteConnection, listConnections, problemOf, saveConnection } from "../adapter/monitoring.adapter";
 import { MONITORING_SOURCES, type Connection } from "../models/monitoring.model";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 
 type Props = Readonly<{ token: string; baseUrl: string }>;
 
@@ -88,7 +89,7 @@ export function ConnectionsView({ token, baseUrl }: Props) {
   useEffect(() => { void load(); }, [load]);
 
   if (error) return <ProblemAlert problem={error} actions={<AppButton compact intent="secondary" onClick={() => void load()}>Retry</AppButton>} />;
-  if (!saved) return <Text size="sm" c="dimmed">Loading…</Text>;
+  if (!saved) return <TableSkeleton rows={3} columns={3} />;
   return (
     <Stack gap={UI_SPACE.sm}>
       {MONITORING_SOURCES.map((source) => (

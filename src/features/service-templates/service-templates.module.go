@@ -5,7 +5,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES MODULE ASSEMBLY (V.3 role 
     - Assembles production Postgres repository, sandbox renderer, CEL admission evaluator,
     HTTP SCM/CI/Workload adapters, 3-way merge engine, ServiceTemplatesService, REST handler, and router.
  2. Invariants:
-    - Fails closed if DB or PolicyConfig is missing/invalid; zero in-memory fallback in production.
+    - Fails closed without DB or audit; template policy is read per tenant from the database.
     - Zero raw goroutines or tickers in BuildModule (G-11); zero inline comments below package.
 */
 package servicetemplates
@@ -16,8 +16,8 @@ import (
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/service-templates/internal/api/rest/v1"
-	"internal-developer-platform/src/features/service-templates/internal/contracts"
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/service-templates/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/service-templates/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/service-templates/internal/service"
 	"internal-developer-platform/src/infra/clients/resilience"
@@ -25,9 +25,10 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/types"
 )
 
-type PolicyConfig = contracts.ServiceTemplatesPolicyConfig
+type PolicyAuditor = ports.PolicyAuditPort
 
 type SCMConfig = adapters.SCMConfig
 
@@ -41,7 +42,8 @@ type ModuleDeps struct {
 	SCMConfig             adapters.SCMConfig
 	CIConfig              adapters.CIConfig
 	WorkloadAPIConfig     adapters.WorkloadAPIConfig
-	PolicyConfig          PolicyConfig
+	MaxPageLimit          int
+	Audit                 PolicyAuditor
 	ResilienceCfg         resilience.ResilienceConfig
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
@@ -74,9 +76,6 @@ func BuildModule(deps ModuleDeps) (*ServiceTemplatesModule, error) {
 	if deps.DB == nil {
 		return nil, instrument.NewError("ConfigError", "postgres DB is required for service-templates production wiring")
 	}
-	if err := deps.PolicyConfig.Validate(); err != nil {
-		return notConfiguredModule(deps, err), nil
-	}
 	celAdapter, err := adapters.NewCELAdmissionPolicyAdapter()
 	if err != nil {
 		return nil, err
@@ -93,12 +92,6 @@ func BuildModule(deps ModuleDeps) (*ServiceTemplatesModule, error) {
 	}, nil
 }
 
-func notConfiguredModule(deps ModuleDeps, reason error) *ServiceTemplatesModule {
-	router := restv1.NewServiceTemplatesRouter(restv1.NewServiceTemplatesHandler(nil), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	router.NotConfigured("service templates are not configured: " + reason.Error())
-	return &ServiceTemplatesModule{router: router}
-}
-
 func buildCoreService(deps ModuleDeps, celAdapter *adapters.CELAdmissionPolicyAdapter) (*service.ServiceTemplatesService, error) {
 	ciCfg, scmCfg, wlCfg := deps.CIConfig, deps.SCMConfig, deps.WorkloadAPIConfig
 	if ciCfg.Resilience.MaxConcurrentRequests <= 0 {
@@ -110,8 +103,11 @@ func buildCoreService(deps ModuleDeps, celAdapter *adapters.CELAdmissionPolicyAd
 	if wlCfg.Resilience.MaxConcurrentRequests <= 0 {
 		wlCfg.Resilience = deps.ResilienceCfg
 	}
+	repo := adapters.NewPostgresTemplateRepositoryAdapter(deps.DB)
 	return service.NewServiceTemplatesService(service.ServiceDeps{
-		Repo:            adapters.NewPostgresTemplateRepositoryAdapter(deps.DB),
+		Repo:            repo,
+		Policies:        repo,
+		Audit:           deps.Audit,
 		Renderer:        adapters.NewSandboxTemplateRendererAdapter(),
 		PolicyEvaluator: celAdapter,
 		CISandbox:       adapters.NewHTTPCISandboxAdapter(ciCfg),
@@ -120,7 +116,7 @@ func buildCoreService(deps ModuleDeps, celAdapter *adapters.CELAdmissionPolicyAd
 		MergeEngine:     adapters.NewGitMerge3Adapter(),
 		Clock:           adapters.NewSystemClockAdapter(),
 		IDGen:           adapters.NewUUIDGeneratorAdapter(),
-		PolicyConfig:    deps.PolicyConfig,
+		MaxPageLimit:    deps.MaxPageLimit,
 	})
 }
 
@@ -147,3 +143,5 @@ func (m *ServiceTemplatesModule) RegisterRoutes(mux *http.ServeMux) {
 		m.router.RegisterRoutes(mux)
 	}
 }
+
+func (m *ServiceTemplatesModule) Ownership() types.OwnershipSource { return m.svc }

@@ -31,6 +31,8 @@ type Deps struct {
 	Pager   ports.Pager
 	Runtime contracts.Runtime
 	Config  contracts.Config
+
+	Schedule ports.ScheduleReader
 }
 
 type IncidentService struct {
@@ -41,6 +43,10 @@ type IncidentService struct {
 	tokens    []contracts.WebhookToken
 	targets   map[string]contracts.Target
 	appLookup ports.IncidentAppLookupPort
+	members   contracts.MemberLookup
+	secrets   contracts.OncallSecrets
+	audit     contracts.AuditRecorder
+	schedule  ports.ScheduleReader
 }
 
 func (s *IncidentService) SetAppLookup(l ports.IncidentAppLookupPort) {
@@ -50,7 +56,8 @@ func (s *IncidentService) SetAppLookup(l ports.IncidentAppLookupPort) {
 func NewIncidentService(d Deps) *IncidentService {
 	cfg := d.Config.WithDefaults()
 	return &IncidentService{
-		repo: d.Repo, pager: d.Pager, rt: d.Runtime, cfg: cfg,
+		schedule: d.Schedule,
+		repo:     d.Repo, pager: d.Pager, rt: d.Runtime, cfg: cfg,
 		tokens:  contracts.ParseWebhookTokens(cfg.WebhookTokens, cfg.MinTokenLength),
 		targets: contracts.ParsePagerTargets(cfg.PagerTargets),
 	}

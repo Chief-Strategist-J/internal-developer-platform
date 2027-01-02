@@ -5,12 +5,14 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Group, Modal, NumberInput, Stack, Text } from "@mantine/core";
+import { Group, Modal, NumberInput, Stack } from "@mantine/core";
 import { FieldProblem } from "../../../shared/errors/problem";
 import { AppButton } from "../../../shared/ui/action-button";
 import { ProblemAlert } from "../../../shared/ui/problem-alert";
 import { getSettings, saveSettings } from "../adapter/overview.adapter";
 import { SETTING_FIELDS, type OverviewSettings } from "../models/overview.model";
+import { TenantSettingsForms } from "./tenant-settings";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 
 export function OverviewSettingsDialog({ token, baseUrl, onClose, onSaved }: Readonly<{ token: string; baseUrl: string; onClose: () => void; onSaved: () => void }>) {
   const [values, setValues] = useState<OverviewSettings>();
@@ -36,7 +38,7 @@ export function OverviewSettingsDialog({ token, baseUrl, onClose, onSaved }: Rea
     <Modal opened onClose={onClose} title="Overview settings">
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Stack gap={8}>
-          {!values && !refused && <Text size="sm" c="dimmed">Loading…</Text>}
+          {!values && !refused && <TableSkeleton rows={3} columns={3} />}
           {values && SETTING_FIELDS.map((f) => (
             <NumberInput key={f.key} label={f.label} allowDecimal={false} min={0} placeholder="Not set" value={values[f.key] ?? ""} error={refused?.fields[f.key]}
               onChange={(v) => setValues({ ...values, [f.key]: typeof v === "number" ? v : null })} />
@@ -45,6 +47,7 @@ export function OverviewSettingsDialog({ token, baseUrl, onClose, onSaved }: Rea
           <Group justify="flex-end"><AppButton compact type="submit" loading={busy} disabled={!values}>Save</AppButton></Group>
         </Stack>
       </form>
+      <TenantSettingsForms token={token} baseUrl={baseUrl} />
     </Modal>
   );
 }

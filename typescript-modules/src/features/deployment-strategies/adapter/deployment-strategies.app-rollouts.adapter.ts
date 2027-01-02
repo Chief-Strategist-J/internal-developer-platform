@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { type Result, ok, err } from "../../../shared/client-kernel/index";
 import { NETWORK_ENDPOINTS } from "../../../shared/constants/network.constants";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
@@ -68,7 +69,7 @@ export class AppRolloutsHttpAdapter {
       });
       const payload = body as Envelope<T> | null;
       if (response.ok && payload?.data !== undefined) return ok(payload.data);
-      return err(new Error(rolloutErrorMessage(response.status, payload?.traceId)));
+      return err(httpError(response.status, payload, rolloutErrorMessage(response.status, payload?.traceId)));
     } catch (e) {
       return err(new Error(rolloutErrorMessage(0)));
     }

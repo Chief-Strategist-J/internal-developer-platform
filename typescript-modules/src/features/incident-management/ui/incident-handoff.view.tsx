@@ -216,7 +216,7 @@ function EscalationSettings({ api, token }: Readonly<{ api: IncidentManagementHt
       <Stack gap={8}>
         {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
         <SectionHeader title="Escalation of unaccepted handoffs" subtitle={saved?.version ? "Pages the target once." : "Not set: nothing escalates."} />
-        {saved && !saved.targets.length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No pager target is configured for your tenant.</Alert>}
+        {saved && !(saved.targets ?? []).length && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>No pager target is configured for your tenant.</Alert>}
         <Group gap={8} align="flex-end">
           <AppTextInput label="Grace period (minutes)" type="number" min={1} step={1} required value={grace} onChange={(e) => setGrace(e.currentTarget.value)} />
           <AppSelect label="Notify (pager target)" required data={[...(saved?.targets ?? [])]} value={target || null} onChange={(v) => setTarget(v ?? "")} />

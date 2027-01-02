@@ -56,6 +56,12 @@ type IncidentPort interface {
 	ConfirmHandoff(ctx context.Context, cmd contracts.HandoffCommand) (contracts.Handoff, error)
 	AcceptHandoff(ctx context.Context, cmd contracts.HandoffCommand) (contracts.Handoff, error)
 	PagerTargetNames(tenantID string) []string
+	OncallNow(ctx context.Context, tenantID string) (contracts.OncallNow, error)
+	OncallSettings(ctx context.Context, tenantID string) (contracts.OncallSettings, error)
+	SaveOncallSettings(ctx context.Context, cmd contracts.Command, in contracts.SaveOncallSettings) (contracts.OncallSettings, error)
+	ShiftPage(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.OncallShift, error)
+	AddShift(ctx context.Context, cmd contracts.Command, in contracts.NewOncallShift) (contracts.OncallShift, error)
+	RemoveShift(ctx context.Context, cmd contracts.Command, id string) error
 	HandoffSettings(ctx context.Context, tenantID string) (contracts.HandoffSettings, error)
 	SaveHandoffSettings(ctx context.Context, actor string, next contracts.HandoffSettings) (contracts.HandoffSettings, error)
 }
@@ -108,6 +114,10 @@ func problem(err error) *sharedErrors.ApplicationError {
 	if handoff := handoffProblem(err); handoff != nil {
 		return handoff
 	}
+	var field *contracts.FieldError
+	if stderrors.As(err, &field) {
+		return fieldProblem(field.Field, field.Error(), ruleOncallField)
+	}
 	switch {
 	case stderrors.Is(err, context.DeadlineExceeded):
 		return sharedErrors.NewDeadlineExceededError("request deadline exceeded before any effect started")
@@ -124,7 +134,7 @@ func problem(err error) *sharedErrors.ApplicationError {
 	case stderrors.Is(err, contracts.ErrTransition):
 		return sharedErrors.NewRuleViolationError(ruleState, "incident state does not allow this")
 	}
-	return sharedErrors.NewInternalError("internal server error")
+	return oncallProblem(err)
 }
 
 func fail(w http.ResponseWriter, r *http.Request, err error) error {
@@ -363,6 +373,9 @@ func (h *IncidentHandler) patch(w http.ResponseWriter, r *http.Request) error {
 	}
 	cmd := contracts.Command{TenantID: subject.TenantID, Actor: subject.ID, IncidentID: r.PathValue("incidentId"), ExpectedVersion: version}
 	inc, err := h.svc.Patch(r.Context(), cmd, req)
+	if stderrors.Is(err, contracts.ErrUnknownMember) {
+		return fieldProblem("commanderUserId", "choose an active member of this tenant", ruleMemberField)
+	}
 	if err != nil {
 		return err
 	}

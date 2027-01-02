@@ -13,6 +13,7 @@ package contracts
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -282,6 +283,7 @@ type CIRun struct {
 	CreatedAt      Instant
 	UpdatedAt      Instant
 	FinishedAt     *Instant
+	History        json.RawMessage
 }
 
 type Operation struct {

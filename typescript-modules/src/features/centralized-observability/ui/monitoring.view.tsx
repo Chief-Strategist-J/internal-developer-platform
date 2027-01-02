@@ -12,6 +12,7 @@ import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
 import { AppNumberInput, AppSelect, AppTagsInput, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert, ProblemAlert } from "../../../shared/ui/problem-alert";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 import { problemOf } from "../adapter/http";
 import {
   acknowledgeAlert,
@@ -90,7 +91,7 @@ function OverviewPanel({ baseUrl, token }: Props) {
       <Group justify="flex-end">
         <AppButton compact intent="secondary" onClick={() => void load()}>Refresh</AppButton>
       </Group>
-      {error && <ProblemAlert problem={error} />}
+      {error && <ProblemAlert problem={error} onRetry={() => void load()} />}
       {overview && (
         <SimpleGrid cols={{ base: 1, sm: 3 }}>
           <Card withBorder><Text size="xs" c="dimmed">Active alerts</Text><Text size="xl" fw={600}>{overview.activeAlerts ?? "—"}</Text></Card>
@@ -208,9 +209,9 @@ function AlertsPanel({ baseUrl, token }: Props) {
   return (
     <Stack gap={UI_SPACE.sm}>
       <Group justify="flex-end"><AppButton compact intent="secondary" onClick={() => void load()}>Refresh</AppButton></Group>
-      {error && <ProblemAlert problem={error} />}
-      {!alerts && <Text size="sm" c="dimmed">Loading…</Text>}
-      {alerts?.length === 0 && <Text size="sm" c="dimmed">No active alerts.</Text>}
+      {error && <ProblemAlert problem={error} onRetry={() => void load()} />}
+      {!alerts && !error && <TableSkeleton rows={3} columns={3} />}
+      {alerts?.length === 0 && <Text size="sm" c="dimmed">No active alerts. Alerts appear here when a rule fires.</Text>}
       {alerts?.map((alert) => <AlertRow key={alert.id} alert={alert} baseUrl={baseUrl} token={token} onChanged={load} />)}
     </Stack>
   );

@@ -521,7 +521,23 @@ case "${1:-}" in
   debug) shift; debug_cmd "$@"; exit 0 ;;
   urls) show_cluster_urls; exit 0 ;;
   e2e)
-    # The window is yours: start a Chromium browser with --remote-debugging-port and sign in on it.
+    # Uses the window on CDP_URL, or opens one. It signs in with E2E_USERNAME and E2E_PASSWORD when set.
+    # An SSL client closing drops the kubectl port-forward to Postgres; only that local address goes without SSL.
+    [[ "${DATABASE_URL:-}" =~ (//|@)(127\.0\.0\.1|localhost)([:/?]|$) ]] && export PGSSLMODE="${PGSSLMODE:-disable}"
+    load_tool_defaults e2e
+    # The test signs in with the seeded local admin from the git-ignored file; E2E_USERNAME/E2E_PASSWORD override it.
+    load_keycloak_settings
+    export E2E_USERNAME="${E2E_USERNAME:-${IDP_SEED_ADMIN_EMAIL:-}}" E2E_PASSWORD="${E2E_PASSWORD:-${IDP_SEED_ADMIN_PASSWORD:-}}"
+    e2e_cdp="${CDP_URL:-http://127.0.0.1:9333}"
+    if ! curl -sf -o /dev/null "${e2e_cdp}/json"; then # a reachable browser is reused, never a second one
+      e2e_browser="${E2E_BROWSER:-$(command -v brave-browser chromium google-chrome | head -1 || true)}"
+      [[ -n "${e2e_browser}" ]] || { log_error "No Chromium browser found; set E2E_BROWSER."; exit 1; }
+      "${e2e_browser}" --remote-debugging-port="${e2e_cdp##*:}" --user-data-dir="${HOME}/.idp-e2e-browser" "${PORTAL_URL:-http://localhost:7007}" >/dev/null 2>&1 &
+      for _ in $(seq 20); do sleep 1; curl -sf -o /dev/null "${e2e_cdp}/json" && break; done
+    fi
+    ffmpeg_bin="${FFMPEG:-$(command -v ffmpeg || compgen -G "${HOME}/.cache/ms-playwright/ffmpeg-*/ffmpeg-linux" | tail -1 || true)}"
+    [[ -n "${ffmpeg_bin}" ]] || { log_error "No ffmpeg found; set FFMPEG."; exit 1; }
+    FFMPEG="${ffmpeg_bin}" KUBE_CONTEXT="${KUBE_CONTEXT:-$(kubectl config current-context)}" ROLLOUT_WAIT_MS="${ROLLOUT_WAIT_MS:-600000}" \
     PORTAL_URL="${PORTAL_URL:-http://localhost:7007}" CDP_URL="${CDP_URL:-http://127.0.0.1:9333}" SCREEN_SETTLE_MS="${SCREEN_SETTLE_MS:-2500}" VIDEO_DIR="${VIDEO_DIR:-$HOME/Videos}" \
       exec node --experimental-websocket "$(dirname "${BASH_SOURCE[0]}")/../test/test.e2e-screens.mjs"
     ;;

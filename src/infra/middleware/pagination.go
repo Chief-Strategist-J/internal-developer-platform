@@ -226,3 +226,9 @@ func resolvePaginationTenant(r *http.Request) string {
 	}
 	return ""
 }
+
+// PageMetaOf returns the page meta attached to r, or nil.
+func PageMetaOf(r *http.Request) *types.PageMeta {
+	page, _ := r.Context().Value(pageMetaContextKey{}).(*types.PageMeta)
+	return page
+}

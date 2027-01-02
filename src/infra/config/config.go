@@ -734,37 +734,18 @@ type IncidentManagementConfig struct {
 }
 
 type ServiceTemplatesConfig struct {
-	SCMURL                      string   `yaml:"scm_url"`
-	SCMToken                    string   `yaml:"scm_token"`
-	SCMBotAuthor                string   `yaml:"scm_bot_author"`
-	SCMBotEmail                 string   `yaml:"scm_bot_email"`
-	SCMSigningSecret            string   `yaml:"scm_signing_secret"`
-	CIURL                       string   `yaml:"ci_url"`
-	CIToken                     string   `yaml:"ci_token"`
-	WorkloadAPIURL              string   `yaml:"workload_api_url"`
-	WorkloadAPIToken            string   `yaml:"workload_api_token"`
-	AllowedHosts                []string `yaml:"allowed_hosts"`
-	RequestTimeoutSeconds       int      `yaml:"request_timeout_seconds"`
-	RoutineUpgradeSLADays       int      `yaml:"routine_upgrade_sla_days"`
-	SecurityUpgradeSLADays      int      `yaml:"security_upgrade_sla_days"`
-	MaxServiceNameLength        int      `yaml:"max_service_name_length"`
-	MaxParametersCount          int      `yaml:"max_parameters_count"`
-	MaxRenderedFiles            int      `yaml:"max_rendered_files"`
-	MaxRenderedTotalBytes       int      `yaml:"max_rendered_total_bytes"`
-	MaxConflictStreakForOffPath int      `yaml:"max_conflict_streak_for_off_path"`
-	DefaultGeneratorVersion     string   `yaml:"default_generator_version"`
-	RequiredPolicySHA           string   `yaml:"required_policy_sha"`
-	AllowedSigningKeyIDs        []string `yaml:"allowed_signing_key_ids"`
-	AllowedUnsafeFeatures       []string `yaml:"allowed_unsafe_features"`
-	AllowedRuntimes             []string `yaml:"allowed_runtimes"`
-	DefaultPageLimit            int      `yaml:"default_page_limit"`
-	MaxPageLimit                int      `yaml:"max_page_limit"`
-	DefaultTier                 string   `yaml:"default_tier"`
-	DefaultReplicas             int      `yaml:"default_replicas"`
-	DefaultCPURequest           string   `yaml:"default_cpu_request"`
-	DefaultCPULimit             string   `yaml:"default_cpu_limit"`
-	DefaultMemoryRequest        string   `yaml:"default_memory_request"`
-	DefaultMemoryLimit          string   `yaml:"default_memory_limit"`
+	SCMURL                string   `yaml:"scm_url"`
+	SCMToken              string   `yaml:"scm_token"`
+	SCMBotAuthor          string   `yaml:"scm_bot_author"`
+	SCMBotEmail           string   `yaml:"scm_bot_email"`
+	SCMSigningSecret      string   `yaml:"scm_signing_secret"`
+	CIURL                 string   `yaml:"ci_url"`
+	CIToken               string   `yaml:"ci_token"`
+	WorkloadAPIURL        string   `yaml:"workload_api_url"`
+	WorkloadAPIToken      string   `yaml:"workload_api_token"`
+	AllowedHosts          []string `yaml:"allowed_hosts"`
+	RequestTimeoutSeconds int      `yaml:"request_timeout_seconds"`
+	MaxPageLimit          int      `yaml:"max_page_limit"`
 }
 
 type CentralizedObservabilityConfig struct {
@@ -991,6 +972,10 @@ func BuildRevision() string { return strings.TrimSpace(os.Getenv("APP_BUILD_REVI
 
 // HasSetting reports whether the environment already provides a setting.
 func HasSetting(name string) bool { return os.Getenv(name) != "" }
+
+const ProbeRunnerSecretEnv = "IDP_PROBE_RUNNER_SECRET"
+
+func ProbeRunnerSecret() string { return os.Getenv(ProbeRunnerSecretEnv) }
 
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
 

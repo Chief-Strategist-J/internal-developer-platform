@@ -23,7 +23,7 @@ export interface BudgetSummary {
   readonly availabilityDeltaPpm: number | null;
   readonly burnRate1hMilli: number | null;
   readonly burnRate6hMilli: number | null;
-  readonly banner: BudgetBanner;
+  readonly banner: BudgetBanner | null;
   readonly minTrafficFloor: number;
   readonly incident?: { readonly incidentId?: string };
 }

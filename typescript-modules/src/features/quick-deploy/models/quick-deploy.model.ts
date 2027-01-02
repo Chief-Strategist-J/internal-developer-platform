@@ -81,6 +81,7 @@ export function runBody(tenant: string, form: Form, service: Service, mode: stri
   return {
     tenant_id: tenant, service_name: form.serviceName, namespace: form.namespace, environment: form.environment,
     ...(form.port ? { port: Number(form.port) } : {}),
+    ...(form.clusterId ? { cluster_id: form.clusterId } : {}),
     ...(form.planId ? { strategy_id: form.planId, ...(replicas !== undefined ? { replicas } : {}) } : {}),
     repository_id: form.repositoryId, ref: form.branch, commit_sha: form.commitSha,
     dockerfile_path: service.dockerfilePath, context_dir: service.contextDir,

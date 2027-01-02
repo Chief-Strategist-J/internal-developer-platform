@@ -10,7 +10,15 @@ package contracts
 
 import "time"
 
-var OwnershipCategories = []string{"services", "repositories", "servers", "connectors", "secrets", "clusters"}
+const (
+	CategoryApplications  = "applications"
+	CategoryInfraProjects = "infraProjects"
+	CategorySLOs          = "slos"
+	CategoryTemplates     = "templates"
+)
+
+var OwnershipCategories = []string{"services", CategoryApplications, CategoryInfraProjects, CategorySLOs, CategoryTemplates,
+	"repositories", "servers", "connectors", "secrets", "clusters"}
 
 const (
 	OffboardingScheduled     = "SCHEDULED"

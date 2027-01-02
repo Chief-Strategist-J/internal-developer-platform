@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { ok, err, Result } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { fetchAllPages } from "../../../shared/utils.pages";
@@ -31,7 +32,7 @@ export class DecisionRecordApi {
   private async rows<T>(path: string, token: string): Promise<Result<T[], Error>> {
     try {
       const { response, body } = await fetchAllPages(`${this.baseUrl}${path}`, { method: "GET", headers: { "Authorization": `Bearer ${token}` } });
-      if (!response.ok) return err(new Error(body?.detail ?? body?.title ?? `Request failed: HTTP ${response.status}`));
+      if (!response.ok) return err(httpError(response.status, body, body?.detail ?? body?.title ?? `Request failed: HTTP ${response.status}`));
       return ok((body?.data?.items ?? []) as T[]);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
@@ -46,7 +47,7 @@ export class DecisionRecordApi {
         body: JSON.stringify(body)
       });
       const envelope = await response.json().catch(() => ({})) as { data?: DecisionRecordWire; detail?: string; title?: string };
-      if (!response.ok || !envelope.data) return err(new Error(envelope.detail ?? envelope.title ?? `Request failed: HTTP ${response.status}`));
+      if (!response.ok || !envelope.data) return err(httpError(response.status, envelope, envelope.detail ?? envelope.title ?? `Request failed: HTTP ${response.status}`));
       return ok(envelope.data);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));

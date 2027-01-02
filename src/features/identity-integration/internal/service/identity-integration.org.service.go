@@ -59,7 +59,7 @@ func checkConnection(in contracts.AdminConnectionInput) error {
 		return errors.NewValidationError(errConnectionFields)
 	}
 	if in.InviteLifetimeHours != nil && *in.InviteLifetimeHours <= 0 {
-		return errors.NewValidationError(errLifetime)
+		return errors.NewValidationError(errLifetime).At("inviteLifetimeHours")
 	}
 	return nil
 }
@@ -85,7 +85,7 @@ func (s *IdentityService) SaveAdminConnection(ctx context.Context, tenantID, act
 func (s *IdentityService) storeSecret(ctx context.Context, tenantID string, current contracts.AdminConnection, in contracts.AdminConnectionInput) (string, error) {
 	if in.ClientSecret == "" {
 		if current.SecretRef == "" || current.BaseURL != strings.TrimRight(in.BaseURL, "/") {
-			return "", errors.NewValidationError(errSecretRequired)
+			return "", errors.NewValidationError(errSecretRequired).At("clientSecret")
 		}
 		return current.SecretRef, nil
 	}
@@ -175,7 +175,7 @@ func (s *IdentityService) roleGroup(ctx context.Context, tenantID, role string) 
 			return m.GroupID, mappings, nil
 		}
 	}
-	return "", nil, errors.NewValidationError(errRoleUnmapped)
+	return "", nil, errors.NewValidationError(errRoleUnmapped).At("role")
 }
 
 func mappedGroup(mappings []contracts.GroupRoleMapping, g contracts.AdminGroup) bool {
@@ -208,7 +208,7 @@ func moveRoleGroup(ctx context.Context, session ports.IdentityAdminSession, user
 
 func (s *IdentityService) checkNewEmail(ctx context.Context, tenantID, email string) error {
 	if parsed, err := mail.ParseAddress(email); err != nil || parsed.Address != email {
-		return errors.NewValidationError(errEmail)
+		return errors.NewValidationError(errEmail).At("email")
 	}
 	member, invited, err := s.repo.FindEmailUse(ctx, tenantID, email)
 	switch {

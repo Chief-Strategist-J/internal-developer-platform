@@ -368,7 +368,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                           <Table.Tr><Table.Td>Allow deletions</Table.Td><Table.Td><Badge size="xs" variant="light" color={p.protection.allowDeletions ? "orange" : "green"}>{p.protection.allowDeletions ? "Allowed" : "Blocked"}</Badge></Table.Td></Table.Tr>
                           <Table.Tr>
                             <Table.Td>Required status checks</Table.Td>
-                            <Table.Td>{p.protection.requiredStatusChecks?.length ? p.protection.requiredStatusChecks.join(", ") : "None"}</Table.Td>
+                            <Table.Td>{p.protection.requiredStatusChecks?.length ? (p.protection.requiredStatusChecks ?? []).join(", ") : "None"}</Table.Td>
                           </Table.Tr>
                         </Table.Tbody>
                       </Table>
@@ -436,7 +436,7 @@ export function RepositoriesPanel(p: RepositoriesPanelProps) {
                       <Text size="sm" className="tabular-nums">
                         Status: <strong>{p.compareResult.status}</strong> | Ahead {p.compareResult.aheadBy} / Behind {p.compareResult.behindBy} ({p.compareResult.totalCommits} commits)
                       </Text>
-                      {p.compareResult.commits.map((c) => (
+                      {(p.compareResult.commits ?? []).map((c) => (
                         <Group key={c.sha} justify="space-between" wrap="nowrap" gap={8}>
                           <AppButton intent="ghost" compact onClick={() => p.onInspectCommit(c.sha)}>
                             <code className="tabular-nums">{c.sha.slice(0, 8)}</code>

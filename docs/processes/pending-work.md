@@ -1,6 +1,60 @@
-# Pending Work — Internal Developer Platform (Updated 2026-12-22)
+# Pending Work — Internal Developer Platform (Updated 2027-01-02)
 
-## 0. Stopped here on 2027-01-01, continue next (branch `fix/deployment-followups`)
+## 0. Stopped here on 2027-01-02, continue next (branch `fix/deployment-followups`, PR #240)
+
+Nothing from 2027-01-02 is committed or pushed (about 400 changed or new files).
+
+### Do first
+1. **Backend does not compile.** `src/features/service-templates/service-templates.module.go:19` imports `internal/contracts` without using it. The work there was stopped mid-edit, so more errors may follow. The TypeScript typecheck passes.
+2. **Enter the GitHub token again** (portal header, "Connect GitHub"). The saved one cannot be read, so every build, rollback and strategy test fails at source fetch (reported by the test agent, not confirmed independently).
+3. **Committed password in a public repository:** `deploy/k8s/base/security-secrets/dev/postgres-monitor-credentials.dev.yaml`, commit `c16abc42`. Treat it as exposed and change it.
+4. Delete `dev.log` in the session scratchpad if it still exists: it holds sign-in tokens.
+
+### CI on PR #240 (red until committed and pushed)
+- Full test suite: fixed locally (`service_templates_constraints_test.go` accepts `23001` and `23503`; CI runs PostgreSQL 16).
+- CodeQL: three alerts changed in `scripts/test/test.e2e-screens.mjs`; CodeQL not run since.
+- GitGuardian: the password above. Proposed: remove the file, generate it in `scripts/run/dev.sh`, rewrite branch history, force-push. **Owner has not approved.** Alternative: change the password and resolve the alert in GitGuardian.
+- New migrations and queries have only run on the local (newer) PostgreSQL.
+
+### Stopped mid-work (partial edits on disk, unverified)
+- **Service templates:** per-tenant policy settings (signing keys, runtimes, SLA days) with portal form and migration `20270102700000`, no default values. Screen shows an error instead of "Not configured" until finished.
+- **Infrastructure as code (Terraform):** not finished; no end-to-end plan/apply verified. One burst of 15 s timeouts on `/api/v1/iac/*` under load.
+- **Frontend cleanup:** many feature views edited (crashes, optimistic updates, empty and error states); tests not run afterwards.
+- **Backend gaps:** rollback does not stop an active rollout; unreadable token is reported as a retryable 503; OpenAPI lacks the new 202 strategy path and it has no test; PostgreSQL 16 check not finished.
+
+### Last verified
+- Go tests on 25 changed package paths (real database): 37 results passed, none failed. Portal: typecheck and 292 tests passed. Both ran before the stopped edits.
+- End-to-end run: **failed**. 31 screens, 130 tabs, 73 problems; API sweep 200 on 70 of 90 GET paths. No deploy, rollback or strategy succeeded through the portal. Steps after choosing the repository have never run.
+- By hand through the API: deploy of an existing image and rollback worked on the local cluster.
+- GKE smoke test with `kubectl` (not the platform's cloud features): deploy, rolling update and rollback passed; cluster deleted; billing off again on `llm-obs-web-app-9664`. Kubernetes Engine API still enabled. Existing VM `n8n-server-blute` in that project cannot run with billing off.
+- Videos in `~/Videos` show failed deployments; not usable for marketing.
+
+### Still failing or missing
+- Errors seen in the last run: Identity (`/api/v1/auth/*` 400), service mesh (409), cloud connections (504), latency and hot-hosts overview (422), `gcp-connection` (404), tables `status_page_components` and `status_page_share_tokens` do not exist.
+- Strategy deploy to `dev` needs namespace label `idp.platform/tenant` (unverified).
+- GitOps: no Argo CD application chosen in the portal.
+- No Overview for Autoscaling (no read API) and Developer portal (not built). Most other overview pages not seen with real data.
+- Temporary access grants are not enforced (decide: tenant-wide or project-scoped).
+- About 450 validation errors name no field.
+- Health checks, dashboards, alert rules, saved views and shifts still expose internal IDs.
+- Google Fonts downloads fail and a fallback font is used (storing the fonts in the repo would fix it).
+- Machine: disk 97% full (Docker build cache about 7 GB can be pruned).
+
+### Not started
+- Package-structure contract review (two agents), data and integration contract checks, contract rule verification (most API rules unverified).
+- Marketing video.
+
+### Owner decisions still open
+- Share links: own rate limit, maximum expiry, cap on link count.
+- Blue-green or progressive-mesh plan with no steps: what happens.
+- May automated rollback be tested (it opens a revert pull request on the real repository).
+- Public IDs for the remaining resources.
+- In-cluster Loki/Tempo/Prometheus addresses are refused until their range is in `CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS`.
+
+### Running it again
+`DEV_RELOAD=yes scripts/run/dev.sh portal` (applies pending migrations), then `scripts/run/dev.sh e2e` with `E2E_USERNAME` and `E2E_PASSWORD` set.
+
+## Earlier notes (2027-01-01), partly done since
 
 **Stacks Watch plan** (`docs/stacks-watch-observability-plan.html`)
 - Owner decisions: on-call from PagerDuty and a native rota, chosen per tenant; regional probes built now; status pages for signed-in users and private links only; incidents get a `monitoring` state and a commander; slow = SLO latency limit, else the check's own.

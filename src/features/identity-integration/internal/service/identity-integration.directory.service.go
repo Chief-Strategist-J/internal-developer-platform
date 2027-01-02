@@ -32,12 +32,12 @@ func (s *IdentityService) ListOrg(ctx context.Context, tenantID, principal, curs
 func checkProfile(p contracts.MemberProfile) error {
 	if p.Timezone != "" {
 		if _, err := time.LoadLocation(p.Timezone); err != nil {
-			return errors.NewValidationError(errTimezone)
+			return errors.NewValidationError(errTimezone).At("timezone")
 		}
 	}
 	if p.JoinedOn != "" {
 		if _, err := time.Parse(time.DateOnly, p.JoinedOn); err != nil {
-			return errors.NewValidationError(errJoinedOn)
+			return errors.NewValidationError(errJoinedOn).At("joinedOn")
 		}
 	}
 	return nil
@@ -47,7 +47,7 @@ func (s *IdentityService) checkManager(ctx context.Context, tenantID, userID, ma
 	seen := map[string]bool{userID: true}
 	for id := managerID; id != ""; {
 		if seen[id] {
-			return errors.NewValidationError(errManagerLoop)
+			return errors.NewValidationError(errManagerLoop).At("managerId")
 		}
 		seen[id] = true
 		next, err := s.repo.GetManagerID(ctx, tenantID, id)

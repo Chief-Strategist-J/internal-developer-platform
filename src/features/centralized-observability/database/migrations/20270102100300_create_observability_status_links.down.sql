@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS centralized_observability.status_page_share_links;

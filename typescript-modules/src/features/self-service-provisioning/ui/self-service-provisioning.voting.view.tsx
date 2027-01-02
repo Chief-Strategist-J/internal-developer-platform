@@ -39,7 +39,7 @@ function VotingItemRow({ item, round, problem, busy, onVote }: Readonly<{ item: 
 }
 
 export function VotingRoundCard({ round, problem, busy, onVote }: Readonly<{ round: VotingRoundModel; problem?: { itemId: string; text: string }; busy: boolean; onVote: VoteHandler }>) {
-  const inHand = round.votesPerPerson - round.items.reduce((sum, item) => sum + item.myVotes, 0);
+  const inHand = round.votesPerPerson - (round.items ?? []).reduce((sum, item) => sum + item.myVotes, 0);
   const closes = new Date(round.closesAt);
   const status = round.closed ? "Closed" : inHand === 0 ? "All votes cast" : `${inHand} in hand`;
   return (
@@ -63,7 +63,7 @@ export function VotingRoundCard({ round, problem, busy, onVote }: Readonly<{ rou
               <Text size="xs"><b>Your votes</b> · {inHand} of {round.votesPerPerson} in hand</Text>
               <Text fz={11} c="var(--text-muted)">{round.closed ? "Voting is closed." : "Press a placed vote to take it back."}</Text>
             </Stack>
-            {round.items.map((item) => (
+            {(round.items ?? []).map((item) => (
               <VotingItemRow key={item.id} item={item} round={round} busy={busy} onVote={onVote} problem={problem?.itemId === item.id ? problem.text : undefined} />
             ))}
           </Stack>

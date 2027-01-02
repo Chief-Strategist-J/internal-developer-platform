@@ -23,7 +23,10 @@ import (
 	sharedErrors "internal-developer-platform/src/shared/errors"
 )
 
-const operationsWorkerRole = "svc_centralized_observability_worker"
+const (
+	operationsWorkerRole = "svc_centralized_observability_worker"
+	platformWorkerRole   = "svc_platform_worker"
+)
 
 type OperationsPostgresAdapter struct{ db *sql.DB }
 

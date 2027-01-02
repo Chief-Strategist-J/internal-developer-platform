@@ -39,14 +39,15 @@ export function ServiceCatalogViewComponent({ state, controller, token }: Servic
 
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newId || !newName || !newOwner) return;
-    await controller.registerNewService({
-      id: newId,
+    if (!newId.trim() || !newName.trim() || !newOwner.trim()) return;
+    const registered = await controller.registerNewService({
+      id: newId.trim(),
       tenantId: authHeaders(token)["X-Tenant-ID"] ?? "",
-      name: newName,
+      name: newName.trim(),
       owner: newOwner,
       lifecycle: newLifecycle
     }, token);
+    if (!registered) return;
     setNewId("");
     setNewName("");
     setNewOwner("");

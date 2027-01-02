@@ -31,6 +31,7 @@
   --table-striped-color: rgba(244, 244, 245, 0.55);
   --table-hover-color: rgba(111, 148, 53, 0.07);
   --table-selected-color: rgba(111, 148, 53, 0.12);
+  --on-primary: #ffffff;
   --space-sm: 8px;
   --space-lg: 16px;
 }
@@ -40,38 +41,61 @@
   --mantine-color-default: #ffffff;
 }
 
-:root[data-mantine-color-scheme="dark"] {
-  --mantine-color-body: #09090b;
-  --mantine-color-default: #111113;
-  --bg-canvas: #09090b;
-  --bg-surface: #111113;
-  --bg-surface-elevated: #18181b;
-  --border-subtle: #27272a;
-  --bg-input: #09090b;
-  --bg-input-hover: #141417;
-  --bg-input-disabled: #18181b;
-  --border-input: #323236;
-  --border-input-hover: #52525b;
+:root[data-mantine-color-scheme="dark"],
+.watch-shell {
+  --mantine-color-body: #141416;
+  --mantine-color-default: #292929;
+  --mantine-color-anchor: #8ab0ff;
+  --on-primary: #141416;
+  --bg-canvas: #141416;
+  --bg-surface: #141416;
+  --bg-surface-elevated: #292929;
+  --border-subtle: #333333;
+  --bg-input: #1f1f21;
+  --bg-input-hover: #252527;
+  --bg-input-disabled: #292929;
+  --border-input: #3b3b3b;
+  --border-input-hover: #5c5c5f;
   --shadow-overlay: 0 18px 42px -12px rgba(0, 0, 0, 0.64), 0 2px 8px -2px rgba(0, 0, 0, 0.4);
-  --shadow-card: 0 1px 0 0 rgba(255, 255, 255, 0.03) inset;
-  --bg-header-glass: rgba(17, 17, 19, 0.82);
-  --text-primary: #fafafa;
-  --text-secondary: #a1a1aa;
-  --text-muted: #71717a;
-  --color-primary-soft: color-mix(in srgb, var(--color-primary) 16%, transparent);
+  --shadow-card: none;
+  --bg-header-glass: rgba(20, 20, 22, 0.86);
+  --text-primary: #f4f4f5;
+  --text-secondary: #b9b9bb;
+  --text-muted: #96969a;
+  --color-primary-soft: color-mix(in srgb, var(--color-primary) 10%, transparent);
   --color-success: var(--mantine-color-green-4);
   --color-warning: var(--mantine-color-orange-4);
   --color-danger: var(--mantine-color-red-4);
   --bg-diff-add: rgba(34, 197, 94, 0.14);
   --bg-diff-del: rgba(239, 68, 68, 0.14);
-  --table-border-color: #27272a;
-  --table-striped-color: rgba(255, 255, 255, 0.018);
-  --table-hover-color: rgba(139, 179, 74, 0.12);
-  --table-selected-color: rgba(139, 179, 74, 0.2);
+  --table-border-color: #333333;
+  --table-striped-color: rgba(255, 255, 255, 0.02);
+  --table-hover-color: rgba(255, 255, 255, 0.05);
+  --table-selected-color: rgba(255, 255, 255, 0.09);
+}
+
+/* Cards and pop-ups sit one step above the page. */
+:root[data-mantine-color-scheme="dark"] :is(.mantine-Paper-root, .mantine-Card-root) {
+  --paper-bg: var(--bg-surface-elevated);
+  background-color: var(--paper-bg);
+}
+/* The accent is white in dark: what sits on it is dark. */
+:root[data-mantine-color-scheme="dark"] .mantine-Checkbox-icon {
+  color: var(--on-primary);
+}
+:root[data-mantine-color-scheme="dark"] .mantine-Pagination-control[data-active] {
+  color: var(--on-primary);
+}
+/* A checked switch needs a dark thumb. */
+:root[data-mantine-color-scheme="dark"] .mantine-Switch-input:checked + .mantine-Switch-track .mantine-Switch-thumb {
+  background: var(--bg-surface);
+  border-color: var(--bg-surface);
 }
 
 html {
   font-size: 14px;
+  /* A page that grows a scrollbar must not move sideways. */
+  scrollbar-gutter: stable;
 }
 
 body {
@@ -1166,13 +1190,175 @@ textarea::placeholder {
   flex-direction: column;
   min-width: 0;
 }
-:root[data-mantine-color-scheme="dark"] .watch-card.mantine-Paper-root {
+/* The reliability overview is dark in both schemes, with its own menu beside the cards. */
+.watch-shell,
+.watch-page {
+  color-scheme: dark;
+  --mantine-color-text: var(--text-primary);
+  --mantine-color-dimmed: var(--text-secondary);
+  --mantine-color-default-hover: #333333;
+  --mantine-color-default-color: var(--text-primary);
+  --mantine-color-default-border: var(--border-input);
+  --mantine-color-placeholder: var(--text-muted);
+  --mantine-color-green-light: color-mix(in srgb, var(--mantine-color-green-6) 18%, transparent);
+  --mantine-color-green-light-color: var(--mantine-color-green-3);
+  --mantine-color-yellow-light: color-mix(in srgb, var(--mantine-color-yellow-6) 18%, transparent);
+  --mantine-color-yellow-light-color: var(--mantine-color-yellow-3);
+  --mantine-color-red-light: color-mix(in srgb, var(--mantine-color-red-6) 18%, transparent);
+  --mantine-color-red-light-color: var(--mantine-color-red-3);
+  --mantine-color-blue-light: color-mix(in srgb, var(--mantine-color-blue-6) 18%, transparent);
+  --mantine-color-blue-light-color: var(--mantine-color-blue-3);
+  --mantine-color-gray-light: color-mix(in srgb, var(--mantine-color-gray-6) 22%, transparent);
+  --mantine-color-gray-light-color: var(--mantine-color-gray-3);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  border-radius: 16px;
+  padding: 20px 16px;
+  display: grid;
+  grid-template-columns: 160px minmax(0, 1fr);
+  gap: 20px;
+  align-items: stretch;
+}
+@media (max-width: 62em) {
+  .watch-shell {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+:is(.watch-shell, .watch-page) .watch-card.mantine-Paper-root {
   --paper-bg: var(--bg-surface-elevated);
+  background-color: var(--paper-bg);
+  border-color: transparent;
+}
+:is(.watch-shell, .watch-page) .watch-card .watch-button.mantine-Button-root:not(.watch-button-strong) {
+  background: var(--border-subtle);
+  border-color: var(--border-input);
+}
+.watch-shell .watch-button.mantine-Button-root.watch-inline {
+  align-self: center;
+}
+/* A feature overview: the same dark card grid without the reliability menu; the feature header and tabs stay. */
+.watch-page.watch-page {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+}
+.watch-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.watch-nav.mantine-NavLink-root {
+  border-radius: 8px;
+  padding: 5px 8px;
+  color: var(--text-secondary);
+  --nl-bg: var(--bg-surface-elevated);
+  --nl-color: var(--text-primary);
+  --nl-hover: var(--bg-surface-elevated);
+}
+.watch-nav.mantine-NavLink-root[data-active]::before {
+  display: none;
+}
+.watch-nav.mantine-NavLink-root[data-active] {
+  color: var(--text-primary);
+  border-left-color: transparent;
+  box-shadow: none;
+}
+/* Beside the section rail the overview menu is one row. !important beats the column spacing the menu sets inline. */
+.watch-all .watch-menu {
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+}
+.watch-all .watch-menu > * {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  min-height: 32px;
+  margin: 0 !important;
+  padding-block: 0 !important;
+}
+.watch-all .watch-menu .watch-nav {
+  width: auto;
+  height: 32px;
+  padding: 0 10px !important;
+}
+.watch-all .watch-menu .watch-nav .mantine-NavLink-section {
+  margin-inline-end: 6px;
+}
+.watch-all .watch-menu .watch-sub {
+  padding-inline: 10px !important;
+}
+.watch-heading {
+  font-size: 20px;
+  font-weight: 500;
+  line-height: 1.2;
+}
+/* Every observability page looks like the overview: one dark shell, no feature header, one plain menu, a page heading. */
+.mantine-AppShell-main:has(.watch-shell) :is(.portal-header-card, .portal-status-card) {
+  display: none;
+}
+.watch-shell.watch-all {
+  grid-template-columns: minmax(0, 1fr);
+}
+.watch-all .watch-shell {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+}
+.watch-all .connector-rail {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  gap: 2px;
+  width: 180px;
+  min-width: 180px;
+  box-shadow: none;
+}
+.watch-all .connector-rail .mantine-Tabs-tab {
+  min-height: 32px;
+  padding: 5px 8px;
+  border-radius: 8px;
+}
+.watch-all .connector-rail .mantine-Tabs-tabLabel p + p {
+  display: none;
+}
+.watch-pick .mantine-Input-input {
+  font-size: 11px;
+  height: 18px;
+  min-height: 18px;
+  color: var(--text-secondary);
+}
+.watch-chart {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  gap: 8px;
+}
+.watch-axis {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 172px;
+  margin-top: 12px;
+  text-align: right;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+.watch-tag {
+  font-size: 10px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  white-space: nowrap;
+  max-width: 25%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .watch-title {
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   margin: 0;
+  white-space: nowrap;
 }
 .watch-sub {
   font-size: 11px;
@@ -1186,7 +1372,7 @@ textarea::placeholder {
   min-width: 0;
 }
 .watch-hero {
-  font-size: 28px;
+  font-size: 30px;
   font-weight: 500;
   letter-spacing: -0.02em;
   line-height: 1.15;
@@ -1227,7 +1413,7 @@ textarea::placeholder {
 .watch-days > span {
   flex: 1;
   height: 14px;
-  border-radius: 4px;
+  border-radius: 999px;
 }
 .watch-note {
   border-radius: 10px;

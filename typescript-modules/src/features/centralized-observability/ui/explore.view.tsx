@@ -16,6 +16,7 @@ import type { ProblemDetails } from "../../../shared/errors/problem";
 import { getCatalog, MonitoringError, problemOf, runOperation } from "../adapter/monitoring.adapter";
 import { PAGE_SIZE } from "../models/log-explorer.model";
 import { fieldsOf, filterOperations, groupsOf, tableOf, type Operation } from "../models/monitoring.model";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 
 type Props = Readonly<{ token: string; baseUrl: string; onConnect?: () => void }>;
 
@@ -134,7 +135,7 @@ export function ExploreView({ token, baseUrl, onConnect }: Props) {
   useEffect(() => { void load(); }, [load]);
 
   if (error) return <ProblemAlert problem={error} actions={<AppButton compact intent="secondary" onClick={() => void load()}>Retry</AppButton>} />;
-  if (!ops) return <Text size="sm" c="dimmed">Loading…</Text>;
+  if (!ops) return <TableSkeleton rows={3} columns={3} />;
   const shown = filterOperations(ops, search, source);
   const op = ops.find((o) => o.id === picked);
   return (

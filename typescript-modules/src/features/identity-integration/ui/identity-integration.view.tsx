@@ -317,7 +317,7 @@ export function IdentityIntegrationViewComponent({
                         <Table.Tr key={iss.id}>
                           <Table.Td>{iss.issuerUrl}</Table.Td>
                           <Table.Td><Code>{iss.clientId}</Code></Table.Td>
-                          <Table.Td>{iss.allowedAlgs.join(", ")}</Table.Td>
+                          <Table.Td>{(iss.allowedAlgs ?? []).join(", ")}</Table.Td>
                           <Table.Td><Badge size="xs" variant="light" color={iss.mfaRequiredProd ? "green" : "gray"}>{iss.mfaRequiredProd ? "Required" : "Optional"}</Badge></Table.Td>
                         </Table.Tr>
                       ))}
@@ -386,7 +386,7 @@ export function IdentityIntegrationViewComponent({
                           <Table.Td>{u.displayName || u.subject}</Table.Td>
                           <Table.Td>{u.email}</Table.Td>
                           <Table.Td><Badge size="xs" variant="dot" color={u.status === "ACTIVE" ? "green" : u.status === "SUSPENDED" ? "red" : "yellow"}>{u.status}</Badge></Table.Td>
-                          <Table.Td>{u.roles.join(", ")}</Table.Td>
+                          <Table.Td>{(u.roles ?? []).join(", ")}</Table.Td>
                           <Table.Td ta="right">
                             {u.status === "PENDING_APPROVAL" && (
                               <AppButton compact intent="secondary" loading={busy} onClick={() => void runAction(() => api.approveUser(token, u.id, u.version), "User approved.")}>Approve</AppButton>

@@ -37,7 +37,7 @@ type timelineView struct {
 func onlyParams(r *http.Request, names ...string) error {
 	for name := range r.URL.Query() {
 		if !slices.Contains(names, name) {
-			return sharedErrors.NewValidationError("unknown query parameter")
+			return sharedErrors.NewValidationError("unknown query parameter").AtQuery(name)
 		}
 	}
 	return nil

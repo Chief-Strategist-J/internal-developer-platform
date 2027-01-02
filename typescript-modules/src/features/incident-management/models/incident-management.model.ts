@@ -4,10 +4,10 @@ export const APP_INCIDENTS_BASE = "/api/v1/apps";
 export const INCIDENT_SEVERITIES = ["sev1", "sev2", "sev3", "sev4"] as const;
 export type IncidentSeverity = (typeof INCIDENT_SEVERITIES)[number];
 
-export const INCIDENT_STATES = ["declared", "on_call_paged", "acknowledged", "resolved"] as const;
+export const INCIDENT_STATES = ["declared", "on_call_paged", "acknowledged", "monitoring", "resolved"] as const;
 export type IncidentState = (typeof INCIDENT_STATES)[number];
 
-export const INCIDENT_PATCH_STATUSES = ["acknowledged", "resolved"] as const;
+export const INCIDENT_PATCH_STATUSES = ["acknowledged", "monitoring", "resolved"] as const;
 export type IncidentPatchStatus = (typeof INCIDENT_PATCH_STATUSES)[number];
 
 export const APP_INCIDENT_STATUSES = ["OPEN", "ACKNOWLEDGED", "RESOLVED"] as const;
@@ -31,6 +31,7 @@ export interface IncidentDTO {
   acknowledgedBy?: string;
   postMortemReviewDueAt?: string;
   postMortemActionsDueAt?: string;
+  commanderUserId?: string | null;
 }
 
 export interface CreateIncidentRequest {
@@ -47,6 +48,7 @@ export interface PatchIncidentRequest {
   severity?: IncidentSeverity;
   status?: IncidentPatchStatus;
   note?: string;
+  commanderUserId?: string;
 }
 
 export interface IncidentTimelineEntryDTO {

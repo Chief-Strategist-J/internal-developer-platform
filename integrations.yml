@@ -2570,7 +2570,7 @@ integrations:
     trust_zone: Z2
     data_classes_sent: [internal]
     secrets: ["incident-management/pager-targets"]
-    egress_hosts: ["events.pagerduty.com:443"]
+    egress_hosts: ["events.pagerduty.com:443", "api.pagerduty.com:443"] # api: read-only on-call schedule with the tenant's token
     parameters:
       timeout.connect: { value: "100ms", formula: M-42, source: "decision: integration-policy.yml (timeout.connect)" }
       timeout.request: { value: "5s", formula: M-42, source: "decision: src/features/incident-management/context.yml (tunables.pager_timeout)" }
@@ -5293,6 +5293,87 @@ processes:
     degradation: fail-closed
     user_effect: "Traffic, callers, dependencies, health, topology and capabilities answer 503 when a configured Prometheus is unreachable."
     kill_switch: "feature_flags.integrations.mesh-prometheus"
+    runbook: null
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-06-30"
+
+  - id: centralized-observability-region-probe-runner
+    class: outbound-third-party
+    status: active
+    owner_feature: centralized-observability
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Asks a tenant's regional runner to probe a health check target."
+    port: "centralized-observability.region-probe.port"
+    adapters: [http]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "per-region bearer secret saved by the tenant"
+    secrets: []
+    egress_hosts: [] # each tenant types the https address of its runner; guarded client, no redirects
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds)" }
+      response.max_bytes: { value: 4194304, formula: M-04, source: "decision: config/default.yaml (centralized_observability.max_response_bytes)" }
+    idempotency: "probe-only:<tenant_id>:<region_id>:<check_id>"
+    degradation: disable
+    user_effect: "An unreachable runner records no result for its region; other regions and the local check continue."
+    kill_switch: "enable_centralized_observability"
+    runbook: null
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-06-30"
+
+  - id: centralized-observability-tenant-telemetry
+    class: outbound-third-party
+    status: active
+    owner_feature: centralized-observability
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: ask
+    ask_justification: "Reads logs, traces and metrics from the tenant's own Loki, Tempo or Prometheus."
+    port: "centralized-observability.metrics.port"
+    adapters: [loki, tempo, prometheus]
+    trust_zone: Z2
+    data_classes_sent: [internal]
+    identity: "none beyond the tenant's address"
+    secrets: []
+    egress_hosts: [] # each tenant types the address; guarded client, one circuit breaker per address
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "15s", formula: M-42, source: "decision: config/default.yaml (centralized_observability.request_timeout_seconds)" }
+      retry.max_attempts: { value: 3, formula: M-55, source: "decision: integration-policy.yml (retry.max_attempts)" }
+    idempotency: "read-only:<tenant_id>:<target_id>"
+    degradation: fail-closed
+    user_effect: "Views backed by an unreachable tenant address show an unavailable error; the platform address is not used instead."
+    kill_switch: "enable_centralized_observability"
+    runbook: null
+    exit_plan: "docs/exit/platform-integrations.md"
+    review_due: "2027-06-30"
+
+  - id: incident-management-audit-trail
+    class: cross-feature
+    status: active
+    owner_feature: incident-management
+    owner_team: "@platform-core"
+    oncall: platform-core-oncall
+    direction: outbound
+    channel: tell
+    port: "incident-management.audit.port"
+    adapters: [bridge]
+    trust_zone: Z1
+    data_classes_sent: [internal]
+    secrets: []
+    egress_hosts: []
+    has_external_state: false
+    parameters:
+      timeout.request: { value: "10s", formula: M-42, source: "decision: config/default.yaml (source_control_integration.verify_timeout_seconds)" }
+    idempotency: "<sha256(tenant,shift,oncall_shift_removed)>"
+    degradation: fail-closed
+    user_effect: "Removing a shift answers 503 and the shift stays."
+    kill_switch: null
     runbook: null
     exit_plan: "docs/exit/platform-integrations.md"
     review_due: "2027-06-30"

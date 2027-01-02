@@ -140,7 +140,7 @@ func (rt *Router) listDiscoveries(w http.ResponseWriter, r *http.Request) {
 func pageRequest(w http.ResponseWriter, r *http.Request, filter string) (middleware.PageRequest, bool) {
 	for name := range r.URL.Query() {
 		if name != "limit" && name != "cursor" {
-			middleware.WriteDomainError(w, r, sharedErrors.NewValidationError("unknown query parameter: "+strings.ToValidUTF8(name, "")), http.StatusBadRequest)
+			middleware.WriteDomainError(w, r, sharedErrors.NewValidationError("unknown query parameter: "+strings.ToValidUTF8(name, "")).AtQuery(name), http.StatusBadRequest)
 			return middleware.PageRequest{}, false
 		}
 	}

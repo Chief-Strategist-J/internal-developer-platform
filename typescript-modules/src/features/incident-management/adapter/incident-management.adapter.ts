@@ -129,7 +129,8 @@ export class IncidentManagementHttpAdapter {
       ...(patch.title !== undefined ? { title: patch.title } : {}),
       ...(patch.severity !== undefined ? { severity: patch.severity } : {}),
       ...(patch.status !== undefined ? { status: patch.status } : {}),
-      ...(patch.note !== undefined ? { note: patch.note } : {})
+      ...(patch.note !== undefined ? { note: patch.note } : {}),
+      ...(patch.commanderUserId !== undefined ? { commanderUserId: patch.commanderUserId } : {})
     };
     const res = await this.call<IncidentDTO>("PATCH", `${INCIDENTS_BASE}/${encodeURIComponent(incidentId)}`, token, {
       body,

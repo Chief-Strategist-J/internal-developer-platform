@@ -360,8 +360,11 @@ func (s *IdentityService) verifyRawIDToken(ctx context.Context, issuer contracts
 
 // consumeCallbackState returns the nonce stored with the one-time state; a caller never supplies it.
 func (s *IdentityService) consumeCallbackState(ctx context.Context, req contracts.OIDCCallbackRequest, now time.Time) (string, error) {
-	if strings.TrimSpace(req.State) == "" || strings.TrimSpace(req.Code) == "" {
-		return "", errors.NewValidationError("OIDC callback requires code and state")
+	if strings.TrimSpace(req.Code) == "" {
+		return "", errors.NewValidationError("OIDC callback requires code and state").At("code")
+	}
+	if strings.TrimSpace(req.State) == "" {
+		return "", errors.NewValidationError("OIDC callback requires code and state").At("state")
 	}
 	st, stErr := s.repo.ConsumeOIDCState(ctx, req.TenantID, req.State, now)
 	if stErr != nil {
@@ -1480,6 +1483,9 @@ func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantI
 }
 
 func (s *IdentityService) buildOIDCAuthorizePayload(ctx context.Context, tenantID, issuerURL, redirectURI, codeVerifier string) (contracts.OIDCAuthorizeResult, error) {
+	if redirectURI == "" {
+		return contracts.OIDCAuthorizeResult{}, errors.NewValidationError("redirect_uri is required").At("redirect_uri")
+	}
 	issuer, err := s.authorizeIssuer(ctx, tenantID, issuerURL)
 	if err != nil {
 		return contracts.OIDCAuthorizeResult{}, err

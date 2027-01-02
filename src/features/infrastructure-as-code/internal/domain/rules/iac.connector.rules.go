@@ -65,7 +65,7 @@ func ValidateCreateCloudConnection(req contracts.CreateCloudConnectionRequest) e
 		return sharederrors.NewValidationError("provider must be AWS, GCP, AZURE or HTTP").At("provider")
 	}
 	if req.AuthType != rule.authType {
-		return sharederrors.NewValidationError(req.Provider + " connection requires authType " + rule.authType)
+		return sharederrors.NewValidationError(req.Provider + " connection requires authType " + rule.authType).At("authType")
 	}
 	if err := validateRegions(rule, req.DefaultRegion, req.AllowedRegions); err != nil {
 		return err
@@ -86,7 +86,7 @@ func validateRegions(rule providerRule, def string, allowed []string) error {
 func validateProviderFields(rule providerRule, req contracts.CreateCloudConnectionRequest) error {
 	for _, f := range rule.fields {
 		if !f.pattern.MatchString(f.value(req)) {
-			return sharederrors.NewValidationError(f.name + " is missing or has an invalid format")
+			return sharederrors.NewValidationError(f.name + " is missing or has an invalid format").At(f.name)
 		}
 	}
 	if req.Provider == contracts.ProviderHTTP {

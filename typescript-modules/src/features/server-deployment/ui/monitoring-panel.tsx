@@ -45,7 +45,7 @@ export function MonitoringPanel({ ops, servers }: Readonly<{ ops: ServerDeployme
   const refreshPlans = async () => setPlans((await ops.listPlans()).items);
   const selectPlan = (plan: Plan) => {
     setSelectedPlan(plan);
-    setKeepItemsCsv(plan.items.map((i) => i.name).join(", "));
+    setKeepItemsCsv((plan.items ?? []).map((i) => i.name).join(", "));
   };
 
   return (
@@ -133,7 +133,7 @@ export function MonitoringPanel({ ops, servers }: Readonly<{ ops: ServerDeployme
               <Group key={p.id} gap={UI_SPACE.sm} wrap="wrap">
                 <Badge color={statusColor(p.status)}>{p.status}</Badge>
                 <Code>{p.id}</Code>
-                <Text size="xs" c="dimmed">server {p.serverId} · v{p.version} · {p.items.length} items</Text>
+                <Text size="xs" c="dimmed">server {p.serverId} · v{p.version} · {(p.items ?? []).length} items</Text>
                 <AppButton compact intent="subtle" loading={fb.busy[`plan:${p.id}`]} onClick={() => void fb.run(`plan:${p.id}`, async () => selectPlan(await ops.getPlan(p.id)))}>Open</AppButton>
               </Group>
             ))}
@@ -156,8 +156,8 @@ export function MonitoringPanel({ ops, servers }: Readonly<{ ops: ServerDeployme
                       <AppButton compact intent="secondary" loading={fb.busy["plan-val"]} onClick={() => void fb.run("plan-val", () => ops.validatePlan(selectedPlan.id), "Plan passed validation.")}>Validate plan</AppButton>
                     </Group>
                     {selectedPlan.failure && <NoticeAlert notice={{ ok: false, text: selectedPlan.failure }} />}
-                    {selectedPlan.warnings.map((w) => <NoticeAlert key={w} notice={{ ok: false, severity: "warning", text: w }} />)}
-                    {selectedPlan.items.map((item) => (
+                    {(selectedPlan.warnings ?? []).map((w) => <NoticeAlert key={w} notice={{ ok: false, severity: "warning", text: w }} />)}
+                    {(selectedPlan.items ?? []).map((item) => (
                       <Group key={`${item.name}:${item.action}`} gap={UI_SPACE.sm} wrap="wrap">
                         <Badge color={statusColor(item.state)}>{item.state}</Badge>
                         <Badge color={THEME_STATUS_COLOR.neutral}>{item.action}</Badge>

@@ -107,7 +107,7 @@ func ValidateDeclareIncidentCommand(cmd DeclareIncidentCommand) error {
 		return errors.NewValidationError("planId is required").At("planId")
 	}
 	if cmd.Declarer == "" || len(strings.TrimSpace(cmd.Declarer)) == 0 {
-		return errors.NewValidationError("declarer identity is required")
+		return errors.NewValidationError("declarer identity is required").At("declarer")
 	}
 	if !slices.Contains([]DisasterScope{ScopeZone, ScopeRegion, ScopeGlobal, ScopeCorruption, ScopeCompromise}, cmd.Scope) {
 		return errors.NewValidationError("scope must be ZONE, REGION, PROVIDER_GLOBAL, DATA_CORRUPTION or SECURITY_COMPROMISE").At("scope")
@@ -129,7 +129,7 @@ func ValidateInitiateFailoverCommand(cmd InitiateFailoverCommand) error {
 		return errors.NewValidationError("incidentId is required").At("incidentId")
 	}
 	if cmd.Initiator == "" || len(strings.TrimSpace(cmd.Initiator)) == 0 {
-		return errors.NewValidationError("initiator identity is required")
+		return errors.NewValidationError("initiator identity is required").At("initiator")
 	}
 	if cmd.Mode != FailoverModeSwitchover && cmd.Mode != FailoverModeFailover {
 		return errors.NewValidationError("mode must be SWITCHOVER or FAILOVER").At("mode")

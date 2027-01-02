@@ -7,7 +7,7 @@ import { AppButton } from "../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { MemberAvatar } from "../../../shared/ui/member-avatar";
 import { usePeople, type Person } from "../../../shared/ui/people";
-import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { NoticeAlert, ProblemAlert } from "../../../shared/ui/problem-alert";
 import type { IdentityIntegrationHttpAdapter, Offboarding, OffboardingPreview } from "../adapter/identity-integration.adapter";
 import { blockerSummary, CATEGORY_NOUN, chosenTransfers, ownedRows, unassigned, type OwnedRow } from "./offboarding.model";
 
@@ -17,7 +17,11 @@ const ICONS: Readonly<Record<string, typeof IconBox>> = {
   servers: IconServer,
   connectors: IconPlugConnected,
   secrets: IconKey,
-  clusters: IconBox
+  clusters: IconBox,
+  applications: IconStack2,
+  infraProjects: IconServer,
+  slos: IconBox,
+  templates: IconBox
 };
 
 const when = (at: string) => new Date(at).toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
@@ -71,7 +75,7 @@ function AccessThatEnds({ preview, at }: { readonly preview: OffboardingPreview;
   const accounts = [
     preview.identityProviderConnected ? "Sign-in account" : "Platform account",
     `${preview.activeSessions} ${preview.activeSessions === 1 ? "session" : "sessions"}`,
-    ...preview.roles.map((role) => `${role} role`)
+    ...(preview.roles ?? []).map((role) => `${role} role`)
   ];
   return (
     <Paper withBorder p={12}>
@@ -80,8 +84,8 @@ function AccessThatEnds({ preview, at }: { readonly preview: OffboardingPreview;
         <Paper p={12}>
           <Stack gap={12}>
             <Stack gap={4}>
-              <Group justify="space-between"><Text size="sm" fw={500}>{preview.groups.length} shared {preview.groups.length === 1 ? "group" : "groups"}</Text><Text size="xs" c="dimmed">Groups stay</Text></Group>
-              {preview.groups.map((group) => (
+              <Group justify="space-between"><Text size="sm" fw={500}>{(preview.groups ?? []).length} shared {(preview.groups ?? []).length === 1 ? "group" : "groups"}</Text><Text size="xs" c="dimmed">Groups stay</Text></Group>
+              {(preview.groups ?? []).map((group) => (
                 <Group key={group} gap={6} wrap="nowrap"><IconUsersGroup size={13} aria-hidden="true" /><Text size="xs">{group}</Text></Group>
               ))}
               <Text size="xs" c="dimmed">Their access through these ends; nobody else is removed.</Text>
@@ -105,7 +109,7 @@ function AccessThatEnds({ preview, at }: { readonly preview: OffboardingPreview;
 function RecordAlert({ record, busy, onCancel }: { readonly record: Offboarding; readonly busy: boolean; readonly onCancel: (reason: string) => void }) {
   const [reason, setReason] = useState("");
   if (record.status === "PARTIAL_FAILED") {
-    return <Alert color="red" title={`Stopped at: ${record.failedStep}`}>{record.failure} Finish it by offboarding again.</Alert>;
+    return <ProblemAlert problem={{ title: `Stopped at: ${record.failedStep}`, detail: `${record.failure ?? ""} Finish it by offboarding again.`.trim() }} />;
   }
   if (record.status !== "SCHEDULED") return <Alert color="gray">Offboarding {record.status.toLowerCase()} · {when(record.executeAt)}</Alert>;
   return (
@@ -142,7 +146,7 @@ function Handover({ api, token, preview, onDone }: HandoverProps) {
   const name = preview.displayName || preview.email;
   const scheduled = preview.offboarding?.status === "SCHEDULED";
   const at = mode === "NOW" ? "Now" : lastDay ? `At ${clock(lastDay)}` : "Pick a last day";
-  const unrecorded = preview.categories.filter((c) => !c.recorded);
+  const unrecorded = (preview.categories ?? []).filter((c) => !c.recorded);
 
   const run = async (action: () => Promise<{ success: boolean; error?: Error }>, done: string) => {
     setBusy(true);

@@ -29,6 +29,7 @@ export function OrgDirectoryPanel({ api, token }: { readonly api: IdentityIntegr
   const [search, setSearch] = useState("");
   const [view, setView] = useState("team");
   const [draft, setDraft] = useState<MemberProfile | null>(null);
+  const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   const load = useCallback(async () => {
@@ -44,7 +45,7 @@ export function OrgDirectoryPanel({ api, token }: { readonly api: IdentityIntegr
   const avatar = (p: OrgPerson, size?: "sm" | "lg") => (
     <MemberAvatar name={nameOf(p)} token={token} size={size} photoUrl={p.photoUpdatedAt ? api.memberPhotoUrl(p.id, p.photoUpdatedAt) : undefined} />
   );
-  const titleOf = (p: OrgPerson) => p.profile.title || p.roles.join(", ") || p.email;
+  const titleOf = (p: OrgPerson) => p.profile.title || (p.roles ?? []).join(", ") || p.email;
   const reportsOf = (id: string) => people.filter((p) => p.profile.managerId === id);
   const top = people.filter((p) => !p.profile.managerId && reportsOf(p.id).length > 0);
   const inColumns = view === "team" ? people.filter((p) => !top.includes(p)) : people;
@@ -74,8 +75,10 @@ export function OrgDirectoryPanel({ api, token }: { readonly api: IdentityIntegr
   );
 
   const save = async () => {
-    if (!draft || !person) return;
+    if (!draft || !person || saving) return;
+    setSaving(true);
     const res = await api.saveProfile(token, person.id, draft);
+    setSaving(false);
     setNotice(res.success ? { ok: true, text: "Profile saved." } : { ok: false, text: res.error.message });
     if (!res.success) return;
     setDraft(null);
@@ -205,7 +208,7 @@ export function OrgDirectoryPanel({ api, token }: { readonly api: IdentityIntegr
                       <AppSelect label="Time zone" clearable searchable data={Intl.supportedValuesOf("timeZone")} value={draft.timezone || null} onChange={(v) => setDraft((d) => d && { ...d, timezone: v ?? "" })} />
                       {field("Joined", "joinedOn", "date")}
                       <Group gap={8}>
-                        <AppButton type="submit" compact>Save profile</AppButton>
+                        <AppButton type="submit" compact loading={saving}>Save profile</AppButton>
                         <AppButton compact intent="ghost" onClick={() => setDraft(null)}>Cancel</AppButton>
                       </Group>
                     </Stack>

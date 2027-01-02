@@ -71,7 +71,7 @@ export function ServerConnectionsPanel({
                 {health && (
                   <Stack gap={4}>
                     <Badge color={health.ready ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{health.ready ? "Ready" : "Not ready"}</Badge>
-                    {health.checks.map((c) => (
+                    {(health.checks ?? []).map((c) => (
                       <Group key={c.name} gap={UI_SPACE.sm}>
                         <Badge color={c.ok ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger}>{c.name}</Badge>
                         <Text size="sm">{c.detail}</Text>

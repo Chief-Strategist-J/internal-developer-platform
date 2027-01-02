@@ -7,7 +7,7 @@ import { IconActivityHeartbeat, IconChartBar, IconCheck, IconCopy, IconEdit, Ico
 import { THEME_STATUS_COLOR } from "../../../shared/theme/theme";
 import { AppActionIcon, AppButton } from "../../../shared/ui/action-button";
 import { AppAutocomplete, AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
-import { NoticeAlert, ProblemCodeBadge } from "../../../shared/ui/problem-alert";
+import { NoticeAlert, ProblemAlert } from "../../../shared/ui/problem-alert";
 import { RefInput } from "../../../shared/ui/ref-input";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
@@ -97,8 +97,10 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
     } else {
       setNotice({ ok: false, text: sRes.error.message });
     }
-    if (cRes && cRes.success) {
+    if (cRes?.success) {
       setScorecards(cRes.data.items);
+    } else if (cRes) {
+      setNotice({ ok: false, text: cRes.error.message });
     }
   }, [api, token]);
 
@@ -573,21 +575,19 @@ export function SloManagementViewComponent({ token, baseUrl, onSignIn }: { token
                 <AppTextInput clearable label="Override token (optional)" description="One-time emergency token bypassing an exhausted error budget" value={gateOverrideToken} onChange={(e) => setGateOverrideToken(e.currentTarget.value)} />
               </SimpleGrid>
               <Group justify="flex-end" wrap="wrap" gap={8} mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
-                <AppButton intent="secondary" loading={busy} onClick={() => void handleBudgetGate(false)}>Check gate</AppButton>
-                <AppButton loading={busy} disabled={!gateDeploymentId.trim()} onClick={() => void handleBudgetGate(true)}>Enforce gate</AppButton>
+                <AppButton intent="secondary" loading={busy} disabled={!gateService.trim()} onClick={() => void handleBudgetGate(false)}>Check gate</AppButton>
+                <AppButton loading={busy} disabled={!gateService.trim() || !gateDeploymentId.trim()} onClick={() => void handleBudgetGate(true)}>Enforce gate</AppButton>
               </Group>
             </Stack>
             {gateDecision && (
-              <Alert role="status" color={gateDecision.allowed ? THEME_STATUS_COLOR.ok : THEME_STATUS_COLOR.danger} title={gateDecision.allowed ? "Deployment Allowed" : "Deployment Blocked"}>
-                <Stack gap={8}>
-                  <Text size="sm" className="tabular-nums">{gateDecision.reason} · Remaining: {gateDecision.remainingBudgetPpm} ppm</Text>
-                  {gateDecision.reasonCode && (
-                    <Group gap={8}>
-                      <ProblemCodeBadge code={gateDecision.reasonCode} severity={gateDecision.allowed ? "success" : "error"} />
-                    </Group>
-                  )}
-                </Stack>
-              </Alert>
+              <ProblemAlert
+                severity={gateDecision.allowed ? "success" : "error"}
+                problem={{
+                  title: gateDecision.allowed ? "Deployment Allowed" : "Deployment Blocked",
+                  detail: `${gateDecision.reason} · Remaining: ${gateDecision.remainingBudgetPpm} ppm`,
+                  ...(gateDecision.reasonCode ? { code: gateDecision.reasonCode } : {})
+                }}
+              />
             )}
           </Stack>
         </Paper>

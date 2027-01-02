@@ -1,6 +1,7 @@
 package constants
 
 const (
+	OncallPageStatsHours       = 7 * 24
 	HeaderTraceparent          = "traceparent"
 	HeaderXRequestID           = "x-request-id"
 	HeaderXCorrelationID       = "x-correlation-id"

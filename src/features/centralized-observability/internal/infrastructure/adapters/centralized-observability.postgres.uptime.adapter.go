@@ -11,6 +11,7 @@ package adapters
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -42,9 +43,33 @@ func (a *OperationsPostgresAdapter) SaveSettings(ctx context.Context, tenantID s
 	})
 }
 
-func (a *OperationsPostgresAdapter) RollupUptime(ctx context.Context, since time.Time) error {
+func (a *OperationsPostgresAdapter) CheckedServices(ctx context.Context, since time.Time) ([]contracts.SLOThreshold, error) {
+	out := []contracts.SLOThreshold{}
+	err := a.run(ctx, "checked_services", db.FeatureTxScope{Role: operationsWorkerRole, Platform: true}, func(ctx context.Context, tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, queries.UptimeCheckedServices, since)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var s contracts.SLOThreshold
+			if err := rows.Scan(&s.TenantID, &s.Service); err != nil {
+				return err
+			}
+			out = append(out, s)
+		}
+		return rows.Err()
+	})
+	return out, err
+}
+
+func (a *OperationsPostgresAdapter) RollupUptime(ctx context.Context, since time.Time, slo []contracts.SLOThreshold) error {
+	thresholds, err := json.Marshal(append([]contracts.SLOThreshold{}, slo...))
+	if err != nil {
+		return err
+	}
 	return a.run(ctx, "rollup_uptime", db.FeatureTxScope{Role: operationsWorkerRole, Platform: true}, func(ctx context.Context, tx *sql.Tx) error {
-		_, err := tx.ExecContext(ctx, queries.UptimeRollup, since)
+		_, err := tx.ExecContext(ctx, queries.UptimeRollup, since, string(thresholds))
 		return err
 	})
 }

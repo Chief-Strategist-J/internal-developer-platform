@@ -1,9 +1,9 @@
 "use client";
 
-import React from "react";
-import { Badge, Box, Group, Stack, Tabs, Text, Title } from "@mantine/core";
+import React, { useState } from "react";
+import { Affix, Badge, Box, Group, Paper, Stack, Tabs, Text, Title } from "@mantine/core";
+import { UI_SPACE } from "../theme/theme";
 import { SettingSpec } from "../types/flow.types";
-import { guideFor, HowTo } from "./how-to";
 import { NoticeAlert } from "./problem-alert";
 
 export interface FeaturePageProps {
@@ -25,18 +25,13 @@ export interface FeaturePageProps {
   token?: string;
   onSignIn?: () => void;
   flowVisible?: boolean;
+  overview?: React.ReactNode;
 }
 
 export function FeaturePage(p: FeaturePageProps) {
-  const tasks = guideFor(p.featureId);
   const defaultTab = p.console ? "console" : "settings";
-  const activeTab = p.tab === "status" ? defaultTab : p.tab;
-  const showFlow = p.flowVisible ?? true;
-  const flowViews = [
-    ...(p.console ? [{ id: "console", content: p.console }] : []),
-    { id: "status", content: p.status },
-    ...(p.extraTabs ?? [])
-  ];
+  const activeTab = p.tab === "status" || p.tab === "flow" ? defaultTab : p.tab;
+  const [closed, setClosed] = useState<FeaturePageProps["notice"]>(null);
 
   return (
     <Tabs value={activeTab} onChange={(v) => v && p.onTab(v)} keepMounted={false}>
@@ -81,26 +76,27 @@ export function FeaturePage(p: FeaturePageProps) {
             )}
           </Group>
           <Tabs.List mt={10} className="portal-tabs-list">
+            {p.overview && <Tabs.Tab value="overview">Overview</Tabs.Tab>}
             {p.console && <Tabs.Tab value="console">{p.consoleLabel ?? "Console"}</Tabs.Tab>}
             <Tabs.Tab value="settings" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{p.specs.length}</Badge>}>Settings</Tabs.Tab>
             {p.history && <Tabs.Tab value="history">History</Tabs.Tab>}
-            {showFlow && <Tabs.Tab value="flow">Create &amp; Run</Tabs.Tab>}
             {p.extraTabs?.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}
           </Tabs.List>
         </Box>
 
-        {p.status}
+        {/* Floats over the page, so a saved or failed change moves nothing. */}
+        {p.notice && p.notice !== closed && (
+          <Affix position={{ top: UI_SPACE.lg, right: UI_SPACE.lg }} withinPortal={false}>
+            <Paper shadow="md" bg="var(--bg-surface)" w="min(30rem, calc(100vw - 2rem))">
+              <NoticeAlert notice={p.notice} role="status" onClose={() => setClosed(p.notice)} />
+            </Paper>
+          </Affix>
+        )}
 
-        {p.notice && <NoticeAlert notice={p.notice} role="status" />}
-
+        {p.overview && <Tabs.Panel value="overview">{p.overview}</Tabs.Panel>}
         {p.console && <Tabs.Panel value="console">{p.console}</Tabs.Panel>}
         <Tabs.Panel value="settings">{p.settings}</Tabs.Panel>
         {p.history && <Tabs.Panel value="history">{p.history}</Tabs.Panel>}
-        {showFlow && (
-          <Tabs.Panel value="flow">
-            <HowTo key={p.featureId} tasks={tasks} token={p.token} onSignIn={p.onSignIn} views={flowViews} />
-          </Tabs.Panel>
-        )}
         {p.extraTabs?.map((t) => <Tabs.Panel key={t.id} value={t.id}>{t.content}</Tabs.Panel>)}
       </Stack>
     </Tabs>

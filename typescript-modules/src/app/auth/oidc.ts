@@ -10,7 +10,7 @@ import {
   formatTraceparent,
   parseTraceparent,
 } from "../../infra/observability/instrument/index";
-import { injectHeaders } from "../../infra/observability/instrument/server";
+import { injectHeaders } from "../../infra/observability/instrument/inject";
 import { OIDC_CONSTANTS } from "../../shared/constants/system.constants";
 import { jwtExpiryMs } from "../session";
 

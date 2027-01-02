@@ -5,6 +5,7 @@ import { Alert, Anchor, Badge, Code, Group, Input, Modal, Paper, SimpleGrid, Sta
 import { IconAlertTriangle, IconArrowBackUp, IconGitCommit, IconHistory, IconMessageReport, IconRefresh, IconSettingsCode } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { useBackendList } from "../../../shared/use-backend-list";
+import { EmptyState, NoticeAlert } from "../../../shared/ui/problem-alert";
 import { ActionLifecycle, AppButton } from "../../../shared/ui/action-button";
 import { CreateReasonDialog, CreateRecordDialog } from "../../../shared/ui/create-dialog";
 import { FeaturePage } from "../../../shared/ui/feature-page";
@@ -24,12 +25,12 @@ import { RefInput } from "../../../shared/ui/ref-input";
 const EMPTY: TriggerRollbackModel = { serviceName: "", rolloutId: "", abortedSha: "", targetSha: "", mode: "CANARY_ABORT", reason: "", newWritesReadableByOldVersion: false };
 const COMMIT_PREVIEW_LENGTH = 7;
 
-export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deployRuns = [] }: { token: string; baseUrl: string; onSignIn: () => void; deployRuns?: readonly RollbackRunOption[] }) {
+export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deployRuns = [], overview }: { token: string; baseUrl: string; onSignIn: () => void; deployRuns?: readonly RollbackRunOption[]; overview?: (showConsole: () => void) => React.ReactNode }) {
   const api = useMemoApi(baseUrl);
   const [runId, setRunId] = useState("");
   const [manual, setManual] = useState(false);
   const [target, setTarget] = useState<RollbackTargetModel | "loading" | "failed" | null>(null);
-  const [tab, setTab] = useState("console");
+  const [tab, setTab] = useState(overview ? "overview" : "console");
   const [events, setEvents] = useState<readonly RollbackEventModel[]>([]);
   const [effective, setEffective] = useState<EffectiveSettingsModel | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
@@ -106,9 +107,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
       }
     >
       {events.length === 0 ? (
-        <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>
-          {token ? "No rollbacks yet for your tenant." : "Sign in under Access to see rollbacks."}
-        </Alert>
+        <EmptyState message={token ? "No rollbacks yet for your tenant." : "Sign in under Access to see rollbacks."} />
       ) : (
         <Table.ScrollContainer minWidth={720}>
           <Table>
@@ -188,9 +187,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
             />
             {runId && target === "loading" && <Text size="sm" c="dimmed" role="status">{ROLLBACK_RUN.loading}</Text>}
             {runId && target === "failed" && (
-              <Alert color={THEME_STATUS_COLOR.pending} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="status">
-                {ROLLBACK_RUN.failed}
-              </Alert>
+              <NoticeAlert role="status" notice={{ ok: false, severity: "warning", text: ROLLBACK_RUN.failed }} />
             )}
             {runId && target && typeof target === "object" && (
               <Stack gap={UI_SPACE.sm} component="section" aria-label={ROLLBACK_RUN.previewTitle}>
@@ -200,9 +197,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
                   <Text size="xs" c="dimmed">{target.serviceName} · {word(target.environment)}</Text>
                 </Group>
                 {!target.canRollBack && (
-                  <Alert color={THEME_STATUS_COLOR.danger} icon={<IconAlertTriangle size={16} aria-hidden="true" />} role="alert">
-                    {target.reason || ROLLBACK_RUN.noTarget}
-                  </Alert>
+                  <NoticeAlert notice={{ ok: false, text: target.reason || ROLLBACK_RUN.noTarget }} />
                 )}
                 <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={UI_SPACE.sm} verticalSpacing={UI_SPACE.sm}>
                   {([[ROLLBACK_RUN.currentLabel, target.current], [ROLLBACK_RUN.targetLabel, target.target]] as const).map(([title, r]) => r && (
@@ -388,6 +383,7 @@ export function AutomatedRollbackViewComponent({ token, baseUrl, onSignIn, deplo
   return (
     <FeaturePage
       featureId="automated-rollback"
+      overview={overview?.(() => setTab("console"))}
       console={trigger}
       consoleLabel="Roll back now"
       history={activity}

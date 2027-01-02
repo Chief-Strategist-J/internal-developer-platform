@@ -417,7 +417,7 @@ func (h *SourceControlHandler) HandleListDockerfiles(w http.ResponseWriter, r *h
 		if err != nil {
 			return err
 		}
-		if err := validateQueryParams(req, dockerfilesRefParam); err != nil {
+		if err := validateQueryParams(req, dockerfilesRefParam, "cursor", "limit"); err != nil {
 			return err
 		}
 		files, meta, err := h.svc.ListDockerfiles(req.Context(), contracts.DockerfileQuery{
@@ -426,7 +426,12 @@ func (h *SourceControlHandler) HandleListDockerfiles(w http.ResponseWriter, r *h
 		if err != nil {
 			return err
 		}
-		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, discoveryPageMeta(meta)), http.StatusOK, files, 0)
+		page, paged, err := middleware.PaginateSlice(req, files, func(f contracts.DockerfileEntry) string { return f.Path }, req.PathValue("id")+req.URL.Query().Get(dockerfilesRefParam))
+		if err != nil {
+			return err
+		}
+		markDiscovery(paged, meta)
+		middleware.WriteVersionedSuccessEnvelope(w, paged, http.StatusOK, page, 0)
 		return nil
 	})
 }
@@ -459,7 +464,7 @@ func (h *SourceControlHandler) HandleListServices(w http.ResponseWriter, r *http
 		if err != nil {
 			return err
 		}
-		if err := validateQueryParams(req, dockerfilesRefParam, servicesQueryParam); err != nil {
+		if err := validateQueryParams(req, dockerfilesRefParam, servicesQueryParam, "cursor", "limit"); err != nil {
 			return err
 		}
 		query := req.URL.Query()
@@ -470,11 +475,21 @@ func (h *SourceControlHandler) HandleListServices(w http.ResponseWriter, r *http
 		if err != nil {
 			return err
 		}
-		middleware.WriteVersionedSuccessEnvelope(w, middleware.WithPageMeta(req, discoveryPageMeta(meta)), http.StatusOK, services, 0)
+		page, paged, err := middleware.PaginateSlice(req, services, func(s contracts.ServiceEntry) string {
+			return s.ComposeFile + "\x00" + s.DockerfilePath + "\x00" + s.Name
+		}, req.PathValue("id")+query.Get(dockerfilesRefParam)+"\x00"+query.Get(servicesQueryParam))
+		if err != nil {
+			return err
+		}
+		markDiscovery(paged, meta)
+		middleware.WriteVersionedSuccessEnvelope(w, paged, http.StatusOK, page, 0)
 		return nil
 	})
 }
 
-func discoveryPageMeta(meta contracts.DiscoveryMeta) *types.PageMeta {
-	return &types.PageMeta{HasMore: false, Partial: meta.Partial, Warnings: meta.Warnings}
+// markDiscovery keeps the partial-scan flags on the page meta PaginateSlice built.
+func markDiscovery(r *http.Request, meta contracts.DiscoveryMeta) {
+	if page := middleware.PageMetaOf(r); page != nil {
+		page.Partial, page.Warnings = meta.Partial, meta.Warnings
+	}
 }

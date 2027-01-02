@@ -47,7 +47,7 @@ func (s *RBACService) rolePermissions(ctx context.Context, tenantID string, name
 	}
 	i := slices.IndexFunc(roles, func(r rbacContracts.RoleRecord) bool { return r.Name == name })
 	if i < 0 {
-		return nil, errors.NewValidationError("role does not exist")
+		return nil, errors.NewValidationError("role does not exist").At("roleName")
 	}
 	return roles[i].Permissions, nil
 }
@@ -177,9 +177,10 @@ func (s *RBACService) AccessSummary(ctx context.Context, caller rbacContracts.Su
 
 func (s *RBACService) SaveAccessSettings(ctx context.Context, caller rbacContracts.Subject, in rbacContracts.AccessSettings) (rbacContracts.AccessSettings, error) {
 	return accessOp(ctx, s, "save_access_settings", caller, func(ctx context.Context) (rbacContracts.AccessSettings, error) {
-		for _, v := range []*int{in.RequestExpiryDays, in.GuestMaxLifetimeDays, in.EndingSoonDays, in.UndoWindowMinutes} {
+		for field, v := range map[string]*int{"requestExpiryDays": in.RequestExpiryDays, "guestMaxLifetimeDays": in.GuestMaxLifetimeDays,
+			"endingSoonDays": in.EndingSoonDays, "undoWindowMinutes": in.UndoWindowMinutes} {
 			if v != nil && *v <= 0 {
-				return in, errors.NewValidationError("a setting must be a positive number or empty")
+				return in, errors.NewValidationError("a setting must be a positive number or empty").At(field)
 			}
 		}
 		err := s.runInUnitOfWork(ctx, caller.TenantID, func(txCtx context.Context) error {

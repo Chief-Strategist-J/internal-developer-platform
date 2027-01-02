@@ -13,7 +13,7 @@ import { ServerConnections, ServerDeploymentsView, ServerObservabilityPanel } fr
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { QuickDeployView } from "../features/quick-deploy";
 import { ConnectionsView, LogExplorerView } from "../features/centralized-observability";
-import { ActiveIncidentsCard } from "../features/incident-management";
+import { ActiveIncidentsCard, OncallCard } from "../features/incident-management";
 import { ErrorBudgetCard } from "../features/slo-management";
 import { MeshViewComponent } from "../features/mesh/index";
 import { DeployedNow } from "../features/deployment-orchestrator";
@@ -23,14 +23,16 @@ import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, Ro
 import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogState, ServiceCatalogViewComponent } from "../features/service-catalog/index";
-import { onRouterTransition, tracedFetch } from "../infra/observability/instrument/browser";
+import { onRouterTransition, recordClientError, tracedFetch } from "../infra/observability/instrument/browser";
 import { SourceControlConnectionsPanel, SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
 import { AppActionIcon, AppButton } from "../shared/ui/action-button";
 import { DevTools } from "../shared/ui/dev-tools";
 import { FeaturePage } from "../shared/ui/feature-page";
+import { OVERVIEWS } from "./overviews";
 import { AppTextInput } from "../shared/ui/inputs";
 import { LiveData } from "../shared/ui/live-data";
 import type { DataSource } from "../shared/ui/live-data";
+import { FeatureBoundary } from "../shared/ui/render-error";
 import { RefDataProvider } from "../shared/ui/ref-input";
 import { ClusterFormProvider } from "../shared/ui/cluster-select";
 import { RegisterClusterDialog } from "../features/cluster-overview/ui/cluster-management.forms";
@@ -52,6 +54,7 @@ import { CommandPalette } from "./command-palette";
 import { Welcome } from "./welcome";
 import { StrategyPicker } from "./strategy-picker";
 import { FEATURE_SOURCES } from "./sources";
+import { OverviewTabs } from "./overview-tabs";
 
 const ROLLBACK = "automated-rollback";
 const MASTER = "master-data";
@@ -96,18 +99,18 @@ function CategoryIcon({ category, active = false }: { category: string; active?:
   return <Icon size={16} stroke={1.75} style={{ color: active ? "var(--color-primary)" : "var(--text-muted)", flexShrink: 0 }} aria-hidden="true" />;
 }
 
-function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
+function StaticFeature({ def, console: consoleView, token, onSignIn, open, deepLink }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void; open: (featureId: string) => void; deepLink?: boolean }) {
   const hasScmParams = typeof window !== "undefined" && /(?:^|[?&])scm(Tab|Conn|Repo|Branch|Sha|Run|Job)=/.test(window.location.search);
   const hasConsole = Boolean(consoleView);
-  const [tab, setTab] = useState(
-    hasConsole ? "console" : (hasScmParams ? "console" : "flow")
-  );
+  const Overview = OVERVIEWS[def.id];
+  const firstTab = Overview && !hasScmParams && !deepLink ? "overview" : hasConsole || hasScmParams ? "console" : "flow";
+  const [tab, setTab] = useState(firstTab);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    setTab(hasConsole ? "console" : (hasScmParams ? "console" : "flow"));
+    setTab(firstTab);
     setNotice(null);
-  }, [def.id, hasConsole, hasScmParams]);
+  }, [def.id, firstTab]);
 
   const specs = useMemo(() => settingSpecs(def), [def]);
   const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
@@ -121,6 +124,7 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
       flowVisible={!def.noCreateRun}
       token={token}
       console={consoleView}
+      overview={Overview && <Overview token={token} baseUrl="" open={(id) => (id === def.id ? setTab(hasConsole ? "console" : "flow") : open(id))} />}
       history={<LiveData sources={sources} token={token} onSignIn={onSignIn} />}
       status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={sources} token={token} unset={unset} hasConsole={hasConsole} hasFlow={!def.noCreateRun} goTo={setTab} onSignIn={onSignIn} checks={checks} loading={loading} onReload={reload} />}
       crumb={`${def.category} / ${def.name}`}
@@ -428,7 +432,8 @@ export default function DeveloperPortalPage() {
         onOpenConnectors={() => go(CONNECTORS)}
         overview={{
           errorBudget: () => <ErrorBudgetCard token={token} baseUrl={backendUrl} onOpen={() => go("slo-management")} />,
-          incidents: <ActiveIncidentsCard token={token} baseUrl={backendUrl} onOpen={() => go("incident-management")} />
+          incidents: <ActiveIncidentsCard token={token} baseUrl={backendUrl} onOpen={() => go("incident-management")} />,
+          onCall: <OncallCard token={token} baseUrl={backendUrl} onOpen={() => go("incident-management")} />
         }}
       />
     ),
@@ -449,6 +454,7 @@ export default function DeveloperPortalPage() {
     []
   );
   const def = FEATURES.find((f) => f.id === selected);
+  const RollbackPage = OVERVIEWS[ROLLBACK];
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
   // Signed out, the portal shows only sign-in; the saved session is restored in the same pass that sets hydrated.
@@ -624,8 +630,9 @@ export default function DeveloperPortalPage() {
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
             <Box key={epoch} w="100%">
+              <FeatureBoundary key={selected} onError={(error) => recordClientError(error, { boundary: "app.feature" })}>
               {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? (
-                <ConnectorsViewComponent
+                <OverviewTabs id={CONNECTORS} label="Connections" token={token} open={go}><ConnectorsViewComponent
                   {...consoleProps}
                   servers={<ServerConnections token={token} baseUrl={backendUrl} />}
                   monitoring={<ConnectionsView token={token} baseUrl={backendUrl} />}
@@ -645,10 +652,11 @@ export default function DeveloperPortalPage() {
                       content: <DockerHostConnectionsPanel {...consoleProps} />
                     }
                   ]}
-                />
+                /></OverviewTabs>
               ) : def
-                ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
-                : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
+                ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} open={go} deepLink={(selected === CLUSTER && Boolean(k8sFocus)) || (selected === "deployment-orchestrator" && deployCategory !== "quick") || (selected === "deployment-strategies" && strategiesDefaultTab === "rollouts")} />
+                : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} overview={RollbackPage && ((showConsole) => <RollbackPage token={token} baseUrl={backendUrl} open={(id) => (id === ROLLBACK ? showConsole() : go(id))} />)} />}
+              </FeatureBoundary>
             </Box>
           </ClusterFormProvider>
         </RefDataProvider>

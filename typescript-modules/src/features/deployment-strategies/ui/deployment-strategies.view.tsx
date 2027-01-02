@@ -80,6 +80,7 @@ export function DeploymentStrategiesViewComponent({
     }
     const [planRes, res] = await Promise.all([api.listPlans(token), api.listRollouts(token)]);
     if (planRes.success) setPlans(planRes.data);
+    else setNotice({ ok: false, text: planRes.error.message });
     if (!res.success) {
       setNotice({ ok: false, text: res.error.message });
       return;

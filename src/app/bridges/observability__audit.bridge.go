@@ -26,6 +26,10 @@ const (
 	orcAuditSource   = "deployment-orchestrator"
 	gitAuditBridgeID = "gitops-reconciliation-audit-trail"
 	gitAuditSource   = "gitops-reconciliation"
+	tplAuditBridgeID = "service-templates-audit-trail"
+	tplAuditSource   = "service-templates"
+	incAuditBridgeID = "incident-management-audit-trail"
+	incAuditSource   = "incident-management"
 	obsAuditOutcome  = "success"
 )
 
@@ -45,6 +49,14 @@ func NewOrchestratorAuditBridge(audit *platformaudittrail.PlatformAuditTrailModu
 
 func NewGitOpsAuditBridge(audit *platformaudittrail.PlatformAuditTrailModule, hopTimeout time.Duration) *ObservabilityAuditBridge {
 	return &ObservabilityAuditBridge{audit: audit, hopTimeout: hopTimeout, id: gitAuditBridgeID, source: gitAuditSource}
+}
+
+func NewServiceTemplatesAuditBridge(audit *platformaudittrail.PlatformAuditTrailModule, hopTimeout time.Duration) *ObservabilityAuditBridge {
+	return &ObservabilityAuditBridge{audit: audit, hopTimeout: hopTimeout, id: tplAuditBridgeID, source: tplAuditSource}
+}
+
+func NewIncidentAuditBridge(audit *platformaudittrail.PlatformAuditTrailModule, hopTimeout time.Duration) *ObservabilityAuditBridge {
+	return &ObservabilityAuditBridge{audit: audit, hopTimeout: hopTimeout, id: incAuditBridgeID, source: incAuditSource}
 }
 
 func (b *ObservabilityAuditBridge) Record(ctx context.Context, tenantID, actorID, verb, targetType, targetID string) error {

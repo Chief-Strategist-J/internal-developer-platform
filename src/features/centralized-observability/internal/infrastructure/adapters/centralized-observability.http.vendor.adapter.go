@@ -35,6 +35,8 @@ type VendorOptions struct {
 	Timeout    time.Duration
 	MaxBytes   int64
 	Resilience resilience.ResilienceConfig
+	Tenant     func(ctx context.Context, tenantID, vendor string) (string, error)
+	Guarded    *http.Client
 }
 
 type vendorClient struct {
@@ -153,9 +155,14 @@ func (v vendorClient) read(resp *http.Response) ([]byte, error) {
 	return body, nil
 }
 
-func (v vendorClient) get(ctx context.Context, operation, target string) ([]byte, error) {
+func (v vendorClient) get(ctx context.Context, tenantID, operation, platform, path string) ([]byte, error) {
+	v, base, err := v.endpoint(ctx, tenantID, platform)
+	if err != nil {
+		return nil, err
+	}
+	target := base + path
 	var body []byte
-	err := measured(integrationPrefix+v.name, operation, func() error {
+	err = measured(integrationPrefix+v.name, operation, func() error {
 		return v.executor.Execute(ctx, true, func(ctx context.Context) error {
 			return instrument.ClientSpan(ctx, "GET "+v.name+" "+operation, func(ctx context.Context) (e error) {
 				body, e = v.attempt(ctx, target)

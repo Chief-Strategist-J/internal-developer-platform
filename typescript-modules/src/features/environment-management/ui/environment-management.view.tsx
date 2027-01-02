@@ -71,6 +71,8 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
   const [typeRef, setTypeRef] = useState("");
   const [mode, setMode] = useState<EnvironmentMode>("create");
   const [selectedRegions, setSelectedRegions] = useState<string[]>([]);
+  const [prRef, setPrRef] = useState("");
+  const [previewTtl, setPreviewTtl] = useState<number | null>(null);
 
   const [flowSource, setFlowSource] = useState("");
   const [flowTarget, setFlowTarget] = useState("");
@@ -201,6 +203,20 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
     await load();
   };
 
+  const handleCreatePreview = async () => {
+    if (previewTtl === null) return;
+    setBusy(true);
+    const res = await api.createPreview(token, { tenant_ref: tenantRef.trim(), app_ref: appRef.trim(), pr_ref: prRef.trim(), type_ref: typeRef.trim(), ttl_seconds: previewTtl });
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setPrRef("");
+    setNotice({ ok: true, text: `Preview ${res.data.env_uid} accepted (${res.data.state}). It is removed after ${new Date(res.data.reap_at).toLocaleString()}.` });
+    await load();
+  };
+
   const handleEnvAction = async (envUid: string, action: "verify" | "drift" | "retire") => {
     setBusy(true);
     const res =
@@ -315,7 +331,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                       const nextType = envTypes.find((t) => t.id === nextId);
                       const nextClass = nextType ? envClasses.find((c) => c.id === nextType.class_ref) : undefined;
                       if (nextClass?.allowed_regions.length) {
-                        const filtered = selectedRegions.filter((r) => nextClass.allowed_regions.includes(r));
+                        const filtered = selectedRegions.filter((r) => (nextClass.allowed_regions ?? []).includes(r));
                         setSelectedRegions(filtered.length > 0 ? filtered : [nextClass.allowed_regions[0]!]);
                       }
                     }}
@@ -350,7 +366,12 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     setRegionError(undefined);
                   }}
                 />
+                <SimpleGrid cols={{ base: 1, sm: 2 }} spacing={16} verticalSpacing={16}>
+                  <AppTextInput clearable label="Pull request reference" description="For a preview of one change, such as pr-42" value={prRef} onChange={(e) => setPrRef(e.currentTarget.value)} />
+                  <AppNumberInput label="Preview lifetime (seconds)" description="The preview is removed after this time" min={1} allowDecimal={false} value={previewTtl ?? ""} onChange={(v) => setPreviewTtl(typeof v === "number" ? v : null)} />
+                </SimpleGrid>
                 <Group wrap="wrap" gap={8} justify="flex-end" mt="auto" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+                  <AppButton type="button" intent="secondary" loading={busy} disabled={!appRef.trim() || !typeRef || !prRef.trim() || previewTtl === null} onClick={() => void handleCreatePreview()}>Create preview</AppButton>
                   <AppButton type="button" intent="secondary" loading={busy} onClick={() => void handlePlan()}>Dry-run plan</AppButton>
                   <AppButton type="submit" loading={busy}>Create environment</AppButton>
                 </Group>
@@ -389,7 +410,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
       </SimpleGrid>
       {planResult && (
         <Alert color={THEME_STATUS_COLOR.active} title={`Environment plan (${planResult.cost_band})`} withCloseButton onClose={() => setPlanResult(null)}>
-          <Text size="sm">Class: {planResult.class_ref} · Regions: {planResult.regions.join(", ")}</Text>
+          <Text size="sm">Class: {planResult.class_ref} · Regions: {(planResult.regions ?? []).join(", ")}</Text>
         </Alert>
       )}
       <Paper withBorder p={16} w="100%">
@@ -417,7 +438,7 @@ export function EnvironmentManagementViewComponent({ token, baseUrl, onSignIn }:
                     <Table.Td><Code className="tabular-nums">{env.env_uid}</Code></Table.Td>
                     <Table.Td>{env.app_ref}</Table.Td>
                     <Table.Td>{env.type_ref}</Table.Td>
-                    <Table.Td>{env.regions.join(", ")}</Table.Td>
+                    <Table.Td>{(env.regions ?? []).join(", ")}</Table.Td>
                     <Table.Td>
                       <Badge size="xs" variant="dot" color={ENV_COLORS[env.state]}>{env.state}</Badge>
                       {env.audit_findings?.length ? <Text size="xs" c="dimmed">{env.audit_findings.join(", ")}</Text> : null}

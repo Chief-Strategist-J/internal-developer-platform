@@ -29,7 +29,7 @@ func (s *Service) Logs(ctx context.Context, tenantID, serverID, source, text, cu
 	if cursor != "" {
 		n, err := strconv.ParseInt(cursor, 10, 64)
 		if err != nil || n <= 0 {
-			return contracts.LogPage{}, sharedErrors.NewValidationError("cursor is not valid")
+			return contracts.LogPage{}, sharedErrors.NewValidationError("cursor is not valid").AtQuery("cursor")
 		}
 		before = n
 	}

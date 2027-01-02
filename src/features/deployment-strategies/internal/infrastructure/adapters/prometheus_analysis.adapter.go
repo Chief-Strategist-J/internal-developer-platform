@@ -160,7 +160,7 @@ func (a *PrometheusAnalysisAdapter) prepareQueryURL(metricQuery string, window t
 	}
 	now := time.Now().UTC()
 	if window <= 0 {
-		window = time.Minute
+		window = contracts.AnalysisWindow
 	}
 	u, parseErr := url.Parse(a.baseURL + "/api/v1/query_range")
 	if parseErr != nil {

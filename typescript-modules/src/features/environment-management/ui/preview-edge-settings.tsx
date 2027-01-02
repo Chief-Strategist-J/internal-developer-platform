@@ -64,14 +64,14 @@ export function PreviewEdgeSettingsForm({ api, token }: { api: EnvironmentManage
             {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
             <SimpleGrid cols={{ base: 1, md: 3 }} spacing={8} verticalSpacing={8}>
               {FIELDS.map((f) => {
-                const shared = { key: f.key, clearable: true, label: f.label, description: f.description, value: values[f.key] };
+                const shared = { clearable: true, label: f.label, description: f.description, value: values[f.key] };
                 const set = (value: string) => {
                   setLifecycle("idle");
                   setValues((v) => ({ ...v, [f.key]: value }));
                 };
                 return f.key === "dnsProjectId"
-                  ? <AppAutocomplete {...shared} data={projects} onChange={set} />
-                  : <AppTextInput {...shared} onChange={(e) => set(e.currentTarget.value)} />;
+                  ? <AppAutocomplete key={f.key} {...shared} data={projects} onChange={set} />
+                  : <AppTextInput key={f.key} {...shared} onChange={(e) => set(e.currentTarget.value)} />;
               })}
             </SimpleGrid>
             <Group justify="flex-end" gap={8}>

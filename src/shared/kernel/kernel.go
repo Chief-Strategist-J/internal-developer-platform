@@ -19,6 +19,12 @@ import (
 // WorkloadTenantLabelKey marks which tenant owns a deployed workload; writers and readers must agree.
 const WorkloadTenantLabelKey = "idp.platform/tenant"
 
+// Pod labels a progressive rollout relies on; a later plain deploy must not drop them.
+const (
+	WorkloadVersionLabelKey = "version"
+	MeshInjectLabelKey      = "sidecar.istio.io/inject"
+)
+
 type PortErrorKind string
 
 const (

@@ -203,6 +203,8 @@ func dispatchCommand(ctx context.Context, sub string, args []string) error {
 		return runViewWithArgs(args)
 	case "run":
 		return runScript(ctx, args)
+	case "probe-runner":
+		return runProbeRunner(ctx, args)
 	case "ai":
 		fmt.Println("idp ai is reserved for future terminal chat integration.")
 		return nil

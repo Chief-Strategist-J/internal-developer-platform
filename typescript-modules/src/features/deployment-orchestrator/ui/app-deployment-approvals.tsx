@@ -17,6 +17,7 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
   const [pending, setPending] = useState<AppDeploymentWire[]>([]);
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [error, setError] = useState("");
+  const [deciding, setDeciding] = useState("");
   const people = usePeople(token);
   const reload = useCallback(async () => {
     if (!token) return;
@@ -28,9 +29,11 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
     void reload();
   }, [reload, rows]);
   const decide = async (dep: AppDeploymentWire, reason: string | null) => {
+    setDeciding(dep.id);
     const res = await controller.decideApproval(dep, reason, token);
     setError(res.success ? "" : res.error.message);
     await reload();
+    setDeciding("");
     onDecided();
   };
   return (
@@ -62,8 +65,8 @@ export function AppDeploymentApprovals({ controller, token, rows, onDecided }: R
                   </Table.Td>
                   <Table.Td ta="right">
                     <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
-                      <AppButton compact intent="primary" onClick={() => void decide(dep, null)}>Approve</AppButton>
-                      <AppButton compact intent="secondary" disabled={!reasons[dep.id]?.trim()} onClick={() => void decide(dep, reasons[dep.id] ?? "")}>Reject</AppButton>
+                      <AppButton compact intent="primary" loading={deciding === dep.id} disabled={Boolean(deciding)} onClick={() => void decide(dep, null)}>Approve</AppButton>
+                      <AppButton compact intent="secondary" disabled={Boolean(deciding) || !reasons[dep.id]?.trim()} onClick={() => void decide(dep, reasons[dep.id] ?? "")}>Reject</AppButton>
                     </Group>
                   </Table.Td>
                 </Table.Tr>

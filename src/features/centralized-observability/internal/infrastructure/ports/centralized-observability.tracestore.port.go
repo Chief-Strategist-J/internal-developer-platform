@@ -16,5 +16,5 @@ import (
 )
 
 type TraceStore interface {
-	FetchSpans(ctx context.Context, traceID string) ([]contracts.Span, error)
+	FetchSpans(ctx context.Context, tenantID, traceID string) ([]contracts.Span, error)
 }

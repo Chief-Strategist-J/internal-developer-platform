@@ -10,13 +10,12 @@ package ports
 
 import (
 	"context"
-	"time"
 
 	"internal-developer-platform/src/features/centralized-observability/internal/contracts"
 )
 
 type MetricsAlertStore interface {
-	QueryRange(ctx context.Context, promQL string, from, to time.Time, step int) ([]contracts.MetricPoint, error)
+	QueryRange(ctx context.Context, tenantID, promQL string, window contracts.MetricWindow) ([]contracts.MetricPoint, error)
 	QueryInstantUp(ctx context.Context, tenantID, appID string) (map[string]string, error)
 	ListAppAlerts(ctx context.Context, tenantID, appID, status string) ([]contracts.AppAlert, error)
 }

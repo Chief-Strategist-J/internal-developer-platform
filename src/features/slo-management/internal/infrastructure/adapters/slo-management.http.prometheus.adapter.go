@@ -7,6 +7,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PROMETHEUS PROMQL HTTP ADAPTER (I-42, I-145,
  2. Invariants:
     - Uses resilience.NewHTTPClient (BlockRedirects: true), resilience.ResilienceExecutor,
     4 MiB io.LimitReader, instrument.ClientSpanResult, and instrument.InjectHTTPHeaders.
+    - An address the tenant saved in the portal replaces BaseURL, through the guarded client, with its own breaker.
     - Fails closed on HTTP errors, status="error", NaN, Inf, or empty vector (never returns 0% error rate).
     - Zero comments below package declaration; <= 30 non-blank lines and <= 5 params per function.
 */
@@ -23,6 +24,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -43,6 +45,8 @@ type PromQLConfig struct {
 	RequestTimeout time.Duration
 	AllowedHosts   []string
 	Resilience     resilience.ResilienceConfig
+	Tenant  func(ctx context.Context, tenantID string) (string, error)
+	Guarded *http.Client
 }
 
 type HTTPPrometheusQueryAdapter struct {
@@ -50,6 +54,11 @@ type HTTPPrometheusQueryAdapter struct {
 	token    string
 	client   *http.Client
 	executor *resilience.ResilienceExecutor
+
+	tenant          func(ctx context.Context, tenantID string) (string, error)
+	guarded         *http.Client
+	resilience      resilience.ResilienceConfig
+	tenantExecutors sync.Map
 }
 
 var _ ports.PrometheusQueryPort = (*HTTPPrometheusQueryAdapter)(nil)
@@ -57,7 +66,8 @@ var _ ports.PrometheusQueryPort = (*HTTPPrometheusQueryAdapter)(nil)
 func NewHTTPPrometheusQueryAdapter(cfg PromQLConfig) (*HTTPPrometheusQueryAdapter, error) {
 	trimmed := strings.TrimRight(strings.TrimSpace(cfg.BaseURL), "/")
 	parsed, err := url.Parse(trimmed)
-	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || !isAllowedAdapterHost(parsed.Hostname(), cfg.AllowedHosts) {
+	tenantOnly := trimmed == "" && cfg.Tenant != nil && cfg.Guarded != nil
+	if !tenantOnly && (err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") || !isAllowedAdapterHost(parsed.Hostname(), cfg.AllowedHosts)) {
 		return nil, instrument.NewError("ConfigError", "valid prometheus BaseURL is required")
 	}
 	if cfg.RequestTimeout <= 0 {
@@ -78,6 +88,7 @@ func NewHTTPPrometheusQueryAdapter(cfg PromQLConfig) (*HTTPPrometheusQueryAdapte
 		token:    cfg.BearerToken,
 		client:   resilience.NewHTTPClient(resilience.HTTPClientConfig{Timeout: cfg.RequestTimeout, BlockRedirects: true}),
 		executor: resilience.NewResilienceExecutor(resCfg),
+		tenant:   cfg.Tenant, guarded: cfg.Guarded, resilience: resCfg,
 	}, nil
 }
 
@@ -114,6 +125,10 @@ type promInstantResponse struct {
 
 func (a *HTTPPrometheusQueryAdapter) QuerySLIMetrics(ctx context.Context, in ports.PromQLSampleInput) (contracts.SLIMetricSample, error) {
 	return instrument.ClientSpanResult(ctx, "promql.slo_management.query_sli", func(c context.Context) (contracts.SLIMetricSample, error) {
+		a, err := a.forTenant(c, in.TenantID)
+		if err != nil {
+			return contracts.SLIMetricSample{}, err
+		}
 		totalReqs, err := a.evalScalarCount(c, in.SLO.TotalEventsQuery)
 		if err != nil {
 			return contracts.SLIMetricSample{}, err
@@ -124,6 +139,29 @@ func (a *HTTPPrometheusQueryAdapter) QuerySLIMetrics(ctx context.Context, in por
 		}
 		return a.buildSampleFromCounts(c, in, totalReqs, goodReqs)
 	}, attribute.String("tenant.id", in.TenantID), attribute.String("slo.id", in.SLO.ID))
+}
+
+func (a *HTTPPrometheusQueryAdapter) forTenant(ctx context.Context, tenantID string) (*HTTPPrometheusQueryAdapter, error) {
+	own := ""
+	if a.tenant != nil && a.guarded != nil {
+		saved, err := a.tenant(ctx, tenantID)
+		if err != nil {
+			return nil, err
+		}
+		own = strings.TrimRight(strings.TrimSpace(saved), "/")
+	}
+	if own == "" {
+		if a.baseURL == "" {
+			_, err := NewFailClosedPrometheusAdapter().QuerySLIMetrics(ctx, ports.PromQLSampleInput{})
+			return nil, err
+		}
+		return a, nil
+	}
+	executor, ok := a.tenantExecutors.Load(own)
+	if !ok {
+		executor, _ = a.tenantExecutors.LoadOrStore(own, resilience.NewResilienceExecutor(a.resilience))
+	}
+	return &HTTPPrometheusQueryAdapter{baseURL: own, client: a.guarded, executor: executor.(*resilience.ResilienceExecutor)}, nil
 }
 
 func (a *HTTPPrometheusQueryAdapter) buildSampleFromCounts(

@@ -7,6 +7,7 @@ import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { DetailBlockSkeleton } from "../../../shared/ui/shimmer";
 import { DetailCard, StatusPill } from "../../../shared/ui/rich-table";
 import { ServerDeploymentOpsAdapter } from "../adapter/server-deployment.ops.adapter";
 import {
@@ -22,7 +23,7 @@ import {
 import { useOpsFeedback } from "./use-ops";
 
 function Lines({ items }: Readonly<{ items: readonly string[] | null }>) {
-  if (items === null) return <Text size="xs" c="dimmed">Loading…</Text>;
+  if (items === null) return <DetailBlockSkeleton lines={1} />;
   if (items.length === 0) return <Text size="xs" c="dimmed">None found.</Text>;
   return <Stack gap={4}>{items.map((item) => <Text key={item} size="xs" style={{ overflowWrap: "anywhere" }}>{item}</Text>)}</Stack>;
 }
@@ -63,7 +64,7 @@ export function ServerApplicationDetail({ ops, serverId, app }: Readonly<{ ops: 
           <Lines items={dependencies} />
         </DetailCard>
         <DetailCard title="Health checks" aside={checks?.length}>
-          {checks === null && <Text size="xs" c="dimmed">Loading…</Text>}
+          {checks === null && <DetailBlockSkeleton lines={1} />}
           {checks?.length === 0 && <Text size="xs" c="dimmed">No health checks configured.</Text>}
           {checks?.map((c) => (
             <Stack key={c.id} gap={4}>

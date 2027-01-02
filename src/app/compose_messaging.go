@@ -133,8 +133,12 @@ type auditSource struct {
 func (s auditSource) Subscribe(ctx context.Context, handle func(context.Context, platformaudittrail.InboundEvent) error) (func(), error) {
 	sub := messaging.Subscription{Durable: auditConsumerName, Filter: auditConsumerFilter, Policy: s.policy}
 	return s.broker.Consume(ctx, sub, func(ctx context.Context, ev messaging.Event) error {
-		err := handle(ctx, platformaudittrail.InboundEvent{
-			SpecVersion: ev.SpecVersion, ID: ev.ID, Source: ev.Source, Type: ev.Type, Subject: ev.Subject,
+		data, err := json.Marshal(ev.Data)
+		if err != nil {
+			return fmt.Errorf("%w: %w", messaging.ErrPermanent, err)
+		}
+		err = handle(ctx, platformaudittrail.InboundEvent{
+			Data: data, SpecVersion: ev.SpecVersion, ID: ev.ID, Source: ev.Source, Type: ev.Type, Subject: ev.Subject,
 			TenantID: ev.TenantID, Traceparent: ev.Traceparent, Time: ev.Time,
 		})
 		var port *kernel.PortError

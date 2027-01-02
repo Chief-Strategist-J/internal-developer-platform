@@ -21,9 +21,14 @@ type LatencyThresholdSource interface {
 }
 
 type OperationsStore interface {
+	TenantSettingsStore
+	RegionStore
+	StatusPageStore
 	Settings(ctx context.Context, tenantID string) (contracts.OverviewSettings, error)
 	SaveSettings(ctx context.Context, tenantID string, settings contracts.OverviewSettings) error
-	RollupUptime(ctx context.Context, since time.Time) error
+	// CheckedServices returns the (tenant, service) pairs with results since the time; runs as the worker role.
+	CheckedServices(ctx context.Context, since time.Time) ([]contracts.SLOThreshold, error)
+	RollupUptime(ctx context.Context, since time.Time, slo []contracts.SLOThreshold) error
 	Uptime(ctx context.Context, tenantID string, from time.Time) ([]contracts.UptimeRow, error)
 	ListViews(ctx context.Context, tenantID, actorID, afterID string, limit int) ([]contracts.SavedView, error)
 	GetView(ctx context.Context, tenantID, actorID, id string) (contracts.SavedView, error)

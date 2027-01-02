@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Alert, Avatar, Badge, Checkbox, Flex, Group, Modal, Paper, Stack, Table, Text, UnstyledButton } from "@mantine/core";
+import { Avatar, Badge, Checkbox, Flex, Group, Modal, Paper, Stack, Table, Text, UnstyledButton } from "@mantine/core";
 import { IconCheck, IconChevronDown, IconChevronRight, IconPencil, IconX } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { PeoplePicker, PersonAvatar, PersonName, personName, usePeople, type Person } from "../../../shared/ui/people";
@@ -9,6 +9,7 @@ import { AppTextInput } from "../../../shared/ui/inputs";
 import { RoleBasedAccessControlController } from "../controller/role-based-access-control.controller";
 import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
 import { PermissionEntryModel, RoleModel, groupByArea, matrixStats, roleAllows, togglePermission } from "../models/role-based-access-control.model";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 
 interface RoleMatrixProps {
   state: RoleBasedAccessControlState;
@@ -54,12 +55,12 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
   }, [controller, state.token]);
 
   const matrix = state.roleMatrix;
-  const failure = state.hasError ? <Alert role="alert" color="red">{state.errorMessage}</Alert> : null;
+  const failure = state.hasError ? <NoticeAlert notice={{ ok: false, text: state.errorMessage ?? "" }} /> : null;
   if (!matrix) return failure;
 
   const areas = groupByArea(matrix.permissions);
   const stats = matrixStats(matrix);
-  const custom = matrix.roles.find((r) => r.name === selected && !r.builtIn) ?? matrix.roles.find((r) => !r.builtIn) ?? null;
+  const custom = (matrix.roles ?? []).find((r) => r.name === selected && !r.builtIn) ?? (matrix.roles ?? []).find((r) => !r.builtIn) ?? null;
   const tenantId = state.identity?.tenantId ?? "";
   const toggle = (role: RoleModel, entry: PermissionEntryModel) => void controller.saveRole(role, togglePermission(role, entry));
   const shade = (role: RoleModel) => (role.name === custom?.name ? { background: "var(--bg-surface-elevated)" } : undefined);
@@ -90,7 +91,7 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
                 <Table.Tr>
                   <Table.Th>Permission</Table.Th>
                   <Table.Th />
-                  {matrix.roles.map((role) => (
+                  {(matrix.roles ?? []).map((role) => (
                     <Table.Th key={role.name} ta="center" style={shade(role)}>
                       <Stack gap={4} align="center">
                         {role.builtIn ? <Text size="sm" fw={600}>{role.displayName}</Text> : (
@@ -98,7 +99,7 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
                             <Group gap={4} wrap="nowrap" justify="center"><IconPencil size={14} aria-hidden="true" /><Text size="sm" fw={600}>{role.displayName}</Text></Group>
                           </UnstyledButton>
                         )}
-                        <Text size="xs" c="dimmed" className="tabular-nums">{matrix.permissions.filter((p) => roleAllows(role, p)).length} of {matrix.permissions.length}</Text>
+                        <Text size="xs" c="dimmed" className="tabular-nums">{(matrix.permissions ?? []).filter((p) => roleAllows(role, p)).length} of {(matrix.permissions ?? []).length}</Text>
                         <People subjects={role.holders} people={people} token={token} />
                       </Stack>
                     </Table.Th>
@@ -121,7 +122,7 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
                         </UnstyledButton>
                       </Table.Th>
                       <Table.Td ta="right"><Text size="xs" c="dimmed">{entries.length} {entries.length === 1 ? "action" : "actions"}</Text></Table.Td>
-                      {matrix.roles.map((role) => <Table.Td key={role.name} style={shade(role)}><Meter role={role} entries={entries} /></Table.Td>)}
+                      {(matrix.roles ?? []).map((role) => <Table.Td key={role.name} style={shade(role)}><Meter role={role} entries={entries} /></Table.Td>)}
                     </Table.Tr>
                     {!closed.has(area) && entries.map((entry) => (
                       <Table.Tr key={`${entry.resource}:${entry.action}`}>
@@ -129,7 +130,7 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
                           <Text size="sm">{entry.label}</Text>
                           {entry.sensitive && <Text size="xs" c="dimmed">Sensitive</Text>}
                         </Table.Td>
-                        {matrix.roles.map((role) => {
+                        {(matrix.roles ?? []).map((role) => {
                           const held = roleAllows(role, entry);
                           return (
                             <Table.Td key={role.name} ta="center" style={shade(role)}>
@@ -164,9 +165,9 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
                   {custom.description && <Text size="sm" c="dimmed">{custom.description}</Text>}
                   <Group gap={8} wrap="nowrap">
                     <People subjects={custom.holders} people={people} token={token} />
-                    <Text size="sm" fw={600}>{custom.holders.length} {custom.holders.length === 1 ? "person" : "people"}</Text>
+                    <Text size="sm" fw={600}>{(custom.holders ?? []).length} {(custom.holders ?? []).length === 1 ? "person" : "people"}</Text>
                   </Group>
-                  {custom.holders.map((subject) => (
+                  {(custom.holders ?? []).map((subject) => (
                     <Group key={subject} justify="space-between" wrap="nowrap">
                       <Text size="xs" component="div" truncate><PersonName people={people} subject={subject} token={token} /></Text>
                       <AppButton
@@ -226,7 +227,7 @@ export function RoleMatrix({ state, controller }: RoleMatrixProps) {
       <Modal opened={pending !== null} onClose={() => setPending(null)} title="Sensitive permission">
         {pending && (
           <Stack gap={16}>
-            <Text size="sm">"{pending.entry.label}" is sensitive. Adding it to {pending.role.displayName} affects {pending.role.holders.length} {pending.role.holders.length === 1 ? "person" : "people"}.</Text>
+            <Text size="sm">"{pending.entry.label}" is sensitive. Adding it to {pending.role.displayName} affects {(pending.role.holders ?? []).length} {(pending.role.holders ?? []).length === 1 ? "person" : "people"}.</Text>
             <Group justify="flex-end" gap={8}>
               <AppButton intent="secondary" onClick={() => setPending(null)}>Cancel</AppButton>
               <AppButton onClick={() => { toggle(pending.role, pending.entry); setPending(null); }}>Add permission</AppButton>

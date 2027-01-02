@@ -34,6 +34,8 @@ type DeploymentStrategiesService struct {
 	workflow *workflows.CanaryRolloutWorkflow
 	runs     ports.DeployRunLookupPort
 	nowFunc  func() time.Time
+	canary   ports.CanaryProvisionerPort
+	subsets  ports.SubsetTrafficPort
 }
 
 func (s *DeploymentStrategiesService) SetDeployRunLookup(runs ports.DeployRunLookupPort) {
@@ -178,6 +180,10 @@ func (s *DeploymentStrategiesService) startRollout(ctx context.Context, input co
 	if err := s.repo.CreateExecution(ctx, execution); err != nil {
 		return nil, err
 	}
+	if s.canary != nil {
+		s.launchRollout(ctx, plan, execution, input.Manifest)
+		return &execution, nil
+	}
 	if err := s.progressRollout(ctx, input.TenantID, execution.ID); err != nil {
 		rolloutObserver{}.Recovered(ctx, "rollout.progression", err)
 	}
@@ -196,8 +202,10 @@ func (s *DeploymentStrategiesService) validateAndCheckActive(ctx context.Context
 	if err := checkMigration(ctx, input.MigrationMetadata); err != nil {
 		return nil, nil, err
 	}
-	if err := s.traffic.CheckMeshHealth(ctx, input.Scope(), input.WorkloadID); err != nil {
-		return nil, nil, err
+	if s.canary == nil {
+		if err := s.traffic.CheckMeshHealth(ctx, input.Scope(), input.WorkloadID); err != nil {
+			return nil, nil, err
+		}
 	}
 	plan, err := s.repo.GetPlan(ctx, input.TenantID, input.PlanID)
 	if err != nil {

@@ -12,6 +12,7 @@ import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
 import { ProblemAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { TableSkeleton } from "../../../shared/ui/shimmer";
+import { problemFrom } from "../../../shared/errors/problem";
 import type { MeshController } from "../controller/mesh.controller";
 import { CLUSTER_PANELS, OBSERVABILITY_PANELS, type MeshPanel, type MeshSettings, type MeshTarget } from "../models/mesh.model";
 import type { MeshState } from "../state/mesh.state";
@@ -88,7 +89,7 @@ export function MeshViewComponent({ state, controller, token, only }: Props) {
       )}
       {!result && <TableSkeleton rows={3} columns={3} />}
       {result && !result.success && (
-        <ProblemAlert problem={{ title: "Mesh settings could not be read", detail: result.error.message }} />
+        <ProblemAlert problem={{ ...problemFrom(result.error), title: "Mesh settings could not be read" }} onRetry={reload} />
       )}
       {blocked && tab !== "Settings" && (
         <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} title="Mesh details cannot be shown yet">

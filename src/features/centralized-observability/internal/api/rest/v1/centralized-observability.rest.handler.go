@@ -244,7 +244,11 @@ func (h *ObservabilityHandler) HandleGetTrace(w http.ResponseWriter, r *http.Req
 	})
 }
 
-type OperationsHandler struct{ svc *service.OperationsService }
+type OperationsHandler struct {
+	privateRanges []string
+	svc           *service.OperationsService
+	tenantAdmin   func(context.Context) bool
+}
 
 func NewOperationsHandler(svc *service.OperationsService) *OperationsHandler {
 	return &OperationsHandler{svc: svc}
@@ -278,6 +282,15 @@ func opsWrite(w http.ResponseWriter, r *http.Request, status int, out any) {
 			w.Header().Set("Location", contracts.RouteOverviewViews+"/"+v.ID)
 		}
 		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	case contracts.ProbeRegion:
+		w.Header().Set("Location", contracts.RouteProbeRegions+"/"+v.ID)
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	case contracts.StatusPage:
+		w.Header().Set("Location", contracts.RouteStatusPages+"/"+v.ID)
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	case contracts.ShareLink:
+		w.Header().Set("Location", r.URL.Path+"/"+v.ID)
+		middleware.WriteSuccessEnvelope(w, r, status, v)
 	case contracts.Resource:
 		if status == http.StatusCreated || status == http.StatusAccepted {
 			w.Header().Set("Location", opsLocation(r, v))
@@ -499,3 +512,6 @@ func writeLogEvents(w http.ResponseWriter, lines []service.LogLineEvent) bool {
 	}
 	return true
 }
+
+// AllowPrivateRanges sets the ranges a tenant address may point into.
+func (h *OperationsHandler) AllowPrivateRanges(cidrs []string) { h.privateRanges = cidrs }

@@ -61,7 +61,7 @@ func byMethod(method string, matched, other http.HandlerFunc) http.HandlerFunc {
 }
 
 func (r *IncidentRouter) KernelRoutes() []kernel.Route {
-	return []kernel.Route{
+	return append(r.oncallRoutes(), []kernel.Route{
 		{Method: http.MethodPost, Pattern: constants.EndpointAlertmanagerWebhook, Handler: only(http.MethodPost, r.handler.HandleWebhook)},
 		{Method: http.MethodGet, Pattern: constants.EndpointIncidents, Handler: byMethod(http.MethodPost, r.unsafe(constants.EndpointIncidents, r.handler.HandleCreate),
 			r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleList)))},
@@ -82,6 +82,18 @@ func (r *IncidentRouter) KernelRoutes() []kernel.Route {
 			r.guard(authz.ActionUpdate, r.idemp.WrapRequired(RouteHandoffSettings, r.handler.HandleHandoffSettingsPut)),
 			r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleHandoffSettingsGet)))},
 		{Method: http.MethodGet, Pattern: constants.EndpointAppIncidents, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleListAppIncidents))},
+	}...)
+}
+
+func (r *IncidentRouter) oncallRoutes() []kernel.Route {
+	return []kernel.Route{
+		{Method: http.MethodGet, Pattern: RouteOncallCurrent, Handler: r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleOncallNow))},
+		{Method: http.MethodGet, Pattern: RouteOncallSettings, Handler: byMethod(http.MethodPut,
+			r.guard(authz.ActionUpdate, r.idemp.WrapRequired(RouteOncallSettings, r.handler.HandleOncallSettingsPut)),
+			r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleOncallSettingsGet)))},
+		{Method: http.MethodGet, Pattern: RouteOncallShifts, Handler: byMethod(http.MethodPost, r.guard(authz.ActionUpdate, r.idemp.WrapRequired(RouteOncallShifts, r.handler.HandleShiftCreate)),
+			r.guard(authz.ActionRead, only(http.MethodGet, r.handler.HandleShiftList)))},
+		{Method: http.MethodDelete, Pattern: RouteOncallShiftByID, Handler: r.guard(authz.ActionUpdate, only(http.MethodDelete, r.handler.HandleShiftDelete))},
 	}
 }
 

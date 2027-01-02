@@ -75,7 +75,7 @@ func (a *TempoAdapter) SearchTraces(ctx context.Context, scope ports.MeshScope, 
 		"q": {queries.TraceQL(scope.TenantID, namespace, scope.ServiceName) + selectVisible}, "limit": {strconv.Itoa(limit)},
 		"start": {strconv.FormatInt(window.From.Unix(), 10)}, "end": {strconv.FormatInt(window.To.Unix()+1, 10)},
 	}
-	raw, err := a.vendor.get(ctx, "search", a.baseURL+"/api/search?"+params.Encode())
+	raw, err := a.vendor.get(ctx, scope.TenantID, "search", a.baseURL, "/api/search?"+params.Encode())
 	if err != nil {
 		return nil, err
 	}

@@ -14,6 +14,7 @@ import { THEME_STATUS_COLOR, UI_SPACE } from "../shared/theme/theme";
 import { InfoHint, LabelWithHint } from "../shared/ui/info-hint";
 import { AppTextInput } from "../shared/ui/inputs";
 import { Disclosure } from "../shared/ui/disclosure";
+import { NoticeAlert } from "../shared/ui/problem-alert";
 
 const FULL_ROW = { gridColumn: "1 / -1" } as const;
 const SUMMARY_LABEL_WIDTH = 72;
@@ -121,7 +122,7 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
 
   return (
     <>
-      {error && <Alert color={THEME_STATUS_COLOR.danger} role="alert" icon={<IconAlertTriangle size={16} aria-hidden="true" />} style={FULL_ROW}>{error}</Alert>}
+      {error && <div style={FULL_ROW}><NoticeAlert notice={{ ok: false, text: error }} /></div>}
       {problems.map((p) => (
         <Alert key={serviceKey(p)} color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} style={FULL_ROW}>Warning - Compose file {p.name}: {p.warnings.join("; ")}. Its services cannot be deployed.</Alert>
       ))}
@@ -219,7 +220,7 @@ export function ServicePicker({ token, value, onChange }: { token: string; value
             paddedBody={Boolean(inspecting || inspectError)}
           >
             {inspecting && <Text size="sm" c="dimmed" role="status">Reading Dockerfile details...</Text>}
-            {inspectError && <Alert color={THEME_STATUS_COLOR.danger} role="alert" icon={<IconAlertTriangle size={16} aria-hidden="true" />}>{inspectError}</Alert>}
+            {inspectError && <NoticeAlert notice={{ ok: false, text: inspectError }} />}
             {inspection && (
               <Disclosure label="Show Dockerfile details">
               <Stack gap={0}>

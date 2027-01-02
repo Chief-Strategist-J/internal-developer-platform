@@ -950,9 +950,13 @@ func (s *EnvironmentRegistryService) ensurePreviewNotTearingDown(ctx context.Con
 }
 
 func (s *EnvironmentRegistryService) provisionPreviewEnv(ctx context.Context, req contracts.CreatePreviewRequest, envClass contracts.EnvironmentClass, ttl int64) (contracts.EphemeralPreview, error) {
+	regions := envClass.AllowedRegions
+	if len(regions) > 1 {
+		regions = regions[:1]
+	}
 	env, err := s.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
 		TenantRef: req.TenantRef, AppRef: req.AppRef, TypeRef: req.TypeRef,
-		Mode: contracts.EnvironmentModeCreate, Regions: envClass.AllowedRegions[:1],
+		Mode: contracts.EnvironmentModeCreate, Regions: regions,
 	})
 	if err != nil {
 		return contracts.EphemeralPreview{}, err

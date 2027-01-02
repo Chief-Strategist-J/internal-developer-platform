@@ -46,7 +46,9 @@ type ServiceDeps struct {
 	MergeEngine     ports.MergeEnginePort
 	Clock           ports.ClockPort
 	IDGen           ports.IDGeneratorPort
-	PolicyConfig    contracts.ServiceTemplatesPolicyConfig
+	Policies        ports.PolicyStorePort
+	Audit           ports.PolicyAuditPort
+	MaxPageLimit    int
 }
 
 type TransitionLifecycleInput struct {
@@ -91,11 +93,18 @@ func validateServiceDeps(deps ServiceDeps) error {
 	if deps.SCM == nil || deps.WorkloadHandoff == nil || deps.MergeEngine == nil || deps.Clock == nil || deps.IDGen == nil {
 		return instrument.NewError("ConfigError", "SCM, workload handoff, merge engine, clock, and ID generator ports are required")
 	}
-	return instrument.FromExternal(deps.PolicyConfig.Validate())
+	if deps.Policies == nil || deps.Audit == nil || deps.MaxPageLimit <= 0 {
+		return instrument.NewError("ConfigError", "policy store, policy audit and page limit are required")
+	}
+	return nil
 }
 
 func (s *ServiceTemplatesService) PublishTemplate(ctx context.Context, tpl contracts.TemplateVersion) (*contracts.TemplateVersion, error) {
 	return instrument.SpanResultWithDepth(ctx, "service_templates.service.publish_template", instrument.D1, func(c context.Context) (*contracts.TemplateVersion, error) {
+		c, pErr := s.withPolicy(c, tpl.TenantID)
+		if pErr != nil {
+			return nil, pErr
+		}
 		now := s.deps.Clock.NowUTC()
 		tpl.ID, tpl.PublicID = s.deps.IDGen.NewUUID(), s.deps.IDGen.NewPublicID("tpl")
 		tpl.Status, tpl.Version, tpl.CreatedAt, tpl.UpdatedAt = contracts.TemplateStatusDraft, 1, now, now
@@ -115,7 +124,7 @@ func (s *ServiceTemplatesService) PublishTemplate(ctx context.Context, tpl contr
 
 func (s *ServiceTemplatesService) runPublishVerification(ctx context.Context, tpl *contracts.TemplateVersion) error {
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{Feature: "service-templates", Role: "rules", Op: "publish_gates", MinDepth: instrument.D1}, func(c context.Context) error {
-		gErr := rules.EvaluatePublishGates(*tpl, s.deps.PolicyConfig)
+		gErr := rules.EvaluatePublishGates(*tpl, s.pol(ctx))
 		instrument.AddEvent(c, "rule.decision", attribute.String("rule.table", "publish_gates"), attribute.Bool("rule.allowed", gErr == nil))
 		return instrument.FromExternal(gErr)
 	})
@@ -139,7 +148,7 @@ func (s *ServiceTemplatesService) verifyPublishFixtures(ctx context.Context, tpl
 	for _, fx := range tpl.Fixtures {
 		rendered, err := s.deps.Renderer.Render(ctx, ports.RenderInput{
 			TemplateID: tpl.TemplateID, TemplateFiles: tpl.TemplateFiles,
-			Answers: fx.Answers, PolicyConfig: s.deps.PolicyConfig,
+			Answers: fx.Answers, PolicyConfig: s.pol(ctx),
 		})
 		if err != nil {
 			return mapPortErr(ctx, err)
@@ -243,6 +252,10 @@ func (s *ServiceTemplatesService) InstantiateService(ctx context.Context, cmd co
 }
 
 func (s *ServiceTemplatesService) executeInstantiation(ctx context.Context, cmd contracts.InstantiateCommand) (*contracts.ScaffoldRequest, error) {
+	ctx, err := s.withPolicy(ctx, cmd.TenantID)
+	if err != nil {
+		return nil, err
+	}
 	tpl, plan, existing, err := s.prepareInstantiationContext(ctx, cmd)
 	if err != nil {
 		return nil, err
@@ -291,7 +304,7 @@ func (s *ServiceTemplatesService) runInstantiationWorkflow(ctx context.Context, 
 	var plan workflows.InstantiationPlan
 	err := instrument.WrapRole(ctx, instrument.RoleSpanSpec{Feature: "service-templates", Role: "workflow", Op: "prepare_instantiation", MinDepth: instrument.D1}, func(c context.Context) error {
 		var wErr error
-		plan, wErr = workflows.PrepareInstantiationPlan(tpl, cmd, s.deps.PolicyConfig, s.deps.Clock.NowUTC())
+		plan, wErr = workflows.PrepareInstantiationPlan(tpl, cmd, s.pol(ctx), s.deps.Clock.NowUTC())
 		return instrument.FromExternal(wErr)
 	})
 	return plan, err
@@ -312,7 +325,7 @@ func (s *ServiceTemplatesService) buildInitialScaffoldRecord(tpl contracts.Templ
 func (s *ServiceTemplatesService) renderAndVerifyScaffold(ctx context.Context, tpl contracts.TemplateVersion, cmd contracts.InstantiateCommand, plan workflows.InstantiationPlan, req *contracts.ScaffoldRequest) ([]contracts.RenderedFile, error) {
 	rendered, err := s.deps.Renderer.Render(ctx, ports.RenderInput{
 		TemplateID: tpl.TemplateID, TemplateFiles: tpl.TemplateFiles,
-		Answers: cmd.Answers, PolicyConfig: s.deps.PolicyConfig,
+		Answers: cmd.Answers, PolicyConfig: s.pol(ctx),
 	})
 	if err != nil {
 		return nil, s.abortAndReturn(ctx, req, mapPortErr(ctx, err))
@@ -332,7 +345,7 @@ func (s *ServiceTemplatesService) renderAndVerifyScaffold(ctx context.Context, t
 
 func (s *ServiceTemplatesService) verifyScaffoldGates(ctx context.Context, tpl contracts.TemplateVersion, cmd contracts.InstantiateCommand, files []contracts.RenderedFile, req *contracts.ScaffoldRequest) error {
 	if err := pureSpan(ctx, "service-templates.workflow.verify_artifacts", func() error {
-		return workflows.VerifyRenderedArtifacts(files, s.deps.PolicyConfig)
+		return workflows.VerifyRenderedArtifacts(files, s.pol(ctx))
 	}); err != nil {
 		return err
 	}
@@ -394,7 +407,7 @@ func (s *ServiceTemplatesService) handoffToWorkloadAPI(ctx context.Context, tpl 
 		return nil, err
 	}
 	req.Status, req.Version, req.UpdatedAt = nextStatus, req.Version+1, s.deps.Clock.NowUTC()
-	lineage := s.buildServiceLineage(tpl, cmd, plan, *req)
+	lineage := s.buildServiceLineage(ctx, tpl, cmd, plan, *req)
 	evt, err := s.buildOutboxEvent(outboxInput{TenantID: req.TenantID, AggType: "template_instantiations", AggID: req.ID, AggVer: req.Version, EventType: "service-templates.scaffold.completed.v1", Subject: req.ServiceName})
 	if err != nil {
 		return nil, err
@@ -418,14 +431,14 @@ func (s *ServiceTemplatesService) handleWorkloadRejectOrErr(ctx context.Context,
 	return mapPortErr(ctx, err)
 }
 
-func (s *ServiceTemplatesService) buildServiceLineage(tpl contracts.TemplateVersion, cmd contracts.InstantiateCommand, plan workflows.InstantiationPlan, req contracts.ScaffoldRequest) contracts.ServiceLineage {
+func (s *ServiceTemplatesService) buildServiceLineage(ctx context.Context, tpl contracts.TemplateVersion, cmd contracts.InstantiateCommand, plan workflows.InstantiationPlan, req contracts.ScaffoldRequest) contracts.ServiceLineage {
 	now := s.deps.Clock.NowUTC()
 	return contracts.ServiceLineage{
 		ID: s.deps.IDGen.NewUUID(), PublicID: s.deps.IDGen.NewPublicID("lin"),
 		TenantID: cmd.TenantID, ServiceName: cmd.ServiceName, Namespace: cmd.Namespace,
 		OwnerGroup: cmd.OwnerGroup, TemplateID: tpl.TemplateID, TemplateVersionID: tpl.ID,
 		TemplateVersion: tpl.SemVer, TemplateCommitSHA: tpl.CommitSHA,
-		GeneratorVersion: s.deps.PolicyConfig.DefaultGeneratorVersion, ParametersDigest: plan.ParametersDigest,
+		GeneratorVersion: s.pol(ctx).DefaultGeneratorVersion, ParametersDigest: plan.ParametersDigest,
 		RepoURL: req.RepoURL, BaseBranch: contracts.DefaultTemplateBaseBranch,
 		Answers: cmd.Answers, ScaffoldedAt: now, Version: 1, CreatedAt: now, UpdatedAt: now,
 	}
@@ -506,11 +519,15 @@ func (s *ServiceTemplatesService) ListLineage(ctx context.Context, filter contra
 
 func (s *ServiceTemplatesService) TriggerFleetUpgrade(ctx context.Context, cmd contracts.UpgradeBatchCommand) ([]contracts.UpgradePR, error) {
 	return instrument.SpanResultWithDepth(ctx, "service_templates.service.trigger_upgrade", instrument.D1, func(c context.Context) ([]contracts.UpgradePR, error) {
+		c, pErr := s.withPolicy(c, cmd.TenantID)
+		if pErr != nil {
+			return nil, pErr
+		}
 		targetTpl, err := s.deps.Repo.GetTemplateVersionByID(c, cmd.TenantID, cmd.TargetTemplateID)
 		if err != nil {
 			return nil, mapPortErr(c, err)
 		}
-		lineages, err := s.deps.Repo.ListLineageByTemplate(c, contracts.LineageFilter{TenantID: cmd.TenantID, TemplateID: targetTpl.TemplateID, Limit: s.deps.PolicyConfig.MaxPageLimit})
+		lineages, err := s.deps.Repo.ListLineageByTemplate(c, contracts.LineageFilter{TenantID: cmd.TenantID, TemplateID: targetTpl.TemplateID, Limit: s.deps.MaxPageLimit})
 		if err != nil {
 			return nil, mapPortErr(c, err)
 		}
@@ -541,7 +558,7 @@ func (s *ServiceTemplatesService) processFleetUpgrades(ctx context.Context, targ
 func (s *ServiceTemplatesService) upgradeSingleService(ctx context.Context, targetTpl contracts.TemplateVersion, lin contracts.ServiceLineage, cmd contracts.UpgradeBatchCommand) (contracts.UpgradePR, error) {
 	var plan workflows.UpgradePRPlan
 	err := pureSpan(ctx, "service-templates.workflow.prepare_upgrade", func() (pErr error) {
-		plan, pErr = workflows.PrepareUpgradePlan(targetTpl, lin, cmd, s.deps.PolicyConfig, s.deps.Clock.NowUTC())
+		plan, pErr = workflows.PrepareUpgradePlan(targetTpl, lin, cmd, s.pol(ctx), s.deps.Clock.NowUTC())
 		return pErr
 	})
 	if err != nil {
@@ -573,7 +590,7 @@ func (s *ServiceTemplatesService) renderAndMergeService(ctx context.Context, tar
 	}
 	theirOut, err := s.deps.Renderer.Render(ctx, ports.RenderInput{
 		TemplateID: targetTpl.TemplateID, TemplateFiles: targetTpl.TemplateFiles,
-		Answers: lin.Answers, PolicyConfig: s.deps.PolicyConfig,
+		Answers: lin.Answers, PolicyConfig: s.pol(ctx),
 	})
 	if err != nil {
 		return ports.Merge3Result{}, mapPortErr(ctx, err)
@@ -603,7 +620,7 @@ func (s *ServiceTemplatesService) persistUpgradePR(ctx context.Context, in upgra
 	var nextStreak int
 	var offPath bool
 	err := pureSpan(ctx, "service-templates.workflow.apply_merge_outcome", func() (mErr error) {
-		updatedPR, nextStreak, offPath, mErr = workflows.ApplyMergeOutcome(pr, in.MergeRes.HasConflicts, in.MergeRes.ConflictFiles, in.Lin.ConflictStreak, s.deps.PolicyConfig)
+		updatedPR, nextStreak, offPath, mErr = workflows.ApplyMergeOutcome(pr, in.MergeRes.HasConflicts, in.MergeRes.ConflictFiles, in.Lin.ConflictStreak, s.pol(ctx))
 		return mErr
 	})
 	if err != nil {

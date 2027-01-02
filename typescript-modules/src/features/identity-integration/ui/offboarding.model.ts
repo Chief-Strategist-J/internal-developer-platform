@@ -13,11 +13,15 @@ export const CATEGORY_NOUN: Readonly<Record<string, string>> = {
   servers: "Server",
   connectors: "Connector",
   secrets: "Secret",
-  clusters: "Cluster"
+  clusters: "Cluster",
+  applications: "Application",
+  infraProjects: "Infrastructure project",
+  slos: "SLO",
+  templates: "Template"
 };
 
 export function ownedRows(categories: readonly OwnershipCategory[]): readonly OwnedRow[] {
-  return categories.flatMap((c) => c.items.map((item) => ({ key: `${c.key}/${item.id}`, category: c.key, assetId: item.id, name: item.name })));
+  return categories.flatMap((c) => (c.items ?? []).map((item) => ({ key: `${c.key}/${item.id}`, category: c.key, assetId: item.id, name: item.name })));
 }
 
 export function chosenTransfers(rows: readonly OwnedRow[], receivers: Readonly<Record<string, string>>): readonly OffboardingTransfer[] {

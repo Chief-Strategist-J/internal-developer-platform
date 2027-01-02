@@ -33,8 +33,8 @@ func NewPrometheusAdapter(baseURL string, client *http.Client, opts VendorOption
 	return &PrometheusAdapter{baseURL: strings.TrimRight(strings.TrimSpace(baseURL), "/"), vendor: newVendorClient(vendorPrometheus, client, opts)}
 }
 
-func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Values, dst any) error {
-	raw, err := a.vendor.get(ctx, strings.TrimPrefix(path, "/api/v1/"), a.baseURL+path+"?"+q.Encode())
+func (a *PrometheusAdapter) getJSON(ctx context.Context, tenantID, path string, q url.Values, dst any) error {
+	raw, err := a.vendor.get(ctx, tenantID, strings.TrimPrefix(path, "/api/v1/"), a.baseURL, path+"?"+q.Encode())
 	if err != nil {
 		return err
 	}
@@ -44,13 +44,13 @@ func (a *PrometheusAdapter) getJSON(ctx context.Context, path string, q url.Valu
 	return nil
 }
 
-func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from, to time.Time, step int) ([]contracts.MetricPoint, error) {
+func (a *PrometheusAdapter) QueryRange(ctx context.Context, tenantID, promQL string, window contracts.MetricWindow) ([]contracts.MetricPoint, error) {
 	return instrument.SpanResult(ctx, contracts.FeatureName+".adapter.prometheus.query_range", func(ctx context.Context) ([]contracts.MetricPoint, error) {
 		q := url.Values{
 			"query": {promQL},
-			"start": {strconv.FormatInt(from.Unix(), 10)},
-			"end":   {strconv.FormatInt(to.Unix(), 10)},
-			"step":  {strconv.Itoa(step)},
+			"start": {strconv.FormatInt(window.From.Unix(), 10)},
+			"end":   {strconv.FormatInt(window.To.Unix(), 10)},
+			"step":  {strconv.Itoa(window.StepSeconds)},
 		}
 		var body struct {
 			Data struct {
@@ -59,7 +59,7 @@ func (a *PrometheusAdapter) QueryRange(ctx context.Context, promQL string, from,
 				} `json:"result"`
 			} `json:"data"`
 		}
-		if err := a.getJSON(ctx, "/api/v1/query_range", q, &body); err != nil {
+		if err := a.getJSON(ctx, tenantID, "/api/v1/query_range", q, &body); err != nil {
 			return nil, err
 		}
 		return extractPromSeries(body.Data.Result)
@@ -100,7 +100,7 @@ func (a *PrometheusAdapter) QueryInstantUp(ctx context.Context, tenantID, appID 
 				} `json:"result"`
 			} `json:"data"`
 		}
-		if err := a.getJSON(ctx, "/api/v1/query", q, &body); err != nil {
+		if err := a.getJSON(ctx, tenantID, "/api/v1/query", q, &body); err != nil {
 			return nil, err
 		}
 		return extractUpByEnv(body.Data.Result), nil
@@ -145,7 +145,7 @@ func (a *PrometheusAdapter) ListAppAlerts(ctx context.Context, tenantID, appID, 
 				Alerts []promAlertItem `json:"alerts"`
 			} `json:"data"`
 		}
-		if err := a.getJSON(ctx, "/api/v1/alerts", url.Values{}, &body); err != nil {
+		if err := a.getJSON(ctx, tenantID, "/api/v1/alerts", url.Values{}, &body); err != nil {
 			return nil, err
 		}
 		return filterPromAlerts(tenantID, appID, status, body.Data.Alerts), nil

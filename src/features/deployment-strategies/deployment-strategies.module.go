@@ -16,7 +16,6 @@ package deploymentstrategies
 import (
 	"context"
 	"database/sql"
-	stderrors "errors"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -89,6 +88,11 @@ func BuildModule(deps ModuleDeps) *DeploymentStrategiesModule {
 	handler := restv1.NewDeploymentStrategiesHandler(svc)
 	router := restv1.NewDeploymentStrategiesRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	rollouts := buildAppRollouts(deps, svc, traffic)
+	canary, hasCanary := orchestrator.(ports.CanaryProvisionerPort)
+	subsets, hasSubsets := traffic.(ports.SubsetTrafficPort)
+	if hasCanary && hasSubsets {
+		svc.SetCanaryProvisioner(canary, subsets)
+	}
 	router.SetAppRollouts(restv1.NewAppRolloutHandler(rollouts))
 	return &DeploymentStrategiesModule{svc: svc, rollouts: rollouts, router: router}
 }
@@ -139,17 +143,16 @@ func wireControlPlaneAdapters(cfg *config.AppConfig, resCfg resilience.Resilienc
 			warnWiring("kubernetes clients unavailable", err)
 		} else {
 			mesh, meshErr := adapters.NewMeshTrafficAdapter(dynClient, "default", resCfg)
-			argo, argoErr := adapters.NewArgoRolloutsAdapter(kubeClient, dynClient, "default", resCfg)
-			if meshErr == nil && argoErr == nil {
+			if meshErr == nil {
 				if !cfg.FeatureFlags.EnableMeshRouting {
 					mesh.SetDisabled(true)
 				}
 				if !cfg.FeatureFlags.EnableCanaryRollouts {
-					argo.SetDisabled(true)
+					return mesh, adapters.NewFailClosedDeliveryAdapter("canary rollouts disabled in configuration: fail-closed")
 				}
-				return mesh, argo
+				return mesh, adapters.NewCanaryWorkloadAdapter(kubeClient, dynClient)
 			}
-			warnWiring("delivery adapters unavailable", stderrors.Join(meshErr, argoErr))
+			warnWiring("delivery adapters unavailable", meshErr)
 		}
 		if isProd {
 			fc := adapters.NewFailClosedDeliveryAdapter("kubernetes control-plane clients unavailable in production: fail-closed")
@@ -271,6 +274,22 @@ func (m *DeploymentStrategiesModule) RolloutHosts() RolloutHostProvider {
 
 func (m *DeploymentStrategiesModule) PlanLookup() PlanLookupProvider {
 	return &planLookupProvider{svc: m.svc}
+}
+
+// DeployRollout describes a deploy that must go out progressively under a rollout plan.
+type DeployRollout struct {
+	TenantID, PlanID, DeployRunID, Namespace, Environment, Workload, Image, Manifest string
+}
+
+func (m *DeploymentStrategiesModule) StartDeployRollout(ctx context.Context, in DeployRollout) error {
+	return m.svc.StartDeployRollout(ctx, contracts.StartRolloutInput{
+		TenantID: in.TenantID, PlanID: in.PlanID, DeployRunID: in.DeployRunID, WorkloadID: in.Workload, TargetImage: in.Image,
+		Namespace: in.Namespace, Environment: in.Environment, Manifest: in.Manifest, CorrelationID: in.DeployRunID,
+	})
+}
+
+func (m *DeploymentStrategiesModule) StopDeployRollout(ctx context.Context, tenantID, namespace, workload, reason string) error {
+	return m.svc.StopActiveRollout(ctx, tenantID, namespace, workload, reason)
 }
 
 func (m *DeploymentStrategiesModule) BridgeProvider() StrategiesBridgeProvider {

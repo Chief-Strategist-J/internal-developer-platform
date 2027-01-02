@@ -246,7 +246,7 @@ export function GitOpsReconciliationViewComponent({ token, baseUrl, onSignIn }: 
       )}
       {fleetResult && (
         <Alert color={fleetResult.halted ? "red" : "green"} title={`Fleet rollout: ${fleetResult.appName}`} withCloseButton onClose={() => setFleetResult(null)}>
-          <Text size="sm" className="tabular-nums">Targets evaluated: {fleetResult.results.length} · Halted: {fleetResult.halted ? "Yes" : "No"}</Text>
+          <Text size="sm" className="tabular-nums">Targets evaluated: {(fleetResult.results ?? []).length} · Halted: {fleetResult.halted ? "Yes" : "No"}</Text>
         </Alert>
       )}
     </Stack>

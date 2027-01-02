@@ -6,6 +6,7 @@
 
 "use client";
 
+import React from "react";
 import { Box, Center } from "@mantine/core";
 import { UI_SPACE } from "../theme/theme";
 import { AppButton } from "./action-button";
@@ -35,4 +36,18 @@ export function RenderError({
       </Box>
     </Center>
   );
+}
+
+/** Keeps a feature that fails to draw inside its own area: the menu and the other screens stay usable. */
+export class FeatureBoundary extends React.Component<Readonly<{ children: React.ReactNode; onError: (error: Error) => void }>, { failed: boolean }> {
+  override state = { failed: false };
+  static getDerivedStateFromError() {
+    return { failed: true };
+  }
+  override componentDidCatch(error: Error) {
+    this.props.onError(error);
+  }
+  override render() {
+    return this.state.failed ? <RenderError reset={() => this.setState({ failed: false })} /> : this.props.children;
+  }
 }

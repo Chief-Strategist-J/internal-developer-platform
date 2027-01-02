@@ -46,6 +46,7 @@ type rolloutEnv struct {
 	tenant, namespace, app, planID string
 	cluster                        string
 	cfg                            *config.AppConfig
+	module                         *deploymentstrategies.DeploymentStrategiesModule
 }
 
 func newRolloutEnv(t *testing.T) *rolloutEnv {
@@ -66,6 +67,7 @@ func newRolloutEnv(t *testing.T) *rolloutEnv {
 	insertApplication(t, db, env.tenant, env.app)
 	env.mux = http.NewServeMux()
 	module.RegisterRoutes(env.mux)
+	env.module = module
 	_, env.planID = newPlanIDs()
 	plan := contracts.RolloutPlan{
 		ID: env.planID, PublicID: env.planID, TenantID: env.tenant, Name: env.planID,
@@ -228,6 +230,7 @@ func TestAppRolloutEndpoints(t *testing.T) {
 	t.Run("create rejects", env.testCreateRejects)
 	t.Run("create", env.testCreate)
 	t.Run("lifecycle", env.testLifecycle)
+	t.Run("rollback stops the active rollout", env.testStopForRollback)
 }
 
 func (e *rolloutEnv) createBody(namespace, cluster string) string {
@@ -271,6 +274,16 @@ func (e *rolloutEnv) testLifecycle(t *testing.T) {
 	expectStatus(t, e.call(other, http.MethodPost, id+"/rollback", `{"reason":"x"}`), http.StatusNotFound, "other tenant rollback")
 	expectStatus(t, e.call(e.tenant, http.MethodPost, id+"/abort", `{"reason":"test"}`), http.StatusOK, "abort")
 	expectStatus(t, e.call(e.tenant, http.MethodPost, id+"/rollback", `{"reason":"test"}`), http.StatusConflict, "rollback after abort")
+}
+
+func (e *rolloutEnv) testStopForRollback(t *testing.T) {
+	id := e.seed(t)
+	if err := e.module.StopDeployRollout(context.Background(), e.tenant, e.namespace, testWorkload, "bad release"); err != nil {
+		t.Fatalf("stop: %v", err)
+	}
+	if got := e.call(e.tenant, http.MethodGet, id, "").Body.String(); !strings.Contains(got, string(contracts.RolloutStatusAborted)) {
+		t.Errorf("rollout still active: %s", got)
+	}
 }
 
 func (e *rolloutEnv) testTraffic(t *testing.T, id, other string) {

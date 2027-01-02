@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/infrastructure-as-code/internal/contracts"
+	"internal-developer-platform/src/shared/types"
 )
 
 type ProgramOutboxEvent struct {
@@ -32,6 +33,7 @@ type DeleteInfraTargetInput struct {
 }
 
 type ProgramRepositoryPort interface {
+	types.OwnershipSource
 	CreateConnection(ctx context.Context, c contracts.CloudConnection, evt ProgramOutboxEvent) (contracts.CloudConnection, error)
 	GetConnection(ctx context.Context, tenantID, connID string) (contracts.CloudConnection, error)
 	ListConnections(ctx context.Context, tenantID, lastID string, limit int) ([]contracts.CloudConnection, error)

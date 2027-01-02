@@ -69,6 +69,9 @@ const (
 	OpConsume              = "consume"
 	SpanEventsHandler      = FeatureName + ".events.handler"
 	InboundActorPrefix     = "system:"
+	InboundActorField      = "actor"
+	InboundActorIDField    = "actorId"
+	InboundOutcomeField    = "outcome"
 	SubscribeRetryInterval = 5 * time.Second
 	SpanConsumerRun        = FeatureName + ".lifecycle.event_consumer.run"
 	RoleRules              = "rules"
@@ -311,6 +314,7 @@ type Row struct {
 }
 
 type InboundEvent struct {
+	Data        []byte
 	SpecVersion string
 	ID          string
 	Source      string

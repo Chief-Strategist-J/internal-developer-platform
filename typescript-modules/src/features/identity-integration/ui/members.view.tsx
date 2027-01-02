@@ -216,8 +216,8 @@ export function MembersPanel({ api, token }: { readonly api: IdentityIntegration
                       </Group>
                     </Table.Td>
                     <Table.Td>
-                      {m.self || m.status !== "ACTIVE" || m.roles.length > 1
-                        ? <Text size="sm" c="dimmed">{m.roles.join(", ") || "No role"}</Text>
+                      {m.self || m.status !== "ACTIVE" || (m.roles ?? []).length > 1
+                        ? <Text size="sm" c="dimmed">{(m.roles ?? []).join(", ") || "No role"}</Text>
                         : roleSelect(`Role of ${name}`, m.roles[0] ?? "", (role) => api.changeMemberRole(token, m.id, role, m.version))}
                     </Table.Td>
                     <Table.Td title={m.lastActiveAt && new Date(m.lastActiveAt).toLocaleString()}>{lastActive(m.lastActiveAt)}</Table.Td>

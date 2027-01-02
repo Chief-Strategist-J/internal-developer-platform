@@ -96,7 +96,7 @@ export function AppTextInput(props: Readonly<AppTextInputProps>) {
 
   const textValue = typeof value === "string" ? value : value === undefined || value === null ? "" : String(value);
   useDebouncedCallback(textValue, debounceMs, onDebouncedChange);
-  const check = useFieldCheck(value, rest);
+  const check = useFieldCheck(value, rest, (next) => onChange?.({ currentTarget: { value: next }, target: { value: next } } as React.ChangeEvent<HTMLInputElement>));
   const shownError = hasFieldError(error) ? error : check.message;
   const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");
@@ -307,7 +307,7 @@ export function AppAutocomplete(props: Readonly<AppAutocompleteProps>) {
 
   const strValue = typeof value === "string" ? value : "";
   useDebouncedCallback(strValue, debounceMs, onDebouncedChange);
-  const check = useFieldCheck(value, rest);
+  const check = useFieldCheck(value, rest, onChange);
   const shownError = hasFieldError(error) ? error : check.message;
   const hasError = hasFieldError(shownError);
   const isError = Boolean(hasError || status === "error");

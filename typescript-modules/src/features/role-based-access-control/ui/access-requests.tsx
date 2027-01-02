@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, Badge, Box, Group, Modal, Paper, ScrollArea, SimpleGrid, Stack, Text, Title, UnstyledButton } from "@mantine/core";
+import { Badge, Box, Group, Modal, Paper, ScrollArea, SimpleGrid, Stack, Text, Title, UnstyledButton } from "@mantine/core";
 import { IconArrowRight, IconCheck, IconX } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect, AppTextInput } from "../../../shared/ui/inputs";
@@ -9,6 +9,7 @@ import { PersonAvatar, personName, usePeople } from "../../../shared/ui/people";
 import { RoleBasedAccessControlController } from "../controller/role-based-access-control.controller";
 import { AccessRequestModel, AccessSettingsModel, RequestStatus, requestHeadline } from "../models/access-request.model";
 import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 
 interface PanelProps {
   readonly state: RoleBasedAccessControlState;
@@ -139,7 +140,7 @@ export function AccessRequests({ state, controller }: PanelProps) {
             <AppButton compact intent="secondary" radius="xl" onClick={() => setAsking(true)}>Ask for access</AppButton>
           </Group>
         </Group>
-        {state.errorMessage && <Alert color="red" mt={12} role="alert">{state.errorMessage}</Alert>}
+        {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
         <ScrollArea.Autosize mah={340} mt={12} type="auto">
           {state.accessRequests.length ? (
             <Stack component="ul" gap={20} p={0} pr={12} m={0}>{state.accessRequests.map(row)}</Stack>
@@ -176,7 +177,7 @@ function RequestForm({ roles, onSubmit, error }: Readonly<{ roles: { value: stri
         <AppTextInput label="Project" description="Leave empty for a workspace role" value={target} onChange={(e) => setTarget(e.currentTarget.value)} />
         <AppTextInput required label="Reason" value={reason} onChange={(e) => setReason(e.currentTarget.value)} />
         <AppNumberInput label="Hours" description="Leave empty for standing access" value={hours} onChange={setHours} />
-        {error && <Alert color="red" role="alert">{error}</Alert>}
+        {error && <NoticeAlert notice={{ ok: false, text: error }} />}
         <Group justify="flex-end"><AppButton type="submit">Send request</AppButton></Group>
       </Stack>
     </form>
@@ -200,7 +201,7 @@ function SettingsForm({ settings, onSubmit, error }: Readonly<{ settings: Access
             <AppNumberInput key={key} label={label} value={draft[key] ?? ""} onChange={(v) => setDraft({ ...draft, [key]: numberOrNull(v) })} />
           ))}
         </SimpleGrid>
-        {error && <Alert color="red" role="alert">{error}</Alert>}
+        {error && <NoticeAlert notice={{ ok: false, text: error }} />}
         <Group justify="flex-end"><AppButton type="submit">Save</AppButton></Group>
       </Stack>
     </form>

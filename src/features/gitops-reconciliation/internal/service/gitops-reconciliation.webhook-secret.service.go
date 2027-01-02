@@ -36,7 +36,7 @@ func (s *WebhookSecretService) Get(ctx context.Context, tenantID string) (contra
 
 func (s *WebhookSecretService) Save(ctx context.Context, w contracts.WebhookSecretWrite, secret string) (contracts.WebhookSecretView, error) {
 	if secret == "" || strings.TrimSpace(secret) != secret {
-		return contracts.WebhookSecretView{}, sharedErrors.NewValidationError(contracts.MsgWebhookSecretRequired)
+		return contracts.WebhookSecretView{}, sharedErrors.NewValidationError(contracts.MsgWebhookSecretRequired).At("secret")
 	}
 	prev, err := s.repo.Find(ctx, w.TenantID)
 	if err != nil {

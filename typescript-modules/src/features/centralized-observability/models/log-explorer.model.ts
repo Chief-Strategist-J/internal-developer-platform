@@ -78,4 +78,4 @@ export function compare(columns: readonly (readonly LogLine[])[]): Row[] {
   });
 }
 
-export const differing = (rows: readonly Row[]) => rows.filter((r) => new Set(r.values.map((v) => v.text)).size > 1).length;
+export const differing = (rows: readonly Row[]) => rows.filter((r) => new Set((r.values ?? []).map((v) => v.text)).size > 1).length;

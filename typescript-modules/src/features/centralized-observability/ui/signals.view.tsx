@@ -41,6 +41,7 @@ import {
   type MonitoringTarget,
   type OpsResource
 } from "../models/signals.model";
+import { TableSkeleton } from "../../../shared/ui/shimmer";
 
 type Props = Readonly<{ token: string; baseUrl: string }>;
 
@@ -283,8 +284,8 @@ function LogSourcesPanel({ baseUrl, token }: Props) {
         </form>
       </Card>
       {notice && <NoticeAlert notice={{ ok: true, text: notice }} onClose={() => setNotice("")} />}
-      {error && <ProblemAlert problem={error} />}
-      {!sources && <Text size="sm" c="dimmed">Loading…</Text>}
+      {error && <ProblemAlert problem={error} onRetry={() => void load()} />}
+      {!sources && !error && <TableSkeleton rows={3} columns={3} />}
       {sources?.length === 0 && <Text size="sm" c="dimmed">No log sources configured.</Text>}
       {sources?.map((item) => <LogSourceRow key={item.id} item={item} baseUrl={baseUrl} token={token} onChanged={load} />)}
     </Stack>

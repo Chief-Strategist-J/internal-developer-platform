@@ -1,5 +1,7 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const RECON_PATH = "/api/v1/reconciliations";
 const SECRETS_CONFIG_PATH = "/api/v1/gitops/secrets/config";
@@ -269,7 +271,7 @@ export class GitOpsReconciliationHttpAdapter {
   ): Promise<Result<Envelope<T>, Error>> {
     try {
       const needsIdempotency = method === "POST" || method === "PUT" || method === "PATCH";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: pages } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
@@ -279,12 +281,12 @@ export class GitOpsReconciliationHttpAdapter {
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = pages as Envelope<T> | null;
       if (response.ok && payload) {
         return ok(payload);
       }
       const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      return err(httpError(response.status, payload, payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

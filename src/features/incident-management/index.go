@@ -17,6 +17,12 @@ import (
 
 type Config = contracts.Config
 
+type MemberLookup = contracts.MemberLookup
+
+type OncallSecrets = contracts.OncallSecrets
+
+type AuditRecorder = contracts.AuditRecorder
+
 type IncidentAppLookupBridge interface {
 	GetAppName(ctx context.Context, tenantID, appID string) (string, bool, error)
 }

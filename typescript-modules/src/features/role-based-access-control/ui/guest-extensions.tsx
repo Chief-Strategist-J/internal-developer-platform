@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, Badge, Checkbox, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
+import { Badge, Checkbox, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon, Title } from "@mantine/core";
 import { IconUserCog } from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppSelect } from "../../../shared/ui/inputs";
@@ -9,6 +9,7 @@ import { personName, usePeople } from "../../../shared/ui/people";
 import { RoleBasedAccessControlController } from "../controller/role-based-access-control.controller";
 import { GuestGrantModel, cutoffIn, sharedDate } from "../models/access-request.model";
 import { RoleBasedAccessControlState } from "../state/role-based-access-control.state";
+import { NoticeAlert } from "../../../shared/ui/problem-alert";
 
 const DAY_MS = 86_400_000;
 const utc = (iso: string, options: Intl.DateTimeFormatOptions = { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) =>
@@ -125,7 +126,7 @@ export function GuestExtensions({ state, controller }: { readonly state: RoleBas
             {stat("Revoked, never reactivated", guests.length - active.length)}
           </SimpleGrid>
           {refused.length > 0 && <Text size="xs" c="yellow" mt={8}>Not extended: {refused.map((i) => `${personName(people, guests.find((g) => g.id === i.grantId)?.subjectId ?? i.grantId)} (${i.outcome.replaceAll("_", " ")})`).join(", ")}</Text>}
-          {state.errorMessage && <Alert color="red" mt={8} role="alert">{state.errorMessage}</Alert>}
+          {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
           <Group justify="space-between" mt={12}>
             <Text size="xs" c="dimmed"><Text component="span" inherit fw={600}>Now</Text> {utc(new Date(now).toISOString())}{next && ` · ${cutoffIn(next, now)}`}</Text>
             <Group gap={8}>

@@ -52,6 +52,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -479,8 +480,27 @@ func (s *RBACService) AuthenticateToken(ctx context.Context, rawToken string) (*
 				return nil, errors.NewUnauthorizedError("subject or token has been revoked")
 			}
 		}
+		s.addBoundRoles(ctx, subject)
 		return subject, nil
 	})
+}
+
+// addBoundRoles adds the roles bound to the subject in the database. It is read on every
+// authentication, so a removed binding stops at once. A failed read grants nothing extra.
+// Temporary grants are not added: each names a project and a decision carries none.
+func (s *RBACService) addBoundRoles(ctx context.Context, subject *rbacContracts.Subject) {
+	if s.bindingRepo == nil || subject.TenantID == "" || subject.ID == "" {
+		return
+	}
+	bound, err := s.bindingRepo.GetUserRoles(ctx, subject.TenantID, subject.ID)
+	recovery.Note(ctx, "saved_role_bindings", err)
+	roles := slices.Clone(subject.Roles)
+	for _, role := range bound {
+		if !slices.Contains(roles, role) {
+			roles = append(roles, role)
+		}
+	}
+	subject.Roles = roles
 }
 
 func (s *RBACService) Authorize(ctx context.Context, subject rbacContracts.Subject, targetTenant string, resource rbacContracts.Resource, action rbacContracts.Action) error {

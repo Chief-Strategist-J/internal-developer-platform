@@ -140,7 +140,7 @@ func (a *LokiAdapter) SearchLogs(ctx context.Context, q contracts.LogQuery) ([]c
 	}
 	var body lokiResponse
 	err := instrument.Span(ctx, contracts.FeatureName+".adapter.loki.query_range", func(ctx context.Context) error {
-		raw, err := a.vendor.get(ctx, "query_range", a.baseURL+"/loki/api/v1/query_range?"+a.params(q).Encode())
+		raw, err := a.vendor.get(ctx, q.TenantID, "query_range", a.baseURL, "/loki/api/v1/query_range?"+a.params(q).Encode())
 		if err != nil {
 			return err
 		}

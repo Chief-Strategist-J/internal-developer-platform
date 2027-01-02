@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -135,6 +136,7 @@ type Config struct {
 	PostMortemActions   time.Duration
 	PagerDutyURL        string
 	OpsgenieURL         string
+	PagerDutyAPIURL     string
 	Policy              map[string][]Tier
 	Severities          map[string]string
 	WebhookTokens       string
@@ -192,6 +194,7 @@ func (c Config) WithDefaults() Config {
 	orDefault(&c.PostMortemActions, defaultPostMortemActions)
 	orDefault(&c.PagerDutyURL, defaultPagerDutyEventsURL)
 	orDefault(&c.OpsgenieURL, defaultOpsgenieAlertsURL)
+	orDefault(&c.PagerDutyAPIURL, constants.PagerDutyAPIURL)
 	if c.Policy == nil {
 		c.Policy = DefaultPolicy()
 	}

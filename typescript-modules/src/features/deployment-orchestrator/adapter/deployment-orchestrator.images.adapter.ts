@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { err, ok, Result } from "../../../shared/client-kernel/index";
 import type { LiveWorkload, NodeImage } from "../models/deployment-orchestrator.deployed.model";
 
@@ -5,7 +6,7 @@ async function call<T>(url: string, method: string, token: string, fallback: str
   try {
     const response = await fetch(url, { method, headers: { "Authorization": `Bearer ${token}` } });
     const body = (response.status === 204 ? {} : await response.json().catch(() => ({}))) as { data?: T; detail?: string; title?: string };
-    if (!response.ok) return err(new Error(body.detail ?? body.title ?? `${fallback}: HTTP ${response.status}`));
+    if (!response.ok) return err(httpError(response.status, body, body.detail ?? body.title ?? `${fallback}: HTTP ${response.status}`));
     return ok(body.data as T);
   } catch (e) {
     return err(e instanceof Error ? e : new Error(String(e)));

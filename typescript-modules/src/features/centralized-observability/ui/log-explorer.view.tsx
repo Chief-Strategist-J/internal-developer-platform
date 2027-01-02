@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { IconActivity, IconArrowsDiff, IconCompass, IconFileText, IconGauge, IconHeartRateMonitor, IconHome, IconLayoutDashboard, IconNetwork, IconServer } from "@tabler/icons-react";
-import { Badge, Card, Checkbox, Group, MultiSelect, Pagination, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title } from "@mantine/core";
+import { Badge, Card, Checkbox, Group, MultiSelect, Pagination, Select, SimpleGrid, Stack, Table, Tabs, Text, TextInput, Title, Box } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { UI_SPACE } from "../../../shared/theme/theme";
@@ -105,14 +105,14 @@ function Compare({ baseUrl, token, choices }: Readonly<{ baseUrl: string; token:
                             {open === row.label ? "▾" : "▸"} {row.label}
                           </AppButton>
                         </Table.Td>
-                        {row.values.map((v, i) => (
+                        {(row.values ?? []).map((v, i) => (
                           <Table.Td key={columns[i]!.subject.id}>{v.text}{v.note && <Text size="xs" c="teal">{v.note}</Text>}</Table.Td>
                         ))}
                       </Table.Tr>
                       {open === row.label && (
                         <Table.Tr>
                           <Table.Td />
-                          {row.values.map((v, i) => (
+                          {(row.values ?? []).map((v, i) => (
                             <Table.Td key={columns[i]!.subject.id} style={{ verticalAlign: "top" }}>
                               <Stack gap={UI_SPACE.sm}>
                                 {v.lines.length === 0 && <Text size="xs" c="dimmed">Nothing here.</Text>}
@@ -203,6 +203,7 @@ export function LogExplorerView({ token, baseUrl, serverOps, meshOps, platformHe
     </Stack>
   );
   return (
+    <Box className="watch-shell watch-all" data-mantine-color-scheme="dark">
     <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={activeTab} onChange={(v) => v && setTab(v)} keepMounted>
       <Tabs.List className="connector-rail" aria-label="Observability sections">
         <RailItem value="overview" icon={<IconHome size={18} aria-hidden="true" />} label="Overview" detail="Status, incidents & latency" />
@@ -217,7 +218,7 @@ export function LogExplorerView({ token, baseUrl, serverOps, meshOps, platformHe
         {meshOps && <RailItem value="mesh" icon={<IconNetwork size={18} aria-hidden="true" />} label="Mesh" detail="Service mesh observability" />}
       </Tabs.List>
       <Tabs.Panel value="overview" miw={0}>{activeTab === "overview" && <OverviewView baseUrl={baseUrl} token={token} slots={overview} onOpenTab={setTab} />}</Tabs.Panel>
-      <Tabs.Panel value="logs" miw={0}>
+      <Tabs.Panel value="logs" miw={0}><Title order={2} className="watch-heading" mb="sm">Logs</Title>
         <Stack gap={UI_SPACE.lg}>
           {activeTab === "logs" && logToolbar}
           <Card withBorder>
@@ -263,19 +264,20 @@ export function LogExplorerView({ token, baseUrl, serverOps, meshOps, platformHe
           </Card>
         </Stack>
       </Tabs.Panel>
-      <Tabs.Panel value="compare" miw={0}>
+      <Tabs.Panel value="compare" miw={0}><Title order={2} className="watch-heading" mb="sm">Compare</Title>
         <Stack gap={UI_SPACE.lg}>
           {activeTab === "compare" && logToolbar}
           <Compare baseUrl={baseUrl} token={token} choices={choices} />
         </Stack>
       </Tabs.Panel>
-      <Tabs.Panel value="explore" miw={0}>{activeTab === "explore" && <ExploreView baseUrl={baseUrl} token={token} onConnect={onOpenConnectors} />}</Tabs.Panel>
-      <Tabs.Panel value="signals" miw={0}>{activeTab === "signals" && <SignalsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-      <Tabs.Panel value="monitoring" miw={0}>{activeTab === "monitoring" && <MonitoringView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-      <Tabs.Panel value="health-diagnostics" miw={0}>{activeTab === "health-diagnostics" && <HealthDiagnosticsView baseUrl={baseUrl} token={token} platformHealth={platformHealth} />}</Tabs.Panel>
-      <Tabs.Panel value="dashboards-alerts" miw={0}>{activeTab === "dashboards-alerts" && <DashboardsAlertsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
-      {serverOps && <Tabs.Panel value="servers-agents" miw={0}>{activeTab === "servers-agents" && serverOps}</Tabs.Panel>}
-      {meshOps && <Tabs.Panel value="mesh" miw={0}>{activeTab === "mesh" && meshOps}</Tabs.Panel>}
+      <Tabs.Panel value="explore" miw={0}><Title order={2} className="watch-heading" mb="sm">Explore</Title>{activeTab === "explore" && <ExploreView baseUrl={baseUrl} token={token} onConnect={onOpenConnectors} />}</Tabs.Panel>
+      <Tabs.Panel value="signals" miw={0}><Title order={2} className="watch-heading" mb="sm">Signals</Title>{activeTab === "signals" && <SignalsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
+      <Tabs.Panel value="monitoring" miw={0}><Title order={2} className="watch-heading" mb="sm">Monitoring</Title>{activeTab === "monitoring" && <MonitoringView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
+      <Tabs.Panel value="health-diagnostics" miw={0}><Title order={2} className="watch-heading" mb="sm">Health &amp; Diagnostics</Title>{activeTab === "health-diagnostics" && <HealthDiagnosticsView baseUrl={baseUrl} token={token} platformHealth={platformHealth} />}</Tabs.Panel>
+      <Tabs.Panel value="dashboards-alerts" miw={0}><Title order={2} className="watch-heading" mb="sm">Dashboards &amp; Alerts</Title>{activeTab === "dashboards-alerts" && <DashboardsAlertsView baseUrl={baseUrl} token={token} />}</Tabs.Panel>
+      {serverOps && <Tabs.Panel value="servers-agents" miw={0}><Title order={2} className="watch-heading" mb="sm">Servers &amp; Agents</Title>{activeTab === "servers-agents" && serverOps}</Tabs.Panel>}
+      {meshOps && <Tabs.Panel value="mesh" miw={0}><Title order={2} className="watch-heading" mb="sm">Mesh</Title>{activeTab === "mesh" && meshOps}</Tabs.Panel>}
     </Tabs>
+    </Box>
   );
 }

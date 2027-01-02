@@ -22,6 +22,13 @@ type (
 	OwnershipSource = ports.OwnershipPort
 )
 
+const (
+	CategoryApplications  = contracts.CategoryApplications
+	CategoryInfraProjects = contracts.CategoryInfraProjects
+	CategorySLOs          = contracts.CategorySLOs
+	CategoryTemplates     = contracts.CategoryTemplates
+)
+
 type CallerAuthCheckRequest struct {
 	TenantID          string
 	SessionID         string

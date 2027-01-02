@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { listRows } from "../../../shared/backend-lists";
 import { keyForAttempt } from "../../../shared/utils.keys";
 import { authHeaders } from "../../../shared/utils.live";
@@ -37,7 +38,7 @@ export class ServerDeploymentHttpAdapter {
     const { response, body: json } = result;
     // A 5xx or a lost response leaves the outcome unknown, so a retry keeps its key.
     if (attempt && response.status < 500) this.attempts.delete(attempt);
-    if (!response.ok) throw new Error(`${json?.detail ?? json?.title ?? `Request failed: HTTP ${response.status}`}${json?.traceId ? ` (trace ${json.traceId})` : ""}`);
+    if (!response.ok) throw httpError(response.status, json, `${json?.detail ?? json?.title ?? `Request failed: HTTP ${response.status}`}${json?.traceId ? ` (trace ${json.traceId})` : ""}`);
     return json;
   }
 

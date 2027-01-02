@@ -122,7 +122,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
 
   const formattedLogs = useMemo(() => {
     if (!p.runLogs) return [];
-    return p.runLogs.entries.map((entry) => ({
+    return (p.runLogs.entries ?? []).map((entry) => ({
       name: entry.name,
       raw: entry.content,
       lines: stripAnsiAndFormatLog(entry.content)
@@ -501,7 +501,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                             }
                           >
                             <Stack gap={8} mt={8}>
-                              {j.steps.map((st) => (
+                              {(j.steps ?? []).map((st) => (
                                 <Text key={`${j.jobId}-${st.number}`} size="xs" c="dimmed" className="tabular-nums">
                                   #{st.number} {st.name} — {st.status}{st.conclusion ? ` (${st.conclusion})` : ""}
                                 </Text>

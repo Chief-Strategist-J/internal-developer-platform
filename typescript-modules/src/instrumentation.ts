@@ -5,16 +5,18 @@
  */
 
 import type { Instrumentation } from "next";
-import { handleRequestError, registerServerTelemetry } from "./infra/observability/instrument/server";
 
-export function register(): void {
-  // WHY: `server.ts` imports `node:crypto` and `@vercel/otel`, which are unavailable in the Edge runtime.
-  if (process.env["NEXT_RUNTIME"] === "edge") {
-    return;
+export async function register(): Promise<void> {
+  // WHY: `server.ts` needs `node:crypto`; a static import would pull it into the Edge bundle.
+  if (process.env["NEXT_RUNTIME"] === "nodejs") {
+    const { registerServerTelemetry } = await import("./infra/observability/instrument/server");
+    registerServerTelemetry();
   }
-  registerServerTelemetry();
 }
 
-export const onRequestError: Instrumentation.onRequestError = (error, request, context): void => {
-  handleRequestError(error, request, context);
+export const onRequestError: Instrumentation.onRequestError = async (error, request, context): Promise<void> => {
+  if (process.env["NEXT_RUNTIME"] === "nodejs") {
+    const { handleRequestError } = await import("./infra/observability/instrument/server");
+    handleRequestError(error, request, context);
+  }
 };

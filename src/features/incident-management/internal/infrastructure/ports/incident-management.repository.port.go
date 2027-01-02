@@ -68,4 +68,5 @@ type Repository interface {
 	IncidentStore
 	EscalationQueue
 	HandoffStore
+	OncallStore
 }

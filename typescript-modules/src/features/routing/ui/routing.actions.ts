@@ -12,7 +12,7 @@ export type Tools = Readonly<{
   show: (title: string, result: Result<unknown, Error>) => void; open: (form: FormRequest) => void; done: (result: Result<unknown, Error>) => string;
 }>;
 
-export type Action = Readonly<{ label: string; run: () => void }>;
+export type Action = Readonly<{ label: string; run: () => void; confirm?: string }>;
 
 const VIEWS: Record<string, readonly (readonly [string, string])[]> = {
   Gateways: [["Listeners", E.gatewayListeners], ["Routes", E.gatewayRoutes], ["Status", E.gatewayStatus], ["Addresses", E.gatewayAddresses]],
@@ -38,7 +38,7 @@ function commonActions(tools: Tools, row: RoutingRow): Action[] {
   const actions: Action[] = [
     { label: "Details", run: () => void controller.read(kind.item, ids, token).then((r) => show(row.name!, r)) },
     form(tools, { title: "Edit", fields, initial: row, send: (body) => controller.change({ ...target, method: "PATCH", body }, token) }),
-    { label: "Delete", run: () => { if (window.confirm(`Plan deletion of ${row.name}?`)) void submit(tools, { ...target, method: "DELETE" }); } }
+    { label: "Delete", confirm: `Plan deletion of ${row.name}?`, run: () => void submit(tools, { ...target, method: "DELETE" }) }
   ];
   if (kind.validate) actions.push({ label: "Validate", run: () => void controller.create(kind.validate!, ids, token).then((r) => show("Validation", r)) });
   return actions.concat((VIEWS[kind.label] ?? []).map(([label, path]) => ({ label, run: () => void controller.read(path, ids, token).then((r) => show(label, r)) })));
@@ -68,7 +68,7 @@ function routeActions(tools: Tools, row: RoutingRow): Action[] {
     const reorder = { method: "PUT" as const, path: E.virtualServiceRouteOrder, ids, version: row.version, body: { routeIds: moveUp(routes.map((r) => r.id), index) } };
     return [
       form(tools, { title: `Edit ${label}`, fields: ROUTE_FIELDS, initial: route, send: (body) => controller.change({ ...target, method: "PATCH", body }, token) }),
-      { label: `Delete ${label}`, run: () => void submit(tools, { ...target, method: "DELETE" }) },
+      { label: `Delete ${label}`, confirm: `Plan deletion of ${label} from ${row.name}?`, run: () => void submit(tools, { ...target, method: "DELETE" }) },
       ...(index > 0 ? [{ label: `Move ${label} up`, run: () => void submit(tools, reorder) }] : [])
     ];
   })];

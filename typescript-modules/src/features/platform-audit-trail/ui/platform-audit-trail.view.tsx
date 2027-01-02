@@ -116,7 +116,7 @@ export function PlatformAuditTrailViewComponent({
   const tierZeroCount = events.filter((ev) => ev.tier === 0).length;
   const alertedCount = events.filter((ev) => ev.data.outcome.status === "failure" || ev.data.outcome.status === "denied").length;
   const redactedCount = events.filter((ev) => ev.redacted).length;
-  const matching = !summary ? null : query.sensitive ? summary.sensitive : query.category ? summary.categories.find((c) => c.category === query.category)?.count ?? 0 : summary.total;
+  const matching = !summary ? null : query.sensitive ? summary.sensitive : query.category ? (summary.categories ?? []).find((c) => c.category === query.category)?.count ?? 0 : summary.total;
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const pill = (label: string, count: number, next: AuditListFilter) => {
     const selected = query.category === next.category && Boolean(query.sensitive) === Boolean(next.sensitive);
@@ -181,7 +181,7 @@ export function PlatformAuditTrailViewComponent({
           {summary && (
             <Group gap={UI_SPACE.sm} wrap="wrap" role="group" aria-label="Filter by category">
               {pill("All", summary.total, {})}
-              {summary.categories.map((c) => pill(c.category.charAt(0).toUpperCase() + c.category.slice(1), c.count, { category: c.category }))}
+              {(summary.categories ?? []).map((c) => pill(c.category.charAt(0).toUpperCase() + c.category.slice(1), c.count, { category: c.category }))}
               {summary.sensitive > 0 && pill("Sensitive", summary.sensitive, { sensitive: true })}
             </Group>
           )}
@@ -195,7 +195,7 @@ export function PlatformAuditTrailViewComponent({
           </Grid>
 
           <AuditTimeline events={visible} people={people} token={token} />
-          {!visible.length && !busy && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>{events.length || query.category || query.sensitive ? "No audit events match this filter." : "No audit events recorded for your tenant yet."}</Alert>}
+          {!visible.length && !busy && !(notice && !events.length) && <Alert variant="light" color={THEME_STATUS_COLOR.neutral}>{events.length || query.category || query.sensitive ? "No audit events match this filter." : "No audit events recorded for your tenant yet."}</Alert>}
           <Group justify="space-between" wrap="wrap">
             {summary && <Text size="xs" c="dimmed">Showing {visible.length} of {matching} · {summary.retentionDays === null ? "Retention not set" : `Kept for ${summary.retentionDays} days`}</Text>}
             {nextCursor && <AppButton compact intent="secondary" loading={busy} onClick={() => void load(nextCursor)}>Load older</AppButton>}

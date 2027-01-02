@@ -9,6 +9,7 @@ import { AppSelect, AppTextarea, AppTextInput } from "../../../shared/ui/inputs"
 import { NoticeAlert, type NoticeLike } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
+import { PeoplePicker, personName, usePeople } from "../../../shared/ui/people";
 import { IncidentApiError, IncidentManagementHttpAdapter } from "../adapter/incident-management.adapter";
 import {
   APP_INCIDENT_STATUSES,
@@ -23,6 +24,7 @@ import {
   type IncidentTimelineEntryDTO
 } from "../models/incident-management.model";
 import { OncallHandoffPanel } from "./incident-handoff.view";
+import { OncallSchedulePanel } from "./oncall-schedule.panel";
 
 const SEVERITY_COLOR: Record<string, string> = {
   sev1: THEME_STATUS_COLOR.danger,
@@ -39,6 +41,7 @@ const STATE_COLOR: Record<IncidentState | AppIncidentStatus, string> = {
   declared: THEME_STATUS_COLOR.danger,
   on_call_paged: THEME_STATUS_COLOR.warn,
   acknowledged: THEME_STATUS_COLOR.pending,
+  monitoring: THEME_STATUS_COLOR.pending,
   resolved: THEME_STATUS_COLOR.ok,
   OPEN: THEME_STATUS_COLOR.danger,
   ACKNOWLEDGED: THEME_STATUS_COLOR.pending,
@@ -104,6 +107,8 @@ export function IncidentManagementViewComponent({
   const [editSeverity, setEditSeverity] = useState<IncidentSeverity>("sev3");
   const [editStatus, setEditStatus] = useState<IncidentPatchStatus | null>(null);
   const [editNote, setEditNote] = useState("");
+  const [editCommander, setEditCommander] = useState("");
+  const people = usePeople(token);
 
   const [appId, setAppId] = useState("");
   const [appStatus, setAppStatus] = useState<AppIncidentStatus | null>(null);
@@ -240,6 +245,7 @@ export function IncidentManagementViewComponent({
     setEditSeverity(fresh.data.incident.severity);
     setEditStatus(null);
     setEditNote("");
+    setEditCommander(fresh.data.incident.commanderUserId ?? "");
   };
 
   const handlePatch = async (e: React.FormEvent) => {
@@ -253,6 +259,7 @@ export function IncidentManagementViewComponent({
         title: editTitle.trim(),
         severity: editSeverity,
         ...(editStatus ? { status: editStatus } : {}),
+        ...(editCommander !== (editing.commanderUserId ?? "") ? { commanderUserId: editCommander } : {}),
         ...(editNote.trim() ? { note: editNote.trim() } : {})
       },
       editEtag || editing.version
@@ -293,7 +300,7 @@ export function IncidentManagementViewComponent({
   if (!token) return <SignInRequired title="Sign in to manage incidents" onSignIn={onSignIn} />;
 
   const openCount = incidents.filter((i) => i.state === "declared" || i.state === "on_call_paged").length;
-  const ackCount = incidents.filter((i) => i.state === "acknowledged").length;
+  const ackCount = incidents.filter((i) => i.state === "acknowledged" || i.state === "monitoring").length;
   const resolvedCount = incidents.filter((i) => i.state === "resolved").length;
 
   return (
@@ -335,7 +342,7 @@ export function IncidentManagementViewComponent({
         <Tabs.List className="portal-tabs-list" mb="md">
           <Tabs.Tab value="incidents" leftSection={<IconAlertTriangle size={14} aria-hidden="true" />}>Incidents</Tabs.Tab>
           <Tabs.Tab value="apps" leftSection={<IconAppWindow size={14} aria-hidden="true" />}>App incidents</Tabs.Tab>
-          <Tabs.Tab value="handoff" leftSection={<IconClock size={14} aria-hidden="true" />}>On-call handoff</Tabs.Tab>
+          <Tabs.Tab value="handoff" leftSection={<IconClock size={14} aria-hidden="true" />}>On-call</Tabs.Tab>
         </Tabs.List>
 
         <Tabs.Panel value="incidents" pt={16}>
@@ -443,6 +450,7 @@ export function IncidentManagementViewComponent({
                     <Stack gap={2}><Text fz={11} c="var(--text-muted)" tt="uppercase">ETag / Version</Text><Text size="sm" ff="monospace">{selectedEtag || `"${selected.version}"`}</Text></Stack>
                     <Stack gap={2}><Text fz={11} c="var(--text-muted)" tt="uppercase">Source</Text><Text size="sm">{selected.source || "—"}</Text></Stack>
                     <Stack gap={2}><Text fz={11} c="var(--text-muted)" tt="uppercase">Acknowledged by</Text><Text size="sm">{selected.acknowledgedBy || "—"}</Text></Stack>
+                    <Stack gap={2}><Text fz={11} c="var(--text-muted)" tt="uppercase">Commander</Text><Text size="sm">{selected.commanderUserId ? personName(people, selected.commanderUserId) : "Unassigned"}</Text></Stack>
                     <Stack gap={2}><Text fz={11} c="var(--text-muted)" tt="uppercase">Last alert</Text><Text size="sm" className="tabular-nums">{formatTimestamp(selected.lastAlertAt)}</Text></Stack>
                     <Stack gap={2}><Text fz={11} c="var(--text-muted)" tt="uppercase">Post-mortem review due</Text><Text size="sm" className="tabular-nums">{formatTimestamp(selected.postMortemReviewDueAt)}</Text></Stack>
                   </SimpleGrid>
@@ -538,7 +546,12 @@ export function IncidentManagementViewComponent({
         </Tabs.Panel>
 
         <Tabs.Panel value="handoff" pt={16}>
-          {tab === "handoff" && <OncallHandoffPanel api={api} token={token} />}
+          {tab === "handoff" && (
+            <Stack gap={16}>
+              <OncallSchedulePanel token={token} baseUrl={baseUrl} />
+              <OncallHandoffPanel api={api} token={token} />
+            </Stack>
+          )}
         </Tabs.Panel>
       </Tabs>
 
@@ -548,6 +561,7 @@ export function IncidentManagementViewComponent({
             <AppTextInput label="Title" required value={editTitle} onChange={(e) => setEditTitle(e.currentTarget.value)} />
             <AppSelect label="Severity" required data={[...INCIDENT_SEVERITIES]} value={editSeverity} onChange={(v) => setEditSeverity((v as IncidentSeverity) ?? "sev3")} />
             <AppSelect clearable label="Status transition (optional)" placeholder="Keep current state" data={[...INCIDENT_PATCH_STATUSES]} value={editStatus} onChange={(v) => setEditStatus((v as IncidentPatchStatus) || null)} />
+            <PeoplePicker token={token} label="Commander (optional)" clearable value={editCommander} onChange={setEditCommander} />
             <AppTextarea label="Note (optional)" description="Appended to the incident timeline" value={editNote} onChange={(e) => setEditNote(e.currentTarget.value)} />
             <Group justify="flex-end" gap={8}>
               <AppButton intent="secondary" onClick={() => setEditing(null)}>Cancel</AppButton>

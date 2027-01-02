@@ -14,7 +14,9 @@ package restv1
 import (
 	"context"
 	stderrors "errors"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -87,7 +89,7 @@ func (h *SLOManagementHandler) PatchSLO(w http.ResponseWriter, r *http.Request) 
 	instrument.RecordRoute(r)
 	_ = instrument.Span(r.Context(), "slo_management.api.patch_slo", func(ctx context.Context) error {
 		if len(r.URL.Query()) > 0 {
-			return writeMappedErr(ctx, w, r, sharedErrors.NewValidationError("unknown query parameter"))
+			return writeMappedErr(ctx, w, r, sharedErrors.NewValidationError("unknown query parameter").AtQuery(slices.Sorted(maps.Keys(r.URL.Query()))...))
 		}
 		tenantID, err := resolveTenant(r, "")
 		if err != nil {

@@ -10,6 +10,7 @@ export interface ProblemDetails {
   readonly code?: string;
   readonly traceId?: string;
   readonly requestId?: string;
+  readonly retryable?: boolean;
   readonly unauthenticated?: boolean;
 }
 
@@ -77,6 +78,7 @@ export function parseProblemPayload(
   const code = readNonEmptyString(record?.["code"]);
   const traceId = readNonEmptyString(record?.["traceId"]);
   const requestId = readNonEmptyString(record?.["requestId"]);
+  const retryable = record?.["retryable"];
   return {
     ...(title ? { title } : {}),
     detail,
@@ -84,6 +86,7 @@ export function parseProblemPayload(
     ...(code ? { code } : {}),
     ...(traceId ? { traceId } : {}),
     ...(requestId ? { requestId } : {}),
+    ...(typeof retryable === "boolean" ? { retryable } : {}),
     unauthenticated: status === 401
   };
 }
@@ -135,4 +138,56 @@ export function parseErrorMessage(raw: string): ParsedErrorMessage {
     };
   }
   return { message: trimmed };
+}
+
+/** An adapter failure that keeps the problem details (title, code, traceId, retryable) beside its message. */
+export function httpError(status: number, payload: unknown, message: string): Error & { status: number; problem: ProblemDetails } {
+  return Object.assign(new Error(message), { status, problem: parseProblemPayload(status, payload, message) });
+}
+
+const SECRET = /(bearer\s+|(?:password|secret|token|api[_-]?key|credential)["']?\s*[:=]\s*["']?)[^\s"',;}]+|eyJ[\w-]+\.[\w-]+\.[\w-]+/gi;
+const NETWORK = /failed to fetch|fetch failed|networkerror|load failed/i;
+
+const GUIDANCE: Readonly<Record<number, readonly [title: string, todo: string]>> = {
+  400: ["Request not accepted", "Correct the values and send again."],
+  401: ["Sign-in needed", "Sign in again."],
+  403: ["Not allowed", "Ask your administrator for the role this needs."],
+  404: ["Not found", "Check the ID, or refresh the list."],
+  409: ["Change refused", "Finish the step named above, or refresh and check the current state before trying again."],
+  422: ["Request not accepted", "Correct the values and send again."],
+  429: ["Too many requests", "Wait a moment, then try again."]
+};
+const SERVER_GUIDANCE = ["The server could not complete this", "Try again in a few minutes. If it repeats, give the trace ID to the platform owner."] as const;
+
+/** What failed, why and what to do, safe to show: no raw server output and no secrets. */
+export function explainProblem(problem: ProblemDetails): { title: string; detail: string; todo?: string } {
+  if (NETWORK.test(problem.detail)) {
+    return { title: "The server could not be reached", detail: "The portal got no answer.", todo: "Check your connection and that the platform is running, then try again." };
+  }
+  const { status } = problem;
+  const guidance = status === undefined ? undefined : GUIDANCE[status] ?? (status >= 500 ? SERVER_GUIDANCE : undefined);
+  const raw = status === 500 || problem.code === "INTERNAL_ERROR" || /^\s*[<{[]/.test(problem.detail);
+  return {
+    title: problem.title ?? guidance?.[0] ?? "Something went wrong",
+    detail: raw ? "The server hit an unexpected error." : problem.detail.replace(SECRET, "$1[hidden]"),
+    ...(guidance ? { todo: guidance[1] } : {})
+  };
+}
+
+const RETRY_STATUS: ReadonlySet<number> = new Set([429, 503, 504]);
+
+/** The server's `retryable` wins; without it only a lost connection or a busy server is worth another try. */
+export const canRetry = (problem: ProblemDetails) => problem.retryable ?? (problem.status === undefined || RETRY_STATUS.has(problem.status));
+
+/** Problem details of anything thrown, keeping whatever the adapter kept. */
+export function problemFrom(error: unknown): ProblemDetails {
+  const e = (error ?? {}) as Partial<ProblemDetails> & { problem?: ProblemDetails; message?: string };
+  if (e.problem) return e.problem;
+  return {
+    detail: e.message ?? String(error),
+    ...(e.status ? { status: e.status } : {}),
+    ...(e.code ? { code: e.code } : {}),
+    ...(e.traceId ? { traceId: e.traceId } : {}),
+    ...(e.retryable === undefined ? {} : { retryable: e.retryable })
+  };
 }

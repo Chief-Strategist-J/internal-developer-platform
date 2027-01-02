@@ -66,6 +66,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	infraorch "internal-developer-platform/src/infra/orchestration"
 	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/types"
 )
 
 type PlatformServices struct {
@@ -273,12 +274,12 @@ func buildCoreDomainModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddlewa
 		DB: db, Broker: mw.broker, Config: cfg, SecretRefVerifier: bridges.NewServiceCatalogSecretVerifierBridge(out.SecretsModule.Secrets(), hop),
 		RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW,
 	})
-	out.TemplatesModule = buildServiceTemplatesModule(db, cfg, mw)
+	out.TemplatesModule = buildServiceTemplatesModule(db, cfg, mw, bridges.NewServiceTemplatesAuditBridge(out.AuditTrailModule, hop))
 	out.HealthModule = healthchecks.BuildModule(db, cfg.Redis.Address, time.Duration(cfg.Redis.TimeoutSeconds)*time.Second)
 	out.DRModule = disasterrecovery.BuildModule(disasterrecovery.ModuleDeps{DB: db, Config: cfg, RBACMiddleware: mw.rbacMW, IdempotencyMiddleware: mw.idempMW})
 }
 
-func buildServiceTemplatesModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware) *servicetemplates.ServiceTemplatesModule {
+func buildServiceTemplatesModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, audit servicetemplates.PolicyAuditor) *servicetemplates.ServiceTemplatesModule {
 	c := cfg.ServiceTemplates
 	timeout := time.Duration(c.RequestTimeoutSeconds) * time.Second
 	mod, err := servicetemplates.BuildModule(servicetemplates.ModuleDeps{
@@ -289,27 +290,13 @@ func buildServiceTemplatesModule(db *sql.DB, cfg *config.AppConfig, mw sharedMid
 		},
 		CIConfig:          servicetemplates.CIConfig{BaseURL: c.CIURL, BearerToken: c.CIToken, RequestTimeout: timeout, AllowedHosts: c.AllowedHosts},
 		WorkloadAPIConfig: servicetemplates.WorkloadAPIConfig{BaseURL: c.WorkloadAPIURL, BearerToken: c.WorkloadAPIToken, RequestTimeout: timeout, AllowedHosts: c.AllowedHosts},
-		PolicyConfig:      serviceTemplatesPolicy(c),
+		MaxPageLimit:      c.MaxPageLimit,
+		Audit:             audit,
 	})
 	if err != nil {
 		panic(fmt.Sprintf("service-templates wiring: %v", err))
 	}
 	return mod
-}
-
-func serviceTemplatesPolicy(c config.ServiceTemplatesConfig) servicetemplates.PolicyConfig {
-	return servicetemplates.PolicyConfig{
-		RoutineUpgradeSLADays: c.RoutineUpgradeSLADays, SecurityUpgradeSLADays: c.SecurityUpgradeSLADays,
-		MaxServiceNameLength: c.MaxServiceNameLength, MaxParametersCount: c.MaxParametersCount,
-		MaxRenderedFiles: c.MaxRenderedFiles, MaxRenderedTotalBytes: c.MaxRenderedTotalBytes,
-		MaxConflictStreakForOffPath: c.MaxConflictStreakForOffPath, DefaultGeneratorVersion: c.DefaultGeneratorVersion,
-		RequiredPolicySHA: c.RequiredPolicySHA, AllowedSigningKeyIDs: c.AllowedSigningKeyIDs,
-		AllowedUnsafeFeatures: c.AllowedUnsafeFeatures, AllowedRuntimes: c.AllowedRuntimes,
-		DefaultPageLimit: c.DefaultPageLimit, MaxPageLimit: c.MaxPageLimit,
-		DefaultTier: c.DefaultTier, DefaultReplicas: c.DefaultReplicas,
-		DefaultCPURequest: c.DefaultCPURequest, DefaultCPULimit: c.DefaultCPULimit,
-		DefaultMemoryRequest: c.DefaultMemoryRequest, DefaultMemoryLimit: c.DefaultMemoryLimit,
-	}
 }
 
 func buildDeliveryModules(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) {
@@ -416,14 +403,28 @@ func wirePostBuildBridges(cfg *config.AppConfig, out *PlatformServices) {
 	appLookup := bridges.NewOrchestratorAppLookupBridge(appCatalogProvider(out), hop)
 	out.CatalogModule.SetAppLookupBridge(appLookup)
 	out.IdentityModule.SetOwnershipSource(bridges.NewIdentityServiceOwnership(out.CatalogModule.BridgeProvider()))
+	wireRecordOwnership(out)
+	bridges.WireProgressiveRollout(out.OrchestratorModule, out.DeploymentStrategiesModule)
 	out.EnvironmentMgmtModule.SetEnvAppLookupBridge(appLookup)
 	out.ObservabilityModule.SetAppLookupBridge(appLookup)
 	out.IncidentModule.SetAppLookupBridge(appLookup)
+	out.IncidentModule.SetOncallBridges(bridges.NewIncidentMemberBridge(out.IdentityModule), bridges.NewIncidentSecretsBridge(out.SecretsModule.Secrets(), hop), bridges.NewIncidentAuditBridge(out.AuditTrailModule, hop))
 	out.SLOManagementModule.SetIncidentLookup(bridges.NewSLOIncidentBridge(out.IncidentModule))
 	out.ObservabilityModule.SetDockerMetricsBridge(bridges.NewObservabilityDockerMetricsBridge(out.WorkloadModule.DockerBridgeProvider(), hop))
 	out.ImageSecModule.SetRegistryUsageBridge(bridges.NewImageSecurityUsageBridge(registryUsageProvider(out), hop))
 	out.PolicyModule.SetTerraformPlanBridge(bridges.NewPolicyTerraformPlanBridge(out.InfrastructureAsCodeModule.PlanBridge(), hop))
 	out.InfrastructureAsCodeModule.SetPlanPolicyCheckBridge(bridges.NewIaCPolicyCheckBridge(out.PolicyModule.TFPCheckBridge(), hop))
+}
+
+func wireRecordOwnership(out *PlatformServices) {
+	for category, source := range map[string]types.OwnershipSource{
+		identityintegration.CategoryApplications:  out.OrchestratorModule.Ownership(),
+		identityintegration.CategoryInfraProjects: out.InfrastructureAsCodeModule.Ownership(),
+		identityintegration.CategorySLOs:          out.SLOManagementModule.Ownership(),
+		identityintegration.CategoryTemplates:     out.TemplatesModule.Ownership(),
+	} {
+		out.IdentityModule.SetOwnershipSource(bridges.NewIdentityRecordOwnership(category, source))
+	}
 }
 
 func deployRunProvider(out *PlatformServices) bridges.DeployRunProviderFunc {
@@ -651,9 +652,13 @@ func stopWorkerLifecycles(lifecycles []kernel.Lifecycle) {
 func buildSLOManagementModule(db *sql.DB, cfg *config.AppConfig, mw sharedMiddleware, out *PlatformServices) error {
 	sc := cfg.SLOManagement
 	mod, err := slomanagement.BuildModule(slomanagement.ModuleDeps{
-		DB:                    db,
-		Broker:                mw.broker,
-		PromQLConfig:          slomanagement.PromQLConfig{BaseURL: cfg.Observability.PrometheusURL, BearerToken: sc.PromQL.BearerToken, RequestTimeout: time.Duration(sc.PromQL.TimeoutSeconds) * time.Second, Resilience: sloResilience(sc.PromQL.MaxConcurrentRequests, sc.PromQL.FailureThreshold, sc.PromQL.RecoveryTimeoutSeconds, sc.PromQL.HalfOpenMaxRequests)},
+		DB:     db,
+		Broker: mw.broker,
+		PromQLConfig: slomanagement.PromQLConfig{BaseURL: cfg.Observability.PrometheusURL, BearerToken: sc.PromQL.BearerToken, RequestTimeout: time.Duration(sc.PromQL.TimeoutSeconds) * time.Second, Resilience: sloResilience(sc.PromQL.MaxConcurrentRequests, sc.PromQL.FailureThreshold, sc.PromQL.RecoveryTimeoutSeconds, sc.PromQL.HalfOpenMaxRequests),
+			Tenant: func(ctx context.Context, tenantID string) (string, error) {
+				return out.ObservabilityModule.PrometheusAddress(ctx, tenantID)
+			},
+			Guarded: resilience.NewEndpointHTTPClient(time.Duration(sc.PromQL.TimeoutSeconds)*time.Second, cfg.CentralizedObservability.AllowedPrivateCIDRs)},
 		NotifierConfig:        sloNotifierFromConfig(cfg),
 		PolicyConfig:          sloPolicyFromConfig(sc),
 		RBACMiddleware:        mw.rbacMW,

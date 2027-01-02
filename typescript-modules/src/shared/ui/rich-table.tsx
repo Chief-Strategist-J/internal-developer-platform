@@ -137,7 +137,7 @@ export function RichTable<T>(table: Readonly<RichTableProps<T>>) {
           {table.group && table.rows.length > 0 && <Summary rows={table.rows} group={table.group} />}
         </Group>
         {table.rows.length === 0 ? (
-          <Text size="sm" c="dimmed">{table.empty ?? "Nothing to show."}</Text>
+          <Text size="sm" c="dimmed">{table.empty ?? `Nothing in “${table.title}” yet. Entries appear here once there is something to report.`}</Text>
         ) : (
           <>
             <Group justify="space-between" wrap="wrap">

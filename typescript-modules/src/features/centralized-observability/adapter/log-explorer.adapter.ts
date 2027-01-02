@@ -1,9 +1,10 @@
+import { httpError } from "../../../shared/errors/problem";
 import { LOG_LIMIT, type LogLine, type Run } from "../models/log-explorer.model";
 
 async function read<T>(url: string, token: string): Promise<T[]> {
   const response = await fetch(url, { headers: { "Authorization": `Bearer ${token}` } });
   const body = await response.json().catch(() => ({})) as { data?: T[]; detail?: string; title?: string };
-  if (!response.ok) throw new Error(body.detail ?? body.title ?? `HTTP ${response.status}`);
+  if (!response.ok) throw httpError(response.status, body, body.detail ?? body.title ?? `HTTP ${response.status}`);
   return body.data ?? [];
 }
 
