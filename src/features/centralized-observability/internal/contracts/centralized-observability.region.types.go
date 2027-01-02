@@ -8,6 +8,8 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PROBE REGION TYPES (V.3 role 07, BR-REG-01..
 */
 package contracts
 
+import "regexp"
+
 import "time"
 
 const (
@@ -96,3 +98,5 @@ type RegionReport struct {
 	DegradedPercent int            `json:"degradedPercent"`
 	Regions         []RegionStatus `json:"regions"`
 }
+
+var ProbeHTTPTarget = regexp.MustCompile(`^https?://(\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9._-]+)(:[0-9]{1,5})?([/?#][^\s]*)?$`)

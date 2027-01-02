@@ -4,7 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: REGIONAL PROBE RUNNER HANDLER (V.3 role 02, 
  1. Role:
     - Runs one HTTP or TCP check for the platform from the region it is deployed in.
  2. Invariants:
-    - The shared secret is compared in constant time; private addresses are refused unless the operator allows them. Zero inline comments below this header.
+    - The shared secret is compared in constant time; an HTTP target is a plain http or https address without credentials; private addresses are refused unless the operator allows them. Zero inline comments below this header.
 */
 package restv1
 
@@ -37,6 +37,9 @@ func (p ProbeRunner) probe(ctx context.Context, in contracts.ProbeRequest) bool 
 			return false
 		}
 		return conn.Close() == nil
+	}
+	if !contracts.ProbeHTTPTarget.MatchString(in.Target) {
+		return false
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, in.Target, nil)
 	if err != nil {
