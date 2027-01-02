@@ -43,10 +43,10 @@ func NormalizeAndValidateWith(req contracts.DeployRequest, policy BuildPolicy) (
 		return req, sharedErrors.NewValidationError("tenant_id is required")
 	}
 	if req.Environment == "" {
-		return req, sharedErrors.NewValidationError("environment is required")
+		return req, sharedErrors.NewValidationError("environment is required").At("environment")
 	}
 	if !serviceNamePattern.MatchString(req.ServiceName) {
-		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)")
+		return req, sharedErrors.NewValidationError("service_name must be lowercase alphanumeric/hyphen (3-63 chars)").At("service_name")
 	}
 	if isProtectedNamespace(req.Namespace) || slices.Contains(policy.ProtectedNamespaces, req.Namespace) {
 		return req, sharedErrors.NewForbiddenError("namespace is reserved for the platform")
@@ -55,7 +55,7 @@ func NormalizeAndValidateWith(req contracts.DeployRequest, policy BuildPolicy) (
 		return req, err
 	}
 	if req.Port > 65535 {
-		return req, sharedErrors.NewValidationError("port must be between 1 and 65535")
+		return req, sharedErrors.NewValidationError("port must be between 1 and 65535").At("port")
 	}
 	if err := validateBuildSource(req, policy); err != nil {
 		return req, err
@@ -68,13 +68,13 @@ func validateImageRef(req contracts.DeployRequest, policy BuildPolicy) error {
 		return nil
 	}
 	if req.ImageRepository == "" {
-		return sharedErrors.NewValidationError("image_repository is required")
+		return sharedErrors.NewValidationError("image_repository is required").At("image_repository")
 	}
 	if !policy.TagAllowed && contracts.HasImageTag(req.ImageRepository) {
-		return sharedErrors.NewValidationError("image_repository must not carry a tag in this environment; pin the image with image_digest")
+		return sharedErrors.NewValidationError("image_repository must not carry a tag in this environment; pin the image with image_digest").At("image_repository")
 	}
 	if !sha256Pattern.MatchString(req.ImageDigest) {
-		return sharedErrors.NewValidationError("image_digest must match sha256:<64-hex>")
+		return sharedErrors.NewValidationError("image_digest must match sha256:<64-hex>").At("image_digest")
 	}
 	return nil
 }

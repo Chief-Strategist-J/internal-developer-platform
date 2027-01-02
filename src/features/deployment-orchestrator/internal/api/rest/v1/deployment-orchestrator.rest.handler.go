@@ -86,7 +86,7 @@ func principalSubjectID(r *http.Request) string {
 
 func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWriter, r *http.Request) {
 	_ = instrument.Span(r.Context(), "deployment-orchestrator.create.handler", func(ctx context.Context) error {
-		var req contracts.DeployRequest
+		req := contracts.DeployRequest{Wait: true}
 		if status, code, err := middleware.DecodeStrictJSON(r, &req); err != nil {
 			setSpanHeader(w, ctx)
 			writeDecodeProblem(w, r.WithContext(ctx), status, code, err)
@@ -102,20 +102,28 @@ func (h *DeploymentOrchestratorHandler) HandleCreateDeployment(w http.ResponseWr
 			attribute.String("tenant.id", req.TenantID),
 			attribute.String("service.name", req.ServiceName),
 		)
-		run, err := h.svc.StartDeployment(ctx, req)
+		req.Wait = req.Wait || !h.svc.CanBackground()
+		run, err := h.starter(req.Wait)(ctx, req)
 		if err != nil {
 			writeDomainError(w, r.WithContext(ctx), err)
 			return nil
 		}
-		writeCreatedRun(w, r.WithContext(ctx), ctx, run)
+		writeCreatedRun(w, r.WithContext(ctx), ctx, run, req.Wait)
 		return nil
 	})
 }
 
-func writeCreatedRun(w http.ResponseWriter, r *http.Request, ctx context.Context, run contracts.DeploymentRun) {
+func (h *DeploymentOrchestratorHandler) starter(wait bool) func(context.Context, contracts.DeployRequest) (contracts.DeploymentRun, error) {
+	if wait {
+		return h.svc.StartDeployment
+	}
+	return h.svc.SubmitDeployment
+}
+
+func writeCreatedRun(w http.ResponseWriter, r *http.Request, ctx context.Context, run contracts.DeploymentRun, waited bool) {
 	setSpanHeader(w, ctx)
 	status := http.StatusCreated
-	if run.BuildMode == contracts.BuildModeServer || run.BuildMode == contracts.BuildModeCI {
+	if !waited || run.BuildMode == contracts.BuildModeServer || run.BuildMode == contracts.BuildModeCI {
 		status = http.StatusAccepted
 		w.Header().Set("Location", constants.EndpointDeploymentsPrefix+run.ID)
 	}

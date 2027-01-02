@@ -173,6 +173,19 @@ func (p *catalogBridgeProvider) GetServiceOwner(ctx context.Context, tenantID st
 	}, nil
 }
 
+func (p *catalogBridgeProvider) ListOwnedServices(ctx context.Context, tenantID string, owners []string) ([]CatalogServiceSummary, error) {
+	found, err := p.svc.ListServicesByOwner(ctx, tenantID, owners)
+	out := make([]CatalogServiceSummary, 0, len(found))
+	for _, desc := range found {
+		out = append(out, CatalogServiceSummary{ID: desc.ID, Name: desc.Name})
+	}
+	return out, err
+}
+
+func (p *catalogBridgeProvider) ReassignServiceOwner(ctx context.Context, tenantID, serviceID string, from []string, to string) error {
+	return p.svc.ReassignServiceOwner(ctx, tenantID, serviceID, from, to)
+}
+
 func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecycle {
 	if pool == nil || broker == nil {
 		return nil

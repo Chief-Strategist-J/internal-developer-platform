@@ -27,6 +27,7 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/identity-integration/internal/service"
+	"internal-developer-platform/src/infra/clients/resilience"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
@@ -54,6 +55,7 @@ type ModuleDeps struct {
 	SessionTokens         ports.SessionTokenPort
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	Secrets               ports.SecretStorePort
 }
 
 type IdentityModule struct {
@@ -77,7 +79,9 @@ func BuildModule(deps ModuleDeps) *IdentityModule {
 		configured: deps.Directory != nil || strings.TrimSpace(deps.DirectoryBaseURL) != "",
 	}
 	lc.exclusive = db.NewExclusive(deps.DB, lc.Name())
-	lifecycles := append([]kernel.Lifecycle{lc}, identityRelayLifecycles(deps.DB, deps.Broker)...)
+	due := &offboardingLifecycle{svc: svc, interval: interval}
+	due.exclusive = db.NewExclusive(deps.DB, due.Name())
+	lifecycles := append([]kernel.Lifecycle{lc, due}, identityRelayLifecycles(deps.DB, deps.Broker)...)
 	return &IdentityModule{
 		svc:    svc,
 		router: router,
@@ -119,6 +123,11 @@ func buildIdentityService(deps ModuleDeps, cfg config.IdentityConfig) *service.I
 	svc := service.NewIdentityService(resolveIdentityRepo(deps), oidc, dir, wif, toIdentityServiceConfig(cfg)).WithClock(time.Now)
 	svc.SetJWKSAndGitHost(jwks, gitHost)
 	svc.SetSessionTokens(deps.SessionTokens)
+	timeout := deps.ClientTimeout
+	if timeout <= 0 {
+		timeout = time.Duration(cfg.ClientTimeoutSeconds) * time.Second
+	}
+	svc.SetMemberAdmin(adapters.NewKeycloakAdminAdapter(timeout, cfg.HTTPAllowedPrivateCIDRs, resilience.DefaultResilienceConfig()), deps.Secrets)
 	if deps.DownstreamRevoker != nil {
 		svc.SetDownstreamRevoker(deps.DownstreamRevoker)
 	}
@@ -280,3 +289,78 @@ func identityRelayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }
+
+type DirectoryMember struct {
+	UserID      string
+	Subject     string
+	DisplayName string
+	Email       string
+}
+
+func directoryMembers(users []contracts.IdentityUser) []DirectoryMember {
+	out := make([]DirectoryMember, 0, len(users))
+	for _, u := range users {
+		out = append(out, DirectoryMember{UserID: u.ID, Subject: u.Subject, DisplayName: u.DisplayName, Email: u.Email})
+	}
+	return out
+}
+
+func (m *IdentityModule) ActiveMembers(ctx context.Context, tenantID, cursor string, limit int) ([]DirectoryMember, error) {
+	users, err := m.svc.ListActiveUsersPage(ctx, tenantID, cursor, limit)
+	return directoryMembers(users), err
+}
+
+func (m *IdentityModule) ActiveMembersBySubject(ctx context.Context, tenantID string, subjects []string) ([]DirectoryMember, error) {
+	users, err := m.svc.ListActiveUsersBySubject(ctx, tenantID, subjects)
+	return directoryMembers(users), err
+}
+
+func (m *IdentityModule) SetOwnershipSource(source OwnershipSource) { m.svc.SetOwnership(source) }
+
+type offboardingLifecycle struct {
+	exclusive db.Exclusive
+	svc       *service.IdentityService
+	interval  time.Duration
+	cancel    context.CancelFunc
+	ready     atomic.Bool
+}
+
+func (l *offboardingLifecycle) Name() string { return "identity-offboarding-due" }
+
+func (l *offboardingLifecycle) Start(ctx context.Context) error {
+	runCtx, cancel := context.WithCancel(ctx)
+	l.cancel = cancel
+	l.ready.Store(true)
+	instrument.Launch(runCtx, l.run)
+	return nil
+}
+
+func (l *offboardingLifecycle) run(ctx context.Context) {
+	ticker := time.NewTicker(l.interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			l.exclusive.Run(ctx, l.tick)
+		}
+	}
+}
+
+func (l *offboardingLifecycle) tick(ctx context.Context) {
+	if err := instrument.LinkedRootSpan(ctx, "identity.lifecycle.offboarding.run", nil, l.svc.RunDueOffboardings,
+		attribute.String("app.feature", "identity-integration"), attribute.String("app.role", "lifecycle")); err != nil {
+		instrument.Log(ctx, observability.LogLevelError, "scheduled offboarding run failed", observability.String("error", err.Error()))
+	}
+}
+
+func (l *offboardingLifecycle) Stop(_ context.Context) error {
+	l.ready.Store(false)
+	if l.cancel != nil {
+		l.cancel()
+	}
+	return nil
+}
+
+func (l *offboardingLifecycle) Ready() bool { return l.ready.Load() }

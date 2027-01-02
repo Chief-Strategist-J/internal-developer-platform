@@ -21,6 +21,7 @@ import (
 	"strings"
 	"time"
 
+	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
 	"internal-developer-platform/src/shared/kernel"
 )
@@ -37,6 +38,7 @@ const (
 	StateDeclared     = "declared"
 	StatePaged        = "on_call_paged"
 	StateAcknowledged = "acknowledged"
+	StateMonitoring   = "monitoring"
 	StateResolved     = "resolved"
 
 	Sev1 = "sev1"
@@ -47,6 +49,7 @@ const (
 	CommandPage        = "page"
 	CommandAcknowledge = "acknowledge"
 	CommandResolve     = "resolve"
+	CommandMonitor     = "monitor"
 
 	TargetPrimary   = "primary"
 	TargetSecondary = "secondary"
@@ -58,13 +61,18 @@ const (
 	AlertFiring   = "firing"
 	AlertResolved = "resolved"
 
-	EntryAlert        = "alert"
-	EntryPage         = "page"
-	EntryPageFailed   = "page_failed"
-	EntryExhausted    = "escalation_exhausted"
-	EntrySeverity     = "severity_raised"
-	EntryAcknowledged = "acknowledged"
-	EntryResolved     = "resolved"
+	EntryAlert          = "alert"
+	EntryPage           = "page"
+	EntryPageFailed     = "page_failed"
+	EntryExhausted      = "escalation_exhausted"
+	EntrySeverity       = "severity_raised"
+	EntryAcknowledged   = "acknowledged"
+	EntryResolved       = "resolved"
+	EntryCreated        = "created"
+	EntryUpdated        = "updated"
+	EntryNote           = "note"
+	EntryOperatorUpdate = "operator_update"
+	SourceManual        = "manual"
 
 	LabelAlertName   = "alertname"
 	LabelService     = "service"
@@ -128,6 +136,7 @@ type Config struct {
 	PostMortemActions   time.Duration
 	PagerDutyURL        string
 	OpsgenieURL         string
+	PagerDutyAPIURL     string
 	Policy              map[string][]Tier
 	Severities          map[string]string
 	WebhookTokens       string
@@ -185,6 +194,7 @@ func (c Config) WithDefaults() Config {
 	orDefault(&c.PostMortemActions, defaultPostMortemActions)
 	orDefault(&c.PagerDutyURL, defaultPagerDutyEventsURL)
 	orDefault(&c.OpsgenieURL, defaultOpsgenieAlertsURL)
+	orDefault(&c.PagerDutyAPIURL, constants.PagerDutyAPIURL)
 	if c.Policy == nil {
 		c.Policy = DefaultPolicy()
 	}
@@ -353,6 +363,25 @@ type Incident struct {
 	ResolvedBy             string
 	PostMortemReviewDueAt  *time.Time
 	PostMortemActionsDueAt *time.Time
+	Source                 string
+	CommanderUserID        *string
+}
+
+type CreateIncident struct {
+	Title       string `json:"title"`
+	Severity    string `json:"severity"`
+	Service     string `json:"service"`
+	Cluster     string `json:"cluster"`
+	Environment string `json:"environment"`
+	Note        string `json:"note"`
+}
+
+type PatchIncident struct {
+	Title           *string `json:"title"`
+	Severity        *string `json:"severity"`
+	Status          *string `json:"status"`
+	Note            *string `json:"note"`
+	CommanderUserID *string `json:"commanderUserId"`
 }
 
 type OpenQuery struct {
@@ -363,6 +392,7 @@ type OpenQuery struct {
 }
 
 type TimelineEntry struct {
+	Tie        string
 	ID         string
 	TenantID   string
 	IncidentID string

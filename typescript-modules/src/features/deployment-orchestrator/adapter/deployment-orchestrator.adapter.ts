@@ -1,4 +1,6 @@
+import { httpError } from "../../../shared/errors/problem";
 import { ok, err, Result } from "../../../shared/client-kernel/index";
+import { DecisionRecordApi } from "./deployment-orchestrator.decisions.adapter";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { DEPLOYMENT_RULE_MESSAGES } from "../models/deployment-orchestrator.descriptions";
 import { BuildOptionsWire, BuildSettingsWire, DeployRunRequestModel, DeploymentRunModel } from "../models/deployment-orchestrator.model";
@@ -21,6 +23,7 @@ export interface DeploymentOrchestratorApiPort {
 }
 
 export interface AppDeploymentApiPort {
+  readonly decisions: DecisionRecordApi;
   listAppDeployments(token: string): Promise<Result<AppDeploymentRow[], Error>>;
   listApplications(token: string): Promise<Result<AppSummary[], Error>>;
   listEnvironments(appId: string, token: string): Promise<Result<AppEnvironmentRow[], Error>>;
@@ -34,9 +37,11 @@ export interface AppDeploymentApiPort {
 export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestratorApiPort, AppDeploymentApiPort {
   private readonly baseUrl: string;
   private readonly pending = new Map<string, Promise<unknown[]>>();
+  public readonly decisions: DecisionRecordApi;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl;
+    this.decisions = new DecisionRecordApi(baseUrl);
   }
 
   public async triggerDeployment(input: DeployRunRequestModel, token: string, idempotencyKey?: string): Promise<Result<DeploymentRunModel, Error>> {
@@ -52,7 +57,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       });
       const envelope = await response.json().catch(() => ({})) as { data?: DeploymentRunModel; error?: string; detail?: string; title?: string; code?: string; errors?: { rule?: string }[] };
       if (!response.ok || !envelope.data) {
-        return err(Object.assign(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.error ?? envelope.title ?? `Failed to trigger deployment: HTTP ${response.status}`), { code: envelope.code ?? "" }));
+        return err(Object.assign(httpError(response.status, envelope, DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.error ?? envelope.title ?? `Failed to trigger deployment: HTTP ${response.status}`), { code: envelope.code ?? "" }));
       }
       return ok(decodeRun(envelope.data));
     } catch (e) {
@@ -70,7 +75,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       });
       const envelope = await response.json().catch(() => ({})) as { data?: DeploymentRunModel; detail?: string; title?: string; errors?: { rule?: string }[] };
       if (!response.ok || !envelope.data) {
-        return err(new Error(DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.title ?? `Rollback failed: HTTP ${response.status}`));
+        return err(httpError(response.status, envelope, DEPLOYMENT_RULE_MESSAGES[envelope.errors?.[0]?.rule ?? ""] ?? envelope.detail ?? envelope.title ?? `Rollback failed: HTTP ${response.status}`));
       }
       return ok(decodeRun(envelope.data));
     } catch (e) {
@@ -82,7 +87,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
     try {
       const response = await fetch(`${this.baseUrl}/api/v1/deployments/build-options`, { method: "GET", headers: { "Authorization": `Bearer ${token}` } });
       if (!response.ok) {
-        return err(new Error(`Failed to read build options: HTTP ${response.status}`));
+        return err(httpError(response.status, null, `Failed to read build options: HTTP ${response.status}`));
       }
       const envelope = await response.json() as { data?: BuildOptionsWire };
       return envelope.data ? ok(envelope.data) : err(new Error("Build options response was empty"));
@@ -108,7 +113,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       });
       const envelope = await response.json().catch(() => ({})) as { data?: BuildSettingsWire; detail?: string; error?: string; title?: string };
       if (!response.ok || !envelope.data) {
-        return err(new Error(envelope.detail ?? envelope.error ?? envelope.title ?? `Build settings request failed: HTTP ${response.status}`));
+        return err(httpError(response.status, envelope, envelope.detail ?? envelope.error ?? envelope.title ?? `Build settings request failed: HTTP ${response.status}`));
       }
       return ok(envelope.data);
     } catch (e) {
@@ -125,7 +130,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
         }
       });
       if (!response.ok) {
-        return err(new Error(`Failed to list deployments: HTTP ${response.status}`));
+        return err(httpError(response.status, null, `Failed to list deployments: HTTP ${response.status}`));
       }
       const envelope = body as { data?: DeploymentRunModel[] };
       return ok((envelope.data ?? []).map(decodeRun));
@@ -164,7 +169,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       const query = new URLSearchParams({ namespace, service });
       const response = await fetch(`${this.baseUrl}${CLUSTER_RUNTIME_PATHS.footprint}?${query}`, { headers: { "Authorization": `Bearer ${token}` } });
       const envelope = await response.json().catch(() => ({})) as { data?: AppFootprintView; detail?: string; title?: string };
-      if (!response.ok || !envelope.data) return err(new Error(envelope.detail ?? envelope.title ?? `Request failed: HTTP ${response.status}`));
+      if (!response.ok || !envelope.data) return err(httpError(response.status, envelope, envelope.detail ?? envelope.title ?? `Request failed: HTTP ${response.status}`));
       return ok(envelope.data);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
@@ -190,7 +195,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       });
       if (response.ok) return ok(true as const);
       const problem = await response.json().catch(() => ({})) as { detail?: string; title?: string };
-      return err(new Error(problem.detail ?? problem.title ?? `Request failed: HTTP ${response.status}`));
+      return err(httpError(response.status, problem, problem.detail ?? problem.title ?? `Request failed: HTTP ${response.status}`));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
@@ -215,7 +220,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
   private async fetchRows<T>(path: string, token: string): Promise<T[]> {
     const { response, body } = await fetchAllPages(`${this.baseUrl}${path}`, { method: "GET", headers: { "Authorization": `Bearer ${token}` } });
     if (!response.ok) {
-      throw new Error(`Failed to list application deployments: HTTP ${response.status}`);
+      throw httpError(response.status, null, `Failed to list application deployments: HTTP ${response.status}`);
     }
     const data = (body as { data?: T[] | { items?: T[] } }).data;
     return Array.isArray(data) ? data : data?.items ?? [];
@@ -231,7 +236,7 @@ export class DeploymentOrchestratorHttpAdapter implements DeploymentOrchestrator
       });
       const envelope = await response.json() as { data?: DeploymentRunModel; error?: string };
       if (!response.ok || !envelope.data) {
-        return err(new Error(envelope.error ?? `Deployment run not found: HTTP ${response.status}`));
+        return err(httpError(response.status, envelope, envelope.error ?? `Deployment run not found: HTTP ${response.status}`));
       }
       return ok(decodeRun(envelope.data));
     } catch (e) {

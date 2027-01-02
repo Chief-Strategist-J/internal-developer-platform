@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"internal-developer-platform/src/features/slo-management/internal/contracts"
+	"internal-developer-platform/src/shared/types"
 )
 
 type PersistEvaluationInput struct {
@@ -30,6 +31,7 @@ type PersistEvaluationInput struct {
 }
 
 type SLORepositoryPort interface {
+	types.OwnershipSource
 	UpsertTenantRef(ctx context.Context, tenantID string, status string, now time.Time) error
 
 	CreateSLODefinitionWithOutbox(ctx context.Context, slo contracts.SLODefinition, evt contracts.OutboxEvent) error
@@ -38,8 +40,13 @@ type SLORepositoryPort interface {
 	ListSLODefinitions(ctx context.Context, filter contracts.SLOFilter) ([]contracts.SLODefinition, error)
 	UpdateSLOLifecycleWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error
 
+	UpdateSLOSpecWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error
+
 	PersistEvaluationWithFreezeAndOutbox(ctx context.Context, in PersistEvaluationInput) error
+	GetEvaluationBefore(ctx context.Context, tenantID, sloID string, before time.Time) (*contracts.SLOEvaluation, error)
+	GetScorecardByMonth(ctx context.Context, tenantID, month string) (*contracts.MonthlyScorecard, error)
 	GetLatestEvaluationBySLO(ctx context.Context, tenantID string, sloID string) (*contracts.SLOEvaluation, error)
+	ListEvaluationsBySLO(ctx context.Context, tenantID, sloID, afterID string, limit int) ([]contracts.SLOEvaluation, error)
 
 	CreateAlertDispatchIntent(ctx context.Context, d contracts.AlertDispatch) (*contracts.AlertDispatch, error)
 	UpdateAlertDispatchWithOutbox(ctx context.Context, d contracts.AlertDispatch, expectedVer int64, evt *contracts.OutboxEvent) error

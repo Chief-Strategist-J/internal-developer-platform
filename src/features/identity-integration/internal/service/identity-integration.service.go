@@ -35,6 +35,7 @@ import (
 )
 
 type IdentityService struct {
+	ownership   []ports.OwnershipPort
 	repo        ports.IdentityRepositoryPort
 	oidc        ports.OIDCProviderPort
 	directory   ports.DirectoryClientPort
@@ -42,6 +43,8 @@ type IdentityService struct {
 	jwks        ports.JWKSClientPort
 	gitHost     ports.GitHostResolverPort
 	revoker     ports.DownstreamRevocationPort
+	admin       ports.IdentityAdminPort
+	secrets     ports.SecretStorePort
 	tokens      ports.SessionTokenPort
 	cfg         contracts.ServiceConfig
 	now         func() time.Time
@@ -202,7 +205,7 @@ func (s *IdentityService) audit(ctx context.Context, in auditRecordInput) {
 func (s *IdentityService) RegisterIssuer(ctx context.Context, issuer contracts.IdentityIssuer) (contracts.IdentityIssuer, error) {
 	return instrument.SpanResult(ctx, "identity.service.register_issuer", func(ctx context.Context) (contracts.IdentityIssuer, error) {
 		if issuer.TenantID == "" || issuer.IssuerURL == "" || issuer.ClientID == "" {
-			return contracts.IdentityIssuer{}, errors.NewValidationError("tenantId, issuerUrl, and clientId are required")
+			return contracts.IdentityIssuer{}, errors.NewValidationError("tenantId, issuerUrl, and clientId are required").At("issuerUrl", "clientId")
 		}
 		if len(issuer.AllowedAlgs) == 0 {
 			issuer.AllowedAlgs = []string{"RS256", "ES256"}
@@ -357,8 +360,11 @@ func (s *IdentityService) verifyRawIDToken(ctx context.Context, issuer contracts
 
 // consumeCallbackState returns the nonce stored with the one-time state; a caller never supplies it.
 func (s *IdentityService) consumeCallbackState(ctx context.Context, req contracts.OIDCCallbackRequest, now time.Time) (string, error) {
-	if strings.TrimSpace(req.State) == "" || strings.TrimSpace(req.Code) == "" {
-		return "", errors.NewValidationError("OIDC callback requires code and state")
+	if strings.TrimSpace(req.Code) == "" {
+		return "", errors.NewValidationError("OIDC callback requires code and state").At("code")
+	}
+	if strings.TrimSpace(req.State) == "" {
+		return "", errors.NewValidationError("OIDC callback requires code and state").At("state")
 	}
 	st, stErr := s.repo.ConsumeOIDCState(ctx, req.TenantID, req.State, now)
 	if stErr != nil {
@@ -524,6 +530,9 @@ func (s *IdentityService) completeOIDCCallbackWithToken(ctx context.Context, req
 }
 
 func (s *IdentityService) ApproveUser(ctx context.Context, tenantID, userID, approver string, expectedVersion int64) (contracts.IdentityUser, error) {
+	if err := s.requireFreeSeat(ctx, tenantID); err != nil {
+		return contracts.IdentityUser{}, err
+	}
 	return observed(ctx, "approve_user", func(ctx context.Context) (contracts.IdentityUser, error) {
 		return s.approveUser(ctx, tenantID, userID, approver, expectedVersion)
 	})
@@ -1093,7 +1102,7 @@ func (s *IdentityService) checkExchangeSubject(ctx context.Context, req contract
 			return errors.NewUnauthorizedError("ID-06 violation: session missing, expired, or revoked")
 		}
 	} else if req.AgentID == "" || req.DelegatingSubject == "" {
-		return errors.NewValidationError("D-ID-AGENT violation: either valid sessionId or agentId+delegatingSubject required")
+		return errors.NewValidationError("D-ID-AGENT violation: either valid sessionId or agentId+delegatingSubject required").At("sessionId", "agentId")
 	} else {
 		active, err := s.isActiveDelegatingSubject(ctx, req.TenantID, req.DelegatingSubject)
 		if err != nil {
@@ -1474,6 +1483,9 @@ func (s *IdentityService) BuildOIDCAuthorizePayload(ctx context.Context, tenantI
 }
 
 func (s *IdentityService) buildOIDCAuthorizePayload(ctx context.Context, tenantID, issuerURL, redirectURI, codeVerifier string) (contracts.OIDCAuthorizeResult, error) {
+	if redirectURI == "" {
+		return contracts.OIDCAuthorizeResult{}, errors.NewValidationError("redirect_uri is required").At("redirect_uri")
+	}
 	issuer, err := s.authorizeIssuer(ctx, tenantID, issuerURL)
 	if err != nil {
 		return contracts.OIDCAuthorizeResult{}, err
@@ -1536,6 +1548,18 @@ func (s *IdentityService) listActiveUsersPage(ctx context.Context, tenantID, cur
 		return p.ListActiveUsersPage(ctx, tenantID, cursor, limit)
 	}
 	return s.repo.ListActiveUsers(ctx, tenantID)
+}
+
+func (s *IdentityService) ListActiveUsersBySubject(ctx context.Context, tenantID string, subjects []string) ([]contracts.IdentityUser, error) {
+	return observed(ctx, "list_active_users_by_subject", func(ctx context.Context) ([]contracts.IdentityUser, error) {
+		lookup, ok := s.repo.(interface {
+			ListActiveUsersBySubject(context.Context, string, []string) ([]contracts.IdentityUser, error)
+		})
+		if !ok {
+			return nil, errors.NewDownstreamUnavailableError("the member directory cannot be searched")
+		}
+		return lookup.ListActiveUsersBySubject(ctx, tenantID, subjects)
+	})
 }
 
 // ListUsersPage includes pending users, so that an administrator can approve them.

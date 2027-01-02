@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20270102400000"
+feature: incident-management
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: incident_management.oncall_settings
+    mode: ACCESS EXCLUSIVE
+    note: add column with constant default
+replica_impact:
+  wal: low
+  replay_lag: none expected
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

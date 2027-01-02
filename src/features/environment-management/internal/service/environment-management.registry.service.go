@@ -130,7 +130,7 @@ func (s *EnvironmentRegistryService) upsertEnvType(ctx context.Context, t contra
 		return contracts.EnvironmentType{}, err
 	}
 	if _, err := s.repo.GetEnvClass(ctx, t.ClassRef); err != nil {
-		return contracts.EnvironmentType{}, sharedErrors.NewValidationError("invalid class_ref: " + err.Error())
+		return contracts.EnvironmentType{}, sharedErrors.NewValidationError("invalid class_ref: " + err.Error()).At("class_ref")
 	}
 	now := s.clock.Now()
 	if t.ID == "" {
@@ -950,9 +950,13 @@ func (s *EnvironmentRegistryService) ensurePreviewNotTearingDown(ctx context.Con
 }
 
 func (s *EnvironmentRegistryService) provisionPreviewEnv(ctx context.Context, req contracts.CreatePreviewRequest, envClass contracts.EnvironmentClass, ttl int64) (contracts.EphemeralPreview, error) {
+	regions := envClass.AllowedRegions
+	if len(regions) > 1 {
+		regions = regions[:1]
+	}
 	env, err := s.CreateOrAdoptEnvironment(ctx, contracts.CreateEnvironmentRequest{
 		TenantRef: req.TenantRef, AppRef: req.AppRef, TypeRef: req.TypeRef,
-		Mode: contracts.EnvironmentModeCreate, Regions: envClass.AllowedRegions[:1],
+		Mode: contracts.EnvironmentModeCreate, Regions: regions,
 	})
 	if err != nil {
 		return contracts.EphemeralPreview{}, err
@@ -1165,7 +1169,7 @@ func (s *EnvironmentRegistryService) buildNewFlow(req contracts.CreateFlowReques
 	now := s.clock.Now()
 	return contracts.CrossEnvFlow{
 		ID: s.ids.NewID(), TenantRef: tenantRef, SourceEnv: req.SourceEnv, TargetEnv: req.TargetEnv, Kind: req.Kind,
-		Services: req.Services, Methods: req.Methods, Identities: req.Identities, Direction: req.Direction,
+		Services: append([]string{}, req.Services...), Methods: append([]string{}, req.Methods...), Identities: append([]string{}, req.Identities...), Direction: req.Direction,
 		State: contracts.FlowStatePendingApproval, ExpiresAt: now.Add(time.Duration(req.TTLSeconds) * time.Second),
 		CreatedAt: now, UpdatedAt: now,
 	}

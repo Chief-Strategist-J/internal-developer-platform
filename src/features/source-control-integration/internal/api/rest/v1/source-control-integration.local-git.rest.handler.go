@@ -9,6 +9,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SOURCE CONTROL LOCAL GIT & DLQ REST HANDLERS
 package restv1
 
 import (
+	"errors"
 	"net/http"
 
 	"github.com/google/uuid"
@@ -106,6 +107,10 @@ func (h *SourceControlHandler) HandleLocalStatus(w http.ResponseWriter, r *http.
 		res, err := h.svc.LocalGitStatus(req.Context(), contracts.LocalGitStatusQuery{
 			TenantID: sub.TenantID, Actor: sub.ID, RepositoryID: req.PathValue("id"),
 		})
+		if errors.Is(err, contracts.ErrWorkspaceMissing) {
+			middleware.WriteVersionedSuccessEnvelope(w, req, http.StatusOK, (*contracts.LocalGitStatus)(nil), 0)
+			return nil
+		}
 		if err != nil {
 			return err
 		}

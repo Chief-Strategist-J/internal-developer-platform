@@ -1,0 +1,12 @@
+# Optional. Turn on per environment: add this directory to the overlay's `components:`.
+# Targets are the operator's: a ConfigMap `snmp-targets` in the same namespace, in Prometheus file_sd form.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+  - snmp-exporter.yaml
+configMapGenerator:
+  - name: prometheus-scrape-jobs
+    behavior: merge
+    files: [snmp.yaml]
+patches:
+  - path: prometheus-patch.yaml

@@ -138,6 +138,11 @@ export function AppButton({
   };
 
   const handleClick = (event: React.MouseEvent<HTMLButtonElement>) => {
+    // The second click of a double click must not send the same request twice.
+    if (event.detail > 1) {
+      event.preventDefault();
+      return;
+    }
     if (confirmMessage) {
       event.preventDefault();
       pendingFormRef.current = event.currentTarget.form;

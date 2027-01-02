@@ -47,6 +47,7 @@ func TestTraceContinuesThroughOutboxRelayAndBroker(t *testing.T) {
 		return nil
 	})
 	headers, _ := json.Marshal(carrier)
+	ConfigureRelay(RelaySettings{Interval: time.Second, Batch: 50})
 	relay := NewOutboxRelay(pool, broker, Outbox{
 		Source: "probe", ReadScope: "SELECT 1", ResetScope: "SELECT 1",
 		Select:      fmt.Sprintf(`SELECT '%s', 'tenant', '%s', 'subject', '{}'::text, now(), '%s'::text LIMIT $1`, run, probeType, headers),

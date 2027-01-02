@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Badge, Group, Paper, Stack, Tabs } from "@mantine/core";
+import { Badge, Group, Paper, Stack, Tabs, Text } from "@mantine/core";
+import { IconActivity, IconApps, IconDatabase, IconGauge, IconMapPin, IconNetwork, IconServer2, IconSettings } from "@tabler/icons-react";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSegmentedControl, AppSelect } from "../../../shared/ui/inputs";
@@ -20,6 +21,7 @@ import type { ClusterFocus, ListWire, NamespaceWire } from "../models/cluster-ov
 import { RegisterClusterDialog } from "./cluster-management.forms";
 import { ManageTab } from "./cluster-management.tab";
 import { CreateNamespaceDialog } from "./cluster-overview.dialogs";
+import { CapacityTab } from "./cluster-capacity.tab";
 import { FootprintTab } from "./cluster-overview.footprint";
 import { useResource } from "./cluster-overview.resource";
 import { ClusterTab, NetworkTab, VolumesTab, WorkloadsTab } from "./cluster-overview.tabs";
@@ -46,6 +48,17 @@ function resolveInitialTab(focus: ClusterFocus | null, initialTab: TabId | undef
   if (initialTab && initialTab !== "docker") return initialTab;
   return "apps";
 }
+
+const KUBERNETES_TAB_ICONS: Record<KubernetesTabId, React.ReactNode> = {
+  apps: <IconApps size={18} aria-hidden="true" />,
+  cluster: <IconServer2 size={18} aria-hidden="true" />,
+  workloads: <IconActivity size={18} aria-hidden="true" />,
+  network: <IconNetwork size={18} aria-hidden="true" />,
+  volumes: <IconDatabase size={18} aria-hidden="true" />,
+  footprint: <IconMapPin size={18} aria-hidden="true" />,
+  capacity: <IconGauge size={18} aria-hidden="true" />,
+  manage: <IconSettings size={18} aria-hidden="true" />
+};
 
 /** Tabs load lazily: a panel mounts (and polls) only while it is the active tab. */
 export function ClusterOverviewShell({ token, baseUrl, focus = null, applications, onSignIn, initialRuntime, initialTab }: ShellProps) {
@@ -127,17 +140,24 @@ export function ClusterOverviewShell({ token, baseUrl, focus = null, application
               data={[...namespaces.map((n) => ({ value: n.name, label: n.name })), { value: CREATE_OPTION, label: TEXT.createNamespaceOption }]}
               onChange={(value) => (value === CREATE_OPTION ? setCreating(true) : setNamespace(value))}
             />
-            <Tabs value={tab} onChange={(v) => v && handleSelectTab(v as TabId)} keepMounted={false}>
-              <Tabs.List className="portal-tabs-list" aria-label={DESCRIPTIONS.tabs}>
-                {KUBERNETES_TABS.map((t) => <Tabs.Tab key={t.id} value={t.id}>{t.label}</Tabs.Tab>)}
+            <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={tab} onChange={(v) => v && handleSelectTab(v as TabId)} keepMounted={false}>
+              <Tabs.List className="connector-rail" aria-label={DESCRIPTIONS.tabs}>
+                {KUBERNETES_TABS.map((t) => (
+                  <Tabs.Tab key={t.id} value={t.id} leftSection={KUBERNETES_TAB_ICONS[t.id]}>
+                    <Stack gap={1} miw={0}>
+                      <Text size="sm" fw={600} lh={1.3} truncate>{t.label}</Text>
+                    </Stack>
+                  </Tabs.Tab>
+                ))}
               </Tabs.List>
-              <Tabs.Panel value="apps" pt={UI_SPACE.lg}>{applications}</Tabs.Panel>
-              <Tabs.Panel value="cluster" pt={UI_SPACE.lg}><ClusterTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="workloads" pt={UI_SPACE.lg}><WorkloadsTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="network" pt={UI_SPACE.lg}><NetworkTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="volumes" pt={UI_SPACE.lg}><VolumesTab {...common} /></Tabs.Panel>
-              <Tabs.Panel value="footprint" pt={UI_SPACE.lg}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
-              <Tabs.Panel value="manage" pt={UI_SPACE.lg}>
+              <Tabs.Panel value="apps" miw={0}>{applications}</Tabs.Panel>
+              <Tabs.Panel value="cluster" miw={0}><ClusterTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="workloads" miw={0}><WorkloadsTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="network" miw={0}><NetworkTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="volumes" miw={0}><VolumesTab {...common} /></Tabs.Panel>
+              <Tabs.Panel value="footprint" miw={0}><FootprintTab {...common} focus={focus} /></Tabs.Panel>
+              <Tabs.Panel value="capacity" miw={0}><CapacityTab api={managementApi} version={version} /></Tabs.Panel>
+              <Tabs.Panel value="manage" miw={0}>
                 <ManageTab baseUrl={baseUrl} token={token} initialSubtab={manageSubtab} refreshVersion={version} onSelectTab={handleSelectTab} onOpenManage={handleOpenManage} />
               </Tabs.Panel>
             </Tabs>

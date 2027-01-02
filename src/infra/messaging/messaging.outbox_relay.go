@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"internal-developer-platform/src/infra/effect"
+	"strconv"
 	"time"
 
 	"internal-developer-platform/src/infra/db"
@@ -26,10 +27,19 @@ import (
 	"internal-developer-platform/src/infra/observability/instrument"
 )
 
-const (
-	relayInterval = 5 * time.Second
-	relayBatch    = 50
-)
+type RelaySettings struct {
+	Interval    time.Duration
+	Batch       int
+	MaxAttempts int
+}
+
+var relaySettings RelaySettings
+
+func ConfigureRelay(settings RelaySettings) { relaySettings = settings }
+
+const relayMaxAttemptsStatement = "SELECT set_config('app.outbox_max_attempts', $1, true)"
+
+var errRelayUnconfigured = errors.New("outbox relay needs a positive interval and batch: call ConfigureRelay")
 
 type Outbox struct {
 	Source      string
@@ -62,6 +72,9 @@ func (r *OutboxRelay) Name() string { return r.outbox.Source + "-outbox-relay" }
 func (r *OutboxRelay) Ready() bool { return r.cancel != nil }
 
 func (r *OutboxRelay) Start(ctx context.Context) error {
+	if relaySettings.Interval <= 0 || relaySettings.Batch <= 0 {
+		return errRelayUnconfigured
+	}
 	runCtx, cancel := context.WithCancel(ctx)
 	r.cancel = cancel
 	r.exclusive = db.NewExclusive(r.pool, r.Name())
@@ -77,7 +90,7 @@ func (r *OutboxRelay) Stop(context.Context) error {
 }
 
 func (r *OutboxRelay) loop(ctx context.Context) {
-	ticker := time.NewTicker(relayInterval)
+	ticker := time.NewTicker(relaySettings.Interval)
 	defer ticker.Stop()
 	for {
 		select {
@@ -123,6 +136,9 @@ func decodeCarrier(headers []byte) map[string]string {
 }
 
 func (r *OutboxRelay) Relay(ctx context.Context) error {
+	if relaySettings.Batch <= 0 {
+		return errRelayUnconfigured
+	}
 	events, err := r.pending(ctx)
 	if err != nil {
 		return err
@@ -131,7 +147,7 @@ func (r *OutboxRelay) Relay(ctx context.Context) error {
 	for _, ev := range events {
 		instrument.AddLink(ctx, ev.carrier)
 		if err := publishTraced(ctx, ev, r.broker.Publish); err != nil {
-			failed = append(failed, err, r.update(ctx, r.outbox.Fail, ev))
+			failed = append(failed, err, r.fail(ctx, ev))
 			continue
 		}
 		failed = append(failed, r.update(ctx, r.outbox.Mark, ev))
@@ -166,6 +182,11 @@ func (r *OutboxRelay) pending(ctx context.Context) ([]Event, error) {
 		if _, err = tx.ExecContext(ctx, r.outbox.ReadScope); err != nil {
 			return err
 		}
+		if relaySettings.MaxAttempts > 0 {
+			if _, err = tx.ExecContext(ctx, relayMaxAttemptsStatement, strconv.Itoa(relaySettings.MaxAttempts)); err != nil {
+				return err
+			}
+		}
 		if out, err = r.scan(ctx, tx); err != nil {
 			return err
 		}
@@ -176,7 +197,7 @@ func (r *OutboxRelay) pending(ctx context.Context) ([]Event, error) {
 }
 
 func (r *OutboxRelay) scan(ctx context.Context, tx *sql.Tx) ([]Event, error) {
-	rows, err := tx.QueryContext(ctx, r.outbox.Select, relayBatch)
+	rows, err := tx.QueryContext(ctx, r.outbox.Select, relaySettings.Batch)
 	if err != nil {
 		return nil, err
 	}
@@ -198,6 +219,31 @@ func (r *OutboxRelay) scan(ctx context.Context, tx *sql.Tx) ([]Event, error) {
 		out = append(out, ev)
 	}
 	return out, rows.Err()
+}
+
+func (r *OutboxRelay) fail(ctx context.Context, ev Event) error {
+	var attempts int
+	err := r.inTx(ctx, func(tx *sql.Tx) error {
+		if _, err := tx.ExecContext(ctx, r.outbox.TenantScope, ev.TenantID); err != nil {
+			return err
+		}
+		rows, err := tx.QueryContext(ctx, r.outbox.Fail, ev.TenantID, ev.ID)
+		if err != nil {
+			return err
+		}
+		defer func() { _ = rows.Close() }()
+		if rows.Next() {
+			if err := rows.Scan(&attempts); err != nil {
+				return err
+			}
+		}
+		return rows.Err()
+	})
+	if err == nil && relaySettings.MaxAttempts > 0 && attempts >= relaySettings.MaxAttempts {
+		instrument.Log(ctx, observability.LogLevelError, "outbox event set aside after max attempts",
+			observability.String("relay", r.Name()), observability.String("event_id", ev.ID), observability.String("attempts", strconv.Itoa(attempts)))
+	}
+	return err
 }
 
 func (r *OutboxRelay) update(ctx context.Context, statement string, ev Event) error {

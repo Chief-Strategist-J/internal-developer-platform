@@ -1,6 +1,7 @@
 /**
  * Routing adapter: calls the published routing contract.
  */
+import { httpError } from "../../../shared/errors/problem";
 import { err, ok, type Result } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { fetchAllPages } from "../../../shared/utils.pages";
@@ -32,7 +33,7 @@ export class RoutingHttpAdapter implements RoutingApiPort {
       if (answer.response.status === 204) return ok(null);
       if (answer.response.ok && envelope) return ok(envelope.data);
       const trace = envelope?.traceId ? ` (trace ${envelope.traceId})` : "";
-      return err(new Error(`${envelope?.detail ?? envelope?.title ?? `Request failed: HTTP ${answer.response.status}`}${trace}`));
+      return err(httpError(answer.response.status, envelope, `${envelope?.detail ?? envelope?.title ?? `Request failed: HTTP ${answer.response.status}`}${trace}`));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

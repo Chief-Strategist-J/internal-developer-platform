@@ -123,14 +123,14 @@ test("TABS and TabId stay backwards-compatible alongside KUBERNETES_TABS", () =>
   const tabIds: TabId[] = TABS.map((t) => t.id);
   assert.ok(tabIds.includes("apps"));
   assert.ok(tabIds.includes("docker"));
-  assert.equal(KUBERNETES_TABS.length, 7);
+  assert.equal(KUBERNETES_TABS.length, 8);
   assert.deepEqual(
     KUBERNETES_TABS.map((t) => t.id),
-    ["apps", "cluster", "workloads", "network", "volumes", "footprint", "manage"]
+    ["apps", "cluster", "workloads", "network", "volumes", "footprint", "capacity", "manage"]
   );
 });
 
-test("ClusterOverviewShell renders Kubernetes runtime hierarchy, 7 K8s tabs, namespace selector, and Create / Register Cluster button", () => {
+test("ClusterOverviewShell renders Kubernetes runtime hierarchy, 8 K8s tabs, namespace selector, and Create / Register Cluster button", () => {
   const html = render(
     React.createElement(ClusterOverviewShell, {
       token: "test-token",

@@ -757,7 +757,7 @@ func (s *WorkloadProvisioningService) RecordIncidentTimelineEvent(ctx context.Co
 			event.ID = fmt.Sprintf("inc-%s", uuid.New().String())
 		}
 		if event.TenantID == "" || event.WorkloadID == "" || event.EventType == "" {
-			return errors.NewValidationError("tenantId, workloadId, and eventType are required")
+			return errors.NewValidationError("tenantId, workloadId, and eventType are required").At("workloadId", "eventType")
 		}
 		return s.store.RecordTimelineEvent(ctx, event)
 	}, attribute.String("tenant.id", event.TenantID), attribute.String("workload.id", event.WorkloadID), attribute.String("event.type", event.EventType))

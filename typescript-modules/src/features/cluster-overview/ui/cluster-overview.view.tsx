@@ -189,7 +189,7 @@ function ApplicationsPanel({ token, baseUrl, repositoryNames, onSignIn }: Props)
                     {showSystem ? "Hide system images" : "Show system images"}
                   </AppButton>
                 </Group>
-                <Collapse in={showSystem}>
+                <Collapse expanded={showSystem}>
                   <ImageSummaryTable apps={system} repos={repos} />
                 </Collapse>
               </Stack>

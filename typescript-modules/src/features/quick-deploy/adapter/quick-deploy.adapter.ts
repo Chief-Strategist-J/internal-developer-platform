@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "../../../shared/client-kernel/index";
 import { listRows } from "../../../shared/backend-lists";
+import { httpError } from "../../../shared/errors/problem";
 import { authHeaders } from "../../../shared/utils.live";
 import { fetchAllPages } from "../../../shared/utils.pages";
 
@@ -8,7 +9,8 @@ export type ApiError = Error & { status: number };
 
 const failure = (status: number, body: any): Result<never, ApiError> => {
   const message = body?.detail ?? body?.title ?? body?.error ?? (status ? `Request failed: HTTP ${status}` : "The server could not be reached.");
-  return err(Object.assign(new Error(body?.traceId ? `${message} (trace ${body.traceId})` : message), { status }));
+  const text = body?.traceId ? `${message} (trace ${body.traceId})` : message;
+  return err(status ? httpError(status, body, text) : Object.assign(new Error(text), { status }));
 };
 
 export class QuickDeployHttpAdapter {

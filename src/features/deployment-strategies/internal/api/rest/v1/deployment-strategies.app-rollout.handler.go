@@ -162,7 +162,7 @@ func readReason(w http.ResponseWriter, r *http.Request) (string, bool) {
 	}
 	reason := strings.TrimSpace(req.Reason)
 	if reason == "" || len(reason) > contracts.MaxReasonLength {
-		middleware.WriteError(w, r, errors.NewValidationError(fmt.Sprintf("reason is required and at most %d characters", contracts.MaxReasonLength)))
+		middleware.WriteError(w, r, errors.NewValidationError(fmt.Sprintf("reason is required and at most %d characters", contracts.MaxReasonLength)).At("reason"))
 		return "", false
 	}
 	return reason, true

@@ -274,6 +274,7 @@
       "type": "object",
       "additionalProperties": false,
       "required": [
+        "usage",
         "nodeName",
         "capacity",
         "allocatable",
@@ -284,6 +285,7 @@
         "podCount"
       ],
       "properties": {
+        "usage": {"$ref": "#/$defs/ResourceAmounts"},
         "nodeName": {
           "type": "string"
         },

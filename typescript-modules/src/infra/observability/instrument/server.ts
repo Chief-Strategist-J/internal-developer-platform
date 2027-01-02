@@ -17,7 +17,6 @@ import {
   type Context as OtelContext,
   type Span as OtelSpan,
   type TextMapGetter,
-  type TextMapSetter,
 } from "@opentelemetry/api";
 import type { ReadableSpan, Span as SdkSpan, SpanProcessor } from "@opentelemetry/sdk-trace-base";
 import { registerOTel } from "@vercel/otel";
@@ -29,6 +28,7 @@ import {
   HEADERS,
   loadTelemetryConfig,
 } from "./constants";
+import { injectHeaders } from "./inject";
 import { depthAtLeast, parseDebugTracestate, resolveActiveDepth } from "./depth";
 import {
   fromExternal,
@@ -89,12 +89,6 @@ const headerRecordGetter: TextMapGetter<Record<string, string | string[] | undef
       return Array.isArray(v) ? v.join(",") : v;
     }
     return undefined;
-  },
-};
-
-const headerRecordSetter: TextMapSetter<Record<string, string>> = {
-  set(carrier, key, value) {
-    carrier[key] = value;
   },
 };
 
@@ -323,34 +317,6 @@ export function extractContextFromHeaders(
     headers as Record<string, string | string[] | undefined>,
     headerRecordGetter,
   );
-}
-
-export function injectHeaders(
-  target: Headers | Record<string, string>,
-  ctx: OtelContext = otelContext.active(),
-): void {
-  const carrier: Record<string, string> = {};
-  propagation.inject(ctx, carrier, headerRecordSetter);
-
-  const sc = trace.getSpan(ctx)?.spanContext();
-  if (sc && isValidTraceId(sc.traceId) && isValidSpanId(sc.spanId)) {
-    if (!carrier[HEADERS.TRACEPARENT]) {
-      carrier[HEADERS.TRACEPARENT] = formatTraceparent(sc.traceId, sc.spanId, sc.traceFlags);
-    }
-    carrier[HEADER_CANONICAL_NAMES.X_TRACE_ID] = sc.traceId;
-    carrier[HEADER_CANONICAL_NAMES.X_SPAN_ID] = sc.spanId;
-  }
-
-  if (typeof Headers !== "undefined" && target instanceof Headers) {
-    for (const [k, v] of Object.entries(carrier)) {
-      target.set(k, v);
-    }
-    return;
-  }
-  const rec = target as Record<string, string>;
-  for (const [k, v] of Object.entries(carrier)) {
-    rec[k] = v;
-  }
 }
 
 export interface ServerRequestSpanOptions {
@@ -751,5 +717,5 @@ export async function forwardOtlpPayload(
   }
 }
 
-export { newError, fromExternal };
+export { newError, fromExternal, injectHeaders };
 export type { OriginError };

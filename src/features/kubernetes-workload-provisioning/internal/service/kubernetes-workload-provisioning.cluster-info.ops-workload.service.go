@@ -116,7 +116,12 @@ func (s *ClusterInfoService) UpdateClusterWorkload(ctx context.Context, who Crea
 			return contracts.WorkloadDetail{}, err
 		}
 		if req.Replicas != nil && *req.Replicas < 0 {
-			return contracts.WorkloadDetail{}, sharedErrors.NewValidationError("replicas must be >= 0")
+			return contracts.WorkloadDetail{}, sharedErrors.NewValidationError("replicas must be >= 0").At("replicas")
+		}
+		if req.NodeName != nil && *req.NodeName != "" {
+			if err := s.checkNodeMove(ctx, who.TenantID, norm, *req.NodeName, platform); err != nil {
+				return contracts.WorkloadDetail{}, err
+			}
 		}
 		out, err := s.ops.UpdateWorkload(ctx, norm.Kind, norm.Namespace, norm.Name, req)
 		if err == nil {

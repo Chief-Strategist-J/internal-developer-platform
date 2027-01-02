@@ -47,10 +47,10 @@ func validateReservationBasics(req contracts.ReservationRequest) error {
 		return errors.NewValidationError("resource name is required for reservation")
 	}
 	if req.QuotaUnits <= 0 {
-		return errors.NewValidationError("quotaUnits must be positive")
+		return errors.NewValidationError("quotaUnits must be positive").At("quotaUnits")
 	}
 	if req.IPCIDRBlocks < 0 {
-		return errors.NewValidationError("ipCidrBlocks must be non-negative")
+		return errors.NewValidationError("ipCidrBlocks must be non-negative").At("ipCidrBlocks")
 	}
 	return nil
 }

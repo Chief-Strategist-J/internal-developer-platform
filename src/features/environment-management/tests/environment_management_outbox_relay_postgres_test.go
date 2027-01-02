@@ -33,6 +33,7 @@ func TestOutboxRelayKeepsUndeliveredRowQueued(t *testing.T) {
 	repo := adapters.NewPostgresRegistryAdapter(db)
 	ctx := infradb.WithPlatformScope(context.Background())
 	id := appendOutboxRow(t, ctx, repo, tenant)
+	messaging.ConfigureRelay(messaging.RelaySettings{Interval: time.Second, Batch: 50})
 	relays := 0
 	for _, lc := range mod.Lifecycles() {
 		relay, ok := lc.(*messaging.OutboxRelay)

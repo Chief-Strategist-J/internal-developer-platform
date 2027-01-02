@@ -281,6 +281,9 @@ func (s *SourceControlService) ListBranches(ctx context.Context, q contracts.Bra
 		if err != nil {
 			return s.noteFailure(ctx, conn, err)
 		}
+		for i := range out {
+			out[i].IsDefault = out[i].Name == repo.DefaultBranch
+		}
 		return nil
 	})
 	return out, err
@@ -299,6 +302,7 @@ func (s *SourceControlService) GetBranch(ctx context.Context, q contracts.Branch
 		if err != nil {
 			return s.noteFailure(ctx, conn, err)
 		}
+		out.IsDefault = out.Name == repo.DefaultBranch
 		return nil
 	})
 	return out, err

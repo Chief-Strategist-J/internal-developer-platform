@@ -96,6 +96,16 @@ export interface DockerHostVersionWire {
 export interface DockerHostStatsWire {
   hostId: string; cpuPercent?: number; memoryUsedBytes?: number; memoryTotalBytes?: number; diskUsedBytes?: number; diskTotalBytes?: number; containerCount?: number; collectedAt: string;
 }
+export interface DockerPingWire { hostId: string; status: string }
+export interface DockerDiskUsageItemWire { count: number; sizeBytes: number }
+export interface DockerDiskUsageWire {
+  hostId: string; layersSizeBytes: number; images: DockerDiskUsageItemWire; containers: DockerDiskUsageItemWire; volumes: DockerDiskUsageItemWire; buildCache: DockerDiskUsageItemWire;
+}
+export interface ContainerChangeWire { path: string; kind: string }
+export interface ContainerChangesWire { changes: ContainerChangeWire[] }
+export interface DockerImageDetailWire {
+  id: string; hostId: string; repoTags: string[]; repoDigests: string[]; sizeBytes: number; architecture: string; os: string; createdAt: string; labels: StringMap;
+}
 export interface DockerEventWire { id: string; time: string; type: string; action: string; actorId?: string; attributes?: StringMap }
 export interface ContainerNetworkAttachmentWire { networkId: string; name?: string; ipAddress?: string; aliases?: string[] }
 export interface DockerContainerWire {

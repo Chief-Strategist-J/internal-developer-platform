@@ -9,7 +9,25 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: IDENTITY INTEGRATION INDEX (V.3 role 13, X-0
 */
 package identityintegration
 
-import "context"
+import (
+	"context"
+
+	"internal-developer-platform/src/features/identity-integration/internal/contracts"
+	"internal-developer-platform/src/features/identity-integration/internal/infrastructure/ports"
+)
+
+type (
+	OwnedAsset      = contracts.OwnedAsset
+	OwnerTransfer   = contracts.OwnerTransfer
+	OwnershipSource = ports.OwnershipPort
+)
+
+const (
+	CategoryApplications  = contracts.CategoryApplications
+	CategoryInfraProjects = contracts.CategoryInfraProjects
+	CategorySLOs          = contracts.CategorySLOs
+	CategoryTemplates     = contracts.CategoryTemplates
+)
 
 type CallerAuthCheckRequest struct {
 	TenantID          string

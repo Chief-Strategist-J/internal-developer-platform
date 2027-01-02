@@ -18,7 +18,7 @@ export JWT_SECRET="${JWT_SECRET:-real-curl-test-secret-key-production-32bytes}"
 export RBAC_BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-real-curl-bootstrap-secret-32bytes}"
 export API_PAGE_CURSOR_SECRET="${API_PAGE_CURSOR_SECRET:-real-curl-cursor-hmac-secret-32bytes}"
 export REDIS_ADDR="${REDIS_ADDR:-127.0.0.1:6379}"
-export DATABASE_URL="${DATABASE_URL:-postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable}"
+export DATABASE_URL="${DATABASE_URL:-postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable}"
 export OTEL_EXPORTER_OTLP_ENDPOINT="${OTEL_EXPORTER_OTLP_ENDPOINT:-http://127.0.0.1:4318}"
 # This suite has no control plane: rollback must take its disabled, fail-closed path.
 export ENABLE_CANARY_ROLLOUTS=false

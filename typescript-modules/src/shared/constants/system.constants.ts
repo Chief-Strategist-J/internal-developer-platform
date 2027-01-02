@@ -26,5 +26,6 @@ export const OIDC_CONSTANTS = {
   LOGOUT_PATH: "/api/v1/identity/sessions:logout",
   SCOPE: "openid email profile",
   FLOW_TTL_SECONDS: 600,
-  TOKEN_HANDOFF_TTL_SECONDS: 60
+  /** Replaces the signature in the page's copy of the access token: claims stay readable, the copy authenticates nothing. */
+  PAGE_TOKEN_MARK: "cookie"
 } as const;

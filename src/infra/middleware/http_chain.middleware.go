@@ -224,7 +224,8 @@ func isHealthProbePath(path string) bool {
 	return path == constants.EndpointHealthz ||
 		path == constants.EndpointReadyz ||
 		path == constants.EndpointHealthLive ||
-		path == constants.EndpointHealthReady
+		path == constants.EndpointHealthReady ||
+		path == constants.EndpointHealthStartup
 }
 
 func rejectChainViolations(w http.ResponseWriter, r *http.Request, cfg config.APIConfig, limiter *rateLimiter) bool {
@@ -326,7 +327,7 @@ func corsMiddleware(corsCfg config.APICORSConfig, next http.Handler) http.Handle
 			w.Header().Set(constants.HeaderCORSAllowCredentials, "true")
 			w.Header().Set(constants.HeaderCORSAllowHeaders, constants.CORSAllowHeadersValue)
 			w.Header().Set(constants.HeaderCORSAllowMethods, constants.CORSAllowMethodsValue)
-			w.Header().Set("Access-Control-Expose-Headers", "X-Trace-Id, X-Span-Id, X-Request-Id, X-Correlation-Id, traceparent, tracestate")
+			w.Header().Set("Access-Control-Expose-Headers", "X-Trace-Id, X-Span-Id, X-Request-Id, X-Correlation-Id, X-Next-Cursor, traceparent, tracestate")
 		}
 		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusNoContent)

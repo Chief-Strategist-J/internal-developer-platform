@@ -50,14 +50,14 @@ func ParseIfMatchVersion(raw string) (int64, error) {
 
 func ValidateRegisterApp(req contracts.RegisterApplicationRequest) error {
 	if !appNameRe.MatchString(req.Name) {
-		return sharedErrors.NewValidationError("name must match ^[a-z][a-z0-9-]{1,62}$")
+		return sharedErrors.NewValidationError("name must match ^[a-z][a-z0-9-]{1,62}$").At("name")
 	}
 	if len(req.Labels) > 64 {
-		return sharedErrors.NewValidationError("labels exceeds maximum of 64 entries")
+		return sharedErrors.NewValidationError("labels exceeds maximum of 64 entries").At("labels")
 	}
 	for k, v := range req.Labels {
 		if strings.TrimSpace(k) == "" || len(v) > 253 {
-			return sharedErrors.NewValidationError("invalid label key or value length")
+			return sharedErrors.NewValidationError("invalid label key or value length").At("labels")
 		}
 	}
 	return nil
@@ -104,7 +104,7 @@ func copyLabels(in map[string]string) map[string]string {
 
 func ValidateCreateAppEnv(req contracts.CreateAppEnvironmentRequest) error {
 	if !IsValidEnvName(req.Name) {
-		return sharedErrors.NewValidationError("environment name must match ^[a-z][a-z0-9-]{1,30}$")
+		return sharedErrors.NewValidationError("environment name must match ^[a-z][a-z0-9-]{1,30}$").At("environment")
 	}
 	return ValidateDeploymentTarget(req.Target)
 }
@@ -113,41 +113,41 @@ func ValidateDeploymentTarget(t contracts.DeploymentTarget) error {
 	switch t.Type {
 	case "DOCKER":
 		if strings.TrimSpace(t.HostID) == "" {
-			return sharedErrors.NewValidationError("target.hostId is required for DOCKER targets")
+			return sharedErrors.NewValidationError("target.hostId is required for DOCKER targets").At("target/hostId")
 		}
 		return nil
 	case "KUBERNETES":
 		if strings.TrimSpace(t.ClusterID) == "" || strings.TrimSpace(t.Namespace) == "" {
-			return sharedErrors.NewValidationError("target.clusterId and target.namespace are required for KUBERNETES targets")
+			return sharedErrors.NewValidationError("target.clusterId and target.namespace are required for KUBERNETES targets").At("target/clusterId", "target/namespace")
 		}
 		return nil
 	default:
-		return sharedErrors.NewValidationError("target.type must be DOCKER or KUBERNETES")
+		return sharedErrors.NewValidationError("target.type must be DOCKER or KUBERNETES").At("target/type")
 	}
 }
 
 func ValidateTriggerBuild(req contracts.TriggerBuildRequest, maxArgs, maxTags int) error {
 	if strings.TrimSpace(req.RepositoryID) == "" || strings.TrimSpace(req.Ref) == "" {
-		return sharedErrors.NewValidationError("repositoryId and ref are required")
+		return sharedErrors.NewValidationError("repositoryId and ref are required").At("repositoryId", "ref")
 	}
 	if maxArgs > 0 && len(req.BuildArgs) > maxArgs {
-		return sharedErrors.NewValidationError("buildArgs exceeds configured maximum")
+		return sharedErrors.NewValidationError(fmt.Sprintf("buildArgs allows at most %d entries", maxArgs)).At("buildArgs")
 	}
 	if maxTags > 0 && len(req.Tags) > maxTags {
-		return sharedErrors.NewValidationError("tags exceeds configured maximum")
+		return sharedErrors.NewValidationError(fmt.Sprintf("tags allows at most %d entries", maxTags)).At("tags")
 	}
 	return nil
 }
 
 func ValidateCreateAppDeployment(req contracts.CreateDeploymentRequest, env contracts.AppEnvironment) error {
 	if !IsValidEnvName(req.Environment) {
-		return sharedErrors.NewValidationError("environment must match ^[a-z][a-z0-9-]{1,30}$")
+		return sharedErrors.NewValidationError("environment must match ^[a-z][a-z0-9-]{1,30}$").At("environment")
 	}
 	if strings.TrimSpace(req.Image.Repository) == "" {
-		return sharedErrors.NewValidationError("image.repository is required")
+		return sharedErrors.NewValidationError("image.repository is required").At("image/repository")
 	}
 	if req.Runtime.Replicas < 0 {
-		return sharedErrors.NewValidationError("runtime.replicas must be non-negative")
+		return sharedErrors.NewValidationError("runtime.replicas must be non-negative").At("runtime/replicas")
 	}
 	if err := ValidateAppRuntime(req.Runtime); err != nil {
 		return err
@@ -164,11 +164,11 @@ func ValidateTargetStrategyPair(targetType, strategyType string) error {
 		return nil
 	case "BLUE_GREEN", "CANARY":
 		if targetType == "DOCKER" {
-			return sharedErrors.NewRuleViolationError("DOCKER_STRATEGY_UNSUPPORTED", "BLUE_GREEN and CANARY strategies are unsupported on DOCKER targets")
+			return sharedErrors.NewRuleViolationError("DOCKER_STRATEGY_UNSUPPORTED", "BLUE_GREEN and CANARY strategies are unsupported on DOCKER targets").At("strategy/type")
 		}
 		return nil
 	default:
-		return sharedErrors.NewValidationError("strategy.type must be ROLLING, RECREATE, BLUE_GREEN, or CANARY")
+		return sharedErrors.NewValidationError("strategy.type must be ROLLING, RECREATE, BLUE_GREEN, or CANARY").At("strategy/type")
 	}
 }
 
@@ -182,11 +182,11 @@ func CanCancelDeployment(status string) bool {
 
 func ValidateCreateComposeProject(req contracts.CreateComposeProjectRequest, maxBytes int) ([]contracts.ComposeService, error) {
 	if strings.TrimSpace(req.Name) == "" || strings.TrimSpace(req.HostID) == "" {
-		return nil, sharedErrors.NewValidationError("name and hostId are required")
+		return nil, sharedErrors.NewValidationError("name and hostId are required").At("name", "hostId")
 	}
 	if req.File.Type == "INLINE" {
 		if strings.TrimSpace(req.File.Content) == "" || (maxBytes > 0 && len(req.File.Content) > maxBytes) {
-			return nil, sharedErrors.NewValidationError("inline compose content is empty or exceeds size limit")
+			return nil, sharedErrors.NewValidationError(fmt.Sprintf("inline compose content must be 1 to %d bytes", maxBytes)).At("file/content")
 		}
 		svcs, res := ParseAndValidateComposeYAML(req.File.Content)
 		if !res.Valid {
@@ -195,7 +195,7 @@ func ValidateCreateComposeProject(req contracts.CreateComposeProjectRequest, max
 		return svcs, nil
 	}
 	if req.File.Type == "REPOSITORY" && (strings.TrimSpace(req.File.RepositoryID) == "" || strings.TrimSpace(req.File.Ref) == "" || strings.TrimSpace(req.File.Path) == "") {
-		return nil, sharedErrors.NewValidationError("repositoryId, ref, and path are required for REPOSITORY compose source")
+		return nil, sharedErrors.NewValidationError("repositoryId, ref, and path are required for REPOSITORY compose source").At("repositoryId", "ref", "path")
 	}
 	return []contracts.ComposeService{}, nil
 }

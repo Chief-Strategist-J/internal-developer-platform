@@ -472,7 +472,47 @@ keycloak_uninstall() (
   docker network rm "${KEYCLOAK_NETWORK}"
 )
 
+# Secrets already in the cluster are left as they are: new values would not match the data in it.
+without_existing_secrets() {
+  awk -v have=" $* " '
+    function flush() { if (!(secret && index(have, " " name " "))) printf "%s---\n", doc; doc=""; name=""; secret=0 }
+    /^---$/ { flush(); next }
+    /^kind: Secret$/ { secret=1 }
+    /^  name: / && name=="" { name=$2 }
+    { doc = doc $0 "\n" }
+    END { flush() }'
+}
+
+# Gives every secret field of a template a random value. A *_TOKENS field keeps its tenant names.
+fill_secret_values() {
+  local line key value pair filled
+  while IFS= read -r line; do
+    if [[ "${line}" =~ ^\ \ ([A-Z0-9_a-z]*(PASSWORD|password|SECRET|KEY|TOKEN)[A-Z0-9_]*):\ (.*)$ ]]; then
+      key="${BASH_REMATCH[1]}"
+      value="${BASH_REMATCH[3]//[\"\']/}"
+      if [[ "${key}" == *_TOKENS ]]; then
+        filled=""
+        for pair in ${value//,/ }; do filled+="${filled:+,}${pair%%:*}:$(openssl rand -hex 32)"; done
+      else
+        filled="$(openssl rand -hex 32)"
+      fi
+      line="  ${key}: \"${filled}\""
+    fi
+    printf '%s\n' "${line}"
+  done
+}
+
+create_missing_secrets() {
+  local dir="$1" namespace="$2" existing rendered
+  kubectl get namespace "${namespace}" >/dev/null 2>&1 || kubectl create namespace "${namespace}" >/dev/null
+  existing="$(kubectl -n "${namespace}" get secret -o jsonpath='{.items[*].metadata.name}')"
+  rendered="$(kubectl kustomize "${dir}" | without_existing_secrets "${existing}")"
+  grep -q '^kind: Secret$' <<<"${rendered}" || return 0
+  fill_secret_values <<<"${rendered}" | kubectl create -f - >/dev/null
+}
+
 case "${1:-}" in
+  secrets) create_missing_secrets "${2:?template directory}" "${3:?namespace}"; exit 0 ;;
   mesh-install) mesh_install; exit 0 ;;
   mesh-status) mesh_status; exit 0 ;;
   mesh-uninstall) mesh_uninstall; exit 0 ;;
@@ -480,6 +520,27 @@ case "${1:-}" in
   keycloak-uninstall) keycloak_uninstall; exit 0 ;;
   debug) shift; debug_cmd "$@"; exit 0 ;;
   urls) show_cluster_urls; exit 0 ;;
+  e2e)
+    # Uses the window on CDP_URL, or opens one. It signs in with E2E_USERNAME and E2E_PASSWORD when set.
+    # An SSL client closing drops the kubectl port-forward to Postgres; only that local address goes without SSL.
+    [[ "${DATABASE_URL:-}" =~ (//|@)(127\.0\.0\.1|localhost)([:/?]|$) ]] && export PGSSLMODE="${PGSSLMODE:-disable}"
+    load_tool_defaults e2e
+    # The test signs in with the seeded local admin from the git-ignored file; E2E_USERNAME/E2E_PASSWORD override it.
+    load_keycloak_settings
+    export E2E_USERNAME="${E2E_USERNAME:-${IDP_SEED_ADMIN_EMAIL:-}}" E2E_PASSWORD="${E2E_PASSWORD:-${IDP_SEED_ADMIN_PASSWORD:-}}"
+    e2e_cdp="${CDP_URL:-http://127.0.0.1:9333}"
+    if ! curl -sf -o /dev/null "${e2e_cdp}/json"; then # a reachable browser is reused, never a second one
+      e2e_browser="${E2E_BROWSER:-$(command -v brave-browser chromium google-chrome | head -1 || true)}"
+      [[ -n "${e2e_browser}" ]] || { log_error "No Chromium browser found; set E2E_BROWSER."; exit 1; }
+      "${e2e_browser}" --remote-debugging-port="${e2e_cdp##*:}" --user-data-dir="${HOME}/.idp-e2e-browser" "${PORTAL_URL:-http://localhost:7007}" >/dev/null 2>&1 &
+      for _ in $(seq 20); do sleep 1; curl -sf -o /dev/null "${e2e_cdp}/json" && break; done
+    fi
+    ffmpeg_bin="${FFMPEG:-$(command -v ffmpeg || compgen -G "${HOME}/.cache/ms-playwright/ffmpeg-*/ffmpeg-linux" | tail -1 || true)}"
+    [[ -n "${ffmpeg_bin}" ]] || { log_error "No ffmpeg found; set FFMPEG."; exit 1; }
+    FFMPEG="${ffmpeg_bin}" KUBE_CONTEXT="${KUBE_CONTEXT:-$(kubectl config current-context)}" ROLLOUT_WAIT_MS="${ROLLOUT_WAIT_MS:-600000}" \
+    PORTAL_URL="${PORTAL_URL:-http://localhost:7007}" CDP_URL="${CDP_URL:-http://127.0.0.1:9333}" SCREEN_SETTLE_MS="${SCREEN_SETTLE_MS:-2500}" VIDEO_DIR="${VIDEO_DIR:-$HOME/Videos}" \
+      exec node --experimental-websocket "$(dirname "${BASH_SOURCE[0]}")/../test/test.e2e-screens.mjs"
+    ;;
   replay-dead-letters)
     cd "$(dirname "${BASH_SOURCE[0]}")/../.."
     exec go run ./src/cmd/replay-dead-letters
@@ -559,10 +620,32 @@ stop_stale_forward() {
   ! port_listening "${port}"
 }
 
+# kubectl gives up on the whole forward when one connection is reset, so it is started again.
+keep_port_forward() {
+  local child=""
+  trap 'kill "${child}" 2>/dev/null; exit 0' INT TERM
+  while true; do
+    kubectl -n "$1" port-forward "svc/$2" "$3" &
+    child=$!
+    wait "${child}" || true
+    sleep 1
+  done
+}
+
+# A forward that was just reset needs a moment to come back; connecting to test it could reset it again.
+wait_for_forward() {
+  local i=0
+  sleep 2
+  until port_listening "$1"; do
+    (( ++i < 20 )) || return 0
+    sleep 0.5
+  done
+}
+
 start_port_forward() {
   local ns="$1" svc="$2" local_port="$3" remote_port="$4" i=0 pf_pid
   echo "[INFO] Port-forwarding ${ns}/svc/${svc} to 127.0.0.1:${local_port}..."
-  kubectl -n "${ns}" port-forward "svc/${svc}" "${local_port}:${remote_port}" >/dev/null 2>&1 &
+  keep_port_forward "${ns}" "${svc}" "${local_port}:${remote_port}" >/dev/null 2>&1 &
   pf_pid=$!
   CHILD_PIDS+=("${pf_pid}")
   while (( i < 20 )); do
@@ -726,7 +809,8 @@ forward_observability() {
 start_cluster_if_stopped() {
   kubectl cluster-info >/dev/null 2>&1 && return 0
   local node i=0
-  node="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
+  node="$(kubectl config current-context 2>/dev/null | sed -n 's/^kind-\(.*\)/\1-control-plane/p' || true)"
+  [[ -n "${node}" ]] || node="$(docker ps -a --format '{{.Names}}' 2>/dev/null | grep -m1 -- '-control-plane$' || true)"
   if [[ -z "${node}" ]]; then
     log_error "No local cluster found. Run 'idp install' first, or choose cloud dependencies."
     return 1
@@ -879,14 +963,14 @@ apply_cluster_argocd() {
 }
 
 # Pods log in with the secret's password; a database that drifted from it crash-loops every new pod.
-sync_gateway_password() {
-  local password
+sync_role_password() {
+  local role="$1" password
   # A new cluster has no database yet.
   kubectl -n "${NAMESPACE}" get statefulset/postgres >/dev/null 2>&1 || return 0
   kubectl -n "${NAMESPACE}" rollout status statefulset/postgres --timeout="${ROLLOUT_TIMEOUT:-180s}" >/dev/null
-  password="$(credential GATEWAY_PASSWORD postgres-credentials)"
-  kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- psql -U postgres -q -v ON_ERROR_STOP=1 -v pw="${password}" >/dev/null <<'SQL'
-SELECT format('ALTER ROLE idp_gateway PASSWORD %L', :'pw') FROM pg_roles WHERE rolname = 'idp_gateway' \gexec
+  password="$(credential "$2" "$3")"
+  kubectl -n "${NAMESPACE}" exec -i statefulset/postgres -- psql -U postgres -q -v ON_ERROR_STOP=1 -v role="${role}" -v pw="${password}" >/dev/null <<'SQL'
+SELECT format('ALTER ROLE %I PASSWORD %L', :'role', :'pw') FROM pg_roles WHERE rolname = :'role' \gexec
 SQL
 }
 
@@ -990,14 +1074,16 @@ apply_dev_cluster() {
   local deployments=(platform-api local-git-worker orchestration-worker developer-portal) d
   cd "${REPO_ROOT}"
   stop_argocd_sync
+  create_missing_secrets deploy/k8s/overlays/dev/secrets "${NAMESPACE}"
   migrate_cluster_db
-  sync_gateway_password
+  sync_role_password idp_gateway GATEWAY_PASSWORD postgres-credentials
   prepare_cluster_sign_in
   prepare_pgbouncer
   # Old pods go first, so two copies never run side by side.
   kubectl -n "${NAMESPACE}" delete "${deployments[@]/#/deployment/}" --ignore-not-found --cascade=foreground >/dev/null
-  kubectl apply -k deploy/k8s/overlays/dev --server-side --force-conflicts >/dev/null
+  kubectl kustomize deploy/k8s/overlays/dev | kubectl apply -f - --server-side --force-conflicts >/dev/null
   kubectl apply -f deploy/k8s/overlays/dev/kms-rbac.yaml >/dev/null
+  sync_role_password idp_monitor MONITOR_PASSWORD postgres-monitor-credentials
   # It reads its settings and password only at start.
   kubectl -n "${NAMESPACE}" rollout restart deployment/pgbouncer >/dev/null
   kubectl -n "${NAMESPACE}" rollout status deployment/pgbouncer --timeout="${ROLLOUT_TIMEOUT:-300s}"
@@ -1092,8 +1178,56 @@ prepare_cloud_dependencies() {
   require_external "OTEL_EXPORTER_OTLP_ENDPOINT" OTEL_EXPORTER_OTLP_ENDPOINT "blank to skip" 0
 }
 
+choose_reload() {
+  local answer="${DEV_RELOAD:-}"
+  if [[ -z "${answer}" ]]; then
+    [[ -t 0 ]] || { echo "no"; return 0; }
+    read -r -p "Reload the backend automatically when you save? [Y/n]: " answer
+  fi
+  case "${answer,,}" in
+    ""|y|yes) echo "yes" ;;
+    *) echo "no" ;;
+  esac
+}
+
+backend_sources() {
+  find src config go.mod go.sum -type f \( -name '*.go' -o -name '*.yaml' -o -name '*.yml' -o -name '*.json' -o -name env.schema -o -name 'go.*' \) -printf '%p %T@\n' | sort
+}
+
+# Runs the backend; with reload on, a save rebuilds and restarts it, and a failed build leaves the old one running.
+# Migrations are not watched: a half-written one must not reach the database, so they apply on the next start.
+serve_backend() {
+  [[ "${DEPS:-}" != "local" ]] || wait_for_forward 5432
+  [[ "${DEV_RELOAD}" == "yes" ]] || exec "${BINARY}" > >(ship_logs)
+  local pid seen now next="${BINARY}.next"
+  seen="$(backend_sources)"
+  "${BINARY}" > >(ship_logs) &
+  pid=$!
+  trap 'kill "${pid}" 2>/dev/null || true' EXIT
+  trap 'exit 0' INT TERM
+  log_info "Backend reload is on: save a file under src/ or config/."
+  while sleep "${DEV_RELOAD_SECONDS}"; do
+    now="$(backend_sources)"
+    [[ "${now}" != "${seen}" ]] || continue
+    seen="${now}"
+    log_info "Change detected, rebuilding the backend..."
+    if ! go build -o "${next}" ./src; then
+      log_error "Build failed; the previous backend is still running."
+      continue
+    fi
+    kill "${pid}" 2>/dev/null || true
+    wait "${pid}" || true
+    mv "${next}" "${BINARY}"
+    "${BINARY}" > >(ship_logs) &
+    pid=$!
+    log_info "Backend restarted."
+  done
+}
+
 prepare_backend() {
   DEPS="$(choose_deps)"
+  load_tool_defaults reload
+  DEV_RELOAD="$(choose_reload)"
   case "${DEPS}" in
     local) prepare_local_dependencies ;;
     cloud) prepare_cloud_dependencies ;;
@@ -1441,9 +1575,21 @@ sign_in_ready() {
   curl -sf -o /dev/null --retry 10 --retry-delay 2 --retry-connrefused "${issuer}/.well-known/openid-configuration"
 }
 
+# Says what will be installed and what it means for the app, and asks before doing it.
+ensure_portal_packages() {
+  local dir="${REPO_ROOT}/typescript-modules" answer=""
+  [[ ! "${dir}/node_modules/.package-lock.json" -nt "${dir}/package-lock.json" ]] || return 0
+  log_info "The portal packages are missing or out of date. This downloads them into ${dir}/node_modules (npm ci)."
+  log_info "The portal starts afterwards. A portal that is already running must be stopped and started again."
+  [[ ! -t 0 ]] || read -r -p "Install them now? [Y/n]: " answer
+  [[ "${answer}" != [nN]* ]] || die "nothing was installed; the portal cannot start without its packages"
+  (cd "${dir}" && npm ci)
+  log_success "Packages installed. Starting the portal."
+}
+
 prepare_portal() {
   use_cluster_sign_in
-  [[ -d "${REPO_ROOT}/typescript-modules/node_modules" ]] || (cd "${REPO_ROOT}/typescript-modules" && npm ci)
+  ensure_portal_packages
   kubectl -n "${NAMESPACE}" scale deployment/developer-portal --replicas=0 >/dev/null 2>&1 || true
   # A cluster deploy leaves a forward to the built portal on this port; the live one takes over.
   pkill -f "svc/developer-portal 7007:7007" 2>/dev/null || true
@@ -1514,7 +1660,9 @@ elif [[ "${MODE}" == "seed" ]]; then
 elif [[ "${MODE}" == "backend" ]]; then
   prepare_backend
   { ensure_tenant_key; seed_platform || true; } &
-  exec "${BINARY}" > >(ship_logs)
+  serve_backend &
+  CHILD_PIDS+=("$!")
+  wait "$!"
 elif [[ "${MODE}" == "portal" ]]; then
   prepare_portal
   cd "${REPO_ROOT}/typescript-modules"
@@ -1522,7 +1670,7 @@ elif [[ "${MODE}" == "portal" ]]; then
 else
   export BACKEND_URL="http://127.0.0.1:${LOCAL_API_PORT:-8090}"
   prepare_backend
-  "${BINARY}" > >(ship_logs) &
+  serve_backend &
   CHILD_PIDS+=("$!")
   ensure_tenant_key
   seed_platform || true

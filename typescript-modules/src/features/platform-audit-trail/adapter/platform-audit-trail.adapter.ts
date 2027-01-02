@@ -1,6 +1,11 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
+import { newIdempotencyKey } from "../../../shared/utils.keys";
 
 const BASE = "/api/v1/audit/events";
+const SUMMARY = "/api/v1/audit/summary";
+const RETENTION = "/api/v1/audit/retention";
+const EXPORT = "/api/v1/audit/export";
 
 export type AuditTier = 0 | 1;
 export type AuditOutcomeStatus = "success" | "failure" | "denied";
@@ -39,6 +44,10 @@ export interface AuditEventData {
   action: AuditAction;
   target: AuditTarget;
   outcome: AuditOutcome;
+  category?: string;
+  sensitive?: boolean;
+  before?: Record<string, unknown>;
+  after?: Record<string, unknown>;
 }
 
 export interface AuditEventView {
@@ -57,6 +66,26 @@ export interface AuditEventPage {
   items: readonly AuditEventView[];
   nextCursor: string;
   hasMore: boolean;
+}
+
+export interface AuditSummary {
+  total: number;
+  sensitive: number;
+  categories: ReadonlyArray<{ category: string; count: number }>;
+  retentionDays: number | null;
+  retentionVersion: number;
+}
+
+export type AuditExportFormat = "csv" | "json";
+
+export interface AuditExportFile {
+  content: Blob;
+  nextCursor: string;
+}
+
+export interface AuditListFilter {
+  category?: string;
+  sensitive?: boolean;
 }
 
 interface Envelope<T> {
@@ -82,28 +111,72 @@ function decodeTenantFromJwt(token: string): string {
 export class PlatformAuditTrailHttpAdapter {
   constructor(private readonly baseUrl: string) {}
 
-  public async listEvents(token: string, cursor = ""): Promise<Result<AuditEventPage, Error>> {
+  public async listEvents(token: string, cursor = "", filter: AuditListFilter = {}): Promise<Result<AuditEventPage, Error>> {
+    const query = new URLSearchParams({ order: "desc" });
+    if (cursor) query.set("cursor", cursor);
+    if (filter.category) query.set("category", filter.category);
+    if (filter.sensitive) query.set("sensitive", "true");
+    const res = await this.call<AuditEventView[]>(token, `${BASE}?${query.toString()}`);
+    if (!res.success) return res;
+    return ok({
+      items: res.data.data ?? [],
+      nextCursor: res.data.meta?.page?.nextCursor ?? "",
+      hasMore: Boolean(res.data.meta?.page?.hasMore)
+    });
+  }
+
+  public async exportEvents(token: string, format: AuditExportFormat, filter: AuditListFilter = {}, cursor = ""): Promise<Result<AuditExportFile, Error>> {
+    const query = new URLSearchParams({ format });
+    if (cursor) query.set("cursor", cursor);
+    if (filter.category) query.set("category", filter.category);
+    if (filter.sensitive) query.set("sensitive", "true");
     try {
       const tenantId = decodeTenantFromJwt(token);
-      const url = cursor ? `${this.baseUrl}${BASE}?cursor=${encodeURIComponent(cursor)}` : `${this.baseUrl}${BASE}`;
-      const response = await fetch(url, {
-        method: "GET",
+      const response = await fetch(`${this.baseUrl}${EXPORT}?${query.toString()}`, {
+        headers: { Authorization: `Bearer ${token}`, ...(tenantId ? { "X-Tenant-Id": tenantId } : {}) }
+      });
+      if (!response.ok) {
+        const payload = (await response.json().catch(() => null)) as Envelope<never> | null;
+        return err(httpError(response.status, payload, payload?.detail ?? `Export failed: HTTP ${response.status}`));
+      }
+      return ok({ content: await response.blob(), nextCursor: response.headers.get("X-Next-Cursor") ?? "" });
+    } catch (e) {
+      return err(e instanceof Error ? e : new Error(String(e)));
+    }
+  }
+
+  public async summary(token: string): Promise<Result<AuditSummary, Error>> {
+    const res = await this.call<AuditSummary>(token, SUMMARY);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Audit summary response had no data"));
+  }
+
+  public async setRetention(token: string, days: number, version: number): Promise<Result<null, Error>> {
+    const res = await this.call<unknown>(token, RETENTION, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json", "If-Match": `"${version}"`, "Idempotency-Key": newIdempotencyKey() },
+      body: JSON.stringify({ retentionDays: days })
+    });
+    return res.success ? ok(null) : res;
+  }
+
+  private async call<T>(token: string, path: string, init: { method?: string; headers?: Record<string, string>; body?: string } = {}): Promise<Result<Envelope<T>, Error>> {
+    try {
+      const tenantId = decodeTenantFromJwt(token);
+      const response = await fetch(`${this.baseUrl}${path}`, {
+        method: init.method ?? "GET",
+        body: init.body,
         headers: {
+          ...init.headers,
           Authorization: `Bearer ${token}`,
           ...(tenantId ? { "X-Tenant-Id": tenantId } : {})
         }
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<AuditEventView[]> | null;
-      if (response.ok && payload) {
-        return ok({
-          items: payload.data ?? [],
-          nextCursor: payload.meta?.page?.nextCursor ?? "",
-          hasMore: Boolean(payload.meta?.page?.hasMore)
-        });
-      }
+      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      if (response.ok && payload) return ok(payload);
       const fieldText = payload?.errors?.map((item) => item.detail ?? item.pointer ?? "").filter(Boolean).join("; ");
       const baseMsg = fieldText || payload?.detail || `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
+      return err(httpError(response.status, payload, payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

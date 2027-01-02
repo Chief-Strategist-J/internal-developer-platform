@@ -44,17 +44,17 @@ func ParseIfMatchVersion(raw string) (int64, error) {
 
 func ValidateCreateDomain(appID string, req catalogContracts.CreateDomainRequest) error {
 	if !IsValidAppID(appID) {
-		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$").At("appId")
 	}
 	host := strings.ToLower(strings.TrimSpace(req.Hostname))
 	if len(host) > 253 || !domainHostRe.MatchString(host) {
-		return sharedErrors.NewValidationError("hostname must be a valid DNS hostname")
+		return sharedErrors.NewValidationError("hostname must be a valid DNS hostname").At("hostname")
 	}
 	if !domainEnvRe.MatchString(strings.TrimSpace(req.Environment)) {
-		return sharedErrors.NewValidationError("environment must match ^[a-z][a-z0-9-]{1,30}$")
+		return sharedErrors.NewValidationError("environment must match ^[a-z][a-z0-9-]{1,30}$").At("environment")
 	}
 	if req.TargetPort < 1 || req.TargetPort > 65535 {
-		return sharedErrors.NewValidationError("targetPort must be between 1 and 65535")
+		return sharedErrors.NewValidationError("targetPort must be between 1 and 65535").At("targetPort")
 	}
 	return nil
 }
@@ -66,7 +66,7 @@ func ApplyDomainPatch(cur catalogContracts.AppDomain, req catalogContracts.Updat
 	next := cur
 	if req.TargetPort != nil {
 		if *req.TargetPort < 1 || *req.TargetPort > 65535 {
-			return cur, sharedErrors.NewValidationError("targetPort must be between 1 and 65535")
+			return cur, sharedErrors.NewValidationError("targetPort must be between 1 and 65535").At("targetPort")
 		}
 		next.TargetPort = *req.TargetPort
 	}
@@ -86,16 +86,16 @@ func ValidateIssueCertRequest(dom catalogContracts.AppDomain, req catalogContrac
 	switch req.Issuer {
 	case "LETS_ENCRYPT":
 		if req.Challenge != "" && req.Challenge != "HTTP_01" && req.Challenge != "DNS_01" {
-			return sharedErrors.NewValidationError("challenge must be HTTP_01 or DNS_01")
+			return sharedErrors.NewValidationError("challenge must be HTTP_01 or DNS_01").At("challenge")
 		}
 		return nil
 	case "CUSTOM":
 		if strings.TrimSpace(req.CustomCertificateRef) == "" {
-			return sharedErrors.NewValidationError("customCertificateRef is required for CUSTOM issuer")
+			return sharedErrors.NewValidationError("customCertificateRef is required for CUSTOM issuer").At("customCertificateRef")
 		}
 		return nil
 	default:
-		return sharedErrors.NewValidationError("issuer must be LETS_ENCRYPT or CUSTOM")
+		return sharedErrors.NewValidationError("issuer must be LETS_ENCRYPT or CUSTOM").At("issuer")
 	}
 }
 
@@ -108,7 +108,7 @@ func CanRenewCertificate(cert catalogContracts.Certificate, now time.Time, windo
 	}
 	cutoff := cert.NotAfter.Add(-time.Duration(windowDays) * 24 * time.Hour)
 	if now.Before(cutoff) {
-		return sharedErrors.NewRuleViolationError("CERT_OUTSIDE_RENEWAL_WINDOW", "certificate is not yet inside its renewal window; pass force=true to override")
+		return sharedErrors.NewRuleViolationError("CERT_OUTSIDE_RENEWAL_WINDOW", "certificate is not yet inside its renewal window; pass force=true to override").At("force")
 	}
 	return nil
 }

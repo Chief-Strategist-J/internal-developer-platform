@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Paper, Stack, Table, Text } from "@mantine/core";
+import { Badge, Code, Group, Paper, Stack, Table, Text } from "@mantine/core";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
-import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { NoticeAlert, ProblemAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
 import { useBackendList } from "../../../shared/use-backend-list";
 import { IdentityIntegrationHttpAdapter, type CiTrust, type SourceRepository } from "../adapter/identity-integration.adapter";
@@ -94,15 +94,16 @@ export function RepositoryApproval({ token, serviceName, environment, repository
     <>
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
       {loaded && !approved && (
-        <Alert role="alert" title="This repository is not approved to deploy here">
-          <Stack gap={8}>
-            <Text size="sm">Builds from {repositoryName(repositoryId)} to {serviceName} in {environment} are blocked until it is approved.</Text>
-            {!pending && <AppTextInput label={OWNER_ID_LABEL} description={OWNER_ID_HELP} required value={ownerId} onChange={(e) => setTyped(e.currentTarget.value)} />}
-            <Group justify="flex-end">
+        <ProblemAlert
+          severity="warning"
+          problem={{ title: "This repository is not approved to deploy here", detail: `Builds from ${repositoryName(repositoryId)} to ${serviceName} in ${environment} are blocked until it is approved.` }}
+          actions={
+            <Group justify="flex-end" align="flex-end" wrap="wrap" gap={8}>
+              {!pending && <AppTextInput label={OWNER_ID_LABEL} description={OWNER_ID_HELP} required value={ownerId} onChange={(e) => setTyped(e.currentTarget.value)} />}
               <AppButton loading={busy} disabled={!pending && !ownerId.trim()} confirmTitle="Approve repository" confirmMessage={`Let ${repositoryName(repositoryId)} deploy ${serviceName} to ${environment}?`} confirmLabel="Approve" onClick={() => void approve()}>Approve repository</AppButton>
             </Group>
-          </Stack>
-        </Alert>
+          }
+        />
       )}
     </>
   );

@@ -12,7 +12,7 @@ import (
 )
 
 type trafficSampleProvider interface {
-	TrafficSample(ctx context.Context, clusterID, namespace, service string) (errorRatio, p99LatencyMs float64, err error)
+	TrafficSample(ctx context.Context, tenantID, clusterID, namespace, service string) (errorRatio, p99LatencyMs float64, err error)
 }
 
 type routingTrafficHealth struct {
@@ -24,6 +24,6 @@ func NewRoutingTrafficHealth(provider trafficSampleProvider) routing.TrafficHeal
 }
 
 func (b routingTrafficHealth) Sample(ctx context.Context, ref routing.ServiceRef) (routing.HealthSample, error) {
-	ratio, latency, err := b.provider.TrafficSample(ctx, ref.ClusterID, ref.Namespace, ref.Host)
+	ratio, latency, err := b.provider.TrafficSample(ctx, ref.TenantID, ref.ClusterID, ref.Namespace, ref.Host)
 	return routing.HealthSample{ErrorRatio: ratio, P99LatencyMs: latency}, err
 }

@@ -1,0 +1,21 @@
+format: idp-migration-meta/1
+migration: "20270101140000"
+feature: platform
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: platform.prune_expired_records
+    mode: exclusive
+    note: function replacement only, no table is locked
+replica_impact:
+  wal: minimal
+  replay_lag: brief
+backfill: none
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

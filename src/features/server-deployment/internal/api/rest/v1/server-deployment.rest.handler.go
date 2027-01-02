@@ -10,25 +10,15 @@ package restv1
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
-	"internal-developer-platform/src/features/server-deployment/internal/service"
 	"internal-developer-platform/src/infra/middleware"
-	"internal-developer-platform/src/infra/observability/instrument"
+	"internal-developer-platform/src/shared/constants"
 	sharedErrors "internal-developer-platform/src/shared/errors"
-	"internal-developer-platform/src/shared/kernel/capabilities/authz"
 )
-
-type Router struct {
-	svc   *service.Service
-	rbac  *middleware.RBACMiddleware
-	idemp *middleware.IdempotencyMiddleware
-}
-
-func NewRouter(svc *service.Service, rbac *middleware.RBACMiddleware, idemp *middleware.IdempotencyMiddleware) *Router {
-	return &Router{svc: svc, rbac: rbac, idemp: idemp}
-}
 
 func actor(w http.ResponseWriter, r *http.Request) (contracts.Actor, bool) {
 	sub := middleware.GetSubjectFromContext(r.Context())
@@ -41,6 +31,18 @@ func actor(w http.ResponseWriter, r *http.Request) (contracts.Actor, bool) {
 }
 
 func reply[T any](status int, fn func(context.Context, contracts.Actor, string) (T, error)) http.HandlerFunc {
+	next := replyQuery(status, fn)
+	return func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.RawQuery != "" {
+			middleware.WriteDomainError(w, r, sharedErrors.NewValidationError("this route takes no query parameters"), http.StatusBadRequest)
+			return
+		}
+		next(w, r)
+	}
+}
+
+// replyQuery is reply for the GET routes that declare query parameters.
+func replyQuery[T any](status int, fn func(context.Context, contracts.Actor, string) (T, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a, ok := actor(w, r)
 		if !ok {
@@ -72,122 +74,199 @@ func remove(fn func(context.Context, contracts.Actor, string) error) http.Handle
 	})
 }
 
-func (rt *Router) handle(mux *http.ServeMux, path string, methods map[string]http.HandlerFunc) {
-	allowed := make([]string, 0, len(methods))
-	wrapped := make(map[string]http.HandlerFunc, len(methods))
-	for method, fn := range methods {
-		action := authz.ActionWrite
-		if method == http.MethodGet {
-			action = authz.ActionRead
-		}
-		h := instrument.TracedHandler(contracts.FeatureName+".api "+method+" "+path, fn)
-		if method == http.MethodPost && rt.idemp != nil {
-			h = rt.idemp.WrapRequired(path, h)
-		}
-		if rt.rbac != nil {
-			h = rt.rbac.RequirePermission(authz.ResourceInfrastructure, action, h)
-		}
-		wrapped[method] = h
-		allowed = append(allowed, method)
+func (rt *Router) startDiscovery(w http.ResponseWriter, r *http.Request) {
+	a, ok := actor(w, r)
+	if !ok {
+		return
 	}
-	mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
-		if fn, ok := wrapped[r.Method]; ok {
-			fn(w, r)
+	if r.ContentLength != 0 {
+		var none struct{}
+		if st, code, err := middleware.DecodeStrictJSON(r, &none); err != nil {
+			middleware.WriteProblem(w, r, st, code, err.Error())
 			return
 		}
-		middleware.WriteMethodNotAllowed(w, r, allowed...)
-	})
+	}
+	job, err := rt.svc.Discover(r.Context(), a, r.PathValue(contracts.PathID))
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set(constants.HeaderLocation, r.URL.Path+"/"+job.ID)
+	middleware.WriteSuccessEnvelope(w, withNext(r, job.Status), http.StatusAccepted, job)
 }
 
-func (rt *Router) RegisterRoutes(mux *http.ServeMux) {
-	s := rt.svc
-	rt.handle(mux, contracts.PathSettings, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.SettingsView, error) {
-			return s.Settings(ctx, a.TenantID)
-		}),
-		http.MethodPut: body(http.StatusOK, s.SaveSettings),
-	})
-	rt.handle(mux, contracts.PathServers, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.Page[contracts.Server], error) {
-			return s.Servers(ctx, a.TenantID)
-		}),
-		http.MethodPost: body(http.StatusCreated, func(ctx context.Context, a contracts.Actor, _ string, req contracts.RegisterServerRequest) (contracts.Server, error) {
-			return s.RegisterServer(ctx, a, req)
-		}),
-	})
-	rt.handle(mux, contracts.PathServerByID, map[string]http.HandlerFunc{
-		http.MethodDelete: remove(s.DeleteServer),
-		http.MethodPatch:  body(http.StatusOK, s.UpdateServer),
-	})
-	rt.handle(mux, contracts.PathServerSetup, map[string]http.HandlerFunc{http.MethodPost: func(w http.ResponseWriter, r *http.Request) {
-		if r.ContentLength != 0 {
-			body(http.StatusAccepted, s.Setup)(w, r)
+// withNext names the operations the job's state allows (AG-04).
+func withNext(r *http.Request, status string) *http.Request {
+	ops := map[string][]string{
+		contracts.DiscoveryRunning:   {"serverDeployment_getDiscovery"},
+		contracts.DiscoverySucceeded: {"serverDeployment_getInventory", "serverDeployment_discoverServer"},
+		contracts.DiscoveryFailed:    {"serverDeployment_testServer", "serverDeployment_retryDiscovery"},
+		contracts.DiscoveryCancelled: {"serverDeployment_retryDiscovery"},
+	}
+	return middleware.WithNextOperations(r, ops[status])
+}
+
+func (rt *Router) validateDiscovery(w http.ResponseWriter, r *http.Request) {
+	a, ok := actor(w, r)
+	if !ok {
+		return
+	}
+	if _, err := rt.svc.ValidateDiscovery(r.Context(), a.TenantID, r.PathValue(contracts.PathID)); err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	middleware.WriteSuccessEnvelope(w, middleware.WithNextOperations(r, []string{"serverDeployment_discoverServer"}), http.StatusOK, map[string]bool{"valid": true})
+}
+
+func (rt *Router) listDiscoveries(w http.ResponseWriter, r *http.Request) {
+	a, ok := actor(w, r)
+	if !ok {
+		return
+	}
+	serverID := r.PathValue(contracts.PathID)
+	page, ok := pageRequest(w, r, serverID)
+	if !ok {
+		return
+	}
+	jobs, err := rt.svc.Discoveries(r.Context(), a.TenantID, serverID, page.LastID, page.Limit+1)
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	jobs, r = middleware.FinalizeCursorPage(r, page, jobs, func(j contracts.DiscoveryJob) string { return j.ID })
+	middleware.WriteSuccessEnvelope(w, r, http.StatusOK, jobs)
+}
+
+func pageRequest(w http.ResponseWriter, r *http.Request, filter string) (middleware.PageRequest, bool) {
+	for name := range r.URL.Query() {
+		if name != "limit" && name != "cursor" {
+			middleware.WriteDomainError(w, r, sharedErrors.NewValidationError("unknown query parameter: "+strings.ToValidUTF8(name, "")).AtQuery(name), http.StatusBadRequest)
+			return middleware.PageRequest{}, false
+		}
+	}
+	page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(filter))
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return page, false
+	}
+	return page, true
+}
+
+type pageFn[T any] func(context.Context, contracts.Actor, string, string, int) ([]T, error)
+
+func paged[T any](fn pageFn[T], id func(T) string) http.HandlerFunc {
+	return pagedAs(fn, id, func(items []T, _ bool) any { return items })
+}
+
+// pagedList keeps the {items, truncated} shape of the routes that answered with it before paging.
+func pagedList[T any](fn pageFn[T], id func(T) string) http.HandlerFunc {
+	return pagedAs(fn, id, func(items []T, more bool) any { return contracts.Page[T]{Items: items, Truncated: more} })
+}
+
+func pagedAs[T any](fn pageFn[T], id func(T) string, shape func([]T, bool) any) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a, ok := actor(w, r)
+		if !ok {
 			return
 		}
-		reply(http.StatusAccepted, func(ctx context.Context, a contracts.Actor, id string) (contracts.SetupRun, error) {
-			return s.Setup(ctx, a, id, contracts.SetupRequest{})
-		})(w, r)
-	}})
-	rt.handle(mux, contracts.PathSetupRuns, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Page[contracts.SetupRun], error) {
-			return s.SetupRuns(ctx, a.TenantID, id)
-		}),
-	})
-	rt.handle(mux, contracts.PathSetupRun, map[string]http.HandlerFunc{
-		http.MethodGet: func(w http.ResponseWriter, r *http.Request) {
-			reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.SetupRun, error) {
-				return s.SetupRun(ctx, a.TenantID, id, r.PathValue(contracts.PathRunID))
-			})(w, r)
-		},
-	})
-	rt.handle(mux, contracts.PathServerStat, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.TestResult, error) {
-			return s.Status(ctx, a.TenantID, id)
-		}),
-	})
-	rt.handle(mux, contracts.PathAppCert, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Certificate, error) {
-			return s.Certificate(ctx, a.TenantID, id)
-		}),
-		http.MethodPost: reply(http.StatusOK, s.IssueCertificate),
-	})
-	rt.handle(mux, contracts.PathAppDNS, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.DNSState, error) {
-			return s.DNS(ctx, a.TenantID, id)
-		}),
-		http.MethodPost: body(http.StatusOK, s.SaveDNS),
-	})
-	rt.handle(mux, contracts.PathServerTrust, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusOK, s.TrustServer)})
-	rt.handle(mux, contracts.PathServerTest, map[string]http.HandlerFunc{http.MethodPost: reply(http.StatusOK, s.TestServer)})
-	rt.handle(mux, contracts.PathApps, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, _ string) (contracts.Page[contracts.App], error) {
-			return s.Apps(ctx, a.TenantID)
-		}),
-		http.MethodPost: body(http.StatusAccepted, func(ctx context.Context, a contracts.Actor, _ string, req contracts.CreateAppRequest) (contracts.Release, error) {
-			return s.CreateApp(ctx, a, req)
-		}),
-	})
-	rt.handle(mux, contracts.PathAppByID, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.App, error) {
-			return s.App(ctx, a.TenantID, id)
-		}),
-		http.MethodDelete: remove(s.DeleteApp),
-	})
-	rt.handle(mux, contracts.PathAppDeploy, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusAccepted, s.Deploy)})
-	rt.handle(mux, contracts.PathAppRollback, map[string]http.HandlerFunc{http.MethodPost: body(http.StatusAccepted, s.Rollback)})
-	rt.handle(mux, contracts.PathAppReleases, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Page[contracts.Release], error) {
-			return s.Releases(ctx, a.TenantID, id)
-		}),
-	})
-	rt.handle(mux, contracts.PathAppLogs, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.RuntimeLog, error) {
-			return s.RuntimeLog(ctx, a.TenantID, id)
-		}),
-	})
-	rt.handle(mux, contracts.PathReleaseByID, map[string]http.HandlerFunc{
-		http.MethodGet: reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (contracts.Release, error) {
-			return s.Release(ctx, a.TenantID, id)
-		}),
-	})
+		page, ok := pageRequest(w, r, r.URL.Path)
+		if !ok {
+			return
+		}
+		items, err := fn(r.Context(), a, r.PathValue(contracts.PathID), page.LastID, page.Limit+1)
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		// A deleted cursor row matches nothing, which must not read as the end of the list.
+		if len(items) == 0 && page.LastID != "" {
+			middleware.WriteDomainError(w, r, sharedErrors.NewCursorInvalidError("restart the listing without a cursor"), http.StatusBadRequest)
+			return
+		}
+		more := len(items) > page.Limit
+		items, r = middleware.FinalizeCursorPage(r, page, items, id)
+		middleware.WriteSuccessEnvelope(w, r, http.StatusOK, shape(items, more))
+	}
+}
+
+func etag(w http.ResponseWriter, version int64) {
+	w.Header().Set(constants.HeaderETag, fmt.Sprintf(`"%d"`, version))
+}
+
+func writePlan(w http.ResponseWriter, r *http.Request, status int, plan contracts.Plan) {
+	next := map[string][]string{
+		contracts.PlanDraft:     {"serverDeployment_approveMonitoringPlan", "serverDeployment_modifyMonitoringPlan", "serverDeployment_rejectMonitoringPlan"},
+		contracts.PlanApproved:  {"serverDeployment_executeMonitoringPlan", "serverDeployment_rejectMonitoringPlan"},
+		contracts.PlanExecuting: {"serverDeployment_getMonitoringPlanExecution"},
+		contracts.PlanExecuted:  {"serverDeployment_rollbackMonitoringPlan"},
+		contracts.PlanFailed:    {"serverDeployment_rollbackMonitoringPlan"},
+	}
+	etag(w, plan.Version)
+	middleware.WriteSuccessEnvelope(w, middleware.WithNextOperations(r, next[plan.Status]), status, plan)
+}
+
+// decode reads a closed body; an empty body is allowed only where nothing is required.
+func decode(w http.ResponseWriter, r *http.Request, dst any, optional bool) bool {
+	if optional && r.ContentLength == 0 {
+		return true
+	}
+	if st, code, err := middleware.DecodeStrictJSON(r, dst); err != nil {
+		middleware.WriteProblem(w, r, st, code, err.Error())
+		return false
+	}
+	return true
+}
+
+func valid(w http.ResponseWriter, r *http.Request) {
+	middleware.WriteSuccessEnvelope(w, r, http.StatusOK, map[string]bool{"valid": true})
+}
+
+// draft answers a route that created a plan.
+func draft(w http.ResponseWriter, r *http.Request, plan contracts.Plan) {
+	w.Header().Set(constants.HeaderLocation, contracts.PathPlans+"/"+plan.ID)
+	writePlan(w, r, http.StatusCreated, plan)
+}
+
+func ok200[T any](w http.ResponseWriter, r *http.Request, out T) {
+	middleware.WriteSuccessEnvelope(w, r, http.StatusOK, out)
+}
+
+func created201[T any](w http.ResponseWriter, r *http.Request, out T) {
+	middleware.WriteSuccessEnvelope(w, r, http.StatusCreated, out)
+}
+
+// onPlan loads the plan, matches If-Match and runs one transition.
+func (rt *Router) onPlan(status int, dry bool, fn func(context.Context, contracts.Actor, contracts.Plan) (contracts.Plan, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		a, ok := actor(w, r)
+		if !ok {
+			return
+		}
+		plan, err := rt.svc.Plan(r.Context(), a.TenantID, r.PathValue(contracts.PathID))
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		if !dry && !middleware.RequireIfMatch(w, r, plan.Version) {
+			return
+		}
+		plan, err = fn(r.Context(), a, plan)
+		if err != nil {
+			middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+			return
+		}
+		if dry {
+			valid(w, r)
+			return
+		}
+		if status == http.StatusAccepted {
+			w.Header().Set(constants.HeaderLocation, contracts.PathPlans+"/"+plan.ID+"/execution")
+		}
+		writePlan(w, r, status, plan)
+	}
+}
+
+// view serves one read of an installed component.
+func view[T any](kind string, fn func(context.Context, contracts.Actor, string, string) (T, error)) http.HandlerFunc {
+	return reply(http.StatusOK, func(ctx context.Context, a contracts.Actor, id string) (T, error) { return fn(ctx, a, kind, id) })
 }

@@ -122,7 +122,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
 
   const formattedLogs = useMemo(() => {
     if (!p.runLogs) return [];
-    return p.runLogs.entries.map((entry) => ({
+    return (p.runLogs.entries ?? []).map((entry) => ({
       name: entry.name,
       raw: entry.content,
       lines: stripAnsiAndFormatLog(entry.content)
@@ -214,7 +214,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             }}
           >
             <Stack gap={10} pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
-              <Grid gutter={8} align="flex-start">
+              <Grid gap={8} align="flex-start">
                 <Grid.Col span={{ base: 12, sm: 6 }}>
                   <AppSelect
                     label="Workflow"
@@ -242,7 +242,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
               {inputMode === "kv" ? (
                 <Stack gap={8}>
                   {kvPairs.map((pair, idx) => (
-                    <Grid key={pair.id} gutter={8} align="flex-end">
+                    <Grid key={pair.id} gap={8} align="flex-end">
                       <Grid.Col span={{ base: 12, sm: 5 }}>
                         <AppTextInput
                           clearable
@@ -319,7 +319,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             count={p.workflowRuns.length}
             icon={<IconRocket size={15} aria-hidden="true" />}
           />
-          <Grid columns={24} gutter={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
+          <Grid columns={24} gap={8} align="flex-end" pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
             <Grid.Col span={{ base: 24, sm: 12, md: 5 }}>
               <AppSelect
                 searchable
@@ -474,7 +474,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
             {p.loadingDetail ? (
               <Stack gap={8}><Skeleton height={80} /><Skeleton height={140} /></Stack>
             ) : (
-              <Grid gutter={16} align="flex-start">
+              <Grid gap={16} align="flex-start">
                 <Grid.Col span={{ base: 12, lg: 5 }}>
                   <Stack gap={16}>
                     <Text size="sm" fw={600} className="tabular-nums">Jobs &amp; Steps ({p.runJobs.length})</Text>
@@ -501,7 +501,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                             }
                           >
                             <Stack gap={8} mt={8}>
-                              {j.steps.map((st) => (
+                              {(j.steps ?? []).map((st) => (
                                 <Text key={`${j.jobId}-${st.number}`} size="xs" c="dimmed" className="tabular-nums">
                                   #{st.number} {st.name} — {st.status}{st.conclusion ? ` (${st.conclusion})` : ""}
                                 </Text>
@@ -544,7 +544,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
 
                 <Grid.Col span={{ base: 12, lg: 7 }}>
                   <Stack gap={8}>
-                    <Grid gutter={8} align="flex-start">
+                    <Grid gap={8} align="flex-start">
                       <Grid.Col span={{ base: 12, sm: 5 }}>
                         <AppSelect
                           searchable
@@ -698,7 +698,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                   if (!hasProblems(bindProblems)) p.onBindCi?.(bindDraft);
                 }}
               >
-                <Grid gutter={8} align="flex-end">
+                <Grid gap={8} align="flex-end">
                   <Grid.Col span={{ base: 12, sm: 4 }}>
                     <AppSelect
                       searchable
@@ -776,7 +776,7 @@ export function WorkflowExplorerPanel(p: WorkflowExplorerPanelProps) {
                       if (!hasProblems(trigProblems)) p.onTriggerCi?.(trigDraft);
                     }}
                   >
-                    <Grid gutter={8} align="flex-end">
+                    <Grid gap={8} align="flex-end">
                       <Grid.Col span={{ base: 12, sm: 5 }}>
                         <AppSelect
                           label="Branch"

@@ -1,14 +1,14 @@
 "use client";
 
-import { FormPage } from "../../../shared/ui/form-page";
 import { FIELD_RULES } from "../../../shared/field-rules";
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
+import { IconActivity, IconBrandAws, IconBrandAzure, IconBrandDocker, IconBrandGit, IconBrandGoogle, IconCircleCheck, IconPlugConnected, IconServer, IconWorld } from "@tabler/icons-react";
+import { Alert, Badge, Code, Group, Paper, SimpleGrid, Stack, Table, Tabs, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { Disclosure } from "../../../shared/ui/disclosure";
 import { TableSkeleton } from "../../../shared/ui/shimmer";
-import { AppSelect, AppTextInput } from "../../../shared/ui/inputs";
+import { AppTextInput } from "../../../shared/ui/inputs";
 import { AppSecretInput } from "../../../shared/ui/inputs/secret-input";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
 import { SectionHeader } from "../../../shared/ui/section-header";
@@ -64,13 +64,12 @@ function TrustSetup({ state }: Pick<PartProps, "state">) {
   );
 }
 
-function ConnectionForm({ state, controller, token, onSaved }: PartProps & { readonly onSaved: () => void }) {
+function ConnectionForm({ state, controller, token, onSaved, onCancel }: PartProps & { readonly onSaved: () => void; readonly onCancel?: () => void }) {
   const { draft, editing } = state;
   const model = providerModel(draft.provider);
   return (
       <form onSubmit={(e) => { e.preventDefault(); if (!editing && signInUnavailable(state)) return; void controller.save(token).then((saved) => { if (saved) onSaved(); }); }}>
         <Stack gap={8}>
-          <AppSelect label="Provider" description="The sign-in method follows the provider and is shown below. Cannot be changed later." disabled={Boolean(editing)} allowDeselect={false} value={draft.provider} data={CONNECTOR_PROVIDERS.map((p) => ({ value: p.provider, label: p.label }))} onChange={(v) => v && controller.choose(v as CloudProvider)} />
           <TrustSetup state={state} />
           <AppTextInput label="Name" description="3 to 64 characters, shown in the list." required value={draft.name} onChange={(e) => controller.change({ name: e.currentTarget.value })} />
           {model.fields.map((f) => (
@@ -95,38 +94,34 @@ function ConnectionForm({ state, controller, token, onSaved }: PartProps & { rea
               )}
             </Disclosure>
           )}
+          {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
           <Group gap={8}>
-            <AppButton type="submit" loading={state.isLoading}>{editing ? "Save changes" : "Add connection"}</AppButton>
+            <AppButton type="submit" loading={state.isLoading}>{editing ? "Save changes" : `Connect ${model.label}`}</AppButton>
+            {(editing || onCancel) && <AppButton type="button" intent="secondary" onClick={() => { controller.edit(null); onCancel?.(); }}>Cancel</AppButton>}
           </Group>
         </Stack>
       </form>
   );
 }
 
-function ConnectionList({ state, controller, token }: PartProps) {
-  if (state.connections.length === 0) {
-    if (state.isLoading) return <TableSkeleton rows={3} columns={5} />;
-    return (
-      <Paper withBorder p={16}>
-        <Text size="sm" fw={600}>No connections yet</Text>
-        <Text size="sm" c="dimmed">Add your cloud account or service once. Deployments and infrastructure then use it.</Text>
-      </Paper>
-    );
+function ConnectionList({ state, controller, token, connections }: PartProps & { readonly connections: CloudConnectionsState["connections"] }) {
+  if (connections.length === 0) {
+    if (state.isLoading) return <TableSkeleton rows={3} columns={4} />;
+    return <Text size="sm" c="dimmed">No connections yet. Add one once; deployments and infrastructure then use it.</Text>;
   }
   return (
-    <Table.ScrollContainer minWidth={720}>
+    <Table.ScrollContainer minWidth={640}>
       <Table>
         <Table.Thead>
-          <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Provider</Table.Th><Table.Th>Status</Table.Th><Table.Th>Verified identity</Table.Th><Table.Th ta="right">Actions</Table.Th></Table.Tr>
+          <Table.Tr><Table.Th>Name</Table.Th><Table.Th>Status</Table.Th><Table.Th>Verified identity</Table.Th><Table.Th ta="right" className="table-actions">Actions</Table.Th></Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {state.connections.map((c) => (
+          {connections.map((c) => (
             <Table.Tr key={c.connectionId}>
               <Table.Td>{c.name}</Table.Td>
-              <Table.Td>{providerModel(c.provider).label}</Table.Td>
               <Table.Td><Badge size="xs" color={needsApproval(c) ? THEME_STATUS_COLOR.pending : statusColor(c.status)}>{needsApproval(c) ? "Awaiting approval" : statusLabel(c.status)}</Badge></Table.Td>
               <Table.Td>{c.identity ? <Code>{c.identity.principal}</Code> : "not verified"}</Table.Td>
-              <Table.Td ta="right">
+              <Table.Td ta="right" className="table-actions">
                 <Group gap={UI_SPACE.sm} justify="flex-end" wrap="wrap">
                   <AppButton compact intent="secondary" disabled={state.isLoading || needsApproval(c)} onClick={() => void controller.validate(token, c)}>Test connection</AppButton>
                   <AppButton compact intent="secondary" disabled={state.isLoading} onClick={() => controller.edit(c)}>Edit</AppButton>
@@ -194,7 +189,7 @@ function AdminPanel({ state, controller, token }: PartProps) {
         {state.isAdmin && (
           <form onSubmit={(e) => { e.preventDefault(); void controller.addHost(token); }}>
             <Group align="flex-end" wrap="wrap" gap={UI_SPACE.sm}>
-              <AppTextInput label="Host" description="Host or host:port, without https:// or a path." required {...FIELD_RULES.host} value={state.hostDraft} onChange={(e) => controller.changeHost(e.currentTarget.value)} />
+              <AppTextInput style={{ flex: "1 1 280px" }} label="Host" description="Host or host:port, without https:// or a path." required {...FIELD_RULES.host} value={state.hostDraft} onChange={(e) => controller.changeHost(e.currentTarget.value)} />
               <AppButton type="submit" loading={state.isLoading}>Allow host</AppButton>
             </Group>
           </form>
@@ -204,35 +199,182 @@ function AdminPanel({ state, controller, token }: PartProps) {
   );
 }
 
-export function ConnectorsViewComponent({ token, baseUrl, onSignIn, servers }: { token: string; baseUrl: string; onSignIn: () => void; servers?: React.ReactNode }) {
-  const [, setTick] = useState(0);
+const ICONS: Record<string, React.ReactNode> = {
+  AWS: <IconBrandAws size={20} />, GCP: <IconBrandGoogle size={20} />, AZURE: <IconBrandAzure size={20} />, HTTP: <IconWorld size={20} />,
+  servers: <IconServer size={20} />, monitoring: <IconActivity size={20} />, git: <IconBrandGit size={20} />, docker: <IconBrandDocker size={20} />
+};
+
+function RailItem({ value, label, detail, connected, waiting }: Readonly<{ value: string; label: string; detail?: string; connected?: boolean; waiting?: number }>) {
+  return (
+    <Tabs.Tab
+      value={value}
+      leftSection={ICONS[value] ?? <IconPlugConnected size={18} />}
+      rightSection={waiting ? <Badge size="xs" color={THEME_STATUS_COLOR.pending} className="tabular-nums">{waiting}</Badge> : connected ? <IconCircleCheck size={16} color="var(--mantine-color-green-6)" aria-label="Connected" /> : undefined}
+    >
+      <Stack gap={1} miw={0}>
+        <Text size="sm" fw={600} lh={1.3} truncate>{label}</Text>
+        {detail && <Text size="xs" c="dimmed" lh={1.25} truncate>{detail}</Text>}
+      </Stack>
+    </Tabs.Tab>
+  );
+}
+
+function ProviderPanel({ state, controller, token, provider }: PartProps & { readonly provider: CloudProvider }) {
   const [adding, setAdding] = useState(false);
+  const model = providerModel(provider);
+  const connections = state.connections.filter((c) => c.provider === provider);
+  const editing = state.editing?.provider === provider ? state.editing : null;
+  const showForm = adding || Boolean(editing) || (state.loaded && connections.length === 0);
+  const stop = () => setAdding(false);
+  return (
+    <Stack gap={16}>
+      <SectionHeader title={model.label} actions={!showForm && <AppButton onClick={() => { controller.choose(provider); setAdding(true); }}>Add a connection</AppButton>} />
+      <ConnectionList state={state} controller={controller} token={token} connections={connections} />
+      {showForm && (
+        <Stack gap={8}>
+          <Text size="sm" fw={600}>{editing ? `Edit ${editing.name}` : "Add a connection"}</Text>
+          <ConnectionForm state={state} controller={controller} token={token} onSaved={stop} onCancel={adding ? stop : undefined} />
+        </Stack>
+      )}
+      {connections.some((c) => c.connectionId === state.details?.connectionId) && <ConnectionDetails state={state} />}
+    </Stack>
+  );
+}
+
+export interface ConnectorCategory {
+  readonly value: string;
+  readonly label: string;
+  readonly description?: string;
+  readonly phrase?: string;
+  readonly content: React.ReactNode;
+}
+
+export interface ConnectorsViewProps {
+  readonly token: string;
+  readonly baseUrl: string;
+  readonly onSignIn: () => void;
+  readonly servers?: React.ReactNode;
+  readonly monitoring?: React.ReactNode;
+  readonly defaultCategory?: string;
+  readonly extraCategories?: readonly ConnectorCategory[];
+}
+
+function hasSlot(node: React.ReactNode): boolean {
+  return node !== undefined && node !== null && node !== false;
+}
+
+function formatCategorySubtitle(phrases: readonly string[]): string {
+  if (phrases.length === 1) return `Choose what you want to connect: ${phrases[0]}.`;
+  if (phrases.length === 2) return `Choose what you want to connect: ${phrases[0]} or ${phrases[1]}.`;
+  return `Choose what you want to connect: ${phrases.slice(0, -1).join(", ")}, or ${phrases[phrases.length - 1]}.`;
+}
+
+export function ConnectorsViewComponent({
+  token,
+  baseUrl,
+  onSignIn,
+  servers,
+  monitoring,
+  defaultCategory,
+  extraCategories
+}: ConnectorsViewProps) {
+  const [, setTick] = useState(0);
   const { state, controller } = useMemo(() => {
     const state = new CloudConnectionsState();
     return { state, controller: new CloudConnectionsController(state, new CloudConnectionHttpAdapter(baseUrl), () => setTick((t) => t + 1)) };
   }, [baseUrl]);
+
+  const showServers = hasSlot(servers);
+  const showMonitoring = hasSlot(monitoring);
+  const builtInTabs: readonly { value: string; label: string; phrase: string }[] = [
+    { value: "cloud", label: "Cloud & HTTP", phrase: "cloud accounts and HTTP services" },
+    ...(showServers ? [{ value: "servers", label: "SSH servers", phrase: "SSH servers" }] : []),
+    ...(showMonitoring ? [{ value: "monitoring", label: "Monitoring sources", phrase: "monitoring sources" }] : [])
+  ];
+  const seenValues = new Set(builtInTabs.map((t) => t.value));
+  const extraTabs = (extraCategories ?? []).filter((cat) => {
+    if (!cat.value || seenValues.has(cat.value)) return false;
+    seenValues.add(cat.value);
+    return true;
+  });
+  const subtitle = formatCategorySubtitle([
+    ...builtInTabs.map((t) => t.phrase),
+    ...extraTabs.map((t) => t.phrase ?? t.label.toLowerCase())
+  ]);
+
+  const providers = CONNECTOR_PROVIDERS.map((p) => p.provider);
+  const slots = [
+    ...builtInTabs.filter((t) => t.value !== "cloud").map((t) => ({ value: t.value, label: t.label })),
+    ...extraTabs.map((t) => ({ value: t.value, label: t.label }))
+  ];
+  const known = new Set<string>([...providers, ...slots.map((t) => t.value)]);
+  const [activeTab, setActiveTab] = useState<string>(() => (defaultCategory && known.has(defaultCategory) ? defaultCategory : providers[0]!));
+  const resolvedTab = known.has(activeTab) ? activeTab : providers[0]!;
+  const select = (value: string | null) => {
+    if (!value) return;
+    const provider = providers.find((p) => p === value);
+    if (provider) controller.choose(provider);
+    setActiveTab(value);
+  };
+  const connectedTo = (provider: CloudProvider) => state.connections.filter((c) => c.provider === provider && c.status === "CONNECTED").length;
+  const connectedProviders = providers.filter((p) => connectedTo(p) > 0).length;
+
   useEffect(() => { if (token) void controller.load(token); }, [controller, token]);
   if (!token) return <SignInRequired title="Connectors" onSignIn={onSignIn} />;
+
   return (
     <Stack gap={16}>
-      <SectionHeader title="Connectors" subtitle="Connect AWS, Google Cloud, Azure or any HTTP service." actions={<AppButton onClick={() => { controller.edit(null); setAdding(true); }}>Add a connection</AppButton>} />
+      <SectionHeader title="Connectors" subtitle={subtitle} actions={<Text size="sm" c="dimmed">{connectedProviders} of {providers.length} cloud services connected</Text>} />
       {state.errorMessage && (
         <NoticeAlert
           notice={{ ok: false, text: state.errorMessage }}
-          actions={
-            <AppButton compact intent="secondary" loading={state.isLoading} onClick={() => void controller.load(token)}>Try again</AppButton>
-          }
+          actions={<AppButton compact intent="secondary" loading={state.isLoading} onClick={() => void controller.load(token)}>Try again</AppButton>}
         />
       )}
-      <ConnectionList state={state} controller={controller} token={token} />
-      <ConnectionDetails state={state} />
-      {servers}
-      <FormPage opened={adding || Boolean(state.editing)} onClose={() => { setAdding(false); controller.edit(null); }} centered size="lg" trapFocus closeOnEscape title={state.editing ? `Edit ${state.editing.name}` : "Add a connection"}>
-        <Stack gap={UI_SPACE.lg}>
-          {state.errorMessage && <NoticeAlert notice={{ ok: false, text: state.errorMessage }} />}
-          <ConnectionForm state={state} controller={controller} token={token} onSaved={() => setAdding(false)} />
-        </Stack>
-      </FormPage>
+      <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={resolvedTab} onChange={select} keepMounted={false}>
+        <Tabs.List className="connector-rail" aria-label="Connection categories">
+          {CONNECTOR_PROVIDERS.map((p) => {
+            const count = connectedTo(p.provider);
+            return <RailItem key={p.provider} value={p.provider} label={p.label} detail={count > 0 ? `${count} connected` : "Not connected"} connected={count > 0} waiting={state.approvals.filter((a) => a.provider === p.provider).length} />;
+          })}
+          {slots.map((t) => <RailItem key={t.value} value={t.value} label={t.label} />)}
+        </Tabs.List>
+
+        {providers.map((provider) => (
+          <Tabs.Panel key={provider} value={provider} miw={0}>
+            <Paper withBorder p={16}>
+              <ProviderPanel state={state} controller={controller} token={token} provider={provider} />
+            </Paper>
+          </Tabs.Panel>
+        ))}
+
+        {showServers && (
+          <Tabs.Panel value="servers" miw={0}>
+            <Stack gap={16}>
+              <Text size="sm" c="dimmed">Connect SSH servers for private server deployments.</Text>
+              {servers}
+            </Stack>
+          </Tabs.Panel>
+        )}
+
+        {showMonitoring && (
+          <Tabs.Panel value="monitoring" miw={0}>
+            <Stack gap={16}>
+              <Text size="sm" c="dimmed">Connect external metrics, logs, and tracing sources for observability.</Text>
+              {monitoring}
+            </Stack>
+          </Tabs.Panel>
+        )}
+
+        {extraTabs.map((cat) => (
+          <Tabs.Panel key={cat.value} value={cat.value} miw={0}>
+            <Stack gap={16}>
+              {cat.description && <Text size="sm" c="dimmed">{cat.description}</Text>}
+              {cat.content}
+            </Stack>
+          </Tabs.Panel>
+        ))}
+      </Tabs>
       <Disclosure label={state.approvals.length > 0 ? `Approvals and allowed hosts (${state.approvals.length} waiting)` : "Approvals and allowed hosts"} forceOpen={state.approvals.length > 0}>
         <AdminPanel state={state} controller={controller} token={token} />
       </Disclosure>

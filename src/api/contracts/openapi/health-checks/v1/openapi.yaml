@@ -21,6 +21,16 @@ paths:
         '200':
           description: Ready
       description: Readiness probe
+  /health/startup:
+    get:
+      x-rate-limit-class: read
+      x-deadline-class: read
+      summary: Startup probe
+      operationId: checkStartup
+      responses:
+        '200':
+          description: Started
+      description: Startup probe
 components:
   securitySchemes:
     BearerAuth:

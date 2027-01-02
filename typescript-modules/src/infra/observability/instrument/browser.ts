@@ -26,6 +26,7 @@ import {
   type OriginError,
 } from "./errors";
 import { captureCodeLocation, codeLocationAttributes } from "./location";
+import { shareInFlight } from "./share-fetch";
 import { configureLogger, emitLog } from "./logger";
 import {
   configurePersonalRedactor,
@@ -703,7 +704,7 @@ function extractSafeServerAddress(rawUrl: string): string | undefined {
  * logging WARN on 4xx and ERROR on 5xx/network failure with identical trace/span IDs,
  * and NEVER recursively tracing `/telemetry/v1/*`.
  */
-export async function tracedFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function sendTraced(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const fetchImpl = getRawFetch();
   if (!fetchImpl) {
     throw newError("unavailable", "fetch is not available in this runtime");
@@ -952,3 +953,6 @@ export function onRouterTransition(fromPath: string, toPath: string): void {
 
 export { newError, fromExternal };
 export type { OriginError };
+
+/** Every portal request goes through here, so the same read asked for twice at once is sent once. */
+export const tracedFetch = shareInFlight((input: RequestInfo | URL, init?: RequestInit) => sendTraced(input, init));

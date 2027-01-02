@@ -176,18 +176,18 @@ func ValidateSecretMechanismConfig(cfg contracts.SecretBackendConfig) error {
 	switch cfg.Mechanism {
 	case contracts.SecretMechanismSealedSecrets:
 		if cfg.EncryptionKeyRef == "" {
-			return errors.NewValidationError(constants.ErrSecretEncryptionKeyRequired)
+			return errors.NewValidationError(constants.ErrSecretEncryptionKeyRequired).At("encryptionKeyRef")
 		}
 	case contracts.SecretMechanismExternalSecretsOperator:
 		if cfg.SecretStoreRef == "" {
-			return errors.NewValidationError(constants.ErrSecretStoreRefRequired)
+			return errors.NewValidationError(constants.ErrSecretStoreRefRequired).At("secretStoreRef")
 		}
 	case contracts.SecretMechanismSecretsStoreCSI:
 		if cfg.CSIDriverName == "" {
-			return errors.NewValidationError(constants.ErrSecretCSIDriverRequired)
+			return errors.NewValidationError(constants.ErrSecretCSIDriverRequired).At("csiDriverName")
 		}
 	default:
-		return errors.NewValidationError(constants.ErrSecretUnsupportedMechanism)
+		return errors.NewValidationError(constants.ErrSecretUnsupportedMechanism).At("mechanism")
 	}
 	return nil
 }

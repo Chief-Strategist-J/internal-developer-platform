@@ -67,3 +67,25 @@ type SidecarPDPPort interface {
 	EvaluateSidecar(ctx context.Context, req rbacContracts.SidecarDecisionRequest) (rbacContracts.SidecarDecisionResult, error)
 	HealthCheck(ctx context.Context) error
 }
+
+type CustomRoleRepositoryPort interface {
+	ListRoles(ctx context.Context, tenantID string) ([]rbacContracts.RoleRecord, error)
+	InsertRole(ctx context.Context, tenantID string, role rbacContracts.RoleRecord) error
+	UpdateRole(ctx context.Context, tenantID string, role rbacContracts.RoleRecord) error
+	DeleteRole(ctx context.Context, tenantID string, name rbacContracts.RoleName, version int64) error
+	BoundCustomPermissions(ctx context.Context, tenantID string, subjectID string) ([]rbacContracts.Permission, error)
+}
+
+type AccessRequestRepositoryPort interface {
+	GetAccessRequest(ctx context.Context, tenantID, id string) (rbacContracts.AccessRequest, error)
+	ListAccessRequests(ctx context.Context, tenantID, requesterID, status, cursor string, limit int) ([]rbacContracts.AccessRequest, error)
+	CountAccessRequests(ctx context.Context, tenantID, requesterID string) (map[string]int, error)
+	InsertAccessRequest(ctx context.Context, tenantID string, request rbacContracts.AccessRequest) error
+	DecideAccessRequest(ctx context.Context, tenantID, id, status, actor, reason string, version int64) (bool, error)
+	GetAccessSettings(ctx context.Context, tenantID string) (rbacContracts.AccessSettings, error)
+	SaveAccessSettings(ctx context.Context, tenantID, actor string, settings rbacContracts.AccessSettings) (bool, error)
+	ListGuestGrants(ctx context.Context, tenantID, cursor string, limit int) ([]rbacContracts.GuestGrant, error)
+	ExtendGrant(ctx context.Context, tenantID, batchID, actor string, grant rbacContracts.GuestGrant, next time.Time, undoUntil *time.Time) (bool, error)
+	UndoExtensions(ctx context.Context, tenantID, batchID string) (int64, error)
+	RevokeGuestGrant(ctx context.Context, tenantID, id, actor string) (bool, error)
+}

@@ -4,6 +4,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SHARED POOL & FEATURE ROLE ISOLATION (VII.1,
  1. Role:
     - Enforces per-transaction SET LOCAL ROLE <svc_feature>, search_path isolation, and RLS tenant binding
     on a single shared *sql.DB connection pool (D-01, D-02).
+    - Job lock transactions use one separate lock-only pool, so held locks cannot starve the jobs.
  2. Invariants:
     - Zero per-feature connection pools (VII.1); zero inline comments inside function bodies (C-01).
 */
@@ -17,6 +18,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"go.opentelemetry.io/otel/trace"
 
@@ -34,12 +36,28 @@ func (e Exclusive) Run(ctx context.Context, fn func(context.Context)) {
 	e(ctx, fn)
 }
 
+// Lock transactions stay open for a whole job, so they must not hold connections the jobs need.
+var lockPool atomic.Pointer[sql.DB]
+
+func SetLockPool(pool *sql.DB) { lockPool.Store(pool) }
+
+func CloseLockPool() error {
+	if pool := lockPool.Swap(nil); pool != nil {
+		return pool.Close()
+	}
+	return nil
+}
+
 func NewExclusive(pool *sql.DB, name string) Exclusive {
 	if pool == nil {
 		return nil
 	}
 	return func(ctx context.Context, fn func(context.Context)) {
-		tx, err := pool.BeginTx(context.WithoutCancel(ctx), nil)
+		locks := lockPool.Load()
+		if locks == nil {
+			locks = pool
+		}
+		tx, err := locks.BeginTx(context.WithoutCancel(ctx), nil)
 		if err != nil {
 			reportExclusive(ctx, name, err)
 			return
@@ -193,7 +211,7 @@ func applyScopeSettings(ctx context.Context, tx *sql.Tx, scope FeatureTxScope) e
 	if err := applyTraceparent(ctx, tx); err != nil {
 		return err
 	}
-	if scope.TenantID != "" {
+	if scope.TenantID != "" || scope.Platform {
 		for _, setting := range []string{queries.SetTenantIDSessionSQL, queries.SetCurrentTenantSessionSQL} {
 			if _, err := tx.ExecContext(ctx, setting, scope.TenantID); err != nil {
 				return err

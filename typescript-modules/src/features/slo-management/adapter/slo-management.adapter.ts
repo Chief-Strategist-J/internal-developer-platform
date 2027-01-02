@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 
@@ -49,6 +50,33 @@ export interface SLODefinitionResponseDTO {
   version: number;
   createdAt: string;
   updatedAt: string;
+  description?: string;
+}
+
+export interface SLOSpecPatchDTO {
+  targetPpm?: number;
+  windowDays?: number;
+  description?: string;
+}
+
+export interface SLOEvaluationHistoryItemDTO {
+  evaluationId: string;
+  serviceName: string;
+  totalRequests: string;
+  consumedErrors: string;
+  allowableErrors: string;
+  sliPpm: number;
+  remainingBudgetPpm: number;
+  lowVolumeDeferred: boolean;
+  budgetState: string;
+  burnClassification: string;
+  evaluatedAt: string;
+}
+
+export interface SLOEvaluationHistoryPage {
+  items: readonly SLOEvaluationHistoryItemDTO[];
+  nextCursor: string;
+  hasMore: boolean;
 }
 
 export interface SLOEvaluationResponseDTO {
@@ -154,7 +182,7 @@ interface Envelope<T> {
   detail?: string;
   traceId?: string;
   errors?: ReadonlyArray<{ pointer?: string; detail?: string }>;
-  meta?: { page?: { nextCursor?: string } };
+  meta?: { page?: { nextCursor?: string; hasMore?: boolean } };
 }
 
 function decodeTenantFromJwt(token: string): string {
@@ -192,6 +220,67 @@ export class SloManagementHttpAdapter {
     const res = await this.call<SLODefinitionResponseDTO>("POST", `${BASE}/slos`, token, tenantId, { ...dto, tenantId });
     if (!res.success) return res;
     return res.data.data ? ok(res.data.data) : err(new Error("Missing SLO definition in response"));
+  }
+
+  public async patchSLO(
+    token: string,
+    sloId: string,
+    patch: SLOSpecPatchDTO,
+    version: number
+  ): Promise<Result<SLODefinitionResponseDTO, Error>> {
+    const body: SLOSpecPatchDTO = {
+      ...(patch.targetPpm !== undefined ? { targetPpm: patch.targetPpm } : {}),
+      ...(patch.windowDays !== undefined ? { windowDays: patch.windowDays } : {}),
+      ...(patch.description !== undefined ? { description: patch.description } : {})
+    };
+    const res = await this.call<SLODefinitionResponseDTO>(
+      "PATCH",
+      `${BASE}/slos/${encodeURIComponent(sloId)}`,
+      token,
+      "",
+      body,
+      version
+    );
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing updated SLO in response"));
+  }
+
+  public async getSLOHistory(
+    token: string,
+    sloId: string,
+    query: { limit?: number; cursor?: string } = {}
+  ): Promise<Result<SLOEvaluationHistoryPage, Error>> {
+    const params = new URLSearchParams();
+    if (query.limit !== undefined) params.set("limit", String(query.limit));
+    if (query.cursor) params.set("cursor", query.cursor);
+    const qs = params.toString();
+    const res = await this.call<SLOEvaluationHistoryItemDTO[]>(
+      "GET",
+      `${BASE}/slos/${encodeURIComponent(sloId)}/history${qs ? `?${qs}` : ""}`,
+      token,
+      ""
+    );
+    if (!res.success) return res;
+    const hasMore = Boolean(res.data.meta?.page?.hasMore);
+    return ok({
+      items: res.data.data ?? [],
+      nextCursor: hasMore ? res.data.meta?.page?.nextCursor ?? "" : "",
+      hasMore
+    });
+  }
+
+  public async getSLOErrorBudget(
+    token: string,
+    sloId: string
+  ): Promise<Result<SLOEvaluationHistoryItemDTO, Error>> {
+    const res = await this.call<SLOEvaluationHistoryItemDTO>(
+      "GET",
+      `${BASE}/slos/${encodeURIComponent(sloId)}/error-budget`,
+      token,
+      ""
+    );
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Missing error budget in response"));
   }
 
   public async transitionSLOLifecycle(
@@ -329,7 +418,7 @@ export class SloManagementHttpAdapter {
       if (response.ok && payload) return ok(payload);
       const fieldText = payload?.errors?.map((item) => item.detail ?? item.pointer ?? "").filter(Boolean).join("; ");
       const baseMsg = fieldText || payload?.detail || `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
+      return err(httpError(response.status, payload, payload?.traceId ? `${baseMsg} (trace ${payload.traceId})` : baseMsg));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

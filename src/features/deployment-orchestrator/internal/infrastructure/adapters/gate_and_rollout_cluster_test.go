@@ -18,11 +18,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	k8serrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/kubernetes"
 
 	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 	k8sclient "internal-developer-platform/src/infra/clients/kubernetes"
 	"internal-developer-platform/src/infra/clients/resilience"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 type clusterEnv struct {
@@ -146,4 +148,31 @@ func TestCluster_LookupRefusesMismatchedServicePort(t *testing.T) {
 	_, found, err := env.rollout.LookupWorkload(context.Background(), req)
 	require.NoError(t, err)
 	require.False(t, found)
+}
+
+func TestCluster_RedeployRestampsRunAndKeepsSubsetLabels(t *testing.T) {
+	env := newClusterEnv(t)
+	env.deploy(t, "run-1")
+	deployments := env.cs.AppsV1().Deployments(env.ns)
+	patch := []byte(`{"spec":{"template":{"metadata":{"labels":{"` + kernel.WorkloadVersionLabelKey + `":"stable"}}}}}`)
+	_, err := deployments.Patch(context.Background(), "orders", types.StrategicMergePatchType, patch, metav1.PatchOptions{})
+	require.NoError(t, err)
+	env.deploy(t, "run-2")
+	dep, err := deployments.Get(context.Background(), "orders", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Equal(t, "run-2", dep.Annotations[annotationDeployRunID])
+	require.Equal(t, "run-1", dep.Annotations[annotationCreatorRun])
+	require.Equal(t, "stable", dep.Spec.Template.Labels[kernel.WorkloadVersionLabelKey])
+}
+
+func TestCluster_StrategyDeployNeverRollsTheRunningDeployment(t *testing.T) {
+	env := newClusterEnv(t)
+	env.deploy(t, "run-1")
+	req := env.request("run-2")
+	req.StrategyID, req.ImageRepository = "plan-1", "registry.invalid/other"
+	_, err := env.rollout.ProvisionAndDeploy(context.Background(), req)
+	require.ErrorContains(t, err, "rollout engine unavailable")
+	dep, err := env.cs.AppsV1().Deployments(env.ns).Get(context.Background(), "orders", metav1.GetOptions{})
+	require.NoError(t, err)
+	require.Contains(t, dep.Spec.Template.Spec.Containers[0].Image, "registry.invalid/orders@")
 }

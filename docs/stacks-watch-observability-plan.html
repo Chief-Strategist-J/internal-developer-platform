@@ -1,0 +1,1054 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Reliability Overview (Stacks Watch) — Detailed BRD &amp; Implementation Plan</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --bg-elev: #111622;
+      --bg-card: #151b29;
+      --bg-soft: #1c2436;
+      --border: #253047;
+      --border-hi: #344463;
+      --text: #e6ecf5;
+      --muted: #93a1ba;
+      --dim: #66758f;
+      --accent: #5ea1ff;
+      --accent-soft: rgba(94, 161, 255, 0.14);
+      --green: #3ddc97;
+      --green-soft: rgba(61, 220, 151, 0.14);
+      --amber: #f5b942;
+      --amber-soft: rgba(245, 185, 66, 0.15);
+      --red: #ff6b6b;
+      --red-soft: rgba(255, 107, 107, 0.14);
+      --purple: #b392ff;
+      --purple-soft: rgba(179, 146, 255, 0.14);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+      --radius: 12px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+    }
+    [data-theme="light"] {
+      --bg: #f4f6fb;
+      --bg-elev: #ffffff;
+      --bg-card: #ffffff;
+      --bg-soft: #edf1f8;
+      --border: #d7dfec;
+      --border-hi: #b7c5dc;
+      --text: #151c28;
+      --muted: #4b5a73;
+      --dim: #6d7c94;
+      --accent: #1d63dc;
+      --accent-soft: rgba(29, 99, 220, 0.1);
+      --green: #0d8f58;
+      --green-soft: rgba(13, 143, 88, 0.12);
+      --amber: #a86c00;
+      --amber-soft: rgba(217, 142, 0, 0.14);
+      --red: #c93333;
+      --red-soft: rgba(201, 51, 51, 0.12);
+      --purple: #6436c7;
+      --purple-soft: rgba(100, 54, 199, 0.1);
+      --shadow: 0 8px 24px rgba(15, 25, 45, 0.08);
+    }
+    * { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.55;
+      font-size: 14.5px;
+    }
+    #progress {
+      position: fixed;
+      top: 0;
+      left: 0;
+      height: 3px;
+      width: 0;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      z-index: 90;
+    }
+    .layout {
+      display: grid;
+      grid-template-columns: 276px minmax(0, 1fr);
+      min-height: 100vh;
+    }
+    aside {
+      position: sticky;
+      top: 0;
+      height: 100vh;
+      overflow-y: auto;
+      background: var(--bg-elev);
+      border-right: 1px solid var(--border);
+      padding: 20px 14px 28px;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 8px 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .brand-dot {
+      width: 30px;
+      height: 30px;
+      border-radius: 8px;
+      background: linear-gradient(135deg, var(--accent), var(--green));
+      display: grid;
+      place-items: center;
+      color: #071018;
+      font-weight: 800;
+      font-size: 13px;
+      flex: 0 0 auto;
+    }
+    .brand h1 { font-size: 14px; margin: 0; line-height: 1.2; }
+    .brand p { font-size: 11.5px; color: var(--muted); margin: 2px 0 0; }
+    .nav-group {
+      font-size: 10.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+      color: var(--dim);
+      font-weight: 700;
+      padding: 12px 10px 6px;
+    }
+    .nav-link {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      color: var(--muted);
+      text-decoration: none;
+      padding: 6px 10px;
+      border-radius: 8px;
+      font-size: 12.75px;
+      transition: 0.14s ease;
+    }
+    .nav-link:hover { background: var(--bg-soft); color: var(--text); }
+    .nav-link.current { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+    .nav-num {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--dim);
+      background: var(--bg-soft);
+      padding: 1px 6px;
+      border-radius: 99px;
+    }
+    .nav-link.current .nav-num { background: var(--accent); color: #fff; }
+    main { min-width: 0; padding: 0 36px 80px; }
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: color-mix(in srgb, var(--bg) 88%, transparent);
+      backdrop-filter: blur(10px);
+      border-bottom: 1px solid var(--border);
+      margin: 0 -36px 26px;
+      padding: 12px 36px;
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 10px;
+      justify-content: space-between;
+    }
+    .search-wrap { display: flex; align-items: center; gap: 8px; flex: 1 1 260px; max-width: 420px; }
+    .search-wrap input {
+      width: 100%;
+      background: var(--bg-card);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 7px 11px;
+      font-size: 13px;
+      outline: none;
+    }
+    .search-wrap input:focus { border-color: var(--accent); }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .btn, .chip {
+      border: 1px solid var(--border);
+      background: var(--bg-card);
+      color: var(--muted);
+      border-radius: 8px;
+      padding: 6px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.14s ease;
+    }
+    .btn:hover, .chip:hover { color: var(--text); border-color: var(--border-hi); }
+    .chip.active { background: var(--accent-soft); color: var(--accent); border-color: var(--accent); }
+    .count-pill { font-family: var(--mono); font-size: 11.5px; color: var(--dim); padding: 0 4px; }
+    .hero {
+      background: linear-gradient(145deg, var(--bg-card), var(--bg-elev));
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 28px 30px;
+      box-shadow: var(--shadow);
+      margin-bottom: 24px;
+    }
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 11px;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--accent);
+      background: var(--accent-soft);
+      border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+      padding: 4px 10px;
+      border-radius: 99px;
+      margin-bottom: 12px;
+    }
+    .hero h2 { font-size: 28px; margin: 0 0 8px; line-height: 1.2; letter-spacing: -0.02em; }
+    .hero p { color: var(--muted); margin: 0 0 20px; max-width: 820px; }
+    .kpis {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 12px 14px;
+    }
+    .kpi .v { font-size: 20px; font-weight: 800; letter-spacing: -0.01em; }
+    .kpi .l { font-size: 11.5px; color: var(--muted); margin-top: 2px; }
+    section.block {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 22px 24px;
+      margin-bottom: 20px;
+    }
+    section.block h3 { margin: 0 0 6px; font-size: 18px; }
+    .sub { color: var(--muted); font-size: 13.5px; margin: 0 0 16px; }
+    .shots-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+    }
+    .shot-card {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+    }
+    .shot-head {
+      padding: 9px 12px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .shot-head code { font-family: var(--mono); font-size: 11px; color: var(--dim); }
+    .mod-shot {
+      display: block;
+      width: 100%;
+      padding: 0;
+      border: 0;
+      background: #0a0c10;
+      cursor: zoom-in;
+    }
+    .mod-shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      object-fit: contain;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th, td {
+      text-align: left;
+      padding: 9px 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    th { font-size: 11.5px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--dim); font-weight: 700; }
+    tr:last-child td { border-bottom: 0; }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 8px;
+      border-radius: 99px;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .b-ready { background: var(--green-soft); color: var(--green); }
+    .b-partial { background: var(--amber-soft); color: var(--amber); }
+    .b-missing { background: var(--red-soft); color: var(--red); }
+    .b-phase { background: var(--accent-soft); color: var(--accent); }
+    .b-purple { background: var(--purple-soft); color: var(--purple); }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 12px; }
+    .card-mini {
+      background: var(--bg-soft);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 13px 14px;
+    }
+    .card-mini h4 { margin: 0 0 6px; font-size: 13.5px; display: flex; align-items: center; gap: 6px; }
+    .card-mini p { margin: 0; color: var(--muted); font-size: 12.75px; }
+    .arch-wrap {
+      background: var(--bg-elev);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      overflow-x: auto;
+    }
+    .phase-banner {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin: 28px 0 12px;
+      padding: 10px 16px;
+      border-left: 4px solid var(--accent);
+      background: var(--bg-elev);
+      border-radius: 0 10px 10px 0;
+    }
+    .phase-banner[data-phase-banner="1"] { border-left-color: var(--green); }
+    .phase-banner[data-phase-banner="2"] { border-left-color: var(--amber); }
+    .phase-banner[data-phase-banner="3"] { border-left-color: var(--purple); }
+    .phase-banner h3 { margin: 0; font-size: 16px; }
+    .phase-banner span { color: var(--muted); font-size: 12.5px; }
+    article.module {
+      background: var(--bg-card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      margin-bottom: 20px;
+      overflow: hidden;
+      box-shadow: var(--shadow);
+    }
+    .mod-head {
+      padding: 16px 22px;
+      border-bottom: 1px solid var(--border);
+      background: var(--bg-elev);
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .mod-title { display: flex; align-items: center; gap: 10px; }
+    .mod-num {
+      font-family: var(--mono);
+      font-weight: 800;
+      font-size: 12px;
+      color: #071018;
+      background: var(--accent);
+      padding: 4px 9px;
+      border-radius: 8px;
+    }
+    .mod-head h4 { margin: 0; font-size: 17px; }
+    .mod-meta {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+      gap: 10px;
+      padding: 12px 22px;
+      background: var(--bg-soft);
+      border-bottom: 1px solid var(--border);
+      font-size: 12.5px;
+    }
+    .mod-meta b { display: block; font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--dim); margin-bottom: 2px; }
+    .mod-meta code { font-family: var(--mono); font-size: 11.5px; color: var(--text); word-break: break-word; }
+    .mod-body { padding: 18px 22px 20px; }
+    .mod-shot-box {
+      margin-bottom: 16px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      overflow: hidden;
+      background: #0a0c10;
+    }
+    .mod-shot-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      background: var(--bg-elev);
+      border-bottom: 1px solid var(--border);
+      font-size: 12px;
+      color: var(--muted);
+    }
+    .rules { list-style: none; padding: 0; margin: 0 0 14px; display: grid; gap: 8px; }
+    .rules li {
+      padding: 9px 12px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      background: var(--bg-elev);
+      font-size: 13px;
+    }
+    .br-id {
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 700;
+      color: var(--accent);
+      background: var(--accent-soft);
+      padding: 1px 6px;
+      border-radius: 5px;
+      margin-right: 6px;
+    }
+    .states { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 10px 0 14px; }
+    .state-pill {
+      font-family: var(--mono);
+      font-size: 11.5px;
+      padding: 3px 9px;
+      border-radius: 99px;
+      border: 1px solid var(--border-hi);
+      background: var(--bg-soft);
+    }
+    .state-arrow { color: var(--dim); font-size: 12px; }
+    .ac-box {
+      padding: 11px 13px;
+      border-radius: 8px;
+      background: var(--green-soft);
+      border: 1px solid color-mix(in srgb, var(--green) 35%, transparent);
+      font-size: 12.75px;
+    }
+    .ac-box strong { color: var(--green); }
+    .hidden { display: none !important; }
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 7, 12, 0.94);
+      z-index: 120;
+      display: none;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+      gap: 12px;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox img { max-width: 96vw; max-height: 82vh; object-fit: contain; border-radius: 8px; border: 1px solid #2b354b; }
+    .lb-bar {
+      width: min(96vw, 1180px);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      color: #d7e0ef;
+      font-size: 13px;
+    }
+    .lb-btn {
+      background: #1d2638;
+      color: #e6ecf5;
+      border: 1px solid #354564;
+      border-radius: 7px;
+      padding: 6px 12px;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    footer {
+      color: var(--dim);
+      font-size: 12px;
+      border-top: 1px solid var(--border);
+      padding-top: 18px;
+      margin-top: 30px;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    code { font-family: var(--mono); font-size: 0.92em; }
+    @media (max-width: 960px) {
+      .layout { grid-template-columns: 1fr; }
+      aside { position: static; height: auto; border-right: 0; border-bottom: 1px solid var(--border); }
+      main { padding: 0 16px 60px; }
+      .topbar { margin: 0 -16px 20px; padding: 10px 16px; }
+    }
+    @media print {
+      aside, .topbar, #progress, .lightbox { display: none !important; }
+      .layout { display: block; }
+      main { padding: 0; }
+      article.module, section.block { box-shadow: none; break-inside: avoid; }
+    }
+  </style>
+</head>
+<body>
+  <div id="progress"></div>
+  <div class="layout">
+    <aside>
+      <div class="brand">
+        <div class="brand-dot">SW</div>
+        <div>
+          <h1>Reliability Overview</h1>
+          <p>Stacks Watch · BRD Blueprint</p>
+        </div>
+      </div>
+
+      <div class="nav-group">Plan Overview</div>
+      <a class="nav-link current" href="#overview">Executive Summary</a>
+      <a class="nav-link" href="#gallery">Reference Screenshots</a>
+      <a class="nav-link" href="#feasibility">Verified Feasibility Matrix</a>
+      <a class="nav-link" href="#architecture">Target Architecture</a>
+      <a class="nav-link" href="#decisions">Open Decisions (5)</a>
+      <a class="nav-link" href="#rules">Personas &amp; Core Rules</a>
+
+      <div class="nav-group">Phase 0 · Shell</div>
+      <a class="nav-link" href="#sec-view">Saved Views &amp; Shell <span class="nav-num">01</span></a>
+
+      <div class="nav-group">Phase 1 · Live Overview</div>
+      <a class="nav-link" href="#sec-svc">Service Status <span class="nav-num">02</span></a>
+      <a class="nav-link" href="#sec-slo">Error Budget &amp; Burn <span class="nav-num">03</span></a>
+      <a class="nav-link" href="#sec-inc">Active Incidents <span class="nav-num">04</span></a>
+      <a class="nav-link" href="#sec-host">Hot Hosts <span class="nav-num">05</span></a>
+
+      <div class="nav-group">Phase 2 · Trends &amp; On-Call</div>
+      <a class="nav-link" href="#sec-lat">Latency Chart <span class="nav-num">06</span></a>
+      <a class="nav-link" href="#sec-upt">90-Day Uptime Bars <span class="nav-num">07</span></a>
+      <a class="nav-link" href="#sec-onc">On-Call Schedule <span class="nav-num">08</span></a>
+
+      <div class="nav-group">Phase 3 · Distributed &amp; Public</div>
+      <a class="nav-link" href="#sec-reg">Multi-Region Probes <span class="nav-num">09</span></a>
+      <a class="nav-link" href="#sec-sts">Status Pages <span class="nav-num">10</span></a>
+    </aside>
+
+    <main>
+      <div class="topbar">
+        <div class="search-wrap">
+          <input id="searchInput" type="search" placeholder="Search rules (BR-SLO, p95, PagerDuty, rollup, RLS)..." />
+          <span class="count-pill" id="matchCount">10 / 10 sections</span>
+        </div>
+        <div class="controls">
+          <button type="button" class="chip active" data-filter="all">All</button>
+          <button type="button" class="chip" data-filter="0">Phase 0</button>
+          <button type="button" class="chip" data-filter="1">Phase 1</button>
+          <button type="button" class="chip" data-filter="2">Phase 2</button>
+          <button type="button" class="chip" data-filter="3">Phase 3</button>
+          <button type="button" class="btn" id="themeBtn">☀ Light</button>
+          <button type="button" class="btn" onclick="window.print()">Print / PDF</button>
+        </div>
+      </div>
+
+      <header class="hero" id="overview">
+        <div class="eyebrow">Plan with as-built notes · updated 2027-01-02</div>
+        <h2>Reliability Overview ("Stacks Watch") Blueprint</h2>
+        <p>
+          Detailed section-by-section Business Requirements Specification mapping both uploaded reliability dashboard screenshots
+          onto existing IDP modules (<code>centralized-observability</code>, <code>slo-management</code>, <code>incident-management</code>,
+          <code>kubernetes-workload-provisioning</code>, <code>server-deployment</code>) — mounted inside <strong>Observability → Overview</strong>
+          with zero duplicate silos and zero fake data.
+        </p>
+        <div class="kpis">
+          <div class="kpi"><div class="v">2,016</div><div class="l">In-scope files scanned (Part XIII Rung 0+1)</div></div>
+          <div class="kpi"><div class="v">10 / 10</div><div class="l">Sections with code; live data not verified</div></div>
+          <div class="kpi"><div class="v">10</div><div class="l">Section-by-section BRD modules</div></div>
+          <div class="kpi"><div class="v">4</div><div class="l">Delivery phases (0 → 3)</div></div>
+          <div class="kpi"><div class="v">2027-01-02</div><div class="l">Status table last updated</div></div>
+        </div>
+      </header>
+
+      <section class="block" id="gallery">
+        <h3>Target design (reference screenshots)</h3>
+        <p class="sub">Click either image to open the full-screen lightbox (<code>←</code> / <code>→</code> / <code>Esc</code>).</p>
+        <div class="shots-grid">
+          <div class="shot-card">
+            <div class="shot-head"><span><strong>#01 · Overview (Top Fold)</strong> — Status, Budget, On-call, Incidents, Latency</span><code>assets/stacks-watch/01-overview-top.jpg</code></div>
+            <button type="button" class="mod-shot" data-lightbox="0"><img src="assets/stacks-watch/01-overview-top.jpg" alt="Stacks Watch Overview top fold exact reference screenshot" /></button>
+          </div>
+          <div class="shot-card">
+            <div class="shot-head"><span><strong>#02 · Overview (Scrolled)</strong> — 90-Day Uptime, Regions Map, Hot Hosts</span><code>assets/stacks-watch/02-overview-scrolled.png</code></div>
+            <button type="button" class="mod-shot" data-lightbox="1"><img src="assets/stacks-watch/02-overview-scrolled.png" alt="Stacks Watch Overview scrolled fold exact reference screenshot" /></button>
+          </div>
+        </div>
+        <h3>As built (2027-01-02)</h3>
+        <p class="sub">Captured from the running portal. This install has no health checks, probe regions, latency histogram or host metrics, so those cards read Not configured or Unknown. No sample data is shown. The On call card shows the error its API returned at capture time. Differences from the target: the portal keeps its own header and side menu around the view; there are no phone buttons, brand or cloud logos; the latency, uptime, region and host drawings appear only once there is data.</p>
+        <div class="shots-grid">
+          <div class="shot-card">
+            <div class="shot-head"><span><strong>As built · Top fold</strong></span><code>assets/stacks-watch/as-built-01-overview-top.png</code></div>
+            <button type="button" class="mod-shot" data-lightbox="2"><img src="assets/stacks-watch/as-built-01-overview-top.png" alt="As built: Observability Overview, top fold" /></button>
+          </div>
+          <div class="shot-card">
+            <div class="shot-head"><span><strong>As built · Scrolled</strong></span><code>assets/stacks-watch/as-built-02-overview-scrolled.png</code></div>
+            <button type="button" class="mod-shot" data-lightbox="3"><img src="assets/stacks-watch/as-built-02-overview-scrolled.png" alt="As built: Observability Overview, scrolled" /></button>
+          </div>
+        </div>
+      </section>
+
+      <section class="block" id="feasibility">
+        <h3>Build status</h3>
+        <p class="sub">"Built" means the code is in the working tree. It does not mean it was verified end to end with real data.</p>
+        <table>
+          <thead><tr><th>Widget / Nav</th><th>Status</th><th>Phase</th><th>Backing code and notes</th></tr></thead>
+          <tbody>
+            <tr><td>Service Status card</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>GET /overview/service-status</code>. Empty until health checks are configured.</td></tr>
+            <tr><td>Error Budget &amp; Burn Rate</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>GET /slos/{id}/budget-summary</code>. Reads Unknown until the SLO is evaluated.</td></tr>
+            <tr><td>Hot Hosts (CPU / Mem / Zone)</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>GET /overview/hot-hosts</code>. Not configured on this install.</td></tr>
+            <tr><td>Active Incidents card</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P1</span></td><td><code>commander_user_id</code>, monitoring state and timeline updates.</td></tr>
+            <tr><td>Latency (p50/p95/p99)</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P2</span></td><td><code>GET /overview/latency</code>. Needs a latency histogram; not configured on this install.</td></tr>
+            <tr><td>90-Day Uptime Bars</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P2</span></td><td><code>daily_uptime_rollups</code>, <code>GET /overview/uptime</code>. Empty until checks run.</td></tr>
+            <tr><td>On-Call Schedule &amp; Night Pages</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P2</span></td><td><code>oncall_settings</code>, <code>oncall_shifts</code>, <code>GET /oncall/current</code>. Returned HTTP 500 during the 2027-01-02 capture.</td></tr>
+            <tr><td>Multi-Region Latency Map</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P3</span></td><td><code>probe_regions</code>, <code>GET /overview/regions</code>, dotted world map. No region registered.</td></tr>
+            <tr><td>Status Pages &amp; Share Links</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P3</span></td><td><code>status_pages</code>, <code>status_page_share_links</code>; private links open at <code>/status</code>.</td></tr>
+            <tr><td>Saved Views (left nav)</td><td><span class="badge b-ready">Built</span></td><td><span class="badge b-phase">P0</span></td><td><code>saved_views</code>, <code>/views</code>; listed in the Overview menu.</td></tr>
+          </tbody>
+        </table>
+      </section>
+
+      <section class="block" id="architecture">
+        <h3>Target Architecture (Zero Duplicate Silos)</h3>
+        <p class="sub">Mount as <strong>Observability → Overview</strong> and deep-link every card to existing portal views instead of rebuilding a separate "Stacks Watch" product.</p>
+        <div class="arch-wrap">
+          <svg viewBox="0 0 980 285" width="100%" style="max-width:980px;display:block;margin:0 auto;" role="img" aria-label="Reliability Overview target architecture diagram">
+            <defs>
+              <marker id="arr" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+                <path d="M0,0 L8,4 L0,8 Z" fill="#5ea1ff"/>
+              </marker>
+            </defs>
+            <rect x="14" y="18" width="220" height="248" rx="12" fill="rgba(94,161,255,0.09)" stroke="#5ea1ff" stroke-width="1.4"/>
+            <text x="124" y="42" text-anchor="middle" fill="#5ea1ff" font-size="12" font-weight="700">PORTAL · OBSERVABILITY</text>
+            <rect x="30" y="60" width="188" height="44" rx="8" fill="#151b29" stroke="#344463"/>
+            <text x="124" y="80" text-anchor="middle" fill="#e6ecf5" font-size="12" font-weight="700">Overview Grid</text>
+            <text x="124" y="96" text-anchor="middle" fill="#93a1ba" font-size="10.5">P1–P3 cards + deep links</text>
+            <rect x="30" y="118" width="188" height="44" rx="8" fill="#151b29" stroke="#344463"/>
+            <text x="124" y="138" text-anchor="middle" fill="#e6ecf5" font-size="12" font-weight="700">Saved Views Rail</text>
+            <text x="124" y="154" text-anchor="middle" fill="#93a1ba" font-size="10.5">Time window + filters (P0)</text>
+            <rect x="30" y="176" width="188" height="72" rx="8" fill="#151b29" stroke="#344463" stroke-dasharray="4 3"/>
+            <text x="124" y="198" text-anchor="middle" fill="#e6ecf5" font-size="11.5" font-weight="700">Existing Deep-Link Hubs</text>
+            <text x="124" y="216" text-anchor="middle" fill="#93a1ba" font-size="10.5">Incidents · SLOs · Monitors</text>
+            <text x="124" y="232" text-anchor="middle" fill="#93a1ba" font-size="10.5">Clusters &amp; Docker · SSH Hosts</text>
+
+            <rect x="292" y="18" width="320" height="248" rx="12" fill="rgba(61,220,151,0.08)" stroke="#3ddc97" stroke-width="1.4"/>
+            <text x="452" y="42" text-anchor="middle" fill="#3ddc97" font-size="12" font-weight="700">EXISTING GO MODULES &amp; DATA</text>
+            <rect x="308" y="56" width="288" height="36" rx="7" fill="#151b29" stroke="#2f4a48"/>
+            <text x="452" y="78" text-anchor="middle" fill="#e6ecf5" font-size="11.5">centralized-observability · checks + Istio p50/p95/p99</text>
+            <rect x="308" y="100" width="288" height="36" rx="7" fill="#151b29" stroke="#2f4a48"/>
+            <text x="452" y="122" text-anchor="middle" fill="#e6ecf5" font-size="11.5">slo-management · burn rates, freezes, scorecards</text>
+            <rect x="308" y="144" width="288" height="36" rx="7" fill="#151b29" stroke="#2f4a48"/>
+            <text x="452" y="166" text-anchor="middle" fill="#e6ecf5" font-size="11.5">incident-management · incidents, timeline, handoffs</text>
+            <rect x="308" y="188" width="288" height="32" rx="7" fill="#151b29" stroke="#2f4a48"/>
+            <text x="452" y="208" text-anchor="middle" fill="#e6ecf5" font-size="11.5">k8s-workload + server-deployment · CPU/Mem/Zone</text>
+            <rect x="308" y="226" width="288" height="28" rx="7" fill="#151b29" stroke="#2f4a48"/>
+            <text x="452" y="244" text-anchor="middle" fill="#93a1ba" font-size="11">deployment-orchestrator · deploy marker timestamps</text>
+
+            <rect x="668" y="18" width="298" height="248" rx="12" fill="rgba(179,146,255,0.08)" stroke="#b392ff" stroke-width="1.4"/>
+            <text x="817" y="42" text-anchor="middle" fill="#b392ff" font-size="12" font-weight="700">NEW MINIMAL ADDITIONS</text>
+            <rect x="684" y="56" width="266" height="34" rx="7" fill="#151b29" stroke="#453a68"/>
+            <text x="817" y="77" text-anchor="middle" fill="#e6ecf5" font-size="11.2">P0 · saved_views (RLS CRUD)</text>
+            <rect x="684" y="96" width="266" height="34" rx="7" fill="#151b29" stroke="#453a68"/>
+            <text x="817" y="117" text-anchor="middle" fill="#e6ecf5" font-size="11.2">P1 · commander + monitoring + POST /timeline</text>
+            <rect x="684" y="136" width="266" height="34" rx="7" fill="#151b29" stroke="#453a68"/>
+            <text x="817" y="157" text-anchor="middle" fill="#e6ecf5" font-size="11.2">P2 · daily_uptime_rollups + aggregator worker</text>
+            <rect x="684" y="176" width="266" height="34" rx="7" fill="#151b29" stroke="#453a68"/>
+            <text x="817" y="197" text-anchor="middle" fill="#e6ecf5" font-size="11.2">P2 · oncall rotations / PagerDuty read adapter</text>
+            <rect x="684" y="216" width="266" height="36" rx="7" fill="#151b29" stroke="#453a68"/>
+            <text x="817" y="238" text-anchor="middle" fill="#e6ecf5" font-size="11.2">P3 · probe_regions + workers · status_pages</text>
+
+            <line x1="218" y1="82" x2="304" y2="74" stroke="#5ea1ff" stroke-width="1.6" marker-end="url(#arr)"/>
+            <line x1="218" y1="82" x2="304" y2="118" stroke="#5ea1ff" stroke-width="1.6" marker-end="url(#arr)"/>
+            <line x1="218" y1="82" x2="304" y2="162" stroke="#5ea1ff" stroke-width="1.6" marker-end="url(#arr)"/>
+            <line x1="218" y1="82" x2="304" y2="204" stroke="#5ea1ff" stroke-width="1.6" marker-end="url(#arr)"/>
+            <line x1="596" y1="74" x2="680" y2="153" stroke="#5ea1ff" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+            <line x1="596" y1="162" x2="680" y2="113" stroke="#5ea1ff" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+            <line x1="596" y1="162" x2="680" y2="193" stroke="#5ea1ff" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+            <line x1="218" y1="140" x2="680" y2="73" stroke="#b392ff" stroke-width="1.3" stroke-dasharray="4 3" marker-end="url(#arr)"/>
+          </svg>
+        </div>
+      </section>
+
+      <section class="block" id="decisions">
+        <h3>5 Decisions (raised before coding)</h3>
+        <p class="sub">As built: on call supports both PagerDuty sync and a native rota; regions use signed regional runners; status pages use private signed links; incidents gained a monitoring state. Decision 5 (degraded threshold) was not re-checked.</p>
+        <div class="grid-2">
+          <div class="card-mini"><h4>1 · On-Call Source of Truth</h4><p>Read-only <strong>PagerDuty API sync</strong> (recommended — Events v2 notifier already exists) vs native IDP rotation tables (<code>oncall_schedules</code>, <code>oncall_shifts</code>).</p></div>
+          <div class="card-mini"><h4>2 · Multi-Region Probing</h4><p>Self-host regional Go probe workers across AWS/GCP vs <strong>defer Phase 3</strong> and run single-region checks until customers require multi-region SLAs.</p></div>
+          <div class="card-mini"><h4>3 · Public Status Pages</h4><p><strong>Internal SSO + revocable signed links first</strong> (recommended) vs unauthenticated external URLs behind explicit opt-in &amp; rate limiting.</p></div>
+          <div class="card-mini"><h4>4 · Incident <code>monitoring</code> State</h4><p>Add <code>commander_user_id</code> + <code>monitoring</code> to <code>incidents_state_ck</code> &amp; guard trigger (recommended) vs timeline-only flag.</p></div>
+          <div class="card-mini"><h4>5 · Degraded Latency Threshold</h4><p>Derive from linked <code>slo_definitions.latency_threshold_ms</code>, else per-check <code>degraded_latency_ms</code> (never hardcoded constants).</p></div>
+        </div>
+      </section>
+
+      <section class="block" id="rules">
+        <h3>Personas &amp; Cross-Cutting Rules (<code>BR-SW-01</code>..<code>08</code>)</h3>
+        <p class="sub">Personas: <strong>On-Call SRE</strong> · <strong>Platform Lead</strong> · <strong>Service Owner</strong> · <strong>Read-Only Stakeholder</strong>.</p>
+        <ul class="rules">
+          <li><span class="br-id">BR-SW-01</span><strong>Zero Fake Data:</strong> Missing samples, unconfigured PagerDuty, or offline probes render <code>Unknown</code> / <code>Not configured</code> — never <code>0 ms</code>, <code>100%</code>, or sample rows.</li>
+          <li><span class="br-id">BR-SW-02</span><strong>Strict Tenant Isolation:</strong> Every new table enables <code>ENABLE</code> + <code>FORCE ROW LEVEL SECURITY</code> on <code>app.current_tenant_id</code>.</li>
+          <li><span class="br-id">BR-SW-03</span><strong>UTC Canonical Time:</strong> Storage, daily buckets, and handoffs are UTC; local time appears only in hover tooltips.</li>
+          <li><span class="br-id">BR-SW-04</span><strong>Freshness Stamp:</strong> Every card shows <code>asOf</code> UTC; data older than <code>2 × check_interval</code> displays a stale banner.</li>
+          <li><span class="br-id">BR-SW-05</span><strong>RBAC &amp; Audit:</strong> Reads require <code>observability:read</code> (or valid share token); writes emit events to <code>platform-audit-trail</code>.</li>
+          <li><span class="br-id">BR-SW-06</span><strong>No Duplicate Silos:</strong> Deep-link directly to existing <code>Incidents</code>, <code>SLOs</code>, <code>Clusters &amp; Docker</code>, <code>Health &amp; Diagnostics</code> tabs.</li>
+          <li><span class="br-id">BR-SW-07</span><strong>Worst-State Rollup:</strong> Service status priority is <code>DOWN &gt; DEGRADED &gt; UNKNOWN &gt; OPERATIONAL</code>.</li>
+          <li><span class="br-id">BR-SW-08</span><strong>Partial Failure Isolation:</strong> Per-card query timeouts prevent one slow Prometheus call from blanking the entire overview.</li>
+        </ul>
+      </section>
+
+      <!-- PHASE 0 -->
+      <div class="phase-banner" data-phase-banner="0">
+        <h3>Phase 0 — Overview Shell &amp; Saved Views</h3>
+        <span>Foundation · No external dependencies</span>
+      </div>
+
+      <article class="module" id="sec-view" data-phase="0">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">01</span><h4>Reliability Overview Shell &amp; Saved Views</h4></div>
+          <span class="badge b-missing">New table + CRUD</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Portal Mount</b><code>Observability → Overview</code></div>
+          <div><b>New DB Table</b><code>centralized_observability.saved_views</code></div>
+          <div><b>New Routes</b><code>GET/POST /api/v1/observability/views</code></div>
+          <div><b>Target Users</b><code>SRE · Platform Lead</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-VIEW-01</span>Persist <code>{ name, scope (private | tenant), environment, cluster, serviceIds[], timeRange, pinnedCards[] }</code> with RLS.</li>
+            <li><span class="br-id">BR-VIEW-02</span>Time selector (<code>1h / 6h / 24h / 7d / 30d</code>) drives Latency, Budget delta &amp; check results; Uptime stays <code>90d</code> and Hot Hosts stays <code>5m avg</code>.</li>
+            <li><span class="br-id">BR-VIEW-03</span><code>Share</code> generates an authenticated URL with query params — never exposes private tenant data anonymously.</li>
+            <li><span class="br-id">BR-VIEW-04</span>Each card owns an independent loading/error/retry boundary.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Saved view persists across reload, applies filters identically, and returns <code>404</code> across tenants.</div>
+        </div>
+      </article>
+
+      <!-- PHASE 1 -->
+      <div class="phase-banner" data-phase-banner="1">
+        <h3>Phase 1 — Live Overview (Built on Existing Data)</h3>
+        <span>Highest ROI · 4 core cards shipped from live tables</span>
+      </div>
+
+      <article class="module" id="sec-svc" data-phase="1">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">02</span><h4>Service Status Card</h4></div>
+          <span class="badge b-ready">Existing data · New summary API</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Existing Table</b><code>health_check_results, operation_resources</code></div>
+          <div><b>Existing Routes</b><code>RouteOpsChecks, RouteOpsServiceHealth</code></div>
+          <div><b>New Route</b><code>GET /api/v1/observability/overview/service-status</code></div>
+          <div><b>Deep Link</b><code>Health &amp; Diagnostics / Status page</code></div>
+        </div>
+        <div class="mod-body">
+          <div class="mod-shot-box">
+            <div class="mod-shot-bar"><span><strong>Reference #01</strong> — Top-left Service status card (12 services, p95, degraded highlight)</span><code>01-overview-top.jpg</code></div>
+            <button type="button" class="mod-shot" data-lightbox="0"><img src="assets/stacks-watch/01-overview-top.jpg" alt="Reference screenshot for Service Status, Error Budget, Active Incidents" /></button>
+          </div>
+          <div class="states">
+            <span class="state-pill">OPERATIONAL</span><span class="state-arrow">→</span>
+            <span class="state-pill">DEGRADED</span><span class="state-arrow">→</span>
+            <span class="state-pill">DOWN</span><span class="state-arrow">·</span>
+            <span class="state-pill">UNKNOWN (0 samples)</span>
+          </div>
+          <ul class="rules">
+            <li><span class="br-id">BR-SVC-01</span>Trailing 5m rollup per service: <code>DOWN</code> on consecutive failure threshold; <code>DEGRADED</code> when <code>p95 &gt;</code> SLO threshold or check <code>degraded_latency_ms</code>; <code>UNKNOWN</code> on <code>0</code> samples.</li>
+            <li><span class="br-id">BR-SVC-02</span>Top segment strip renders 1 segment per service sorted worst-first.</li>
+            <li><span class="br-id">BR-SVC-03</span>Cadence text (<code>checks every Ns</code>) reads live config from <code>operation_resources</code>, never hardcoded <code>30 s</code>.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Failing checks turn segment red within one refresh; zero samples renders <code>UNKNOWN</code>, never green.</div>
+        </div>
+      </article>
+
+      <article class="module" id="sec-slo" data-phase="1">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">03</span><h4>Error Budget &amp; Burn-Rate Card</h4></div>
+          <span class="badge b-ready">Existing data · DTO enrich</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Existing Tables</b><code>slo_definitions, slo_evaluations, error_budget_freezes, slo_monthly_scorecards</code></div>
+          <div><b>Existing Routes</b><code>/api/v1/slo-management/slos/{id}/{error-budget,history}</code></div>
+          <div><b>Deep Link</b><code>SLOs → Selected SLO</code></div>
+          <div><b>Math</b><code>Fixed-point ppm &amp; milli</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-SLO-01</span>Compute remaining budget, <code>usedBeforeToday</code>, and <code>usedToday</code> server-side in integer milli/ppm; UI formats durations only.</li>
+            <li><span class="br-id">BR-SLO-02</span>Link <code>Used today</code> to the highest-impact open or resolved-today incident matching the SLO service when one exists.</li>
+            <li><span class="br-id">BR-SLO-03</span>Compare vs <code>slo_monthly_scorecards</code> prior month; display <code>No prior month baseline</code> if absent.</li>
+            <li><span class="br-id">BR-SLO-04</span>Banner derives strictly from <code>BurnClassification</code> + active <code>error_budget_freezes</code> (<code>OK</code> / <code>SLOW_BURN</code> / <code>SEVERE_BURN</code> / <code>CRITICAL_BURN</code> / frozen).</li>
+            <li><span class="br-id">BR-SLO-05</span><code>SUPPRESSED_LOW_TRAFFIC</code> renders muted badge explaining traffic is below <code>min_traffic_floor</code>.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Card state matches <code>/budget-gate</code> enforcement identically during freeze and recovery.</div>
+        </div>
+      </article>
+
+      <article class="module" id="sec-inc" data-phase="1">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">04</span><h4>Active Incidents &amp; Timeline Card</h4></div>
+          <span class="badge b-partial">Minor schema extension</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Existing Tables</b><code>incident_management.{incidents,incident_timeline}</code></div>
+          <div><b>Migration</b><code>+ commander_user_id, monitoring state</code></div>
+          <div><b>New Route</b><code>POST /api/v1/incidents/{id}/timeline</code></div>
+          <div><b>Deep Link</b><code>Incidents → Detail / Handoff</code></div>
+        </div>
+        <div class="mod-body">
+          <div class="states">
+            <span class="state-pill">declared</span><span class="state-arrow">→</span>
+            <span class="state-pill">on_call_paged</span><span class="state-arrow">→</span>
+            <span class="state-pill">acknowledged</span><span class="state-arrow">↔</span>
+            <span class="state-pill">monitoring</span><span class="state-arrow">→</span>
+            <span class="state-pill">resolved (immutable)</span>
+          </div>
+          <ul class="rules">
+            <li><span class="br-id">BR-INC-01</span>Order open incidents by severity (<code>sev1 → sev4</code>), then oldest <code>opened_at</code> first; badge shows exact open count.</li>
+            <li><span class="br-id">BR-INC-02</span>Extend <code>incidents_state_ck</code> and <code>incidents_guard_update()</code> trigger to allow <code>monitoring</code> while keeping <code>resolved</code> immutable.</li>
+            <li><span class="br-id">BR-INC-03</span><code>Post update</code> writes <code>operator_update</code> rows via idempotent, RBAC-guarded <code>POST /timeline</code> and emits an audit event.</li>
+            <li><span class="br-id">BR-INC-04</span><code>commander_user_id</code> shows <code>Unassigned</code> until explicitly patched — never auto-guessed.</li>
+            <li><span class="br-id">BR-INC-05</span>Footer lists incidents resolved since UTC midnight with ID, severity, and duration.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Operator update appears in timeline immediately; attempting to mutate a <code>resolved</code> incident is rejected by Postgres trigger.</div>
+        </div>
+      </article>
+
+      <article class="module" id="sec-host" data-phase="1">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">05</span><h4>Hot Hosts Card</h4></div>
+          <span class="badge b-ready">Existing metrics · New ranked API</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Existing Sources</b><code>k8s-workload-provisioning · server-deployment</code></div>
+          <div><b>Fields</b><code>CPUUtilizationPct, MemoryUtilizationPct, ZoneRef</code></div>
+          <div><b>New Route</b><code>GET /api/v1/observability/overview/hot-hosts</code></div>
+          <div><b>Deep Link</b><code>Clusters &amp; Docker → Nodes</code></div>
+        </div>
+        <div class="mod-body">
+          <div class="mod-shot-box">
+            <div class="mod-shot-bar"><span><strong>Reference #02</strong> — Bottom-right Hot hosts card (busiest by CPU, 85% alert line, Zone)</span><code>02-overview-scrolled.png</code></div>
+            <button type="button" class="mod-shot" data-lightbox="1"><img src="assets/stacks-watch/02-overview-scrolled.png" alt="Reference screenshot for Uptime, Regions, Hot Hosts" /></button>
+          </div>
+          <ul class="rules">
+            <li><span class="br-id">BR-HOST-01</span>Rank top <code>N</code> (default <code>12</code>) hosts by trailing 5m average CPU descending; display total fleet count (<code>Busiest of M</code>).</li>
+            <li><span class="br-id">BR-HOST-02</span>Alert line reads tenant setting (default <code>85%</code>); header badge counts exact hosts above threshold.</li>
+            <li><span class="br-id">BR-HOST-03</span>Exclude hosts without live telemetry from bars and show <code>X hosts without metrics</code> (never fake <code>0%</code>).</li>
+            <li><span class="br-id">BR-HOST-04</span>Row click opens node/server detail; <code>View all M hosts</code> opens full fleet view.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Nodes above threshold turn amber and match badge count; unmonitored hosts are never rendered at 0%.</div>
+        </div>
+      </article>
+
+      <!-- PHASE 2 -->
+      <div class="phase-banner" data-phase-banner="2">
+        <h3>Phase 2 — Historical Trends &amp; On-Call Visibility</h3>
+        <span>Adds daily rollups, unified latency range API &amp; PagerDuty/native rotation</span>
+      </div>
+
+      <article class="module" id="sec-lat" data-phase="2">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">06</span><h4>Latency Chart (<code>p50</code> / <code>p95</code> / <code>p99</code>)</h4></div>
+          <span class="badge b-partial">Istio queries exist · Needs range API</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Existing Code</b><code>centralized-observability.mesh.queries.go</code></div>
+          <div><b>New Route</b><code>GET /api/v1/observability/overview/latency</code></div>
+          <div><b>Overlays</b><code>Deployments · Incident opened_at</code></div>
+          <div><b>Baseline</b><code>Current vs prior equal window</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-LAT-01</span>Return UTC-aligned buckets for <code>p50</code>, <code>p95</code>, <code>p99</code> from Prometheus <code>histogram_quantile</code> (gaps remain null breaks, never 0).</li>
+            <li><span class="br-id">BR-LAT-02</span>Delta pill compares current window median <code>p95</code> vs immediately prior equal window; hidden when prior coverage is absent.</li>
+            <li><span class="br-id">BR-LAT-03</span>Plot linked <code>slo_definitions.latency_threshold_ms</code> as a horizontal reference line.</li>
+            <li><span class="br-id">BR-LAT-04</span>Overlay deploy timestamps (<code>deployment-orchestrator</code>) and incident start markers (<code>incident-management</code>).</li>
+            <li><span class="br-id">BR-LAT-05</span>Non-mesh services without histogram metrics render <code>No latency histogram configured</code>.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Real range series renders with clickable deploy/incident markers and zero fabricated zero-fills.</div>
+        </div>
+      </article>
+
+      <article class="module" id="sec-upt" data-phase="2">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">07</span><h4>90-Day Uptime History Bars</h4></div>
+          <span class="badge b-partial">New rollup table + worker</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Source Table</b><code>centralized_observability.health_check_results</code></div>
+          <div><b>New Table</b><code>daily_uptime_rollups (RLS, 365d+)</code></div>
+          <div><b>New Route</b><code>GET /api/v1/observability/overview/uptime?days=90</code></div>
+          <div><b>Perf Target</b><code>&lt; 100 ms for 12 services × 90d</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-UPT-01</span>Roll up raw check rows per <code>(tenant_id, service_id, day_utc)</code> storing <code>total_checks</code>, <code>failed_checks</code>, <code>slow_checks</code>, <code>downtime_seconds</code>, <code>p95_latency_ms</code>.</li>
+            <li><span class="br-id">BR-UPT-02</span>Color rules: <code>DOWN</code> (red) on downtime ≥ 60s or failure threshold; <code>SLOW</code> (amber) on slow ratio breach; <code>NO_DATA</code> (gray) when <code>total_checks == 0</code>; else <code>UP</code> (green).</li>
+            <li><span class="br-id">BR-UPT-03</span>Uptime % excludes <code>NO_DATA</code> days from the denominator and displays coverage note if &lt; 90 days observed.</li>
+            <li><span class="br-id">BR-UPT-04</span>Badge counts unique UTC days with downtime across displayed services.</li>
+            <li><span class="br-id">BR-UPT-05</span>Keep daily rollups ≥ 365 days after raw check retention expires.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Backfill populates historical days accurately from existing checks and 90-day query finishes under 100 ms.</div>
+        </div>
+      </article>
+
+      <article class="module" id="sec-onc" data-phase="2">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">08</span><h4>On-Call Schedule, Escalation &amp; Paging Stats</h4></div>
+          <span class="badge b-missing">New adapter or tables</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Existing Piece</b><code>oncall_handoff + PagerDuty Events v2 notifier</code></div>
+          <div><b>Option A (Rec.)</b><code>PagerDuty read-only REST adapter</code></div>
+          <div><b>Option B</b><code>oncall_schedules, oncall_shifts</code></div>
+          <div><b>New Route</b><code>GET /api/v1/incidents/oncall/current</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-ONC-01</span>Per-tenant provider mode: <code>PAGERDUTY_SYNC</code> or <code>NATIVE</code>; if unconfigured, render <code>Not configured</code> (Decision #1).</li>
+            <li><span class="br-id">BR-ONC-02</span>Show Primary, Secondary (+ delay), Next shift start, and Escalation lead; badge is <code>Covered</code> iff an active Primary covers <code>now()</code>, else <code>Gap</code>.</li>
+            <li><span class="br-id">BR-ONC-03</span><code>Pages, last 7 days</code> &amp; <code>at night</code> count real dispatches using schedule quiet hours (default <code>22:00–07:00</code>).</li>
+            <li><span class="br-id">BR-ONC-04</span>Phone numbers require <code>identity:read</code>; never exposed on shared/public views.</li>
+            <li><span class="br-id">BR-ONC-05</span><code>View schedule</code> links to calendar + existing <code>oncall_handoff</code> panel.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Active shift shows responder + accurate 7-day page count; missing shift clearly flags <code>Gap</code>.</div>
+        </div>
+      </article>
+
+      <!-- PHASE 3 -->
+      <div class="phase-banner" data-phase-banner="3">
+        <h3>Phase 3 — Multi-Region Probes &amp; Status Pages</h3>
+        <span>Distributed infrastructure · Gated by Decisions #2 &amp; #3</span>
+      </div>
+
+      <article class="module" id="sec-reg" data-phase="3">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">09</span><h4>Multi-Region Synthetic Probes &amp; World Map</h4></div>
+          <span class="badge b-purple">New workers + region column</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>Schema Change</b><code>health_check_results.region + probe_regions</code></div>
+          <div><b>Infra</b><code>Signed regional Go probe runners</code></div>
+          <div><b>Baseline</b><code>1h median vs 7d same-region median</code></div>
+          <div><b>Map Asset</b><code>Offline embedded SVG/TopoJSON</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-REG-01</span>Register enabled probe regions <code>(code, label, lat, lon, endpoint_url)</code> and tag every result row with <code>region</code>.</li>
+            <li><span class="br-id">BR-REG-02</span>Lightweight regional Go workers execute HTTP/TLS checks and push signed results back to the control plane.</li>
+            <li><span class="br-id">BR-REG-03</span>Mark a region <code>DEGRADED</code> when trailing 1h median latency exceeds 7d same-region baseline by configured % (default <code>+25%</code>).</li>
+            <li><span class="br-id">BR-REG-04</span>Silent workers (&gt; <code>2 × interval</code>) render <code>Offline</code> — never stale green dots.</li>
+            <li><span class="br-id">BR-REG-05</span>Zero external map tile requests; render pins on embedded offline SVG map.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Slow region flips only its own pin amber with exact <code>% slower</code> delta; offline runner shows gray <code>Offline</code>.</div>
+        </div>
+      </article>
+
+      <article class="module" id="sec-sts" data-phase="3">
+        <div class="mod-head">
+          <div class="mod-title"><span class="mod-num">10</span><h4>Status Pages &amp; Share Links</h4></div>
+          <span class="badge b-purple">New feature schema</span>
+        </div>
+        <div class="mod-meta">
+          <div><b>New Tables</b><code>status_pages, status_page_components, status_page_share_tokens</code></div>
+          <div><b>Routes</b><code>CRUD /api/v1/observability/status-pages · GET /status/{slug}</code></div>
+          <div><b>Modes</b><code>INTERNAL · SIGNED_LINK · PUBLIC</code></div>
+          <div><b>Security</b><code>Strict opt-in public copy</code></div>
+        </div>
+        <div class="mod-body">
+          <ul class="rules">
+            <li><span class="br-id">BR-STS-01</span>Admins select exposed services and set public display aliases hiding internal hostnames, cluster names, and stack traces.</li>
+            <li><span class="br-id">BR-STS-02</span>Visibility defaults to <code>INTERNAL</code>; <code>SIGNED_LINK</code> uses revocable expiring tokens; <code>PUBLIC</code> requires explicit opt-in + rate limit.</li>
+            <li><span class="br-id">BR-STS-03</span>Only timeline updates flagged <code>is_public=true</code> render externally — internal operator notes NEVER leak automatically.</li>
+            <li><span class="br-id">BR-STS-04</span>Reuse 90-day uptime bars (Section 07) + active public incidents + maintenance notices.</li>
+          </ul>
+          <div class="ac-box"><strong>Acceptance:</strong> Internal timeline note never appears on a shared/public page; revoking a share token immediately denies access.</div>
+        </div>
+      </article>
+
+      <footer>
+        <span>Reliability Overview (Stacks Watch) · BRD Blueprint · see Build status for as-built notes</span>
+        <span>Audited via Part XIII Rung 0+1 scan · 2,016 in-scope files · 0 read errors</span>
+      </footer>
+    </main>
+  </div>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Reference screenshot viewer">
+    <img id="lbImg" src="" alt="" />
+    <div class="lb-bar">
+      <div id="lbCap"></div>
+      <div style="display:flex;gap:8px;">
+        <button class="lb-btn" id="lbPrev" type="button">← Prev</button>
+        <button class="lb-btn" id="lbNext" type="button">Next →</button>
+        <button class="lb-btn" id="lbClose" type="button">Close (Esc)</button>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const progress = document.getElementById("progress");
+    window.addEventListener("scroll", () => {
+      const h = document.documentElement;
+      progress.style.width = `${Math.min(100, (h.scrollTop / Math.max(1, h.scrollHeight - h.clientHeight)) * 100)}%`;
+    }, { passive: true });
+
+    const themeBtn = document.getElementById("themeBtn");
+    themeBtn.addEventListener("click", () => {
+      const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+      document.documentElement.dataset.theme = next;
+      themeBtn.textContent = next === "dark" ? "☀ Light" : "☾ Dark";
+    });
+
+    const modules = [...document.querySelectorAll("article.module")];
+    const banners = [...document.querySelectorAll("[data-phase-banner]")];
+    const filterBtns = [...document.querySelectorAll("[data-filter]")];
+    const searchInput = document.getElementById("searchInput");
+    const matchCount = document.getElementById("matchCount");
+    let activePhase = "all";
+
+    function applyFilter() {
+      const q = searchInput.value.trim().toLowerCase();
+      let shown = 0;
+      const visiblePhases = new Set();
+      modules.forEach((m) => {
+        const ok = (activePhase === "all" || m.dataset.phase === activePhase) && (!q || m.textContent.toLowerCase().includes(q));
+        m.classList.toggle("hidden", !ok);
+        if (ok) { shown++; visiblePhases.add(m.dataset.phase); }
+      });
+      banners.forEach((b) => b.classList.toggle("hidden", !visiblePhases.has(b.dataset.phaseBanner)));
+      matchCount.textContent = `${shown} / ${modules.length} sections`;
+    }
+    filterBtns.forEach((b) => b.addEventListener("click", () => {
+      activePhase = b.dataset.filter;
+      filterBtns.forEach((x) => x.classList.toggle("active", x === b));
+      applyFilter();
+    }));
+    searchInput.addEventListener("input", applyFilter);
+
+    const navLinks = [...document.querySelectorAll("aside .nav-link")];
+    const targets = navLinks.map((a) => document.querySelector(a.getAttribute("href"))).filter(Boolean);
+    const observer = new IntersectionObserver((entries) => {
+      const hit = entries.find((e) => e.isIntersecting);
+      if (!hit) return;
+      navLinks.forEach((a) => a.classList.toggle("current", a.getAttribute("href") === `#${hit.target.id}`));
+    }, { rootMargin: "-18% 0px -70% 0px" });
+    targets.forEach((t) => observer.observe(t));
+
+    const shots = [
+      { src: "assets/stacks-watch/01-overview-top.jpg", cap: "Reference #01 · Overview (Top Fold) — Service status, Error budget, On call, Active incidents, Latency" },
+      { src: "assets/stacks-watch/02-overview-scrolled.png", cap: "Reference #02 · Overview (Scrolled) — 90-day Uptime history, Regions map, Hot hosts" },
+      { src: "assets/stacks-watch/as-built-01-overview-top.png", cap: "As built · Overview (Top Fold), 2027-01-02" },
+      { src: "assets/stacks-watch/as-built-02-overview-scrolled.png", cap: "As built · Overview (Scrolled), 2027-01-02" }
+    ];
+    const lb = document.getElementById("lightbox");
+    const lbImg = document.getElementById("lbImg");
+    const lbCap = document.getElementById("lbCap");
+    let lbIndex = 0;
+    function openLb(i) {
+      lbIndex = (i + shots.length) % shots.length;
+      lbImg.src = shots[lbIndex].src;
+      lbImg.alt = shots[lbIndex].cap;
+      lbCap.textContent = `${lbIndex + 1} / ${shots.length} — ${shots[lbIndex].cap}`;
+      lb.classList.add("open");
+    }
+    const closeLb = () => lb.classList.remove("open");
+    document.querySelectorAll("[data-lightbox]").forEach((el) => el.addEventListener("click", () => openLb(Number(el.dataset.lightbox))));
+    document.getElementById("lbPrev").addEventListener("click", () => openLb(lbIndex - 1));
+    document.getElementById("lbNext").addEventListener("click", () => openLb(lbIndex + 1));
+    document.getElementById("lbClose").addEventListener("click", closeLb);
+    lb.addEventListener("click", (e) => { if (e.target === lb) closeLb(); });
+    window.addEventListener("keydown", (e) => {
+      if (!lb.classList.contains("open")) return;
+      if (e.key === "Escape") closeLb();
+      if (e.key === "ArrowLeft") openLb(lbIndex - 1);
+      if (e.key === "ArrowRight") openLb(lbIndex + 1);
+    });
+  </script>
+</body>
+</html>

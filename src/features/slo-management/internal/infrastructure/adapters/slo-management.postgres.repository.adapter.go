@@ -185,6 +185,21 @@ func (a *PostgresSLORepositoryAdapter) UpdateSLOLifecycleWithOutbox(
 	}, attribute.String("tenant.id", slo.TenantID), attribute.String("slo.id", slo.ID))
 }
 
+func (a *PostgresSLORepositoryAdapter) UpdateSLOSpecWithOutbox(ctx context.Context, slo contracts.SLODefinition, expectedVer int64, evt contracts.OutboxEvent) error {
+	return instrument.ClientSpan(ctx, "db.slo_management.update_slo_spec", func(c context.Context) error {
+		return a.withTenantTx(c, slo.TenantID, func(tx *sql.Tx) error {
+			res, err := tx.ExecContext(c, queries.FlowUpdateSLOSpec, slo.TargetPpm, slo.WindowDays, slo.Description, slo.UpdatedAt, slo.TenantID, slo.ID, expectedVer)
+			if err != nil {
+				return mapPGError("update slo spec", err)
+			}
+			if rErr := requireOneRowAffected(res, "slo definition optimistic version conflict"); rErr != nil {
+				return rErr
+			}
+			return execInsertOutbox(c, tx, evt)
+		})
+	}, attribute.String("tenant.id", slo.TenantID), attribute.String("slo.id", slo.ID))
+}
+
 func (a *PostgresSLORepositoryAdapter) PersistEvaluationWithFreezeAndOutbox(ctx context.Context, in ports.PersistEvaluationInput) error {
 	return instrument.ClientSpan(ctx, "db.slo_management.persist_evaluation", func(c context.Context) error {
 		return a.withTenantTx(c, in.Evaluation.TenantID, func(tx *sql.Tx) error {
@@ -450,6 +465,42 @@ func (a *PostgresSLORepositoryAdapter) ListMonthlyScorecards(ctx context.Context
 	}, attribute.String("tenant.id", filter.TenantID))
 }
 
+func (a *PostgresSLORepositoryAdapter) GetEvaluationBefore(ctx context.Context, tenantID, sloID string, before time.Time) (*contracts.SLOEvaluation, error) {
+	return instrument.ClientSpanResult(ctx, "db.slo_management.get_eval_before", func(c context.Context) (*contracts.SLOEvaluation, error) {
+		var out *contracts.SLOEvaluation
+		err := a.withTenantTx(c, tenantID, func(tx *sql.Tx) error {
+			rec, sErr := scanEvaluation(tx.QueryRowContext(c, queries.FlowSelectEvaluationBefore, tenantID, sloID, before))
+			if stderrors.Is(sErr, sql.ErrNoRows) {
+				return nil
+			}
+			if sErr != nil {
+				return mapPGError("select evaluation before", sErr)
+			}
+			out = &rec
+			return nil
+		})
+		return out, err
+	}, attribute.String("tenant.id", tenantID), attribute.String("slo.id", sloID))
+}
+
+func (a *PostgresSLORepositoryAdapter) GetScorecardByMonth(ctx context.Context, tenantID, month string) (*contracts.MonthlyScorecard, error) {
+	return instrument.ClientSpanResult(ctx, "db.slo_management.get_scorecard_month", func(c context.Context) (*contracts.MonthlyScorecard, error) {
+		var out *contracts.MonthlyScorecard
+		err := a.withTenantTx(c, tenantID, func(tx *sql.Tx) error {
+			rec, sErr := scanScorecard(tx.QueryRowContext(c, queries.FlowSelectScorecardByMonth, tenantID, month))
+			if stderrors.Is(sErr, sql.ErrNoRows) {
+				return nil
+			}
+			if sErr != nil {
+				return mapPGError("select scorecard by month", sErr)
+			}
+			out = &rec
+			return nil
+		})
+		return out, err
+	}, attribute.String("tenant.id", tenantID))
+}
+
 func collectScorecardRows(rows *sql.Rows, out *[]contracts.MonthlyScorecard) error {
 	for rows.Next() {
 		rec, err := scanScorecard(rows)
@@ -493,7 +544,7 @@ func scanSLODefinition(s rowScanner) (contracts.SLODefinition, error) {
 		&rec.TenantID, &rec.ID, &rec.PublicID, &rec.ServiceName, &rec.Namespace, &rec.OwnerGroup,
 		&rec.Name, &kindStr, &rec.TargetPpm, &rec.WindowDays, &rec.GoodEventsQuery, &rec.TotalEventsQuery,
 		&rec.LatencyThresholdMs, &rec.MinTrafficFloor, &rec.MinAbsoluteErrorCount,
-		&freezeStr, &crdStr, &statusStr, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt,
+		&freezeStr, &crdStr, &statusStr, &rec.Version, &rec.CreatedAt, &rec.UpdatedAt, &rec.Description,
 	)
 	if err != nil {
 		return rec, err

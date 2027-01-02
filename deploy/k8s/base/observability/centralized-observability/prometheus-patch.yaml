@@ -6,3 +6,17 @@ spec:
   template:
     spec:
       serviceAccountName: prometheus
+      containers:
+        - name: prometheus
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              memory: 576Mi
+          volumeMounts:
+            - name: scrape-jobs
+              mountPath: /etc/prometheus/scrape
+      volumes:
+        - name: scrape-jobs
+          configMap:
+            name: prometheus-scrape-jobs

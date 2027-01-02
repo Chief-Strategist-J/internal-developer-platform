@@ -257,6 +257,13 @@ type SLODefinition struct {
 	Version               int64
 	CreatedAt             time.Time
 	UpdatedAt             time.Time
+	Description           string
+}
+
+type SLOSpecPatch struct {
+	TargetPpm   *int64  `json:"targetPpm"`
+	WindowDays  *int    `json:"windowDays"`
+	Description *string `json:"description"`
 }
 
 type SLIMetricSample struct {

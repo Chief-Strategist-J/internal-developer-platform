@@ -144,7 +144,7 @@ func (s *IncidentService) absorb(ctx context.Context, inc contracts.Incident, g 
 	raised := rules.Outranks(g.Severity, inc.Severity)
 	if raised {
 		inc.Severity, inc.Title, inc.Version = g.Severity, g.Title, inc.Version+1
-		if inc.State != contracts.StateAcknowledged && rules.PagingRequired(inc.Severity, s.cfg.Policy) {
+		if inc.State != contracts.StateAcknowledged && inc.State != contracts.StateMonitoring && rules.PagingRequired(inc.Severity, s.cfg.Policy) {
 			inc.Tier, inc.Attempts, inc.NextEscalationAt = 0, 0, &now
 		}
 	}

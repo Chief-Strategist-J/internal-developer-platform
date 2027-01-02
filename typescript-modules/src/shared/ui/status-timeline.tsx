@@ -106,7 +106,7 @@ export function StatusTimeline({ headline, items, header, loading }: {
               })}
             </Box>
 
-            <Collapse in={expanded}>
+            <Collapse expanded={expanded}>
               <Box pt={8} style={{ borderTop: "1px solid var(--border-subtle)" }}>
                 <Timeline bulletSize={24} lineWidth={2}>
                   {items.map((item) => {

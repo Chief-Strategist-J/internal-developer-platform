@@ -410,7 +410,7 @@ func (s *DockerService) connectTimeout(req contracts.ConnectDockerHostRequest) (
 	def := int(s.params.DefaultConnectTime / time.Second)
 	secs, err := rules.DockerBoundedSeconds(req.TimeoutSeconds, def, int(s.params.MaxConnectTime/time.Second), "timeoutSeconds")
 	if err == nil && secs < 1 {
-		err = sharedErrors.NewValidationError("timeoutSeconds must be at least 1")
+		err = sharedErrors.NewValidationError("timeoutSeconds must be at least 1").At("timeoutSeconds")
 	}
 	return time.Duration(secs) * time.Second, err
 }

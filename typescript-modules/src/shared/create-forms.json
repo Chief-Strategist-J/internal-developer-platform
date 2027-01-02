@@ -1008,7 +1008,12 @@
     "name": "id",
     "required": true,
     "type": "string"
-   }
+   },
+   {"name": "workloadId", "required": true, "type": "string"},
+   {"name": "namespace", "required": false, "type": "string"},
+   {"name": "approverId", "required": true, "type": "string"},
+   {"name": "justification", "required": true, "type": "string"},
+   {"name": "expiresAt", "patternHint": "RFC 3339 time, for example 2027-01-31T00:00:00Z", "required": true, "type": "string"}
   ],
   "title": "Request policy exception"
  },
@@ -1020,7 +1025,9 @@
     "name": "id",
     "required": true,
     "type": "string"
-   }
+   },
+   {"name": "event", "options": ["PROMOTE_TO_CI_ONLY", "PROMOTE_TO_AUDIT", "PROMOTE_TO_WARN", "PROMOTE_TO_DENY", "ROLLBACK", "RETIRE", "REOPEN_DRAFT"], "required": true, "type": "enum"},
+   {"name": "activeViolations", "required": false, "type": "integer"}
   ],
   "title": "Transition policy lifecycle"
  },
@@ -1038,7 +1045,8 @@
     "name": "violationId",
     "required": true,
     "type": "string"
-   }
+   },
+   {"min": 1, "name": "version", "required": true, "type": "integer"}
   ],
   "title": "Resolve policy violation"
  },
@@ -1788,7 +1796,11 @@
     "name": "env_uid",
     "required": true,
     "type": "string"
-   }
+   },
+   {"name": "role", "required": true, "type": "string"},
+   {"name": "justification", "required": true, "type": "string"},
+   {"min": 1, "name": "duration_seconds", "required": true, "type": "integer"},
+   {"name": "ticket_ref", "required": false, "type": "string"}
   ],
   "title": "Request time-bound PAM access grant for an environment"
  },
@@ -1800,7 +1812,11 @@
     "name": "env_uid",
     "required": true,
     "type": "string"
-   }
+   },
+   {"name": "source_env", "required": true, "type": "string"},
+   {"name": "digest", "required": true, "type": "string"},
+   {"name": "plan_hash", "required": true, "type": "string"},
+   {"name": "soak_seconds", "required": false, "type": "integer"}
   ],
   "title": "Request digest-only artifact promotion into target environment"
  },
@@ -2009,7 +2025,8 @@
     "name": "id",
     "required": true,
     "type": "string"
-   }
+   },
+   {"min": 1, "name": "additional_seconds", "required": true, "type": "integer"}
   ],
   "title": "Extend ephemeral preview TTL up to class ttl_max"
  },

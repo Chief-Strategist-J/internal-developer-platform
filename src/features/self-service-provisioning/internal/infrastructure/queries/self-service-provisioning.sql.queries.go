@@ -217,8 +217,8 @@ const (
 	ClusterRelayTenantScope = `SELECT set_config('role', 'svc_self_service_provisioning', true), set_config('app.current_tenant_id', $1, true)`
 	ClusterRelaySelect      = `SELECT id, tenant_id, event_type, 'cluster/' || aggregate_id, payload::text, occurred_at, headers::text
 	FROM self_service_provisioning.outbox
-	WHERE published_at IS NULL ORDER BY attempts, occurred_at, id LIMIT $1`
+	WHERE published_at IS NULL AND attempts < COALESCE(NULLIF(current_setting('app.outbox_max_attempts', true), '')::int, attempts + 1) ORDER BY attempts, occurred_at, id LIMIT $1`
 	ClusterRelayMark = `UPDATE self_service_provisioning.outbox SET published_at = now() WHERE tenant_id = $1 AND id = $2`
 
-	ClusterRelayFail = `UPDATE self_service_provisioning.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2`
+	ClusterRelayFail = `UPDATE self_service_provisioning.outbox SET attempts = attempts + 1 WHERE tenant_id = $1 AND id = $2 RETURNING attempts`
 )

@@ -252,6 +252,29 @@ func NewRuleViolationError(ruleID, message string) *ApplicationError {
 	return stacked(&ApplicationError{StatusCode: 422, CanonicalCode: "RULE_VIOLATED", Message: message, RuleID: ruleID})
 }
 
+const (
+	bodyPointerPrefix  = "#/"
+	queryPointerPrefix = "/query/"
+)
+
+// At names the request body fields the error is about.
+func (e *ApplicationError) At(fields ...string) *ApplicationError {
+	return e.pointedAt(bodyPointerPrefix, fields)
+}
+
+// AtQuery names the query parameters the error is about.
+func (e *ApplicationError) AtQuery(names ...string) *ApplicationError {
+	return e.pointedAt(queryPointerPrefix, names)
+}
+
+func (e *ApplicationError) pointedAt(prefix string, names []string) *ApplicationError {
+	e.Fields = make([]ProblemFieldError, 0, len(names))
+	for _, name := range names {
+		e.Fields = append(e.Fields, ProblemFieldError{Pointer: prefix + name, Detail: e.Message, Rule: e.RuleID})
+	}
+	return e
+}
+
 func NewPreconditionRequiredError(message string) *ApplicationError {
 	return stacked(&ApplicationError{StatusCode: 428, CanonicalCode: "PRECONDITION_REQUIRED", Message: message})
 }

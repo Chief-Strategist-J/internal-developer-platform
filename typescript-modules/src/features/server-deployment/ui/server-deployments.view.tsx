@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect } from "react";
+import { useEffect } from "react";
 import { Anchor, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
@@ -13,7 +13,7 @@ import type { ServerDeploymentController } from "../controller/server-deployment
 import { DEPLOY_SOURCES, POLL_MS, RUNTIME_LABELS, TRUNCATED, appErrors, oneImage, type App, type Commit, type DeploySource } from "../models/server-deployment.model";
 import type { ServerDeploymentState } from "../state/server-deployment.state";
 import { AppDomain } from "./app-domain";
-import { ServerConnections, useServerDeployment } from "./server-connections";
+import { useServerDeployment } from "./server-connections";
 import { LogBox, statusColor } from "./status";
 
 const commitOptions = (commits: readonly Commit[]) => commits.map((c) => ({ value: c.sha, label: `${c.sha.slice(0, 8)} ${c.message.split("\n")[0]}` }));
@@ -44,6 +44,7 @@ function AppCard({ state, controller, app }: Readonly<{ state: ServerDeploymentS
           <Group gap={UI_SPACE.sm} wrap="wrap">
             <Text fw={600}>{app.name}</Text>
             <Badge color={statusColor(app.status)}>{app.status}</Badge>
+            <Text size="sm" c="dimmed">on {state.servers.find((x) => x.id === app.serverId)?.name ?? app.serverId}</Text>
             {app.runtime && <Badge color={THEME_STATUS_COLOR.info}>{RUNTIME_LABELS[app.runtime]}</Badge>}
             {live && <Anchor size="sm" href={app.url} target="_blank" rel="noopener noreferrer">{app.url}</Anchor>}
             {app.certExpiresAt && <Text size="sm" c="dimmed">Certificate expires {new Date(app.certExpiresAt).toLocaleDateString()}</Text>}
@@ -92,13 +93,13 @@ function AppCard({ state, controller, app }: Readonly<{ state: ServerDeploymentS
 export function ServerDeploymentsView({ token, baseUrl, onSignIn }: Readonly<{ token: string; baseUrl: string; onSignIn: () => void }>) {
   const { state, controller } = useServerDeployment(baseUrl, token);
   const { apps, servers, repositories, formCommits, appForm: form } = state;
-  const refreshChoices = useCallback(() => { if (token) controller.loadChoices(); }, [controller, token]);
 
   useEffect(() => { if (token) { void controller.loadApps(); controller.loadChoices(); } }, [token, controller]);
   useEffect(() => { void controller.loadFormCommits(); }, [controller, form.repositoryId, form.branch]);
 
   if (!token) return <SignInRequired title="Server deployments" onSignIn={onSignIn} />;
 
+  const trustedServers = servers.filter((s) => s.trusted);
   const errors = appErrors(form);
   const text = (key: "name" | "containerPort" | "hostname" | "dockerfile", label: string, required: boolean, description?: string) => (
     <AppTextInput label={label} required={required} description={description} value={form[key]} error={form[key] ? errors[key] : undefined} onChange={(e) => controller.editApp({ [key]: e.currentTarget.value })} />
@@ -106,11 +107,13 @@ export function ServerDeploymentsView({ token, baseUrl, onSignIn }: Readonly<{ t
 
   return (
     <Stack gap={UI_SPACE.lg}>
-      <ServerConnections token={token} baseUrl={baseUrl} onChanged={refreshChoices} />
       <SectionHeader title="Deploy to a server" subtitle="Build a repository on your server, or send an existing image; it is published through the web server of that server." actions={<AppButton intent="secondary" onClick={() => { controller.loadChoices(); void controller.loadApps(); }}>Refresh</AppButton>} />
       {["apps", "create", "servers"].map((scope) => state.errors[scope] && <NoticeAlert key={scope} notice={{ ok: false, text: state.errors[scope]! }} onClose={() => controller.dismiss(scope)} />)}
+      {!state.busy["servers"] && trustedServers.length === 0 && (
+        <NoticeAlert notice={{ ok: true, severity: "info", text: "No trusted SSH server yet. Add a server and confirm its fingerprint under Connectors → SSH servers before deploying." }} />
+      )}
       <SimpleGrid cols={{ base: 1, sm: 2 }}>
-        <AppSelect label="Server" required emptyMessage="Add a server and confirm its fingerprint first" data={servers.filter((s) => s.trusted).map((s) => ({ value: s.id, label: `${s.name} (${s.host})${s.kubernetes ? `, ${RUNTIME_LABELS.kubernetes}` : ""}` }))} value={form.serverId || null} onChange={(v) => controller.editApp({ serverId: v ?? "" })} />
+        <AppSelect label="Server" required emptyMessage="Add and trust a server under Connectors → SSH servers" data={trustedServers.map((s) => ({ value: s.id, label: `${s.name} (${s.host})${s.kubernetes ? `, ${RUNTIME_LABELS.kubernetes}` : ""}` }))} value={form.serverId || null} onChange={(v) => controller.editApp({ serverId: v ?? "" })} />
         <AppSelect label="What to deploy" allowDeselect={false} data={DEPLOY_SOURCES} value={form.source} onChange={(v) => controller.editApp({ source: (v ?? "commit") as DeploySource })} />
         {form.source === "commit" ? (
           <>

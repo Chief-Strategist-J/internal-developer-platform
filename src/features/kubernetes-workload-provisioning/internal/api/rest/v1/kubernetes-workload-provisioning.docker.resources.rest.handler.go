@@ -104,7 +104,7 @@ func (h *DockerHandler) ContainerLogs(w http.ResponseWriter, r *http.Request) {
 	if raw := q.Get(contracts.QueryDockerTail); raw != "" {
 		n, err := strconv.Atoi(raw)
 		if err != nil {
-			middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("tail must be an integer"))
+			middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("tail must be an integer").AtQuery("tail"))
 			return
 		}
 		req.Tail = &n

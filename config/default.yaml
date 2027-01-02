@@ -639,6 +639,9 @@ messaging:
   consumer_backoff_multiplier: 2.0 # decision: messaging/policies/dlq_policy.yaml
   consumer_deadline_seconds: 30 # decision: provisional default, owner confirmation pending
   dead_letter_subject: internal-developer-platform.events.dlq # decision: messaging/policies/dlq_policy.yaml
+  outbox_relay_interval_ms: 5000 # decision: the relay's earlier fixed value
+  outbox_relay_batch: 50 # decision: the relay's earlier fixed value
+  outbox_max_attempts: 10 # decision: owner (0 retries forever)
 
 secrets_management:
   # Values are provisional until the owner confirms them (docs/features/secrets-management/decisions/ADR-D5-phase-1-dynamic-leases.md)
@@ -677,6 +680,7 @@ source_control_integration:
   webhook_secret_overlap_seconds: 3600
   webhook_rate_per_minute: 600
   webhook_deadline_seconds: 5
+  webhook_max_attempts: 10 # decision: owner (0 retries forever)
   inbox_retention_days: 14
   relay_interval_seconds: 5
   relay_batch_size: 100
@@ -900,6 +904,20 @@ centralized_observability:
   max_attributes_per_span: 64
   max_attribute_value_bytes: 4096
   max_bottlenecks: 10
+  worker_interval_seconds: 2 # decision: proposed, to be confirmed by the owner
+  worker_batch: 50 # decision: proposed, to be confirmed by the owner
+  worker_lease_seconds: 300 # decision: proposed, to be confirmed by the owner
+  tail_interval_seconds: 2 # decision: proposed, to be confirmed by the owner
+  result_retention_hours: 720 # decision: proposed, to be confirmed by the owner
+  saturation_percent: 90 # decision: proposed, to be confirmed by the owner
+  error_rate_factor: 2.0 # decision: proposed, to be confirmed by the owner
+  status_window_seconds: 300 # BR-SVC-01 trailing rollup window of the service status card
+  host_alert_percent: 85 # BR-HOST-02 default, tenants override in overview settings
+  host_top_n: 12 # BR-HOST-01 default, tenants override
+  region_degraded_percent: 25 # BR-REG-03 default, tenants override
+  uptime_days: 90 # BR-UPT uptime bar window
+  uptime_down_seconds: 60 # BR-UPT-02 downtime that colours a day DOWN
+  allowed_private_cidrs: [] # operator only; private ranges a monitoring source may live in, empty refuses every private address; link-local is never allowed; env CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS
 
 # Saved copies of slow external reads (cluster workloads, repository lists).
 snapshot:
@@ -1052,8 +1070,7 @@ aws:
   budgets_endpoint: "https://budgets.amazonaws.com"
 
 service_templates:
-  # needs-owner-input: no sourced value exists for the empty keys. Until all are set, every service-templates route answers 503.
-  # URLs, tokens and the signing secret come from env SERVICE_TEMPLATES_*.
+  # Template policy is saved per tenant in the portal. URLs, tokens and the signing secret come from env SERVICE_TEMPLATES_*.
   scm_url: ""
   scm_bot_author: ""
   scm_bot_email: ""
@@ -1061,26 +1078,7 @@ service_templates:
   workload_api_url: ""
   allowed_hosts: []
   request_timeout_seconds: 15 # decision: integration-policy.yml timeout.request (15s)
-  routine_upgrade_sla_days: 0
-  security_upgrade_sla_days: 0
-  max_service_name_length: 0
-  max_parameters_count: 0
-  max_rendered_files: 0
-  max_rendered_total_bytes: 0
-  max_conflict_streak_for_off_path: 0
-  default_generator_version: ""
-  required_policy_sha: ""
-  allowed_signing_key_ids: []
-  allowed_unsafe_features: []
-  allowed_runtimes: []
-  default_page_limit: 0
   max_page_limit: 200 # source: OpenAPI listServiceTemplates limit maximum
-  default_tier: ""
-  default_replicas: 0
-  default_cpu_request: ""
-  default_cpu_limit: ""
-  default_memory_request: ""
-  default_memory_limit: ""
 
 mesh: # source: deploy/mesh/istio-operator.yaml, image-security-admission-policy.yaml, kubernetes.cluster_info read budgets
   cluster_ids: ["default", "local"] # the platform's own cluster, same ids as cluster information
@@ -1103,7 +1101,10 @@ server_deployment: # decision: placeholder limits and paths, to be confirmed by 
   startup_check_seconds: 5
   log_flush_seconds: 2
   max_log_bytes: 65536
+  log_tail_lines: 5000 # read from the end of a log: --since alone makes Docker scan the whole file
   runtime_log_lines: 200
+  log_retention_hours: 3 # decision: owner, 2027-01-01; tenants can change it in the portal
+  log_poll_seconds: 30 # decision: owner, 2027-01-01
   max_archive_bytes: 104857600
   max_private_key_bytes: 16384
   max_list_limit: 100

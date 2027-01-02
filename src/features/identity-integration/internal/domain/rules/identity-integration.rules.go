@@ -127,7 +127,7 @@ func IsPhishingResistantMFA(amr []string) bool {
 
 func ValidateGroupMappingRule(m contracts.GroupRoleMapping) error {
 	if strings.TrimSpace(m.GroupID) == "" || strings.TrimSpace(m.RoleName) == "" || strings.TrimSpace(m.Scope) == "" {
-		return errors.NewValidationError("ID-08 violation: groupId, roleName, and scope are required")
+		return errors.NewValidationError("ID-08 violation: groupId, roleName, and scope are required").At("groupId", "roleName", "scope")
 	}
 	lowerRole := strings.ToLower(m.RoleName)
 	if strings.Contains(lowerRole, "prod-write") || strings.Contains(lowerRole, "prod_admin") || strings.Contains(lowerRole, "prod-admin") {

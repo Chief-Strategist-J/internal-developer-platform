@@ -11,6 +11,8 @@ contracts:
   - /api/v1/clusters/posture
   - /api/v1/cloud-resources
   - /api/v1/cloud-resources/reconcile
+  - /api/v1/voting-rounds
+  - /api/v1/voting-rounds/{roundId}/items/{itemId}/votes
 tiers: []
 deviations: []
 waivers: []

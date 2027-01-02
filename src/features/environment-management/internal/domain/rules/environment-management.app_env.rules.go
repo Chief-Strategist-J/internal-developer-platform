@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: APP ENVIRONMENT VARIABLES & CONFIG RULES (G-
 package rules
 
 import (
+	"fmt"
 	"regexp"
 	"strconv"
 	"strings"
@@ -29,7 +30,7 @@ func ValidateAppAndEnvPath(appID, envName string) error {
 		return sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
 	}
 	if !envNameRe.MatchString(strings.TrimSpace(envName)) {
-		return sharedErrors.NewValidationError("environment must match ^[a-z][a-z0-9-]{1,30}$")
+		return sharedErrors.NewValidationError("environment must match ^[a-z][a-z0-9-]{1,30}$").At("environment")
 	}
 	return nil
 }
@@ -48,7 +49,7 @@ func ParseEnvIfMatch(raw string) (int64, error) {
 
 func ValidatePutVariables(req contracts.PutEnvVariablesRequest, p contracts.AppEnvParams) error {
 	if p.MaxVariables > 0 && len(req.Variables) > p.MaxVariables {
-		return sharedErrors.NewValidationError("variables count exceeds maximum allowed")
+		return sharedErrors.NewValidationError(fmt.Sprintf("variables allows at most %d entries", p.MaxVariables)).At("variables")
 	}
 	seen := make(map[string]bool, len(req.Variables))
 	for _, v := range req.Variables {
@@ -62,19 +63,19 @@ func ValidatePutVariables(req contracts.PutEnvVariablesRequest, p contracts.AppE
 
 func ValidateSingleVarInput(v contracts.EnvVariableInput, p contracts.AppEnvParams, seen map[string]bool) error {
 	if !envVarKeyRe.MatchString(v.Key) {
-		return sharedErrors.NewValidationError("variable key must match ^[A-Za-z_][A-Za-z0-9_]{0,127}$")
+		return sharedErrors.NewValidationError("variable key must match ^[A-Za-z_][A-Za-z0-9_]{0,127}$").At("variables")
 	}
 	if p.ReservedKeyPrefix != "" && strings.HasPrefix(v.Key, p.ReservedKeyPrefix) {
-		return sharedErrors.NewRuleViolationError("RESERVED_VAR_KEY", "variable keys starting with "+p.ReservedKeyPrefix+" are platform-reserved")
+		return sharedErrors.NewRuleViolationError("RESERVED_VAR_KEY", "variable keys starting with "+p.ReservedKeyPrefix+" are platform-reserved").At("variables")
 	}
 	if seen[v.Key] {
-		return sharedErrors.NewValidationError("duplicate variable key in request: " + v.Key)
+		return sharedErrors.NewValidationError("duplicate variable key in request: " + v.Key).At("variables")
 	}
 	if v.Value != "" && v.SecretRef != "" {
-		return sharedErrors.NewValidationError("send either value or secretRef, never both")
+		return sharedErrors.NewValidationError("send either value or secretRef, never both").At("variables")
 	}
 	if p.MaxVariableValueBytes > 0 && len(v.Value) > p.MaxVariableValueBytes {
-		return sharedErrors.NewValidationError("variable value exceeds maximum length")
+		return sharedErrors.NewValidationError(fmt.Sprintf("a variable value allows at most %d bytes", p.MaxVariableValueBytes)).At("variables")
 	}
 	return nil
 }
@@ -95,7 +96,7 @@ func ApplyEnvConfigPatch(cur contracts.EnvironmentConfig, req contracts.PatchEnv
 	}
 	if req.FeatureFlags != nil {
 		if p.MaxFeatureFlags > 0 && len(req.FeatureFlags) > p.MaxFeatureFlags {
-			return cur, sharedErrors.NewValidationError("featureFlags count exceeds maximum allowed")
+			return cur, sharedErrors.NewValidationError(fmt.Sprintf("featureFlags allows at most %d entries", p.MaxFeatureFlags)).At("featureFlags")
 		}
 		next.FeatureFlags = req.FeatureFlags
 	}

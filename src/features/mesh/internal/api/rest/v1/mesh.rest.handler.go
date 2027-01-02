@@ -64,19 +64,52 @@ func list[T any](load func(*http.Request, contracts.Scope) ([]T, error), id func
 
 func windowed[T any](load func(context.Context, contracts.Scope, string, int) (T, error)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		window := 0
-		if raw := r.URL.Query().Get(contracts.QueryWindow); raw != "" {
-			parsed, err := strconv.Atoi(raw)
-			if err != nil || parsed <= 0 {
-				respond(w, r, nil, sharedErrors.NewValidationError("window must be a positive number of seconds"))
-				return
-			}
-			window = parsed
+		window, err := windowOf(r)
+		if err != nil {
+			respond(w, r, nil, err)
+			return
 		}
 		data, err := load(r.Context(), scopeOf(r), r.PathValue(contracts.PathID), window)
 		respond(w, r, data, err)
 	}
 }
+
+func windowOf(r *http.Request) (int, error) {
+	raw := r.URL.Query().Get(contracts.QueryWindow)
+	if raw == "" {
+		return 0, nil
+	}
+	window, err := strconv.Atoi(raw)
+	if err != nil || window <= 0 {
+		return 0, sharedErrors.NewValidationError("window must be a positive number of seconds").AtQuery("window")
+	}
+	return window, nil
+}
+
+func peerPage(load func(context.Context, contracts.Scope, string, int) (contracts.PeerList, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		window, err := windowOf(r)
+		if err != nil {
+			respond(w, r, nil, err)
+			return
+		}
+		data, err := load(r.Context(), scopeOf(r), r.PathValue(contracts.PathID), window)
+		if err != nil {
+			respond(w, r, nil, err)
+			return
+		}
+		filter := middleware.BuildFilterHash(r.URL.Path, r.URL.Query().Get(contracts.QueryWindow))
+		items, paged, err := middleware.PaginateSlice(r, data.Items, peerKey, filter)
+		if err != nil {
+			respond(w, r, nil, err)
+			return
+		}
+		data.Items = items
+		respond(w, paged, data, nil)
+	}
+}
+
+func peerKey(p contracts.Peer) string { return p.Namespace + "/" + p.Name }
 
 func ofService[T any](load func(context.Context, contracts.Scope, string) ([]T, error), id func(T) string) http.HandlerFunc {
 	return list(func(r *http.Request, scope contracts.Scope) ([]T, error) {

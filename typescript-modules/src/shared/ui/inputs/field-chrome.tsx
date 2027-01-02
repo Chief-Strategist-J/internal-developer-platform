@@ -197,7 +197,9 @@ type FieldElement = HTMLInputElement | HTMLTextAreaElement;
 /** Says next to the field why it cannot be submitted: once the user leaves it, or when the browser rejects the form. */
 export function useFieldCheck<E extends FieldElement>(
   value: unknown,
-  props: Readonly<{ required?: boolean; onBlur?: React.FocusEventHandler<E>; onInvalid?: React.FormEventHandler<E> }>
+  props: Readonly<{ required?: boolean; onBlur?: React.FocusEventHandler<E>; onInvalid?: React.FormEventHandler<E> }>,
+  /** Takes the text without its leading and trailing spaces when the user leaves the field. */
+  onTrim?: (trimmed: string) => void
 ) {
   const [message, setMessage] = useState<string>();
   const text = value === undefined ? undefined : String(value ?? "");
@@ -212,6 +214,9 @@ export function useFieldCheck<E extends FieldElement>(
       onBlur: (event: React.FocusEvent<E>) => {
         props.onBlur?.(event);
         const field = event.currentTarget;
+        const trimmed = field.value.trim();
+        // A required field holding only spaces keeps them, so the message below stays on it.
+        if (onTrim && field.type !== "password" && trimmed !== field.value && (trimmed || !props.required)) onTrim(trimmed);
         if (props.required && text !== undefined && text.trim() === "") setMessage(FIELD_UX_DEFAULTS.requiredMessage);
         else if (field.value && field.willValidate && !field.validity.valid) setMessage(describe(field));
       },

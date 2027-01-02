@@ -181,6 +181,7 @@ function ClusterPanel({ api, viewer, namespace }: Common) {
   const links: RowAction[] = [
     { label: T.health, run: () => viewer({ title: T.health, hint: DESCRIPTIONS.health, load: () => api.health() }) },
     { label: T.version, run: () => viewer({ title: T.version, hint: DESCRIPTIONS.clusterDetail, load: () => api.version() }) },
+    { label: T.network, run: () => viewer({ title: T.network, hint: DESCRIPTIONS.clusterNetwork, load: () => api.network() }) },
     { label: SECTIONS.capabilities, run: () => viewer({ title: SECTIONS.capabilities, hint: DESCRIPTIONS.capabilities, load: () => api.capabilities() }) },
     { label: T.editCluster, run: () => setEditing(true) },
     { label: T.connect, run: () => void act.run((k) => api.connect(k)) },

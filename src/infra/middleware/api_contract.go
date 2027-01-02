@@ -21,6 +21,7 @@ import (
 	"io"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -116,6 +117,7 @@ func WriteProblem(w http.ResponseWriter, r *http.Request, status int, code, deta
 
 func WriteApplicationProblem(w http.ResponseWriter, r *http.Request, appErr *sharedErrors.ApplicationError) {
 	cfg := CurrentAPIConfig()
+	appErr = withInvalidField(r, appErr)
 	meta := ExtractIngressMetadata(r)
 	setContractHeaders(w, meta)
 	w.Header().Set(constants.HeaderContentType, "application/problem+json")
@@ -129,6 +131,60 @@ func WriteApplicationProblem(w http.ResponseWriter, r *http.Request, appErr *sha
 	applyRetryAfterHeader(w, prob.Status, prob.Code, cfg)
 	w.WriteHeader(prob.Status)
 	_ = json.NewEncoder(w).Encode(prob)
+}
+
+const invalidFieldKey = "decode:invalid-field"
+
+func noteInvalidField(r *http.Request, raw []byte, err error) {
+	var path []string
+	var detail string
+	var typeErr *json.UnmarshalTypeError
+	if stdErrors.As(err, &typeErr) && typeErr.Field != "" {
+		path, detail = strings.Split(typeErr.Field, "."), "has the wrong type"
+	} else if quoted, ok := strings.CutPrefix(err.Error(), "json: unknown field "); ok {
+		name, _ := strconv.Unquote(quoted)
+		path, detail = []string{name}, "is not a known field"
+	}
+	var body any
+	if len(path) == 0 || json.Unmarshal(raw, &body) != nil {
+		return
+	}
+	if found := jsonPointers(body, "#", nil, path); len(found) == 1 {
+		r.Header[invalidFieldKey] = []string{found[0], detail}
+	}
+}
+
+func jsonPointers(node any, pointer string, keys, want []string) []string {
+	var found []string
+	switch value := node.(type) {
+	case map[string]any:
+		for key, child := range value {
+			next := append(slices.Clone(keys), key)
+			at := pointer + "/" + strings.NewReplacer("~", "~0", "/", "~1").Replace(key)
+			if len(next) >= len(want) && slices.EqualFunc(next[len(next)-len(want):], want, strings.EqualFold) {
+				found = append(found, at)
+			}
+			found = append(found, jsonPointers(child, at, next, want)...)
+		}
+	case []any:
+		for i, child := range value {
+			found = append(found, jsonPointers(child, pointer+"/"+strconv.Itoa(i), keys, want)...)
+		}
+	}
+	return found
+}
+
+func withInvalidField(r *http.Request, appErr *sharedErrors.ApplicationError) *sharedErrors.ApplicationError {
+	if r == nil || len(appErr.Fields) > 0 || appErr.CanonicalCode != constants.ErrCodeValidationFailed {
+		return appErr
+	}
+	field := r.Header[invalidFieldKey]
+	if len(field) != 2 {
+		return appErr
+	}
+	named := *appErr
+	named.Fields = []sharedErrors.ProblemFieldError{{Pointer: field[0], Detail: field[1]}}
+	return &named
 }
 
 func applyRetryAfterHeader(w http.ResponseWriter, status int, code string, cfg config.APIConfig) {
@@ -252,6 +308,7 @@ func DecodeStrictJSON(r *http.Request, dst any) (int, string, error) {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(dst); err != nil {
+		noteInvalidField(r, raw, err)
 		return http.StatusBadRequest, constants.ErrCodeValidationFailed, err
 	}
 	if err := dec.Decode(&struct{}{}); err != io.EOF {

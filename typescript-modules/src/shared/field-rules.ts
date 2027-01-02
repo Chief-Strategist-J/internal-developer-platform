@@ -19,7 +19,9 @@ export const FIELD_RULES = {
   // slo periodMonthPattern
   month: { pattern: "[0-9]{4}-(0[1-9]|1[0-2])", title: "Enter the month as YYYY-MM." },
   // secrets pathPattern
-  secretPath: { pattern: "[a-z0-9]([a-z0-9._\\/\\-]*[a-z0-9])?", title: "Use lowercase letters, digits, dot, underscore, hyphen or slash, starting and ending with a letter or digit." },
+  secretPath: { pattern: "[a-z0-9]([a-z0-9._\\/\\-]*[a-z0-9])?", title: "Use lowercase letters, digits, dot, underscore, hyphen or slash, starting and ending with a letter or digit.", maxLength: 255 },
+  // secrets openapi CreateSecretRequest.value
+  secretValue: { maxLength: 65536 },
   // cluster provisioning sspClusterName, sspIDTokenRe
   clusterId: { pattern: "[a-z0-9]([a-z0-9\\-]{0,98}[a-z0-9])?", title: "Use lowercase letters, digits or hyphens, starting and ending with a letter or digit." },
   cloudToken: { pattern: "[A-Za-z0-9._:\\-]{1,128}", title: "Use letters, digits, dot, underscore, colon or hyphen." },

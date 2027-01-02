@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -61,6 +62,7 @@ func normalizeStrings(ev AuditEvent) AuditEvent {
 	ev.Data.Actor.SubjectID = strings.TrimSpace(ev.Data.Actor.SubjectID)
 	ev.Data.Target.Type = strings.TrimSpace(ev.Data.Target.Type)
 	ev.Data.Target.ResourceID = strings.TrimSpace(ev.Data.Target.ResourceID)
+	ev.Data.Category = strings.ToLower(strings.TrimSpace(ev.Data.Category))
 	return ev
 }
 
@@ -122,6 +124,9 @@ func validateShape(ev AuditEvent) error {
 	}
 	if ev.Time.IsZero() {
 		return invalid("time is required")
+	}
+	if ev.Data.Category != "" && !slices.Contains(Categories, ev.Data.Category) {
+		return invalid("category %q is not recognized", ev.Data.Category)
 	}
 	return validateFieldLengths(ev)
 }
@@ -243,6 +248,30 @@ func inboundOutcome(verb string) string {
 	return OutcomeSuccess
 }
 
+func inboundPayload(raw []byte) (map[string]any, error) {
+	if len(raw) == 0 {
+		return nil, nil
+	}
+	var out map[string]any
+	if err := json.Unmarshal(raw, &out); err != nil {
+		return nil, invalid("inbound data: %v", err)
+	}
+	return out, nil
+}
+
+func inboundFields(in InboundEvent, verb string, payload map[string]any) (actor, outcome string) {
+	actor, outcome = InboundActorPrefix+in.Source, inboundOutcome(verb)
+	for _, field := range []string{InboundActorIDField, InboundActorField} {
+		if v, ok := payload[field].(string); ok && v != "" {
+			actor = v
+		}
+	}
+	if v, ok := payload[InboundOutcomeField].(string); ok && v != "" {
+		outcome = v
+	}
+	return actor, outcome
+}
+
 func AuditEventFromInbound(in InboundEvent) (AuditEvent, error) {
 	parts := strings.Split(in.Type, ".")
 	if in.ID == "" || in.Time.IsZero() || len(parts) != 4 || parts[1] != "audit" {
@@ -252,14 +281,20 @@ func AuditEventFromInbound(in InboundEvent) (AuditEvent, error) {
 	if target == "" {
 		target = in.ID
 	}
+	payload, err := inboundPayload(in.Data)
+	if err != nil {
+		return AuditEvent{}, err
+	}
+	actor, outcome := inboundFields(in, parts[2], payload)
 	return AuditEvent{
 		ID: inboundID(in), Source: in.Source, Type: in.Type, Time: in.Time, Subject: in.Subject,
 		TenantID: in.TenantID, CausationID: in.ID, Traceparent: in.Traceparent,
 		Data: EventData{
-			Actor:   Actor{SubjectID: InboundActorPrefix + in.Source, TenantID: in.TenantID},
+			Actor:   Actor{SubjectID: actor, TenantID: in.TenantID},
 			Action:  Action{Verb: parts[2], Service: in.Source},
 			Target:  TargetResource{Type: in.Source, ResourceID: target, TenantID: in.TenantID},
-			Outcome: Outcome{Status: inboundOutcome(parts[2])},
+			Outcome: Outcome{Status: outcome},
+			After:   payload,
 		},
 	}, nil
 }

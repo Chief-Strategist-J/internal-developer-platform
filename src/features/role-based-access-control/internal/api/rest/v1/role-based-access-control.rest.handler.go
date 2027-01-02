@@ -509,21 +509,10 @@ func statusOf(err error) int {
 	return http.StatusBadRequest
 }
 
+// An unclassified error (a database failure) is a 500 without its text; completeRequest logs the cause.
 func (h *RBACHandler) emitFailure(w http.ResponseWriter, r *http.Request, err error, _ time.Time) {
-	statusCode := http.StatusInternalServerError
-	errCode := constants.ErrCodeInternalError
-	message := "internal server error"
-	var appErr *sharedErrors.ApplicationError
-	if stdErrors.As(err, &appErr) {
-		statusCode = appErr.StatusCode
-		errCode = appErr.CanonicalCode
-		message = appErr.Message
-	} else if err != nil {
-		statusCode = http.StatusBadRequest
-		errCode = constants.ErrCodeValidationFailed
-		message = err.Error()
-	}
-	h.emitFailureWithStatus(w, r, statusCode, errCode, message)
+	appErr := middleware.MapErrorToApplicationError(err)
+	h.emitFailureWithStatus(w, r, appErr.StatusCode, appErr.CanonicalCode, appErr.Message)
 }
 
 func (h *RBACHandler) emitFailureWithStatus(w http.ResponseWriter, r *http.Request, status int, errCode string, message string) {

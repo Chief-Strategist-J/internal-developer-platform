@@ -35,11 +35,16 @@ func TestFailedWebhookDoesNotStarveNewerWebhook(t *testing.T) {
 	save(fresh, now)
 	require.NoError(t, repo.MarkWebhookFailed(ctx, tenant, failed))
 
-	items, err := repo.FetchPendingWebhooks(ctx, math.MaxInt32)
+	items, err := repo.FetchPendingWebhooks(ctx, 0, math.MaxInt32)
 	require.NoError(t, err)
 	position := func(id string) int {
 		return slices.IndexFunc(items, func(r contracts.WebhookInboxRecord) bool { return r.ID == id })
 	}
 	require.GreaterOrEqual(t, position(fresh), 0)
 	require.Greater(t, position(failed), position(fresh))
+
+	items, err = repo.FetchPendingWebhooks(ctx, 1, math.MaxInt32)
+	require.NoError(t, err)
+	require.Equal(t, -1, position(failed), "a webhook that used up its attempts is not fetched again")
+	require.GreaterOrEqual(t, position(fresh), 0)
 }

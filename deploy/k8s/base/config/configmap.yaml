@@ -11,11 +11,11 @@ data:
   ADMIN_PORT: "8081"
   METRICS_PORT: "9090"
   LOG_LEVEL: "info"
-  MESSAGING_URL: "nats://nats.dev.svc:4222"
-  REDIS_ADDR: "redis.dev.svc:6379"
-  LOKI_URL: "http://loki.dev.svc:3100"
-  TEMPO_URL: "http://tempo.dev.svc:3200"
-  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector.dev.svc:4318"
+  MESSAGING_URL: "nats://nats:4222"
+  REDIS_ADDR: "redis:6379"
+  LOKI_URL: "http://loki:3100"
+  TEMPO_URL: "http://tempo:3200"
+  OTEL_EXPORTER_OTLP_ENDPOINT: "http://otel-collector:4318"
   OBS_DEFAULT_DEPTH: "D3"
   # Set both to turn on portal sign-in and signup through the identity provider.
   OIDC_ISSUER_URL: ""
@@ -41,7 +41,7 @@ data:
       conn_max_lifetime_minutes: 5
 
     redis:
-      address: "redis.dev.svc:6379"
+      address: "redis:6379"
       timeout_seconds: 2
 
     auth:
@@ -665,6 +665,9 @@ data:
       consumer_backoff_multiplier: 2.0 # decision: messaging/policies/dlq_policy.yaml
       consumer_deadline_seconds: 30 # decision: provisional default, owner confirmation pending
       dead_letter_subject: internal-developer-platform.events.dlq # decision: messaging/policies/dlq_policy.yaml
+      outbox_relay_interval_ms: 5000 # decision: the relay's earlier fixed value
+      outbox_relay_batch: 50 # decision: the relay's earlier fixed value
+      outbox_max_attempts: 10 # decision: owner (0 retries forever)
 
     secrets_management:
       # Values are provisional until the owner confirms them (docs/features/secrets-management/decisions/ADR-D5-phase-1-dynamic-leases.md)
@@ -911,7 +914,7 @@ data:
       enable_centralized_observability: true # kill switch (I-15, I-172): false answers 503 on every route; flip at runtime through the module SetEnabled hook, this value is the startup state. Starting with true requires every value below.
       loki_url: "" # env LOKI_URL, required when enabled
       tempo_url: "" # env TEMPO_URL, required when enabled
-      prometheus_url: "http://prometheus.dev.svc:9090" # in-cluster Prometheus Service; app metrics and mesh telemetry read it
+      prometheus_url: "http://prometheus:9090" # in-cluster Prometheus Service; app metrics and mesh telemetry read it
       default_step_seconds: 60 # source: OpenAPI getAppMetrics stepSeconds default
       max_step_seconds: 86400 # source: OpenAPI getAppMetrics stepSeconds maximum
       default_app_log_limit: 200 # source: OpenAPI getAppLogs fetch window cap
@@ -926,6 +929,14 @@ data:
       max_attributes_per_span: 64
       max_attribute_value_bytes: 4096
       max_bottlenecks: 10
+      worker_interval_seconds: 2 # decision: proposed, to be confirmed by the owner
+      worker_batch: 50 # decision: proposed, to be confirmed by the owner
+      worker_lease_seconds: 300 # decision: proposed, to be confirmed by the owner
+      tail_interval_seconds: 2 # decision: proposed, to be confirmed by the owner
+      result_retention_hours: 720 # decision: proposed, to be confirmed by the owner
+      saturation_percent: 90 # decision: proposed, to be confirmed by the owner
+      error_rate_factor: 2.0 # decision: proposed, to be confirmed by the owner
+      allowed_private_cidrs: [] # operator only; private ranges a monitoring source may live in, empty refuses every private address; link-local is never allowed; env CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS
 
     # Saved copies of slow external reads (cluster workloads, repository lists).
     snapshot:
@@ -979,7 +990,7 @@ data:
       scanner_mode: "self-hosted"
       enforcement: "report" # owner decision 2026-12-23: scan and warn, never stop a deployment; "block" refuses failing images
       trivy_binary: "/usr/local/bin/trivy" # env IMAGE_SECURITY_TRIVY_BINARY, scripts/run/dev.sh sets it
-      self_hosted_scanner_url: "http://trivy-scanner.dev.svc:4954" # Trivy server, env IMAGE_SECURITY_SCANNER_URL
+      self_hosted_scanner_url: "http://trivy-scanner:4954" # Trivy server, env IMAGE_SECURITY_SCANNER_URL
       scanner_timeout_seconds: 15 # decision: integration-policy.yml timeout.request
       scan_max_age_hours: 24 # decision: daily image rescan SLA
       exception_max_ttl_days: 30 # decision: integration-policy.yml policy.waiver.max_duration

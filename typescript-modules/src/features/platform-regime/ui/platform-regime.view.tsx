@@ -55,7 +55,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
     const a = res.data;
     setJurisdiction(a.jurisdiction);
     setAuditRetentionDays(a.auditRetentionDays);
-    setRegionsInput(a.dataResidencyRegions.join(", "));
+    setRegionsInput((a.dataResidencyRegions ?? []).join(", "));
     setKmsMode(a.kmsKeyCustodyMode);
     setClusterMode(a.clusterMode);
     setIsolationMode(a.tenantIsolationMode);
@@ -122,7 +122,7 @@ export function PlatformRegimeViewComponent({ token, baseUrl, onSignIn }: { toke
                 <Table.Tbody>
                   <Table.Tr><Table.Td>Public ID</Table.Td><Table.Td><Code className="tabular-nums">{active.publicId}</Code></Table.Td></Table.Tr>
                   <Table.Tr><Table.Td>Jurisdiction</Table.Td><Table.Td>{active.jurisdiction}</Table.Td></Table.Tr>
-                  <Table.Tr><Table.Td>Data residency regions</Table.Td><Table.Td>{active.dataResidencyRegions.join(", ")}</Table.Td></Table.Tr>
+                  <Table.Tr><Table.Td>Data residency regions</Table.Td><Table.Td>{(active.dataResidencyRegions ?? []).join(", ")}</Table.Td></Table.Tr>
                   <Table.Tr><Table.Td>Audit retention (days)</Table.Td><Table.Td className="tabular-nums">{active.auditRetentionDays}</Table.Td></Table.Tr>
                   <Table.Tr><Table.Td>Key Management Service custody</Table.Td><Table.Td><Badge size="xs" variant="light">{active.kmsKeyCustodyMode}</Badge></Table.Td></Table.Tr>
                   <Table.Tr><Table.Td>Cluster mode</Table.Td><Table.Td>{active.clusterMode}</Table.Td></Table.Tr>

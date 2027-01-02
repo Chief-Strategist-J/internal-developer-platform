@@ -76,6 +76,9 @@ func (s *AppRolloutService) resume(ctx context.Context, exec *contracts.RolloutE
 	}
 	stepErr := s.core.AdvanceRolloutStep(ctx, exec.TenantID, exec.ID)
 	if stepErr == nil {
+		if s.core.canary != nil {
+			s.core.launchDriver(ctx, *exec)
+		}
 		return nil
 	}
 	after, err := s.core.repo.GetExecution(ctx, exec.TenantID, exec.ID)

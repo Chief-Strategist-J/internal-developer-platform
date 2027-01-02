@@ -1,0 +1,58 @@
+scrape_configs:
+  - job_name: "kube-scheduler"
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane]
+        regex: "true"
+        action: keep
+      - source_labels: [__address__]
+        regex: (.+):\d+
+        replacement: $1:10259
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: node
+    sample_limit: 50000
+  - job_name: "kube-controller-manager"
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane]
+        regex: "true"
+        action: keep
+      - source_labels: [__address__]
+        regex: (.+):\d+
+        replacement: $1:10257
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: node
+    sample_limit: 50000
+  - job_name: "etcd"
+    scheme: https
+    tls_config:
+      insecure_skip_verify: true
+    authorization:
+      credentials_file: /var/run/secrets/kubernetes.io/serviceaccount/token
+    kubernetes_sd_configs:
+      - role: node
+    relabel_configs:
+      - source_labels: [__meta_kubernetes_node_labelpresent_node_role_kubernetes_io_control_plane]
+        regex: "true"
+        action: keep
+      - source_labels: [__address__]
+        regex: (.+):\d+
+        replacement: $1:2381
+        target_label: __address__
+      - source_labels: [__meta_kubernetes_node_name]
+        target_label: node
+    sample_limit: 50000

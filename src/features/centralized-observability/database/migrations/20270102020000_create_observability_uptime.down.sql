@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS centralized_observability.daily_uptime_rollups;
+DROP TABLE IF EXISTS centralized_observability.overview_settings;
+DROP POLICY IF EXISTS health_check_results_rollup ON centralized_observability.health_check_results;
+REVOKE SELECT ON centralized_observability.health_check_results FROM svc_centralized_observability_worker;

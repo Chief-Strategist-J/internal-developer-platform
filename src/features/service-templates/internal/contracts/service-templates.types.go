@@ -13,6 +13,7 @@ package contracts
 
 import (
 	"fmt"
+	"strings"
 	"time"
 )
 
@@ -223,33 +224,70 @@ type ServiceTemplatesPolicyConfig struct {
 	DefaultMemoryLimit          string
 }
 
-func (c ServiceTemplatesPolicyConfig) Validate() error {
-	if c.RoutineUpgradeSLADays <= 0 || c.SecurityUpgradeSLADays <= 0 {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-01", "upgrade SLA days must be positive")
-	}
-	if c.MaxServiceNameLength <= 0 || c.MaxServiceNameLength > 63 {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-02", "max service name length must be between 1 and 63")
-	}
-	if c.MaxParametersCount <= 0 || c.MaxRenderedFiles <= 0 || c.MaxRenderedTotalBytes <= 0 {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-03", "render and parameter bounds must be positive")
-	}
-	if c.MaxConflictStreakForOffPath <= 0 || c.DefaultGeneratorVersion == "" || c.RequiredPolicySHA == "" {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-04", "conflict threshold, generator version, and policy SHA are required")
-	}
-	if len(c.AllowedSigningKeyIDs) == 0 || len(c.AllowedRuntimes) == 0 {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-05", "allowed signing keys and runtimes must be configured")
-	}
-	return c.validateWorkloadDefaults()
+type policyCheck struct {
+	ok                  bool
+	field, rule, detail string
 }
 
-func (c ServiceTemplatesPolicyConfig) validateWorkloadDefaults() error {
-	if c.DefaultReplicas <= 0 || c.DefaultTier == "" {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-06", "default workload tier and replicas must be configured")
+func (c ServiceTemplatesPolicyConfig) Validate() error {
+	var bad []DomainFieldViolation
+	rule := ""
+	for _, check := range append(c.limitChecks(), c.workloadChecks()...) {
+		if check.ok {
+			continue
+		}
+		if rule == "" {
+			rule = check.rule
+		}
+		bad = append(bad, DomainFieldViolation{Pointer: "/" + check.field, Detail: check.detail, RuleID: check.rule})
 	}
-	if c.DefaultCPURequest == "" || c.DefaultCPULimit == "" || c.DefaultMemoryRequest == "" || c.DefaultMemoryLimit == "" {
-		return NewDomainError(DomainErrRuleViolated, "ST-CFG-07", "default CPU and memory requests/limits must be configured")
+	if len(bad) == 0 {
+		return nil
 	}
-	return nil
+	return &DomainError{Kind: DomainErrRuleViolated, RuleID: rule, Message: policyMessage(bad), Fields: bad}
+}
+
+func policyMessage(bad []DomainFieldViolation) string {
+	names := make([]string, 0, len(bad))
+	for _, b := range bad {
+		names = append(names, strings.TrimPrefix(b.Pointer, "/"))
+	}
+	return MsgPolicyInvalid + ": " + strings.Join(names, ", ")
+}
+
+func positive(value int, field, rule string) policyCheck {
+	return policyCheck{value > 0, field, rule, "must be above zero"}
+}
+
+func filled(value, field, rule string) policyCheck {
+	return policyCheck{strings.TrimSpace(value) != "", field, rule, "is required"}
+}
+
+func (c ServiceTemplatesPolicyConfig) limitChecks() []policyCheck {
+	return []policyCheck{
+		positive(c.RoutineUpgradeSLADays, "routineUpgradeSlaDays", "ST-CFG-01"),
+		positive(c.SecurityUpgradeSLADays, "securityUpgradeSlaDays", "ST-CFG-01"),
+		{c.MaxServiceNameLength > 0 && c.MaxServiceNameLength <= 63, "maxServiceNameLength", "ST-CFG-02", "must be between 1 and 63"},
+		positive(c.MaxParametersCount, "maxParametersCount", "ST-CFG-03"),
+		positive(c.MaxRenderedFiles, "maxRenderedFiles", "ST-CFG-03"),
+		positive(c.MaxRenderedTotalBytes, "maxRenderedTotalBytes", "ST-CFG-03"),
+		positive(c.MaxConflictStreakForOffPath, "maxConflictStreakForOffPath", "ST-CFG-04"),
+		filled(c.DefaultGeneratorVersion, "defaultGeneratorVersion", "ST-CFG-04"),
+		filled(c.RequiredPolicySHA, "requiredPolicySha", "ST-CFG-04"),
+		{len(c.AllowedSigningKeyIDs) > 0, "allowedSigningKeyIds", "ST-CFG-05", "needs at least one entry"},
+		{len(c.AllowedRuntimes) > 0, "allowedRuntimes", "ST-CFG-05", "needs at least one entry"},
+	}
+}
+
+func (c ServiceTemplatesPolicyConfig) workloadChecks() []policyCheck {
+	return []policyCheck{
+		filled(c.DefaultTier, "defaultTier", "ST-CFG-06"),
+		positive(c.DefaultReplicas, "defaultReplicas", "ST-CFG-06"),
+		filled(c.DefaultCPURequest, "defaultCpuRequest", "ST-CFG-07"),
+		filled(c.DefaultCPULimit, "defaultCpuLimit", "ST-CFG-07"),
+		filled(c.DefaultMemoryRequest, "defaultMemoryRequest", "ST-CFG-07"),
+		filled(c.DefaultMemoryLimit, "defaultMemoryLimit", "ST-CFG-07"),
+	}
 }
 
 type TemplateVersion struct {

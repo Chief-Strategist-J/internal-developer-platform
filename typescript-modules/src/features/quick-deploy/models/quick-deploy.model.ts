@@ -37,7 +37,8 @@ export const EMPTY_FORM: Form = { repositoryId: "", branch: "", commitSha: "", s
 
 export type StepId = "register" | "environment" | "deploy" | "rollout" | "autoscaling" | "exposure";
 export type StepStatus = "pending" | "running" | "done" | "blocked";
-export interface Step { status: StepStatus; note: string }
+// The times are when this page saw the step start and end; the platform does not record them.
+export interface Step { status: StepStatus; note: string; startedAt?: number; finishedAt?: number }
 export type Steps = Record<StepId, Step>;
 export const STEP_TITLES: Record<StepId, string> = {
   register: "Register application", environment: "Add environment", deploy: "Build and deploy",
@@ -80,6 +81,7 @@ export function runBody(tenant: string, form: Form, service: Service, mode: stri
   return {
     tenant_id: tenant, service_name: form.serviceName, namespace: form.namespace, environment: form.environment,
     ...(form.port ? { port: Number(form.port) } : {}),
+    ...(form.clusterId ? { cluster_id: form.clusterId } : {}),
     ...(form.planId ? { strategy_id: form.planId, ...(replicas !== undefined ? { replicas } : {}) } : {}),
     repository_id: form.repositoryId, ref: form.branch, commit_sha: form.commitSha,
     dockerfile_path: service.dockerfilePath, context_dir: service.contextDir,

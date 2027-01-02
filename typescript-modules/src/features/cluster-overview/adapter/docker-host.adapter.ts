@@ -4,9 +4,9 @@ import { ETAG_HEADER, IF_MATCH_HEADER } from "../models/cluster-management.model
 import { IDEMPOTENCY_HEADER } from "../models/cluster-overview.model";
 import {
   DOCKER_HOSTS_BASE, DOCKER_SETTINGS_BASE, MERGE_PATCH_CONTENT_TYPE,
-  type AsyncOperationWire, type ConnectDockerHostRequest, type ConnectNetworkRequest, type ContainerInspectWire, type ContainerQuery, type ContainerStatsWire, type ContainerTopWire,
-  type CreateContainerRequest, type CreateNetworkRequest, type CreateVolumeRequest, type DisconnectNetworkRequest, type DockerContainerWire, type DockerEventWire, type DockerHostInfoWire,
-  type DockerHostStatsWire, type DockerHostVersionWire, type DockerHostWire, type DockerSettingsWire, type DockerNetworkWire, type DockerVolumeWire, type EventsQuery, type HostImageWire, type HostQuery,
+  type AsyncOperationWire, type ConnectDockerHostRequest, type ConnectNetworkRequest, type ContainerChangesWire, type ContainerInspectWire, type ContainerQuery, type ContainerStatsWire, type ContainerTopWire,
+  type CreateContainerRequest, type CreateNetworkRequest, type CreateVolumeRequest, type DisconnectNetworkRequest, type DockerContainerWire, type DockerDiskUsageWire, type DockerEventWire, type DockerHostInfoWire,
+  type DockerHostStatsWire, type DockerHostVersionWire, type DockerHostWire, type DockerImageDetailWire, type DockerPingWire, type DockerSettingsWire, type DockerNetworkWire, type DockerVolumeWire, type EventsQuery, type HostImageWire, type HostQuery,
   type KillContainerRequest, type ListPageWire, type LogLineWire, type LogQuery, type PullImageRequest, type RegisterDockerHostRequest, type RenameContainerRequest,
   type StopContainerRequest, type UpdateDockerHostRequest, type UpdateDockerSettingsRequest, type VolumeDeleteQuery
 } from "../models/docker-host.model";
@@ -73,6 +73,8 @@ export class DockerHostHttpAdapter {
   hostInfo(id: string) { return this.get<DockerHostInfoWire>(`${DockerHostHttpAdapter.host(id)}/info`); }
   hostVersion(id: string) { return this.get<DockerHostVersionWire>(`${DockerHostHttpAdapter.host(id)}/version`); }
   hostStats(id: string) { return this.get<DockerHostStatsWire>(`${DockerHostHttpAdapter.host(id)}/stats`); }
+  pingHost(id: string) { return this.get<DockerPingWire>(`${DockerHostHttpAdapter.host(id)}/ping`); }
+  hostDiskUsage(id: string) { return this.get<DockerDiskUsageWire>(`${DockerHostHttpAdapter.host(id)}/system/df`); }
   hostEvents(id: string, q: EventsQuery = {}, cursor?: string) { return this.list<DockerEventWire>(`${DockerHostHttpAdapter.host(id)}/events`, { since: q.since, until: q.until, type: q.type }, cursor); }
 
   // Containers
@@ -89,6 +91,7 @@ export class DockerHostHttpAdapter {
   containerLogs(host: string, id: string, q: LogQuery = {}, cursor?: string) { return this.list<LogLineWire>(`${DockerHostHttpAdapter.container(host, id)}/logs`, { since: q.since, tail: q.tail, stream: q.stream }, cursor); }
   containerStats(host: string, id: string) { return this.get<ContainerStatsWire>(`${DockerHostHttpAdapter.container(host, id)}/stats`); }
   containerTop(host: string, id: string) { return this.get<ContainerTopWire>(`${DockerHostHttpAdapter.container(host, id)}/top`); }
+  containerChanges(host: string, id: string) { return this.get<ContainerChangesWire>(`${DockerHostHttpAdapter.container(host, id)}/changes`); }
   inspectContainer(host: string, id: string) { return this.get<ContainerInspectWire>(`${DockerHostHttpAdapter.container(host, id)}/inspect`); }
 
   // Networks
@@ -108,6 +111,7 @@ export class DockerHostHttpAdapter {
 
   // Images
   images(host: string, cursor?: string) { return this.list<HostImageWire>(`/${enc(host)}/images`, {}, cursor); }
+  image(host: string, id: string) { return this.get<DockerImageDetailWire>(DockerHostHttpAdapter.image(host, id)); }
   /** Synchronous: the 202 answer carries the finished AsyncOperation. */
   pullImage(host: string, body: PullImageRequest, key: string) { return this.post<AsyncOperationWire>(`/${enc(host)}/images/pull`, key, body); }
   deleteImage(host: string, id: string, key: string, force = false) { return this.remove(DockerHostHttpAdapter.image(host, id), key, { force: force || undefined }); }

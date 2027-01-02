@@ -16,7 +16,7 @@ export function Disclosure({ label, forceOpen = false, children }: Readonly<{ la
       <Box>
         <AppButton compact intent="subtle" aria-expanded={open} leftSection={<Icon size={14} aria-hidden="true" />} onClick={() => setChosen(!open)}>{label}</AppButton>
       </Box>
-      <Collapse in={open}>
+      <Collapse expanded={open}>
         <Stack gap={UI_SPACE.lg}>{children}</Stack>
       </Collapse>
     </Stack>

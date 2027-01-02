@@ -111,7 +111,7 @@ func (s *DeploymentOrchestratorService) rollbackDeployment(ctx context.Context, 
 	}
 	req := contracts.RollbackRequestFrom(*prev, current.ID, reason)
 	req.TriggeredBy = actor
-	run, startErr := s.startDeployment(ctx, req, true)
+	run, startErr := s.startDeployment(ctx, req, true, false)
 	if isPortConflict(startErr) {
 		return s.existingRollback(ctx, tenantID, current.ID)
 	}

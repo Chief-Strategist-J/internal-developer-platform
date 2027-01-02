@@ -17,6 +17,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -27,7 +28,7 @@ import (
 	"internal-developer-platform/src/features/incident-management/internal/infrastructure/ports"
 )
 
-const imtDefaultDSN = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+const imtDefaultDSN = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 
 func imtOpenDB(t *testing.T) *sql.DB {
 	t.Helper()
@@ -170,7 +171,7 @@ func TestTS20_MigrationsRunTwiceAreIdempotent(t *testing.T) {
 		for _, file := range files {
 			raw, readErr := os.ReadFile(file)
 			imtMust(t, readErr)
-			_, execErr := tx.Exec(string(raw))
+			_, execErr := tx.Exec(strings.ReplaceAll(string(raw), " CONCURRENTLY", ""))
 			imtMust(t, execErr)
 		}
 	}

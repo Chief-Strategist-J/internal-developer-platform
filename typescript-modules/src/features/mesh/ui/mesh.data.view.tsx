@@ -15,20 +15,20 @@ import { cell, sections, telemetryGap, type MeshRow } from "../models/mesh.model
 export type MeshLoader = () => Promise<Result<unknown, Error>>;
 
 export function useMeshRead(load: MeshLoader, key: string) {
-  const [result, setResult] = useState<Result<unknown, Error> | null>(null);
+  const [stored, setStored] = useState<{ key: string; result: Result<unknown, Error> } | null>(null);
   const [turn, setTurn] = useState(0);
   useEffect(() => {
     let live = true;
-    setResult(null);
-    void load().then((next) => { if (live) setResult(next); });
+    void load().then((next) => { if (live) setStored({ key, result: next }); });
     return () => { live = false; };
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the key names every input of load
   }, [key, turn]);
-  return { result, reload: () => setTurn((n) => n + 1) };
+  // A reload keeps the answer on screen; another key's answer is offered only as `previous`.
+  return { result: stored?.key === key ? stored.result : null, previous: stored?.result ?? null, reload: () => setTurn((n) => n + 1) };
 }
 
 function Rows({ name, rows }: Readonly<{ name: string; rows: MeshRow[] }>) {
-  if (rows.length === 0) return <Text size="sm" c="dimmed">No {name}.</Text>;
+  if (rows.length === 0) return <Text size="sm" c="dimmed">No {name} reported for this cluster and time window.</Text>;
   const columns = [...new Set(rows.flatMap((row) => Object.keys(row)))];
   return (
     <Stack gap={UI_SPACE.sm}>
@@ -50,13 +50,14 @@ function Rows({ name, rows }: Readonly<{ name: string; rows: MeshRow[] }>) {
 }
 
 export function MeshData({ load, id }: Readonly<{ load: MeshLoader; id: string }>) {
-  const { result } = useMeshRead(load, id);
+  const { result: current, previous } = useMeshRead(load, id);
+  const result = current ?? previous;
   if (!result) return <TableSkeleton rows={3} columns={3} />;
   if (!result.success) return <NoticeAlert notice={{ ok: false, text: result.error.message }} />;
   const { fields, tables } = sections(result.data);
   const gap = telemetryGap(result.data);
   return (
-    <Stack gap={UI_SPACE.lg}>
+    <Stack gap={UI_SPACE.lg} aria-busy={!current} opacity={current ? 1 : 0.5}>
       {gap && (
         <Alert color={THEME_STATUS_COLOR.pending} role="status" icon={<IconAlertTriangle size={16} aria-hidden="true" />} title="No telemetry to show">
           {gap}

@@ -1,5 +1,5 @@
 feature: centralized-observability
-mode: stateless_hexagonal
+mode: hexagonal
 status: in-development
 
 ingress:
@@ -22,10 +22,34 @@ ports:
     adapter: bridge
   - name: DockerHostMetrics
     adapter: bridge
+  - name: ConnectionRepository
+    adapter: postgres
+  - name: ConnectionSecretStore
+    adapter: bridge
+  - name: ConnectionAuditor
+    adapter: bridge
+  - name: OperationsStore
+    adapter: postgres
+  - name: ServerDirectory
+    adapter: bridge
+  - name: ChangeHistory
+    adapter: bridge
+  - name: RetentionPlanner
+    adapter: bridge
+  - name: ApplicationCheckSource
+    adapter: bridge
+asks:
+  - ServerDirectory: "reason: health, coverage and diagnostics need the server address now"
+  - ChangeHistory: "reason: diagnostics evidence for a time window"
+  - RetentionPlanner: "reason: the caller needs the plan id"
+  - ApplicationCheckSource: "reason: the worker runs the current definition of an application check"
 
-persistence: none   # telemetry is stored by Loki, Tempo and Prometheus
+persistence: postgres   # connections, alert acknowledgements, log sources, health checks and results, investigations, delete plans; telemetry is stored by the sources
 events: []
-lifecycles: []
+lifecycles:
+  - name: operations
+    roles: [worker]
+    work: due health checks and investigations
 
 integrations:
   - centralized-observability-loki
@@ -34,12 +58,15 @@ integrations:
   - centralized-observability-kubernetes
   - centralized-observability-deployment-orchestrator
   - centralized-observability-workload-provisioning
+  - centralized-observability-secrets-management
+  - centralized-observability-platform-audit-trail
 
 telemetry_plane:
   deploy: deploy/k8s/base/observability/centralized-observability
 
 deviations:
-  - "No database, outbox or memory adapter: the feature only reads external telemetry stores."
+  - "No outbox: audit records go through the platform audit trail bridge."
+  - "Log sources, health checks, investigations and delete plans share one operation_resources table with a kind column and JSONB documents."
   - "Node collection uses the OpenTelemetry Collector DaemonSet instead of FluentBit/Vector (reuses the deployed image)."
   - "Pod discovery uses annotations instead of the Prometheus Operator and ServiceMonitor CRDs."
 # Not declared here on purpose: rules register and criticality tier need owner approval (CV-35, CV-53).

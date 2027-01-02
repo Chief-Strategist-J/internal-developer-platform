@@ -7,6 +7,8 @@ export interface FeatureDef {
   name: string;
   category: string;
   summary: string;
+  /** The console already does everything, so there is no separate "Create & Run" tab. */
+  noCreateRun?: boolean;
   planned?: boolean;
   settings: C[];
 }
@@ -17,11 +19,11 @@ export function settingSpecs(def: FeatureDef): SettingSpec[] {
 
 export const FEATURES: readonly FeatureDef[] = [
   {
-    id: "cluster-overview", name: "Clusters & Docker", category: "Delivery", summary: "Manage Kubernetes clusters, workloads, networking, storage, and Docker engine hosts.",
+    id: "cluster-overview", name: "Clusters & Docker", category: "Infrastructure", summary: "Manage Kubernetes clusters, workloads, networking, storage, and Docker engine hosts.",
     settings: []
   },
   {
-    id: "deployment-orchestrator", name: "Deployments", category: "Delivery", summary: "One command turns a container image into a running service.",
+    id: "deployment-orchestrator", name: "Deployments", category: "Delivery", summary: "One command turns a container image into a running service.", noCreateRun: true,
     settings: [["Defaults", "strategy", "Rollout strategy", "Used when a request does not pick one.", ""], ["Defaults", "replicas", "Replicas", "Copies of the service to run.", ""]]
   },
   {
@@ -132,11 +134,7 @@ export const FEATURES: readonly FeatureDef[] = [
     settings: [["Retention", "retention", "Audit record retention period", "Minimum duration immutable audit records remain queryable.", ""]]
   },
   {
-    id: "health-checks", name: "Health checks", category: "Observability", summary: "Route live traffic exclusively to healthy service instances.",
-    settings: [["Probes", "interval", "Probe interval", "Frequency in seconds between consecutive readiness and liveness probes.", ""], ["Probes", "failure_threshold", "Failures before unhealthy", "Consecutive failed probe responses required before marking an instance unhealthy.", ""]]
-  },
-  {
-    id: "centralized-observability", name: "Observability", category: "Observability", summary: "Logs, metrics, and distributed traces unified per service.",
+    id: "centralized-observability", name: "Observability", category: "Observability", summary: "Logs, metrics, traces, platform probes, mesh observability, and server agents.",
     settings: [["Logs", "retention", "Log retention period", "Number of days centralized application logs remain indexed and searchable.", ""], ["Metrics", "scrape_interval", "Metrics scrape interval", "How frequently metrics endpoints are polled by the collector.", ""], ["Tracing", "sample_rate", "Trace sampling rate", "Proportion of requests recorded for distributed trace inspection.", ""]]
   },
   {

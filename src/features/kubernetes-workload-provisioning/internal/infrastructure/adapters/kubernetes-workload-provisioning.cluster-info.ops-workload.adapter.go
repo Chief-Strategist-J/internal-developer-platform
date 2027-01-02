@@ -13,6 +13,7 @@ package adapters
 import (
 	"context"
 	"encoding/json"
+	"maps"
 	"sort"
 	"strconv"
 	"time"
@@ -451,22 +452,29 @@ func (a *ClusterInfoAdapter) updateCronJob(ctx context.Context, cs kubernetes.In
 	return a.cronDetail(*updated), nil
 }
 
-func patchMetaAndTemplate(meta *metav1.ObjectMeta, spec *corev1.PodSpec, req contracts.UpdateClusterWorkloadRequest) {
-	if len(req.Labels) > 0 {
-		if meta.Labels == nil {
-			meta.Labels = map[string]string{}
-		}
-		for k, v := range req.Labels {
-			meta.Labels[k] = v
-		}
+func mergeStrings(into, from map[string]string) map[string]string {
+	if len(from) == 0 {
+		return into
 	}
-	if len(req.Annotations) > 0 {
-		if meta.Annotations == nil {
-			meta.Annotations = map[string]string{}
+	if into == nil {
+		into = map[string]string{}
+	}
+	maps.Copy(into, from)
+	return into
+}
+
+func patchMetaAndTemplate(meta *metav1.ObjectMeta, spec *corev1.PodSpec, req contracts.UpdateClusterWorkloadRequest) {
+	meta.Labels = mergeStrings(meta.Labels, req.Labels)
+	meta.Annotations = mergeStrings(meta.Annotations, req.Annotations)
+	switch {
+	case req.NodeName == nil:
+	case *req.NodeName == "":
+		delete(spec.NodeSelector, corev1.LabelHostname)
+	default:
+		if spec.NodeSelector == nil {
+			spec.NodeSelector = map[string]string{}
 		}
-		for k, v := range req.Annotations {
-			meta.Annotations[k] = v
-		}
+		spec.NodeSelector[corev1.LabelHostname] = *req.NodeName
 	}
 	if len(spec.Containers) == 0 {
 		return

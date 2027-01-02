@@ -145,6 +145,7 @@ func main() {
 }
 
 func runCLI(args []string) int {
+	useSavedAnswers()
 	settings := config.LoadCLISettings()
 	if settings.SupervisorMode {
 		if err := runSupervisorDaemon(settings); err != nil {
@@ -202,6 +203,8 @@ func dispatchCommand(ctx context.Context, sub string, args []string) error {
 		return runViewWithArgs(args)
 	case "run":
 		return runScript(ctx, args)
+	case "probe-runner":
+		return runProbeRunner(ctx, args)
 	case "ai":
 		fmt.Println("idp ai is reserved for future terminal chat integration.")
 		return nil
@@ -224,6 +227,28 @@ func clusterName() string {
 	return config.LoadCLISettings().ClusterName
 }
 
+// Answers given at install time apply to every later command, unless the environment overrides them.
+func useSavedAnswers() {
+	for key, file := range map[string]string{"IDP_CLUSTER_NAME": clusterNameFile, skippedPartsKey: skippedPartsFile} {
+		if config.HasSetting(key) {
+			continue
+		}
+		if saved, err := os.ReadFile(filepath.Join(runDir(), file)); err == nil {
+			_ = os.Setenv(key, strings.TrimSpace(string(saved)))
+		}
+	}
+}
+
+func rememberCluster(name string) error {
+	if err := os.MkdirAll(runDir(), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(runDir(), clusterNameFile), []byte(name), 0o600); err != nil {
+		return err
+	}
+	return os.Setenv("IDP_CLUSTER_NAME", name)
+}
+
 func apiURL() string {
 	return config.LoadCLISettings().APIURL
 }
@@ -233,6 +258,11 @@ func portalURL() string {
 }
 
 func bootstrapSecret() string {
+	if !config.HasSetting("RBAC_BOOTSTRAP_SECRET") {
+		if secret, err := readClusterSecretKey(platformNamespace, platformSecretName, "RBAC_BOOTSTRAP_SECRET"); err == nil {
+			return secret
+		}
+	}
 	return config.LoadCLISettings().BootstrapSecret
 }
 

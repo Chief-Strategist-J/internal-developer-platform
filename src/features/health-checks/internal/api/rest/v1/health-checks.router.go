@@ -41,6 +41,7 @@ func (r *HealthCheckRouter) RegisterAdminRoutes(mux *http.ServeMux) {
 	registerHealthGET(mux, constants.EndpointReadyz, r.readiness())
 	registerHealthGET(mux, constants.EndpointHealthLive, r.liveness())
 	registerHealthGET(mux, constants.EndpointHealthReady, r.readiness())
+	registerHealthGET(mux, constants.EndpointHealthStartup, r.liveness())
 }
 
 func (r *HealthCheckRouter) RegisterPublicRoutes(mux *http.ServeMux) {

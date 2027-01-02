@@ -32,7 +32,7 @@ func openRollbackDB(t *testing.T) *sql.DB {
 		t.Fatalf("AUTOMATED_ROLLBACK_REQUIRE_DB=1 requires DATABASE_URL")
 	}
 	if dsn == "" {
-		dsn = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+		dsn = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 	}
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {

@@ -14,10 +14,10 @@ import (
 
 func ValidateTwoPersonDeclaration(declarer string, secondApprover string) error {
 	if declarer == "" {
-		return errors.NewValidationError("declarer cannot be empty")
+		return errors.NewValidationError("declarer cannot be empty").At("declarer")
 	}
 	if secondApprover == "" {
-		return errors.NewValidationError("second approver is mandatory for stateful disaster declaration (D-DECLARE)")
+		return errors.NewValidationError("second approver is mandatory for stateful disaster declaration (D-DECLARE)").At("secondApprover")
 	}
 	if declarer == secondApprover {
 		return errors.NewConflictError("declarer and second approver must be distinct individuals (two-person rule)")
@@ -27,10 +27,10 @@ func ValidateTwoPersonDeclaration(declarer string, secondApprover string) error 
 
 func ValidateTwoPersonFailover(initiator string, approver string) error {
 	if initiator == "" {
-		return errors.NewValidationError("initiator cannot be empty")
+		return errors.NewValidationError("initiator cannot be empty").At("initiator")
 	}
 	if approver == "" {
-		return errors.NewValidationError("secondary approval is mandatory to execute failover (D-DECLARE)")
+		return errors.NewValidationError("secondary approval is mandatory to execute failover (D-DECLARE)").At("secondApprover")
 	}
 	if initiator == approver {
 		return errors.NewConflictError("failover initiator and approver must be distinct individuals")

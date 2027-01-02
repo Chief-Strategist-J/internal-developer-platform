@@ -100,6 +100,10 @@ func (e *EnvelopeEncryptionEngine) DecryptSecret(ctx context.Context, env *Encry
 	}
 
 	dek, err := e.kmsClient.Decrypt(ctx, env.KeyURI, encryptedDEK)
+	// A wrong or missing key never decrypts on retry; it is our fault, and the KMS text stays out of the answer.
+	if errors.IsValidationError(err) || errors.IsNotFoundError(err) {
+		return nil, errors.NewInternalError("kms dek decryption failed")
+	}
 	if err != nil {
 		return nil, errors.NewDownstreamUnavailableError("kms dek decryption failed: " + err.Error())
 	}

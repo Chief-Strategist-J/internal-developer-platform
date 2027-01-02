@@ -13,6 +13,7 @@ package contracts
 import (
 	"crypto/rand"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -282,6 +283,7 @@ type CIRun struct {
 	CreatedAt      Instant
 	UpdatedAt      Instant
 	FinishedAt     *Instant
+	History        json.RawMessage
 }
 
 type Operation struct {
@@ -525,6 +527,7 @@ type BranchDetail struct {
 	Name      string `json:"name"`
 	CommitSHA string `json:"commitSha"`
 	Protected bool   `json:"protected"`
+	IsDefault bool   `json:"isDefault"`
 }
 
 type CommitSummary struct {

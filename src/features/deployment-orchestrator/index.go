@@ -12,6 +12,8 @@ package deploymentorchestrator
 import (
 	"context"
 	"time"
+
+	"internal-developer-platform/src/features/deployment-orchestrator/internal/contracts"
 )
 
 type SecurityGateRequest struct {
@@ -207,4 +209,11 @@ type AppAuditBridge interface {
 
 func NewModule(deps ModuleDeps) *DeploymentOrchestratorModule {
 	return BuildModule(deps)
+}
+
+type DecisionMember = contracts.Member
+
+type MemberDirectoryBridge interface {
+	ListMembers(ctx context.Context, tenantID, cursor string, limit int) ([]DecisionMember, error)
+	MembersByID(ctx context.Context, tenantID string, ids []string) ([]DecisionMember, error)
 }

@@ -37,6 +37,10 @@ func (a *CachedInventoryAdapter) listWorkloads(ctx context.Context, tenantID str
 	return inventory, err
 }
 
+func (a *CachedInventoryAdapter) ClusterImages(ctx context.Context) ([]string, bool, error) {
+	return a.next.ClusterImages(ctx)
+}
+
 func (a *CachedInventoryAdapter) Invalidate(ctx context.Context, tenantID string) {
 	if a.store == nil {
 		return

@@ -226,7 +226,7 @@ func buildClusterInfoRouter(deps ModuleDeps) *restv1.ClusterInfoRouter {
 	svc := service.NewClusterInfoService(adapter, adapter, adapters.NewLogClusterAuditAdapter(), params).WithClock(time.Now)
 	if deps.DB != nil {
 		store := adapters.NewPostgresClusterMetadataAdapter(deps.DB)
-		svc.WithMetadataPort(store).WithEventPort(store)
+		svc.WithMetadataPort(store).WithEventPort(store).WithCapacityPort(adapters.NewPostgresCapacityLimitAdapter(deps.DB))
 	}
 	if deps.ClusterCatalog != nil {
 		svc.WithCatalogPort(&clusterCatalogPortAdapter{bridge: deps.ClusterCatalog})

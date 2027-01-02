@@ -1,10 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Badge, Group, Stack, Tabs } from "@mantine/core";
-import { IconGitBranch, IconRefresh } from "@tabler/icons-react";
+import { Alert, Badge, Group, Paper, Stack, Table, Tabs, Text } from "@mantine/core";
+import {
+  IconAlertTriangle, IconGitBranch, IconGitCommit, IconPlugConnected, IconRefresh, IconRocket, IconTerminal2
+} from "@tabler/icons-react";
 import { AppButton } from "../../../shared/ui/action-button";
 import { NoticeAlert } from "../../../shared/ui/problem-alert";
+import { SectionHeader } from "../../../shared/ui/section-header";
 import { SignInRequired } from "../../../shared/ui/sign-in-required";
 import { SourceControlHttpAdapter } from "../adapter/source-control-integration.adapter";
 import {
@@ -37,13 +40,48 @@ export interface SourceControlIntegrationViewProps {
   baseUrl: string;
   onSignIn: () => void;
   secretRefsPort?: SecretRefsPort;
+  onOpenConnectors?: () => void;
+}
+
+interface ScmRailItemProps {
+  readonly value: ScmTab;
+  readonly label: string;
+  readonly description: string;
+  readonly icon: React.ReactNode;
+  readonly count?: number;
+  readonly showZero?: boolean;
+  readonly alert?: boolean;
+}
+
+function ScmRailItem({ value, label, description, icon, count = 0, showZero = false, alert = false }: ScmRailItemProps) {
+  const badge =
+    count > 0 || showZero ? (
+      <Badge
+        size="xs"
+        variant={alert && count > 0 ? "filled" : "light"}
+        color={alert && count > 0 ? "red" : "gray"}
+        className="tabular-nums"
+      >
+        {count}
+      </Badge>
+    ) : undefined;
+
+  return (
+    <Tabs.Tab value={value} leftSection={icon} rightSection={badge}>
+      <Stack gap={1} miw={0}>
+        <Text size="sm" fw={600} lh={1.3} truncate>{label}</Text>
+        <Text size="xs" c="dimmed" lh={1.25} truncate>{description}</Text>
+      </Stack>
+    </Tabs.Tab>
+  );
 }
 
 export function SourceControlIntegrationViewComponent({
   token,
   baseUrl,
   onSignIn,
-  secretRefsPort
+  secretRefsPort,
+  onOpenConnectors
 }: SourceControlIntegrationViewProps) {
   const [, setTick] = useState(0);
   const [pollingPaused, setPollingPaused] = useState(false);
@@ -233,49 +271,137 @@ export function SourceControlIntegrationViewComponent({
         />
       )}
 
-      <Tabs w="100%" value={state.activeTab} onChange={(v) => v && controller.setTab(v as ScmTab)} keepMounted={false}>
-        <Tabs.List className="portal-tabs-list">
-          <Tabs.Tab value="overview" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{state.connections.length}</Badge>}>
-            Overview & Connections
-          </Tabs.Tab>
-          <Tabs.Tab value="repositories" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{state.repos.length}</Badge>}>
-            Repositories & Branches
-          </Tabs.Tab>
-          <Tabs.Tab value="commits">Commits & Diff Inspector</Tabs.Tab>
-          <Tabs.Tab value="actions">CI/CD Actions Explorer</Tabs.Tab>
-          <Tabs.Tab value="local">Local Git Console</Tabs.Tab>
-          <Tabs.Tab
+      <Tabs
+        w="100%"
+        orientation="vertical"
+        variant="pills"
+        className="connector-tabs"
+        value={state.activeTab}
+        onChange={(v) => v && controller.setTab(v as ScmTab)}
+        keepMounted={false}
+      >
+        <Tabs.List className="connector-rail" aria-label="Source control sections">
+          <ScmRailItem
+            value="overview"
+            label="Overview & Connections"
+            description="Providers & auth"
+            icon={<IconPlugConnected size={18} aria-hidden="true" />}
+            count={state.connections.length}
+            showZero
+          />
+          <ScmRailItem
+            value="repositories"
+            label="Repositories & Branches"
+            description="Repos & branch rules"
+            icon={<IconGitBranch size={18} aria-hidden="true" />}
+            count={state.repos.length}
+            showZero
+          />
+          <ScmRailItem
+            value="commits"
+            label="Commits & Diff Inspector"
+            description="History, diffs & PRs"
+            icon={<IconGitCommit size={18} aria-hidden="true" />}
+            count={state.commits.length}
+          />
+          <ScmRailItem
+            value="actions"
+            label="CI/CD Actions Explorer"
+            description="Workflows & CI runs"
+            icon={<IconRocket size={18} aria-hidden="true" />}
+            count={kpi.ciTotal}
+          />
+          <ScmRailItem
+            value="local"
+            label="Local Git Console"
+            description="Workspace Git ops"
+            icon={<IconTerminal2 size={18} aria-hidden="true" />}
+            count={state.localJobs.length}
+          />
+          <ScmRailItem
             value="dlq"
-            rightSection={
-              state.dlqItems.length > 0 ? <Badge size="xs" color="red" variant="filled" className="tabular-nums">{state.dlqItems.length}</Badge> : undefined
-            }
-          >
-            Webhooks & DLQ
-          </Tabs.Tab>
+            label="Webhooks & DLQ"
+            description="Failed webhooks"
+            icon={<IconAlertTriangle size={18} aria-hidden="true" />}
+            count={state.dlqItems.length}
+            alert
+          />
         </Tabs.List>
 
-        <Tabs.Panel value="overview" pt={16}>
-          <ConnectionsPanel
-            providers={state.providers}
-            secretPaths={state.secretPaths}
-            connections={state.connections}
-            selectedConn={state.selectedConn}
-            busy={state.loading.mutating}
-            loading={state.loading.connections || state.loading.bootstrap}
-            hasMore={state.connectionsHasMore}
-            staleConnection={conn ?? null}
-            onSelectConn={(cid) => void controller.selectConnection(token, cid)}
-            onLoadMore={() => void controller.loadConnections(token, "", true)}
-            onReloadConnection={(cid) => void controller.reloadConnection(token, cid)}
-            onDetect={(url) => controller.detectUrl(token, url)}
-            onCreate={async (draft) => { await controller.createConnection(token, draft); }}
-            onExchangeOAuth={(draft) => controller.exchangeGitHubOAuth(token, draft)}
-            onUpdate={async (c, draft) => Boolean(await controller.updateConnection(token, c, draft))}
-            onAct={(c, action) => controller.runConnectionAction(token, c, action)}
-          />
+        <Tabs.Panel value="overview" miw={0}>
+          {onOpenConnectors ? (
+            <Paper withBorder w="100%" p={16}>
+              <Stack gap={16}>
+                <SectionHeader
+                  title="Git connections"
+                  subtitle="Git provider connections are managed centrally in Connectors."
+                  count={state.connections.length}
+                  icon={<IconPlugConnected size={15} aria-hidden="true" />}
+                  actions={
+                    <AppButton onClick={onOpenConnectors}>
+                      Manage Git connections in Connectors
+                    </AppButton>
+                  }
+                />
+                {state.connections.length === 0 ? (
+                  <Text size="sm" c="dimmed">
+                    {state.loading.connections || state.loading.bootstrap ? "Loading connections." : "No connections yet."}
+                  </Text>
+                ) : (
+                  <Table.ScrollContainer minWidth={640}>
+                    <Table>
+                      <Table.Thead>
+                        <Table.Tr>
+                          <Table.Th>Name</Table.Th>
+                          <Table.Th>Provider</Table.Th>
+                          <Table.Th>Host</Table.Th>
+                          <Table.Th>Auth</Table.Th>
+                          <Table.Th>State</Table.Th>
+                          <Table.Th>Verified</Table.Th>
+                        </Table.Tr>
+                      </Table.Thead>
+                      <Table.Tbody>
+                        {state.connections.map((c) => (
+                          <Table.Tr key={c.publicId}>
+                            <Table.Td>{c.name}</Table.Td>
+                            <Table.Td>{providerOf(state.providers, c.providerType)?.displayName ?? c.providerType}</Table.Td>
+                            <Table.Td><Text size="xs" className="mono-id" truncate maw={220}>{c.baseUrl}</Text></Table.Td>
+                            <Table.Td><Badge size="xs" variant="outline">{c.authScheme}</Badge></Table.Td>
+                            <Table.Td><StateBadge state={c.state} /></Table.Td>
+                            <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>
+                              {c.lastVerifiedAt ? new Date(c.lastVerifiedAt).toLocaleString() : "never"}
+                            </Table.Td>
+                          </Table.Tr>
+                        ))}
+                      </Table.Tbody>
+                    </Table>
+                  </Table.ScrollContainer>
+                )}
+              </Stack>
+            </Paper>
+          ) : (
+            <ConnectionsPanel
+              providers={state.providers}
+              secretPaths={state.secretPaths}
+              connections={state.connections}
+              selectedConn={state.selectedConn}
+              busy={state.loading.mutating}
+              loading={state.loading.connections || state.loading.bootstrap}
+              hasMore={state.connectionsHasMore}
+              staleConnection={conn ?? null}
+              onSelectConn={(cid) => void controller.selectConnection(token, cid)}
+              onLoadMore={() => void controller.loadConnections(token, "", true)}
+              onReloadConnection={(cid) => void controller.reloadConnection(token, cid)}
+              onDetect={(url) => controller.detectUrl(token, url)}
+              onCreate={async (draft) => { await controller.createConnection(token, draft); }}
+              onExchangeOAuth={(draft) => controller.exchangeGitHubOAuth(token, draft)}
+              onUpdate={async (c, draft) => Boolean(await controller.updateConnection(token, c, draft))}
+              onAct={(c, action) => controller.runConnectionAction(token, c, action)}
+            />
+          )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="repositories" pt={16}>
+        <Tabs.Panel value="repositories" miw={0}>
           <RepositoriesPanel
             connections={state.connections}
             repos={state.repos}
@@ -322,7 +448,7 @@ export function SourceControlIntegrationViewComponent({
           />
         </Tabs.Panel>
 
-        <Tabs.Panel value="commits" pt={16}>
+        <Tabs.Panel value="commits" miw={0}>
           {!repo ? (
             <Alert p={16} variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
               Select or register a repository to inspect branches, commits, and diffs.
@@ -359,7 +485,7 @@ export function SourceControlIntegrationViewComponent({
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="actions" pt={16}>
+        <Tabs.Panel value="actions" miw={0}>
           {!repo ? (
             <Alert p={16} variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
               Select or register a repository to explore GitHub Actions and CI bindings.
@@ -407,7 +533,7 @@ export function SourceControlIntegrationViewComponent({
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="local" pt={16}>
+        <Tabs.Panel value="local" miw={0}>
           {!repo ? (
             <Alert p={16} variant="light" color="olive" icon={<IconGitBranch size={16} aria-hidden="true" />}>
               Select or register a repository to run isolated local Git operations.
@@ -439,7 +565,7 @@ export function SourceControlIntegrationViewComponent({
           )}
         </Tabs.Panel>
 
-        <Tabs.Panel value="dlq" pt={16}>
+        <Tabs.Panel value="dlq" miw={0}>
           <WebhookDlqPanel
             items={state.dlqItems}
             repos={state.repos}

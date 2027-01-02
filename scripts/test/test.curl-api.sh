@@ -57,7 +57,7 @@ fi
 if [ -n "${CALLER_DATABASE_URL}" ]; then
   export DATABASE_URL="${CALLER_DATABASE_URL}"
 elif [ -z "${DATABASE_URL:-}" ]; then
-  export DATABASE_URL="postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+  export DATABASE_URL="postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 fi
 
 export PORT="${CLI_PORT}"

@@ -129,7 +129,7 @@ func ValidateRecord(hostname string, rec contracts.DNSRecord) error {
 		return invalid("name must be a lower-case DNS name")
 	}
 	if rec.Name != hostname && !strings.HasSuffix(rec.Name, "."+base) && rec.Name != base {
-		return sharedErrors.NewRuleViolationError("RECORD_OUTSIDE_DOMAIN", "record name must be the domain hostname or a name under it")
+		return sharedErrors.NewRuleViolationError("RECORD_OUTSIDE_DOMAIN", "record name must be the domain hostname or a name under it").At("name")
 	}
 	if rec.TTL < 1 || rec.TTL > maxDNSTTL {
 		return invalid("ttl must be a positive number of seconds")

@@ -11,7 +11,7 @@ import {
   withServerRequestSpan,
 } from "../../../infra/observability/instrument/server";
 import { OIDC_CONSTANTS } from "../../../shared/constants/system.constants";
-import { oidcSettings, publicOrigin, SESSION_COOKIE, HINT_COOKIE, REFRESH_COOKIE, NO_STORE, discover, traceHeaders } from "../oidc";
+import { oidcSettings, publicOrigin, SESSION_COOKIE, HINT_COOKIE, REFRESH_COOKIE, TOKEN_COOKIE, NO_STORE, discover, traceHeaders } from "../oidc";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +20,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     { method: req.method, path: "/auth/logout", headers: req.headers },
     async () => {
       const settings = oidcSettings();
-      const authorization = req.headers.get("authorization");
+      // WHY: the header only proves the portal page sent this; the token comes from the cookie.
+      const sent = req.headers.get("authorization");
+      const token = req.cookies.get(TOKEN_COOKIE)?.value;
+      const authorization = sent && token ? `Bearer ${token}` : sent;
       type Held = { sessionId: string; clientId: string; issuer: string } | null;
       let held: Held = null;
       try {
@@ -85,6 +88,7 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         }
       }
       const res = NextResponse.json({ url, revoked }, { headers: NO_STORE });
+      res.cookies.set(TOKEN_COOKIE, "", { path: "/", maxAge: 0 });
       res.cookies.set(REFRESH_COOKIE, "", { path: "/auth", maxAge: 0 });
       res.cookies.set(HINT_COOKIE, "", { path: "/auth", maxAge: 0 });
       res.cookies.set(SESSION_COOKIE, "", { path: "/auth", maxAge: 0 });

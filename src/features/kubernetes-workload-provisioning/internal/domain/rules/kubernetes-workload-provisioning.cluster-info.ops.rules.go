@@ -22,7 +22,7 @@ import (
 func ValidateClusterID(raw string) (string, error) {
 	id := strings.TrimSpace(raw)
 	if id == "" || len(id) > contracts.DNSLabelMaxLen {
-		return "", sharedErrors.NewValidationError("clusterId must be 1 to 63 characters")
+		return "", sharedErrors.NewValidationError("clusterId must be 1 to 63 characters").At("clusterId")
 	}
 	return id, nil
 }
@@ -37,12 +37,12 @@ func ValidatePodPhase(phase string) error {
 	case "", "pending", "running", "succeeded", "failed", "unknown":
 		return nil
 	}
-	return sharedErrors.NewValidationError("phase must be Pending, Running, Succeeded, Failed or Unknown")
+	return sharedErrors.NewValidationError("phase must be Pending, Running, Succeeded, Failed or Unknown").AtQuery("phase")
 }
 
 func ValidateDNSResourceName(field, name string) error {
 	if !validDNSLabel(name) {
-		return sharedErrors.NewValidationError(field + " must be a valid DNS label of at most 63 characters")
+		return sharedErrors.NewValidationError(field + " must be a valid DNS label of at most 63 characters").At(field)
 	}
 	return nil
 }
@@ -67,7 +67,7 @@ func NormalizeWorkloadKind(raw string) (string, error) {
 	case "cronjob", "cronjobs":
 		return contracts.WorkloadKindCronJob, nil
 	default:
-		return "", sharedErrors.NewValidationError("workload kind must be Deployment, StatefulSet, DaemonSet, Job, or CronJob")
+		return "", sharedErrors.NewValidationError("workload kind must be Deployment, StatefulSet, DaemonSet, Job, or CronJob").At("kind")
 	}
 }
 
@@ -87,17 +87,17 @@ func ValidateCreateWorkload(req *contracts.CreateClusterWorkloadRequest) error {
 		return err
 	}
 	if strings.TrimSpace(req.Image) == "" {
-		return sharedErrors.NewValidationError("image is required")
+		return sharedErrors.NewValidationError("image is required").At("image")
 	}
 	return validateWorkloadResourcesAndSchedule(*req)
 }
 
 func validateWorkloadResourcesAndSchedule(req contracts.CreateClusterWorkloadRequest) error {
 	if req.Replicas < 0 || req.Replicas > contracts.MaxScaleReplicas {
-		return sharedErrors.NewValidationError("replicas must be between 0 and 1000")
+		return sharedErrors.NewValidationError("replicas must be between 0 and 1000").At("replicas")
 	}
 	if req.Kind == contracts.WorkloadKindCronJob && strings.TrimSpace(req.Schedule) == "" {
-		return sharedErrors.NewValidationError("schedule is required for CronJob")
+		return sharedErrors.NewValidationError("schedule is required for CronJob").At("schedule")
 	}
 	for _, raw := range []string{req.CPURequest, req.CPULimit, req.MemoryRequest, req.MemoryLimit} {
 		if strings.TrimSpace(raw) == "" {
@@ -115,7 +115,7 @@ func ValidateScaleRequest(kind string, replicas int32) error {
 		return sharedErrors.NewRuleViolationError("WORKLOAD_NOT_SCALABLE", kind+" does not support replica scaling")
 	}
 	if replicas < 0 || replicas > contracts.MaxScaleReplicas {
-		return sharedErrors.NewValidationError(fmt.Sprintf("replicas must be between 0 and %d", contracts.MaxScaleReplicas))
+		return sharedErrors.NewValidationError(fmt.Sprintf("replicas must be between 0 and %d", contracts.MaxScaleReplicas)).At("replicas")
 	}
 	return nil
 }
@@ -153,7 +153,7 @@ func parseOptionalTailLines(raw string, dst *int64) error {
 	}
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || v < contracts.MinLogTailLines || v > contracts.MaxLogTailLines {
-		return sharedErrors.NewValidationError(fmt.Sprintf("%s must be between %d and %d", contracts.QueryTailLines, contracts.MinLogTailLines, contracts.MaxLogTailLines))
+		return sharedErrors.NewValidationError(fmt.Sprintf("%s must be between %d and %d", contracts.QueryTailLines, contracts.MinLogTailLines, contracts.MaxLogTailLines)).AtQuery(contracts.QueryTailLines)
 	}
 	*dst = v
 	return nil
@@ -165,7 +165,7 @@ func parseOptionalSinceSeconds(raw string, dst *int64) error {
 	}
 	v, err := strconv.ParseInt(raw, 10, 64)
 	if err != nil || v < 1 {
-		return sharedErrors.NewValidationError("sinceSeconds must be >= 1")
+		return sharedErrors.NewValidationError("sinceSeconds must be >= 1").AtQuery("sinceSeconds")
 	}
 	*dst = v
 	return nil
@@ -177,7 +177,7 @@ func parseOptionalBool(raw, name string, dst *bool) error {
 	}
 	b, err := strconv.ParseBool(raw)
 	if err != nil {
-		return sharedErrors.NewValidationError(name + " must be a boolean")
+		return sharedErrors.NewValidationError(name + " must be a boolean").AtQuery(name)
 	}
 	*dst = b
 	return nil
@@ -204,20 +204,20 @@ func ValidateServiceType(t string) error {
 	case "ClusterIP", "NodePort", "LoadBalancer":
 		return nil
 	default:
-		return sharedErrors.NewValidationError("service type must be ClusterIP, NodePort, or LoadBalancer")
+		return sharedErrors.NewValidationError("service type must be ClusterIP, NodePort, or LoadBalancer").At("type")
 	}
 }
 
 func ValidateServicePorts(ports []contracts.ServicePortSpec) error {
 	if len(ports) == 0 {
-		return sharedErrors.NewValidationError("at least one service port is required")
+		return sharedErrors.NewValidationError("at least one service port is required").At("ports")
 	}
 	for _, p := range ports {
 		if p.Port < 1 || p.Port > 65535 {
-			return sharedErrors.NewValidationError("service port must be between 1 and 65535")
+			return sharedErrors.NewValidationError("service port must be between 1 and 65535").At("ports")
 		}
 		if p.Protocol != "" && p.Protocol != "TCP" && p.Protocol != "UDP" && p.Protocol != "SCTP" {
-			return sharedErrors.NewValidationError("service port protocol must be TCP, UDP, or SCTP")
+			return sharedErrors.NewValidationError("service port protocol must be TCP, UDP, or SCTP").At("ports")
 		}
 	}
 	return nil

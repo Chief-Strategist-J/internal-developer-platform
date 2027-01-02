@@ -12,6 +12,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"time"
 
@@ -74,7 +75,7 @@ func (s *DeploymentOrchestratorService) GetComposeProject(ctx context.Context, t
 			return contracts.ComposeProject{}, err
 		}
 		if !rules.IsValidComposeID(projectID) {
-			return contracts.ComposeProject{}, sharedErrors.NewValidationError("projectId must match ^cmp_[0-9a-f]{26}$")
+			return contracts.ComposeProject{}, sharedErrors.NewValidationError("projectId must match ^cmp_[0-9a-f]{26}$").At("projectId")
 		}
 		return s.appRepo.GetComposeProjectByID(ctx, tenantID, projectID)
 	})
@@ -152,7 +153,7 @@ func (s *DeploymentOrchestratorService) ListComposeLogs(ctx context.Context, ten
 			tail = s.appCfg.DefaultLogTail
 		}
 		if s.appCfg.MaxLogTail > 0 && tail > s.appCfg.MaxLogTail {
-			return nil, sharedErrors.NewValidationError("tail exceeds configured max_log_tail")
+			return nil, sharedErrors.NewValidationError(fmt.Sprintf("tail must be at most %d", s.appCfg.MaxLogTail)).AtQuery("tail")
 		}
 		if s.dockerRuntime != nil {
 			if live, lErr := s.dockerRuntime.StreamComposeLogs(ctx, tenantID, proj.HostID, serviceName, tail); lErr == nil && len(live) > 0 {

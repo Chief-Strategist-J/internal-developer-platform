@@ -59,7 +59,7 @@ spec:
                   name: postgres-credentials
                   key: GATEWAY_PASSWORD
             - name: DATABASE_URL
-              value: postgres://idp_gateway:$(DATABASE_PASSWORD)@postgres.dev.svc:5432/idp_db?sslmode=require
+              value: postgres://idp_gateway:$(DATABASE_PASSWORD)@postgres:5432/idp_db?sslmode=require
           volumeMounts:
             - name: argocd-ca
               mountPath: /etc/idp/argocd-ca

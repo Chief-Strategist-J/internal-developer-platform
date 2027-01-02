@@ -10,6 +10,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: INCIDENT MANAGEMENT MODULE (V.3 role 15, G-1
 package incidentmanagement
 
 import (
+	"context"
 	"database/sql"
 	"net/http"
 
@@ -39,6 +40,7 @@ type IncidentManagementModule struct {
 	svc        *service.IncidentService
 	lifecycles []kernel.Lifecycle
 	router     *restv1.IncidentRouter
+	listLimit  int
 }
 
 func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
@@ -51,17 +53,27 @@ func BuildModule(deps ModuleDeps) (*IncidentManagementModule, error) {
 		Pager:   adapters.NewHTTPPager(cfg, nil),
 		Runtime: contracts.DefaultRuntime(),
 		Config:  cfg,
+
+		Schedule: adapters.NewPagerDutySchedule(cfg, nil),
 	})
 	if deps.AppLookup != nil {
 		svc.SetAppLookup(deps.AppLookup)
 	}
 	router := restv1.NewIncidentRouter(restv1.NewIncidentHandler(svc, cfg), deps.RBACMiddleware, deps.IdempotencyMiddleware)
 	worker := lifecycle.NewWorkerLifecycle(svc, cfg.WorkerInterval, db.NewExclusive(deps.DB, contracts.FeatureName+".worker"))
-	return &IncidentManagementModule{svc: svc, router: router, lifecycles: append(relayLifecycles(deps.DB, deps.Broker), worker)}, nil
+	return &IncidentManagementModule{svc: svc, router: router, listLimit: cfg.MaxListLimit, lifecycles: append(relayLifecycles(deps.DB, deps.Broker), worker)}, nil
 }
 
 func (m *IncidentManagementModule) SetAppLookupBridge(b IncidentAppLookupBridge) {
 	m.svc.SetAppLookup(b)
+}
+
+func (m *IncidentManagementModule) SetOncallBridges(members MemberLookup, secrets OncallSecrets, audit AuditRecorder) {
+	m.svc.SetOncall(members, secrets, audit)
+}
+
+func (m *IncidentManagementModule) ServiceIncident(ctx context.Context, tenantID, service string) (id, severity, title string, err error) {
+	return m.svc.ServiceIncident(ctx, tenantID, service, m.listLimit)
 }
 
 func (m *IncidentManagementModule) Name() string { return contracts.FeatureName }

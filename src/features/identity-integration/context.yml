@@ -33,6 +33,10 @@ ports:
     adapters: [http]
   - name: git-host
     adapters: [http]
+  - name: identity-admin
+    adapters: [http]
+  - name: secret-store
+    adapters: [secrets-management]
 
 lifecycles:
   - name: directory-reconciliation-sync
@@ -43,6 +47,7 @@ integrations:
   - identity-oidc-provider
   - identity-directory-client
   - identity-gcp-wif
+  - identity-keycloak-admin
   - identity-postgres-store
   - orchestrator-identity-bridge
   - workload-identity-bridge
@@ -290,6 +295,204 @@ entities:
     invariants:
       - text: "Unique per tenant app and environment (ID-04)"
         enforced_by: identity_wif_app_env_uk
+    owner: "@platform-security"
+
+  - entity: identity_member_settings
+    owner_feature: identity-integration
+    criticality: standard
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    consistency_boundary: identity_member_settings
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_member_settings_pk, identity_member_settings_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: seat_limit
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [identity_member_settings_seats_ck]
+        mutability: mutable
+        data_class: internal
+      - name: max_photo_bytes
+        type: bigint
+        null: yes
+        default: none
+        normalize: none
+        constraints: [identity_member_settings_photo_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Settings have no default; NULL means not set by an admin"
+        enforced_by: identity_member_settings_pk
+    owner: "@platform-security"
+
+  - entity: identity_member_photos
+    owner_feature: identity-integration
+    criticality: standard
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    consistency_boundary: identity_member_photos
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_member_photos_pk, identity_member_photos_user_fk]
+        mutability: immutable
+        data_class: internal
+      - name: user_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_member_photos_pk, identity_member_photos_user_fk]
+        mutability: immutable
+        data_class: internal
+      - name: data
+        type: bytea
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_member_photos_pk]
+        mutability: mutable
+        data_class: personal
+    invariants:
+      - text: "One PNG, JPEG or WebP photo per member"
+        enforced_by: identity_member_photos_type_ck
+    owner: "@platform-security"
+
+  - entity: identity_idp_admin
+    owner_feature: identity-integration
+    criticality: standard
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    consistency_boundary: identity_idp_admin
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_idp_admin_pk, identity_idp_admin_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: secret_ref
+        type: text
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_idp_admin_pk]
+        mutability: mutable
+        data_class: confidential
+      - name: invite_lifetime_hours
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [identity_idp_admin_lifetime_ck]
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "One admin connection per tenant; only a secret reference is stored"
+        enforced_by: identity_idp_admin_pk
+    owner: "@platform-security"
+
+  - entity: identity_invites
+    owner_feature: identity-integration
+    criticality: standard
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    consistency_boundary: identity_invites
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_invites_pk, identity_invites_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_invites_pk]
+        mutability: immutable
+        data_class: internal
+      - name: email
+        type: varchar(320)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_invites_email_uq]
+        mutability: immutable
+        data_class: personal
+    invariants:
+      - text: "One invite per tenant and email"
+        enforced_by: identity_invites_email_uq
+    owner: "@platform-security"
+
+  - entity: identity_member_profiles
+    owner_feature: identity-integration
+    criticality: standard
+    nature: entity
+    schema: identity_integration
+    tenancy: tenant-scoped
+    distribution: local
+    consistency_boundary: identity_member_profiles
+    fields:
+      - name: tenant_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_member_profiles_pk, identity_member_profiles_tenant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: user_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: none
+        constraints: [identity_member_profiles_pk, identity_member_profiles_user_fk]
+        mutability: immutable
+        data_class: internal
+      - name: manager_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [identity_member_profiles_manager_fk, identity_member_profiles_manager_ck]
+        mutability: mutable
+        data_class: internal
+      - name: location
+        type: varchar(160)
+        null: yes
+        default: none
+        normalize: none
+        constraints: [identity_member_profiles_pk]
+        mutability: mutable
+        data_class: personal
+    invariants:
+      - text: "Nobody manages themselves"
+        enforced_by: identity_member_profiles_manager_ck
     owner: "@platform-security"
 
   - entity: identity_outbox

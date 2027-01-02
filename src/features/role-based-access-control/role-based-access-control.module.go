@@ -15,13 +15,16 @@ import (
 	"context"
 	"database/sql"
 	"internal-developer-platform/src/infra/db"
+	"log"
 	"net/http"
+	"strings"
 	"time"
 
 	restv1 "internal-developer-platform/src/features/role-based-access-control/internal/api/rest/v1"
 	rbacContracts "internal-developer-platform/src/features/role-based-access-control/internal/contracts"
 	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/adapters"
 	rbacLifecycle "internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/lifecycle"
+	"internal-developer-platform/src/features/role-based-access-control/internal/infrastructure/ports"
 	"internal-developer-platform/src/features/role-based-access-control/internal/service"
 	"internal-developer-platform/src/infra/config"
 	"internal-developer-platform/src/infra/middleware"
@@ -101,7 +104,13 @@ func BuildModule(deps ModuleDeps) *RBACModule {
 	mw := middleware.NewRBACMiddleware(authorizer).WithServerPolicy(cfg)
 	handler := restv1.NewRBACHandler(svc)
 	router := restv1.NewRBACRouterWithIdempotency(handler, mw, deps.IdempotencyMiddleware)
-	lifecycles := buildModuleLifecycles(svc, revocationRepo, rbacAuditOutbox, siemEmitter)
+	var relayEmitter ports.SIEMAlertEmitterPort
+	if strings.TrimSpace(cfg.RBAC.SIEMWebhookURL) != "" {
+		relayEmitter = siemEmitter
+	} else {
+		log.Print("WARN rbac.siem_webhook_url is unset; audit events stay pending in rbac_audit_outbox until SIEM_WEBHOOK_URL is set and the server restarts")
+	}
+	lifecycles := buildModuleLifecycles(svc, revocationRepo, rbacAuditOutbox, relayEmitter)
 	for _, lc := range lifecycles {
 		if relay, ok := lc.(*rbacLifecycle.AuditOutboxRelayLifecycle); ok {
 			relay.SetExclusive(db.NewExclusive(deps.DB, relay.Name()))
@@ -143,6 +152,8 @@ func buildRBACService(
 		TicketVerifier:       adapters.NewHTTPBreakGlassTicketAdapter(cfg.RBAC.PagerDutyEndpoint, cfg.RBAC.PagerDutyAPIToken, cfg.RBAC.JiraEndpoint, cfg.RBAC.JiraAPIToken),
 		SIEMAlertEmitter:     siemEmitter,
 		RoleDefRepo:          rbacPostgres,
+		CustomRoles:          rbacPostgres,
+		AccessRequests:       rbacPostgres,
 		OIDCIntrospector:     adapters.NewHTTPOIDCIntrospectorAdapter(cfg.RBAC.OIDCIntrospectEndpoint, cfg.RBAC.OIDCClientID, cfg.RBAC.OIDCClientSecret),
 		ExclusiveClaimRepo:   rbacPostgres,
 		FederationHMACSecret: cfg.RBAC.FederationHMACSecret,
@@ -172,13 +183,13 @@ func buildModuleLifecycles(
 	svc *service.RBACService,
 	revocationRepo *adapters.RedisRevocationAdapter,
 	outbox *adapters.PostgresRBACAuditOutboxAdapter,
-	siemEmitter *adapters.HTTPSIEMAlertAdapter,
+	relayEmitter ports.SIEMAlertEmitterPort,
 ) []kernel.Lifecycle {
 	return []kernel.Lifecycle{
-		rbacLifecycle.NewInvalidationListenerLifecycle(revocationRepo, svc.InvalidateLocalCache),
+		rbacLifecycle.NewInvalidationListenerLifecycle(revocationRepo, svc.HandleInvalidation),
 		rbacLifecycle.NewPruneSchedulerLifecycle(svc, revocationRepo, 24*time.Hour),
 		rbacLifecycle.NewStreamingReaperLifecycle(svc, 60*time.Second),
-		rbacLifecycle.NewAuditOutboxRelayLifecycle(outbox, siemEmitter, 5*time.Second),
+		rbacLifecycle.NewAuditOutboxRelayLifecycle(outbox, relayEmitter, 5*time.Second),
 	}
 }
 

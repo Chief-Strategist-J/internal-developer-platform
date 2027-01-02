@@ -31,6 +31,7 @@ func TestFeatureOutboxRelaysPublishAndMark(t *testing.T) {
 	}
 	defer func() { _ = pool.Close() }()
 	run := fmt.Sprint(time.Now().UnixNano())
+	messaging.ConfigureRelay(messaging.RelaySettings{Interval: time.Second, Batch: 50})
 	broker, err := messaging.Connect(messaging.Config{URL: brokerURL, Stream: "RELAY_WIRING_" + run, Subject: "relay.wiring." + run, Retention: time.Minute})
 	if err != nil {
 		t.Fatal(err)
@@ -123,6 +124,7 @@ func TestAnEventTheBrokerRefusesIsCountedAndDoesNotStayFirst(t *testing.T) {
 	}
 	defer func() { _ = pool.Close() }()
 	run := fmt.Sprint(time.Now().UnixNano())
+	messaging.ConfigureRelay(messaging.RelaySettings{Interval: time.Second, Batch: 50})
 	broker, err := messaging.Connect(messaging.Config{URL: brokerURL, Stream: "RELAY_REFUSED_" + run, Subject: "relay.refused." + run, Retention: time.Minute})
 	if err != nil {
 		t.Fatal(err)
@@ -149,5 +151,15 @@ func TestAnEventTheBrokerRefusesIsCountedAndDoesNotStayFirst(t *testing.T) {
 	var attempts int
 	if err = pool.QueryRowContext(ctx, `SELECT attempts FROM cost_allocation.outbox WHERE tenant_id = $1`, tenant).Scan(&attempts); err != nil || attempts != 1 {
 		t.Fatalf("attempts=%d err=%v relay=%v", attempts, err, relayErr)
+	}
+
+	messaging.ConfigureRelay(messaging.RelaySettings{Interval: time.Second, Batch: 50, MaxAttempts: 1})
+	for _, lc := range costallocation.BuildModule(costallocation.ModuleDeps{DB: pool, Broker: broker}).Lifecycles() {
+		if relay, ok := lc.(*messaging.OutboxRelay); ok {
+			relayErr = relay.Relay(ctx)
+		}
+	}
+	if err = pool.QueryRowContext(ctx, `SELECT attempts FROM cost_allocation.outbox WHERE tenant_id = $1`, tenant).Scan(&attempts); err != nil || attempts != 1 {
+		t.Fatalf("an event at the limit was retried: attempts=%d err=%v relay=%v", attempts, err, relayErr)
 	}
 }

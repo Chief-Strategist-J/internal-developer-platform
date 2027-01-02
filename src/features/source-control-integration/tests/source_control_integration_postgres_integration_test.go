@@ -27,7 +27,7 @@ import (
 	"internal-developer-platform/src/features/source-control-integration/internal/infrastructure/adapters"
 )
 
-const sciDefaultDSN = "postgres://postgres:postgres_dev_password_123@127.0.0.1:5432/idp_db?sslmode=disable"
+const sciDefaultDSN = "postgres://postgres@127.0.0.1:5432/idp_db?sslmode=disable"
 
 func sciReadMigrationNamed(t *testing.T, base, suffix string) string {
 	t.Helper()
@@ -130,6 +130,7 @@ func sciApplySchema(t *testing.T, pool *sql.DB) {
 		"20261214140000_add_local_git_execution_tables",
 		"20261217130000_relax_sci_webhook_inbox_relay_select",
 		"20261217140000_widen_sci_operation_ledger_state",
+		"20261222150000_relax_sci_outbox_relay_select",
 	}
 	for _, base := range bases {
 		for _, suffix := range []string{"up", "check"} {

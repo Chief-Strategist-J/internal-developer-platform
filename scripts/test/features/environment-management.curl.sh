@@ -2,7 +2,7 @@
 set -euo pipefail
 
 API_BASE="${API_BASE:-http://127.0.0.1:8080}"
-BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:-platform-dev-bootstrap-secret-32bytes}"
+BOOTSTRAP_SECRET="${RBAC_BOOTSTRAP_SECRET:?set RBAC_BOOTSTRAP_SECRET to the bootstrap secret of the server under test}"
 TENANT_ID="${TENANT_ID:-em-curl-tenant-$(date +%s)}"
 RUN_ID="$(date +%s)"
 TMP_DIR="$(mktemp -d)"

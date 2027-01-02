@@ -22,7 +22,7 @@ func (s *RoutingService) SaveDelivery(ctx context.Context, scope contracts.Scope
 		return next, sharedErrors.NewForbiddenError("only a PlatformAdmin can change delivery settings")
 	}
 	if findings := rules.ValidSettings(next); len(findings) > 0 {
-		return next, sharedErrors.NewValidationError(findings[0].Field + ": " + findings[0].Detail)
+		return next, sharedErrors.NewValidationError(findings[0].Field + ": " + findings[0].Detail).At(findings[0].Field)
 	}
 	next.Version++
 	return next, s.ports.Repository.SaveSettings(ctx, scope.TenantID, next)

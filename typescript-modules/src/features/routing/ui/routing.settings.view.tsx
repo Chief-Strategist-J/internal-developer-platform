@@ -45,7 +45,9 @@ function Policy({ controller, clusterId, token, appId, environment }: Props & Re
   const showHistory = () => void controller.read(E.appTrafficHistory, { appId }, token, query).then((r) => setHistory(r.success ? r.data : r.error.message));
   return (
     <Stack gap={UI_SPACE.sm}>
-      {result && !result.success && <NoticeAlert notice={{ ok: false, text: result.error.message }} />}
+      {result && !result.success && ((result.error as Error & { status?: number }).status === 404
+        ? <NoticeAlert notice={{ ok: true, severity: "info", text: "No traffic policy yet for this application and environment." }} />
+        : <NoticeAlert notice={{ ok: false, text: result.error.message }} />)}
       {policy && (
         <ScrollArea.Autosize mah={320}>
           <Code block>{JSON.stringify(policy, null, 2)}</Code>
@@ -181,7 +183,8 @@ export function RoutingPlatform({ controller, token }: PlatformProps) {
         <Title order={4}>Platform</Title>
         <NoticeAlert notice={{ ok: true, severity: "info", text: "Platform administrators only. Changes are not applied until the lease and a Git host are set; an empty field stays unset." }} />
         {result && !result.success && <NoticeAlert notice={{ ok: false, text: result.error.message }} />}
-        {current && (
+        {current && current.version === 0 && <Text size="sm" c="dimmed">No platform settings saved yet.</Text>}
+        {current && current.version > 0 && (
           <ScrollArea.Autosize mah={320}>
             <Code block>{JSON.stringify(current, null, 2)}</Code>
           </ScrollArea.Autosize>

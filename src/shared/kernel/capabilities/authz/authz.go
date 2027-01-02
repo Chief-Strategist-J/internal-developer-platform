@@ -40,6 +40,7 @@ const (
 
 	ActionAll           Action = "*"
 	ActionRead          Action = "read"
+	ActionReadSensitive Action = "read-sensitive"
 	ActionWrite         Action = "write"
 	ActionUpdate        Action = "update"
 	ActionDelete        Action = "delete"

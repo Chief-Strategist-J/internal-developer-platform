@@ -43,41 +43,41 @@ func ParseProgramIfMatch(raw string) (int64, error) {
 
 func ValidateCreateProject(req contracts.CreateProjectRequest) error {
 	if len(strings.TrimSpace(req.Name)) < 3 || len(req.Name) > 64 {
-		return sharederrors.NewValidationError("name must be between 3 and 64 characters")
+		return sharederrors.NewValidationError("name must be between 3 and 64 characters").At("name")
 	}
 	if !iacSlugRe.MatchString(req.Slug) {
-		return sharederrors.NewValidationError("slug must match ^[a-z0-9][a-z0-9-]{2,63}$")
+		return sharederrors.NewValidationError("slug must match ^[a-z0-9][a-z0-9-]{2,63}$").At("slug")
 	}
 	if strings.TrimSpace(req.OwnerTeam) == "" {
-		return sharederrors.NewValidationError("ownerTeam is required")
+		return sharederrors.NewValidationError("ownerTeam is required").At("ownerTeam")
 	}
 	return nil
 }
 
 func ValidateCreateWorkspace(req contracts.CreateWorkspaceRequest) error {
 	if !iacSlugRe.MatchString(req.Name) {
-		return sharederrors.NewValidationError("workspace name must match ^[a-z0-9][a-z0-9-]{2,63}$")
+		return sharederrors.NewValidationError("workspace name must match ^[a-z0-9][a-z0-9-]{2,63}$").At("name")
 	}
 	hasTemplate := strings.TrimSpace(req.TemplateID) != "" && strings.TrimSpace(req.TemplateVersion) != ""
 	hasRepo := strings.TrimSpace(req.RepositoryID) != ""
 	if !hasTemplate && !hasRepo {
-		return sharederrors.NewValidationError("workspace must specify either (templateId + templateVersion) or repositoryId")
+		return sharederrors.NewValidationError("workspace must specify either (templateId + templateVersion) or repositoryId").At("templateId", "templateVersion", "repositoryId")
 	}
 	if strings.TrimSpace(req.Region) == "" {
-		return sharederrors.NewValidationError("region is required")
+		return sharederrors.NewValidationError("region is required").At("region")
 	}
 	return nil
 }
 
 func ValidateCreateInfraTarget(appID string, req contracts.CreateInfraTargetRequest) error {
 	if !iacAppIDRe.MatchString(strings.TrimSpace(appID)) {
-		return sharederrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$")
+		return sharederrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$").At("appId")
 	}
 	switch req.TargetType {
 	case "EKS_CLUSTER", "ECS_SERVICE", "EC2_INSTANCE", "GKE_CLUSTER", "CLOUD_RUN_SERVICE", "COMPUTE_INSTANCE":
 		return nil
 	default:
-		return sharederrors.NewValidationError("targetType is invalid")
+		return sharederrors.NewValidationError("targetType is invalid").At("targetType")
 	}
 }
 

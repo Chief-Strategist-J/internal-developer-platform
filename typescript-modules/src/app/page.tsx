@@ -1,32 +1,38 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, Tooltip, useComputedColorScheme, useMantineColorScheme } from "@mantine/core";
+import { Anchor, AppShell, Badge, Box, Burger, Divider, Flex, Group, Kbd, NavLink, ScrollArea, Stack, Text, ThemeIcon, Tooltip, useComputedColorScheme, useMantineColorScheme, Tabs } from "@mantine/core";
 import { useDisclosure, useLocalStorage } from "@mantine/hooks";
 import { IconActivity, IconCloud, IconCoin, IconCpu, IconDatabase, IconGavel, IconLayoutSidebarLeftCollapse, IconLayoutSidebarLeftExpand, IconMoon, IconRocket, IconSearch, IconServer, IconShieldLock, IconSitemap, IconStack2, IconSun, IconUrgent, IconUsers } from "@tabler/icons-react";
 import { AutomatedRollbackHttpAdapter, AutomatedRollbackViewComponent } from "../features/automated-rollback/index";
 import { authHeaders } from "../shared/utils.live";
 import { readyRunOptions } from "./run-options";
-import { ClusterOverviewView } from "../features/cluster-overview/ui/cluster-overview.view";
-import type { ClusterFocus } from "../features/cluster-overview/models/cluster-overview.model";
+import { ClusterOverviewView, DockerHostConnectionsPanel, type ClusterFocus } from "../features/cluster-overview/index";
 import { ConnectorsViewComponent } from "../features/infrastructure-as-code/index";
-import { ServerConnections, ServerDeploymentsView } from "../features/server-deployment/index";
+import { ServerConnections, ServerDeploymentsView, ServerObservabilityPanel } from "../features/server-deployment/index";
 import { buildDeliveryInfraConsoles } from "../features/delivery-infra.consoles";
 import { QuickDeployView } from "../features/quick-deploy";
+import { ConnectionsView, LogExplorerView } from "../features/centralized-observability";
+import { ActiveIncidentsCard, OncallCard } from "../features/incident-management";
+import { ErrorBudgetCard } from "../features/slo-management";
+import { MeshViewComponent } from "../features/mesh/index";
+import { DeployedNow } from "../features/deployment-orchestrator";
 import { nextPollDelayMs, pollDecision } from "../features/deployment-orchestrator/models/deployment-orchestrator.model";
 import { DeploymentOrchestratorController, DeploymentOrchestratorHttpAdapter, DeploymentOrchestratorState, DeploymentOrchestratorViewComponent } from "../features/deployment-orchestrator/index";
 import { RoleBasedAccessControlController, RoleBasedAccessControlHttpAdapter, RoleBasedAccessControlState, RoleBasedAccessControlViewComponent } from "../features/role-based-access-control/index";
 import { SecretsManagementHttpAdapter, SecretsManagementViewComponent } from "../features/secrets-management/index";
 import { buildSecurityOpsConsoles } from "../features/security-ops.consoles";
 import { ServiceCatalogController, ServiceCatalogHttpAdapter, ServiceCatalogState, ServiceCatalogViewComponent } from "../features/service-catalog/index";
-import { onRouterTransition, tracedFetch } from "../infra/observability/instrument/browser";
-import { SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
+import { onRouterTransition, recordClientError, tracedFetch } from "../infra/observability/instrument/browser";
+import { SourceControlConnectionsPanel, SourceControlHttpAdapter, SourceControlIntegrationViewComponent, type SecretRefsPort } from "../features/source-control-integration/index";
 import { AppActionIcon, AppButton } from "../shared/ui/action-button";
 import { DevTools } from "../shared/ui/dev-tools";
 import { FeaturePage } from "../shared/ui/feature-page";
+import { OVERVIEWS } from "./overviews";
 import { AppTextInput } from "../shared/ui/inputs";
 import { LiveData } from "../shared/ui/live-data";
 import type { DataSource } from "../shared/ui/live-data";
+import { FeatureBoundary } from "../shared/ui/render-error";
 import { RefDataProvider } from "../shared/ui/ref-input";
 import { ClusterFormProvider } from "../shared/ui/cluster-select";
 import { RegisterClusterDialog } from "../features/cluster-overview/ui/cluster-management.forms";
@@ -40,6 +46,7 @@ import { MasterDataPage } from "./master-data";
 import { buildNetworkConsoles, createNetworkApps, NETWORK_NAV } from "./network-consoles";
 import { observe } from "./observe";
 import { jwtExpiryMs, nextSession, providerStep, renewDelayMs, RENEW_EARLY_MS, RENEW_URL, type Session, NOTICE_KEY, SESSION_KEY } from "./session";
+import { OIDC_CONSTANTS } from "../shared/constants/system.constants";
 import { BuildWorkflowProposalAction } from "./build-workflow-proposal";
 import { SourcePicker } from "./source-picker";
 import { AuthNotice } from "./auth-notice";
@@ -47,6 +54,7 @@ import { CommandPalette } from "./command-palette";
 import { Welcome } from "./welcome";
 import { StrategyPicker } from "./strategy-picker";
 import { FEATURE_SOURCES } from "./sources";
+import { OverviewTabs } from "./overview-tabs";
 
 const ROLLBACK = "automated-rollback";
 const MASTER = "master-data";
@@ -59,6 +67,8 @@ function savedSession(): Session | null {
   if (!saved) return null;
   try {
     const session = JSON.parse(saved) as Session;
+    // WHY: a session saved by an earlier version holds the real token; remove it and sign in again.
+    if (!session.token.endsWith(`.${OIDC_CONSTANTS.PAGE_TOKEN_MARK}`)) throw new Error("stale session");
     return { ...session, until: jwtExpiryMs(session.token, session.until) };
   } catch {
     window.localStorage.removeItem(SESSION_KEY);
@@ -74,7 +84,6 @@ const NAV = [
   ...LISTED.filter((f) => f.category !== "Delivery"),
   ...NETWORK_NAV,
   { id: CONNECTORS, name: "Connectors", category: "Infrastructure", planned: false },
-  { id: "server-deployment", name: "Server deployments", category: "Infrastructure", planned: false },
   { id: MASTER, name: "Master data", category: "Administration", planned: false }
 ];
 const CATEGORIES = [...new Set(NAV.map((f) => f.category))];
@@ -90,18 +99,18 @@ function CategoryIcon({ category, active = false }: { category: string; active?:
   return <Icon size={16} stroke={1.75} style={{ color: active ? "var(--color-primary)" : "var(--text-muted)", flexShrink: 0 }} aria-hidden="true" />;
 }
 
-function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void }) {
+function StaticFeature({ def, console: consoleView, token, onSignIn, open, deepLink }: { def: FeatureDef; console: React.ReactNode; token: string; onSignIn: () => void; open: (featureId: string) => void; deepLink?: boolean }) {
   const hasScmParams = typeof window !== "undefined" && /(?:^|[?&])scm(Tab|Conn|Repo|Branch|Sha|Run|Job)=/.test(window.location.search);
   const hasConsole = Boolean(consoleView);
-  const [tab, setTab] = useState(
-    hasConsole ? "console" : (hasScmParams ? "console" : "flow")
-  );
+  const Overview = OVERVIEWS[def.id];
+  const firstTab = Overview && !hasScmParams && !deepLink ? "overview" : hasConsole || hasScmParams ? "console" : "flow";
+  const [tab, setTab] = useState(firstTab);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
 
   useEffect(() => {
-    setTab(hasConsole ? "console" : (hasScmParams ? "console" : "flow"));
+    setTab(firstTab);
     setNotice(null);
-  }, [def.id, hasConsole, hasScmParams]);
+  }, [def.id, firstTab]);
 
   const specs = useMemo(() => settingSpecs(def), [def]);
   const [saved, setSaved] = useLocalStorage<Record<string, string | number | string[]>>({ key: `idp-settings-${def.id}`, defaultValue: {} });
@@ -112,10 +121,12 @@ function StaticFeature({ def, console: consoleView, token, onSignIn }: { def: Fe
   return (
     <FeaturePage
       featureId={def.id}
+      flowVisible={!def.noCreateRun}
       token={token}
       console={consoleView}
+      overview={Overview && <Overview token={token} baseUrl="" open={(id) => (id === def.id ? setTab(hasConsole ? "console" : "flow") : open(id))} />}
       history={<LiveData sources={sources} token={token} onSignIn={onSignIn} />}
-      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={sources} token={token} unset={unset} hasConsole={hasConsole} goTo={setTab} onSignIn={onSignIn} checks={checks} loading={loading} onReload={reload} />}
+      status={<FeatureStatus key={def.id} name={def.name} planned={Boolean(def.planned)} sources={sources} token={token} unset={unset} hasConsole={hasConsole} hasFlow={!def.noCreateRun} goTo={setTab} onSignIn={onSignIn} checks={checks} loading={loading} onReload={reload} />}
       crumb={`${def.category} / ${def.name}`}
       title={def.name}
       subtitle={def.summary}
@@ -150,8 +161,31 @@ export default function DeveloperPortalPage() {
   const scheme = useComputedColorScheme("light", { getInitialValueInEffect: true });
   const backendUrl = "";
 
+  const [deployCategory, setDeployCategory] = useState("quick");
+  const [strategiesDefaultTab, setStrategiesDefaultTab] = useState<"strategies" | "rollouts">("strategies");
+
   useEffect(() => {
-    const fromHash = () => { const id = window.location.hash.slice(1); if (NAV.some((f) => f.id === id)) setSelected(id); };
+    const fromHash = () => {
+      const id = window.location.hash.slice(1);
+      if (id === "server-deployment") {
+        window.location.hash = "deployment-orchestrator";
+        setDeployCategory("ssh");
+        setSelected("deployment-orchestrator");
+        return;
+      }
+      if (id === "rollouts") {
+        window.location.hash = "deployment-strategies";
+        setStrategiesDefaultTab("rollouts");
+        setSelected("deployment-strategies");
+        return;
+      }
+      if (id === "mesh-observability" || id === "health-checks") {
+        window.location.hash = "centralized-observability";
+        setSelected("centralized-observability");
+        return;
+      }
+      if (NAV.some((f) => f.id === id)) setSelected(id);
+    };
     fromHash();
     window.addEventListener("hashchange", fromHash);
     return () => window.removeEventListener("hashchange", fromHash);
@@ -202,7 +236,7 @@ export default function DeveloperPortalPage() {
   const go = (id: string) => { onRouterTransition(selected, id); window.location.hash = id; setSelected(id); menu.close(); };
   const viewInKubernetes = (f: ClusterFocus) => { setK8sFocus(f); go(CLUSTER); };
   const runOptions = readyRunOptions(apps.deployState.runs);
-  const needsRuns = selected === "deployment-orchestrator" || selected === "deployment-strategies" || selected === "rollouts" || selected === "automated-rollback";
+  const needsRuns = selected === "deployment-orchestrator" || selected === "deployment-strategies" || selected === "automated-rollback";
   useEffect(() => {
     if (token && needsRuns) void apps.deploy.fetchRuns(authHeaders(token)["X-Tenant-ID"] ?? "", token);
   }, [apps, token, needsRuns]);
@@ -263,8 +297,8 @@ export default function DeveloperPortalPage() {
   const signOut = useCallback(async () => {
     const held = savedSession();
     endSession();
+    const res = await tracedFetch("/auth/logout", { method: "POST", headers: held ? { authorization: `Bearer ${held.token}` } : {} }).catch(() => null);
     if (!held?.provider) return;
-    const res = await tracedFetch("/auth/logout", { method: "POST", headers: { authorization: `Bearer ${held.token}` } }).catch(() => null);
     const body = res?.ok ? await res.json().catch(() => null) as { url?: string; revoked?: boolean } | null : null;
     if (!body?.revoked) window.sessionStorage.setItem(NOTICE_KEY, "unrevoked");
     window.location.assign(body?.url ?? "/?auth=signout");
@@ -344,19 +378,83 @@ export default function DeveloperPortalPage() {
   const consoles: Record<string, React.ReactNode> = {
     "role-based-access-control": <RoleBasedAccessControlViewComponent state={apps.rbacState} controller={apps.rbac} />,
     "service-catalog": <ServiceCatalogViewComponent state={apps.catalogState} controller={apps.catalog} token={token} />,
-    "deployment-orchestrator": <><QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} /><DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} /></>,
+    "deployment-orchestrator": (
+      <Tabs orientation="vertical" variant="pills" className="connector-tabs" value={deployCategory} onChange={(v) => v && setDeployCategory(v)} keepMounted={false}>
+        <Tabs.List className="connector-rail" aria-label="Deployment categories">
+          <Tabs.Tab value="quick" leftSection={<IconRocket size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>Quick deploy</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>One-click cluster deploy</Text>
+            </Stack>
+          </Tabs.Tab>
+          <Tabs.Tab value="manual" leftSection={<IconCpu size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>Manual deploy</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>Build, image, process &amp; history</Text>
+            </Stack>
+          </Tabs.Tab>
+          <Tabs.Tab value="live" leftSection={<IconStack2 size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>Live &amp; images</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>Running workloads &amp; builds</Text>
+            </Stack>
+          </Tabs.Tab>
+          <Tabs.Tab value="ssh" leftSection={<IconServer size={18} aria-hidden="true" />}>
+            <Stack gap={1} miw={0}>
+              <Text size="sm" fw={600} lh={1.3} truncate>SSH servers</Text>
+              <Text size="xs" c="dimmed" lh={1.25} truncate>Private host deployments</Text>
+            </Stack>
+          </Tabs.Tab>
+        </Tabs.List>
+        <Tabs.Panel value="quick">
+          <QuickDeployView token={token} baseUrl={backendUrl} pollDecision={pollDecision} pollDelayMs={nextPollDelayMs} />
+        </Tabs.Panel>
+        <Tabs.Panel value="manual">
+          <DeploymentOrchestratorViewComponent state={apps.deployState} controller={apps.deploy} token={token} sourcePicker={(value, onChange) => <SourcePicker token={token} value={value} onChange={onChange} />} strategyPicker={(value, onChange) => <StrategyPicker token={token} baseUrl={backendUrl} value={value} onChange={onChange} />} buildWorkflowAction={(source) => <BuildWorkflowProposalAction token={token} repositoryId={source.repositoryId} baseBranch={source.ref} />} onViewInKubernetes={viewInKubernetes} rollbackTarget={loadRollbackTarget} />
+        </Tabs.Panel>
+        <Tabs.Panel value="live">
+          <DeployedNow state={apps.deployState} controller={apps.deploy} token={token} baseUrl={backendUrl} />
+        </Tabs.Panel>
+        <Tabs.Panel value="ssh">
+          <ServerDeploymentsView token={token} baseUrl={backendUrl} onSignIn={handleSignIn} />
+        </Tabs.Panel>
+      </Tabs>
+    ),
     "secrets-management": <SecretsManagementViewComponent {...consoleProps} />,
-    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} />,
+    "source-control-integration": <SourceControlIntegrationViewComponent {...consoleProps} secretRefsPort={secretRefsPort} onOpenConnectors={() => go(CONNECTORS)} />,
+    "centralized-observability": (
+      <LogExplorerView
+        token={token}
+        baseUrl={backendUrl}
+        serverOps={<ServerObservabilityPanel token={token} baseUrl={backendUrl} onSignIn={handleSignIn} />}
+        meshOps={<MeshViewComponent key="mesh-observability" state={network.meshState} controller={network.mesh} token={token} only="Observability" />}
+        platformHealth={<LiveData sources={FEATURE_SOURCES["health-checks"] ?? NO_SOURCES} token={token} onSignIn={handleSignIn} />}
+        onOpenConnectors={() => go(CONNECTORS)}
+        overview={{
+          errorBudget: () => <ErrorBudgetCard token={token} baseUrl={backendUrl} onOpen={() => go("slo-management")} />,
+          incidents: <ActiveIncidentsCard token={token} baseUrl={backendUrl} onOpen={() => go("incident-management")} />,
+          onCall: <OncallCard token={token} baseUrl={backendUrl} onOpen={() => go("incident-management")} />
+        }}
+      />
+    ),
     [CLUSTER]: <ClusterOverviewView token={token} baseUrl={backendUrl} repositoryNames={repositoryNames} focus={k8sFocus} onSignIn={handleSignIn} />,
-    ...buildDeliveryInfraConsoles({ ...consoleProps, deployRuns: runOptions }),
-    ...buildSecurityOpsConsoles(consoleProps)
+    ...buildDeliveryInfraConsoles({
+      ...consoleProps,
+      deployRuns: runOptions,
+      strategiesDefaultTab,
+      onOpenConnectors: () => go(CONNECTORS),
+      onOpenClusters: () => go(CLUSTER),
+      onOpenIncidents: () => go("incident-management")
+    }),
+    ...buildSecurityOpsConsoles({ ...consoleProps, onOpenAuditTrail: () => go("platform-audit-trail") })
   };
-  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog }, deployRuns: runOptions, privateServers: <ServerDeploymentsView token={token} baseUrl={backendUrl} onSignIn={handleSignIn} /> });
+  const networkPages = buildNetworkConsoles({ token, baseUrl: backendUrl, apps: network, domains: { state: apps.catalogState, controller: apps.catalog } });
   const paletteItems = useMemo(
     () => NAV.map((f) => ({ ...f, icon: <CategoryIcon category={f.category} /> })),
     []
   );
   const def = FEATURES.find((f) => f.id === selected);
+  const RollbackPage = OVERVIEWS[ROLLBACK];
   const matches = NAV.filter((f) => `${f.name} ${f.category} ${f.id}`.toLowerCase().includes(query.toLowerCase()));
 
   // Signed out, the portal shows only sign-in; the saved session is restored in the same pass that sets hydrated.
@@ -406,7 +504,7 @@ export default function DeveloperPortalPage() {
           <Group gap={8} wrap="nowrap" style={{ flexShrink: 0 }}>
             <Group gap={8} visibleFrom="md">
               <ConnectGitHub token={token} baseUrl={backendUrl} />
-              <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go("self-service-provisioning")} />
+              <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go(CONNECTORS)} />
               <DevTools />
               {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
             </Group>
@@ -519,7 +617,7 @@ export default function DeveloperPortalPage() {
               <Text fz={12} fw={500} tt="uppercase" lts="0.06em" c="dimmed">Platform Tools</Text>
               <Group gap={8} wrap="wrap">
                 <ConnectGitHub token={token} baseUrl={backendUrl} />
-                <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go("self-service-provisioning")} />
+                <ConnectInfra token={token} baseUrl={backendUrl} onOpenInfra={() => go(CONNECTORS)} />
                 <DevTools />
                 {LINKS.map(([name, href]) => <Anchor key={name} size="sm" href={href} target="_blank" rel="noreferrer">{name}</Anchor>)}
               </Group>
@@ -532,9 +630,33 @@ export default function DeveloperPortalPage() {
         <RefDataProvider token={token} baseUrl={backendUrl}>
           <ClusterFormProvider form={(props) => <RegisterClusterDialog ssp={new SelfServiceProvisioningHttpAdapter(backendUrl)} token={token} opened {...props} />}>
             <Box key={epoch} w="100%">
-              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? <ConnectorsViewComponent {...consoleProps} servers={<ServerConnections token={token} baseUrl={backendUrl} />} /> : def
-                ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} />
-                : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} />}
+              <FeatureBoundary key={selected} onError={(error) => recordClientError(error, { boundary: "app.feature" })}>
+              {selected in networkPages ? networkPages[selected] : selected === MASTER ? <MasterDataPage /> : selected === CONNECTORS ? (
+                <OverviewTabs id={CONNECTORS} label="Connections" token={token} open={go}><ConnectorsViewComponent
+                  {...consoleProps}
+                  servers={<ServerConnections token={token} baseUrl={backendUrl} />}
+                  monitoring={<ConnectionsView token={token} baseUrl={backendUrl} />}
+                  extraCategories={[
+                    {
+                      value: "git",
+                      label: "Git providers",
+                      phrase: "Git providers",
+                      description: "Connect GitHub, GitLab, and source control accounts.",
+                      content: <SourceControlConnectionsPanel {...consoleProps} secretRefsPort={secretRefsPort} />
+                    },
+                    {
+                      value: "docker",
+                      label: "Docker hosts",
+                      phrase: "Docker hosts",
+                      description: "Register and connect remote Docker engine hosts.",
+                      content: <DockerHostConnectionsPanel {...consoleProps} />
+                    }
+                  ]}
+                /></OverviewTabs>
+              ) : def
+                ? <StaticFeature def={def} console={consoles[def.id]} token={token} onSignIn={handleSignIn} open={go} deepLink={(selected === CLUSTER && Boolean(k8sFocus)) || (selected === "deployment-orchestrator" && deployCategory !== "quick") || (selected === "deployment-strategies" && strategiesDefaultTab === "rollouts")} />
+                : <AutomatedRollbackViewComponent token={token} baseUrl={backendUrl} onSignIn={handleSignIn} deployRuns={runOptions} overview={RollbackPage && ((showConsole) => <RollbackPage token={token} baseUrl={backendUrl} open={(id) => (id === ROLLBACK ? showConsole() : go(id))} />)} />}
+              </FeatureBoundary>
             </Box>
           </ClusterFormProvider>
         </RefDataProvider>

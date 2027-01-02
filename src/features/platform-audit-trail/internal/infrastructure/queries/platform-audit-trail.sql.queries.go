@@ -48,12 +48,32 @@ const (
 	FlowSelectAuditChainHead = `SELECT chain_seq, event_hash FROM platform_audit_trail.audit_events
 	WHERE tenant_id = $1 AND chain_seq IS NOT NULL ORDER BY chain_seq DESC LIMIT 1`
 
-	FlowListAuditEventsByTenant = `SELECT id, tenant_id, event_type, tier, payload::text, headers::text, occurred_at_ns
+	flowListSelect = `SELECT id, tenant_id, event_type, tier, payload::text, headers::text, occurred_at_ns
 	FROM platform_audit_trail.audit_events
 	WHERE tenant_id = $1
-	AND ($2 = '' OR (occurred_at, id) > (SELECT occurred_at, id FROM platform_audit_trail.audit_events WHERE tenant_id = $1 AND id = $2))
-	ORDER BY occurred_at, id
-	LIMIT $3`
+	AND ($4 = '' OR payload->>'category' = $4)
+	AND (NOT $5::boolean OR payload->>'sensitive' = 'true')
+	AND (NOT $6::boolean OR payload->>'sensitive' IS DISTINCT FROM 'true')
+	AND ($2 = '' OR (occurred_at, id) `
+
+	flowListAnchor = ` (SELECT occurred_at, id FROM platform_audit_trail.audit_events WHERE tenant_id = $1 AND id = $2))`
+
+	FlowListAuditEventsAsc  = flowListSelect + `>` + flowListAnchor + ` ORDER BY occurred_at, id LIMIT $3`
+	FlowListAuditEventsDesc = flowListSelect + `<` + flowListAnchor + ` ORDER BY occurred_at DESC, id DESC LIMIT $3`
+
+	FlowSummarizeAuditEvents = `SELECT COALESCE(payload->>'category', ''), COUNT(*), COUNT(*) FILTER (WHERE payload->>'sensitive' = 'true')
+	FROM platform_audit_trail.audit_events
+	WHERE tenant_id = $1 AND (NOT $2::boolean OR payload->>'sensitive' IS DISTINCT FROM 'true')
+	GROUP BY 1 ORDER BY 1`
+
+	FlowSelectRetention = `SELECT retention_days, version FROM platform_audit_trail.retention_settings WHERE tenant_id = $1`
+
+	FlowInsertRetention = `INSERT INTO platform_audit_trail.retention_settings (tenant_id, retention_days)
+	VALUES ($1, $2) ON CONFLICT (tenant_id) DO NOTHING`
+
+	FlowUpdateRetention = `UPDATE platform_audit_trail.retention_settings
+	SET retention_days = $2, version = version + 1, updated_at = NOW()
+	WHERE tenant_id = $1 AND version = $3`
 
 	FlowAuditEventExists = `SELECT 1 FROM platform_audit_trail.audit_events WHERE tenant_id = $1 AND id = $2`
 

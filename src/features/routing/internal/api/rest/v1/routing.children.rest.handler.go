@@ -112,12 +112,12 @@ func orderRoutes(_ *http.Request, v *contracts.VirtualService, request any) erro
 	for _, id := range order {
 		i, err := routeIndex(v, id)
 		if err != nil || seen[id] {
-			return sharedErrors.NewValidationError("routeIds must list every route exactly once")
+			return sharedErrors.NewValidationError("routeIds must list every route exactly once").At("routeIds")
 		}
 		seen[id], out = true, append(out, v.Routes[i])
 	}
 	if len(out) != len(v.Routes) {
-		return sharedErrors.NewValidationError("routeIds must list every route exactly once")
+		return sharedErrors.NewValidationError("routeIds must list every route exactly once").At("routeIds")
 	}
 	v.Routes = out
 	return nil

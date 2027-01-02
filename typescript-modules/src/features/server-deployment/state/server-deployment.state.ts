@@ -1,3 +1,4 @@
+import type { LogView } from "../models/server-deployment.model";
 import { BaseState } from "../../../shared/client-kernel/index";
 import type { LiveSettings } from "../../../shared/types/flow.types";
 import {
@@ -12,6 +13,7 @@ export class ServerDeploymentState extends BaseState {
 
   public servers: readonly Server[] = [];
   public serversTruncated = false;
+  public logs: Record<string, LogView> = {};
   public serverForm: ServerForm | null = null;
   public results: Record<string, TestResult> = {};
   public setupDrafts: Record<string, Partial<SetupDraft>> = {};

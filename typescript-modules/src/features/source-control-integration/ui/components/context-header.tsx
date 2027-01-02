@@ -56,7 +56,7 @@ export function ContextHeader(p: ContextHeaderProps) {
         borderColor: "var(--border-subtle)"
       }}
     >
-      <Grid gutter={8} align="flex-end">
+      <Grid gap={8} align="flex-end">
         <Grid.Col span={{ base: 12, sm: 4, md: 3 }}>
           <AppSelect
             compact

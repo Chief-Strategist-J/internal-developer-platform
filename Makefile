@@ -50,6 +50,7 @@ k8s-load:
 
 k8s-up: k8s-cluster
 	@echo "==> Deploying $(K8S_OVERLAY) to namespace $(K8S_NAMESPACE)..."
+	[ ! -d $(K8S_OVERLAY)/secrets ] || scripts/run/dev.sh secrets $(K8S_OVERLAY)/secrets $(K8S_NAMESPACE)
 	kubectl delete job platform-migrate -n $(K8S_NAMESPACE) --ignore-not-found
 	kubectl apply -k $(K8S_OVERLAY)
 	kubectl rollout status statefulset/db -n $(K8S_NAMESPACE) --timeout=180s

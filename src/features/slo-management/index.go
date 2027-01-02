@@ -32,6 +32,10 @@ const (
 	DeploymentTypeRollback    DeploymentType = contracts.DeploymentTypeRollback
 )
 
+type IncidentRef = contracts.IncidentRef
+
+type IncidentLookup = contracts.IncidentLookup
+
 type BudgetGateRequest struct {
 	TenantID       string
 	ServiceName    string

@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 
 	"internal-developer-platform/src/features/deployment-strategies/internal/contracts"
 )
@@ -79,4 +80,20 @@ func EvaluateMetricThreshold(samples []float64, threshold float64, minSamples in
 		return contracts.AnalysisVerdictFail, average, nil
 	}
 	return contracts.AnalysisVerdictPass, average, nil
+}
+
+// RolloutProgressing reports whether the rollout still has work for its driver.
+func RolloutProgressing(exec contracts.RolloutExecution) bool {
+	return exec.Status == contracts.RolloutStatusRoutingStep || exec.Status == contracts.RolloutStatusAnalyzing
+}
+
+// StepHold is how long the current step holds before its next progression.
+func StepHold(exec contracts.RolloutExecution, plan contracts.RolloutPlan) time.Duration {
+	if exec.Status != contracts.RolloutStatusAnalyzing || exec.CurrentStepIndex >= len(plan.Steps) {
+		return 0
+	}
+	if pause := plan.Steps[exec.CurrentStepIndex].PauseDuration; pause > 0 {
+		return pause
+	}
+	return contracts.AnalysisWindow
 }

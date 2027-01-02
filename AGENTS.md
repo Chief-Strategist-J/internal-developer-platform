@@ -50,6 +50,10 @@ All coding agents (Claude, Gemini, Codex, Copilot) MUST enforce these rules befo
 - Never write in-memory, fake, stub or mock adapters or repositories in production code. Adapters talk to the real backing system (Postgres, NATS, Kubernetes, Docker, cloud APIs). If one already exists, delete it first. No fakes anywhere, tests included: every test uses the real database, broker and APIs.
 - Contract order when rules conflict: integration, then data, then API, then domain. The harmonization contract settles any conflict between them.
 
+## Mandatory: platform settings come from the user
+
+- Never set, fill in or seed a value that a person using the platform must provide (repository, branch, manifest path, Argo CD application, tokens, domains, server details) in env files, scripts or code. They enter it in the portal. If the portal has no field for it, add one.
+
 ## Trigger: `deploy agent`
 
 Whenever the user says `"deploy agent"`, OR whenever you internally spawn, invoke, or delegate work to any subagent or swarm worker in any repository:

@@ -12,6 +12,7 @@ package restv1
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
 	"fmt"
 	"net/http"
@@ -211,6 +212,7 @@ type runView struct {
 	CreatedAt   contracts.Instant  `json:"createdAt"`
 	UpdatedAt   contracts.Instant  `json:"updatedAt"`
 	FinishedAt  *contracts.Instant `json:"finishedAt,omitempty"`
+	History     json.RawMessage    `json:"history,omitempty"`
 }
 
 func viewConnection(c contracts.Connection) connectionView {
@@ -240,7 +242,7 @@ func viewRun(r contracts.CIRun) runView {
 	return runView{
 		RunID: r.PublicID, BindingID: r.BindingID, ExternalID: r.ProviderRunID, ExternalURL: r.URL,
 		Ref: r.Ref, CommitSHA: r.CommitSHA, State: r.State, Version: r.Version,
-		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, FinishedAt: r.FinishedAt,
+		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, FinishedAt: r.FinishedAt, History: r.History,
 	}
 }
 
@@ -350,7 +352,7 @@ func ifMatch(r *http.Request) (int64, error) {
 func validateQueryParams(r *http.Request, allowed ...string) error {
 	for key := range r.URL.Query() {
 		if !containsString(allowed, key) {
-			return sharedErrors.NewValidationError("unsupported query parameter: " + key)
+			return sharedErrors.NewValidationError("unsupported query parameter: " + key).AtQuery(key)
 		}
 	}
 	return nil

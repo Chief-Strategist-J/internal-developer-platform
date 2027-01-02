@@ -36,14 +36,14 @@ type BudgetRuleLimits struct {
 func ParseDateWindow(fromRaw, toRaw string) (time.Time, time.Time, error) {
 	from, err := time.Parse("2006-01-02", strings.TrimSpace(fromRaw))
 	if err != nil {
-		return time.Time{}, time.Time{}, sharederrors.NewValidationError("from query parameter must be a valid YYYY-MM-DD date")
+		return time.Time{}, time.Time{}, sharederrors.NewValidationError("from query parameter must be a valid YYYY-MM-DD date").AtQuery("from")
 	}
 	to, err := time.Parse("2006-01-02", strings.TrimSpace(toRaw))
 	if err != nil {
-		return time.Time{}, time.Time{}, sharederrors.NewValidationError("to query parameter must be a valid YYYY-MM-DD date")
+		return time.Time{}, time.Time{}, sharederrors.NewValidationError("to query parameter must be a valid YYYY-MM-DD date").AtQuery("to")
 	}
 	if to.Before(from) {
-		return time.Time{}, time.Time{}, sharederrors.NewValidationError("to date must be on or after from date")
+		return time.Time{}, time.Time{}, sharederrors.NewValidationError("to date must be on or after from date").AtQuery("from", "to")
 	}
 	return from, to, nil
 }
@@ -51,7 +51,7 @@ func ParseDateWindow(fromRaw, toRaw string) (time.Time, time.Time, error) {
 func ValidateProviderFilter(provider string) error {
 	trimmed := strings.TrimSpace(provider)
 	if trimmed != "" && trimmed != "AWS" && trimmed != "GCP" {
-		return sharederrors.NewValidationError("provider must be AWS or GCP")
+		return sharederrors.NewValidationError("provider must be AWS or GCP").AtQuery("provider")
 	}
 	return nil
 }
@@ -62,7 +62,7 @@ func ValidateTrendGranularity(raw, defaultGranularity string) (string, error) {
 		g = defaultGranularity
 	}
 	if g != contracts.GranularityDaily && g != contracts.GranularityMonthly {
-		return "", sharederrors.NewValidationError("granularity must be DAILY or MONTHLY")
+		return "", sharederrors.NewValidationError("granularity must be DAILY or MONTHLY").AtQuery("granularity")
 	}
 	return g, nil
 }
@@ -74,7 +74,7 @@ func ParseForecastHorizon(raw string, defDays, maxDays int) (int, error) {
 	}
 	v, err := strconv.Atoi(trimmed)
 	if err != nil || v < 1 || v > maxDays {
-		return 0, sharederrors.NewValidationError(fmt.Sprintf("horizonDays must be between 1 and %d", maxDays))
+		return 0, sharederrors.NewValidationError(fmt.Sprintf("horizonDays must be between 1 and %d", maxDays)).At("horizonDays")
 	}
 	return v, nil
 }
@@ -93,26 +93,26 @@ func ParseBudgetIfMatch(raw string) (int64, error) {
 
 func ParseMoneyToMinor(m contracts.CloudMoney) (int64, error) {
 	if !cloudCurrencyRe.MatchString(m.Currency) {
-		return 0, sharederrors.NewValidationError("money currency must be a 3-letter ISO code")
+		return 0, sharederrors.NewValidationError("money currency must be a 3-letter ISO code").At("currency")
 	}
 	raw := strings.TrimSpace(m.Amount)
 	if raw == "" || strings.HasPrefix(raw, "-") {
-		return 0, sharederrors.NewValidationError("money amount must be a non-negative decimal string")
+		return 0, sharederrors.NewValidationError("money amount must be a non-negative decimal string").At("amount")
 	}
 	parts := strings.Split(raw, ".")
 	if len(parts) > 2 {
-		return 0, sharederrors.NewValidationError("money amount is malformed")
+		return 0, sharederrors.NewValidationError("money amount is malformed").At("amount")
 	}
 	whole, err := strconv.ParseInt(parts[0], 10, 64)
 	if err != nil {
-		return 0, sharederrors.NewValidationError("money amount integer part is invalid")
+		return 0, sharederrors.NewValidationError("money amount integer part is invalid").At("amount")
 	}
 	frac := int64(0)
 	if len(parts) == 2 {
 		f := (parts[1] + "00")[:2]
 		frac, err = strconv.ParseInt(f, 10, 64)
 		if err != nil {
-			return 0, sharederrors.NewValidationError("money amount fractional part is invalid")
+			return 0, sharederrors.NewValidationError("money amount fractional part is invalid").At("amount")
 		}
 	}
 	return whole*100 + frac, nil
@@ -132,13 +132,13 @@ func FormatMinorAsMoney(minor int64, currency string) contracts.CloudMoney {
 
 func ValidateCreateBudget(req contracts.CreateBudgetRequest, lim BudgetRuleLimits) (int64, error) {
 	if len(strings.TrimSpace(req.Name)) < 3 || len(req.Name) > 64 {
-		return 0, sharederrors.NewValidationError("budget name must be between 3 and 64 characters")
+		return 0, sharederrors.NewValidationError("budget name must be between 3 and 64 characters").At("name")
 	}
 	if !isValidBudgetScope(req.Scope) {
-		return 0, sharederrors.NewValidationError("budget scope.type must be TENANT, PROVIDER, ACCOUNT, PROJECT, or ENVIRONMENT")
+		return 0, sharederrors.NewValidationError("budget scope.type must be TENANT, PROVIDER, ACCOUNT, PROJECT, or ENVIRONMENT").At("scope/type")
 	}
 	if req.Period != "MONTHLY" && req.Period != "QUARTERLY" && req.Period != "YEARLY" {
-		return 0, sharederrors.NewValidationError("budget period must be MONTHLY, QUARTERLY, or YEARLY")
+		return 0, sharederrors.NewValidationError("budget period must be MONTHLY, QUARTERLY, or YEARLY").At("period")
 	}
 	if err := validateThresholds(req.Thresholds, lim); err != nil {
 		return 0, err
@@ -157,7 +157,7 @@ func ApplyBudgetPatch(cur contracts.BudgetRecord, req contracts.UpdateBudgetRequ
 	if req.Name != nil {
 		trimmed := strings.TrimSpace(*req.Name)
 		if len(trimmed) < 3 || len(trimmed) > 64 {
-			return cur, sharederrors.NewValidationError("budget name must be between 3 and 64 characters")
+			return cur, sharederrors.NewValidationError("budget name must be between 3 and 64 characters").At("name")
 		}
 		next.Name = trimmed
 	}
@@ -198,14 +198,14 @@ func isValidBudgetScope(s contracts.BudgetScope) bool {
 
 func validateThresholds(items []contracts.BudgetThreshold, lim BudgetRuleLimits) error {
 	if len(items) < 1 || len(items) > lim.MaxThresholds {
-		return sharederrors.NewValidationError(fmt.Sprintf("thresholds must contain between 1 and %d items", lim.MaxThresholds))
+		return sharederrors.NewValidationError(fmt.Sprintf("thresholds must contain between 1 and %d items", lim.MaxThresholds)).At("thresholds")
 	}
 	for _, item := range items {
 		if item.Percent < lim.MinPercent || item.Percent > lim.MaxPercent {
-			return sharederrors.NewValidationError(fmt.Sprintf("threshold percent must be between %d and %d", lim.MinPercent, lim.MaxPercent))
+			return sharederrors.NewValidationError(fmt.Sprintf("threshold percent must be between %d and %d", lim.MinPercent, lim.MaxPercent)).At("thresholds")
 		}
 		if item.Action != "NOTIFY" && item.Action != "REQUIRE_APPROVAL" && item.Action != "BLOCK_PROVISIONING" {
-			return sharederrors.NewValidationError("threshold action must be NOTIFY, REQUIRE_APPROVAL, or BLOCK_PROVISIONING")
+			return sharederrors.NewValidationError("threshold action must be NOTIFY, REQUIRE_APPROVAL, or BLOCK_PROVISIONING").At("thresholds")
 		}
 	}
 	return nil
@@ -213,14 +213,14 @@ func validateThresholds(items []contracts.BudgetThreshold, lim BudgetRuleLimits)
 
 func validateChannels(items []contracts.BudgetNotificationChannel, maxItems int) error {
 	if len(items) > maxItems {
-		return sharederrors.NewValidationError(fmt.Sprintf("notificationChannels cannot exceed %d items", maxItems))
+		return sharederrors.NewValidationError(fmt.Sprintf("notificationChannels cannot exceed %d items", maxItems)).At("notificationChannels")
 	}
 	for _, ch := range items {
 		if ch.Type != "EMAIL" && ch.Type != "SLACK" && ch.Type != "WEBHOOK" {
-			return sharederrors.NewValidationError("notification channel type must be EMAIL, SLACK, or WEBHOOK")
+			return sharederrors.NewValidationError("notification channel type must be EMAIL, SLACK, or WEBHOOK").At("notificationChannels")
 		}
 		if strings.TrimSpace(ch.Target) == "" || len(ch.Target) > 256 {
-			return sharederrors.NewValidationError("notification channel target must be between 1 and 256 characters")
+			return sharederrors.NewValidationError("notification channel target must be between 1 and 256 characters").At("notificationChannels")
 		}
 	}
 	return nil

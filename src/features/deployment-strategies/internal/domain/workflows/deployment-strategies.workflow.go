@@ -25,7 +25,6 @@ import (
 )
 
 const (
-	analysisWindow       = time.Minute
 	canaryDrainRPSFormat = `sum(irate(istio_requests_total{destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q,destination_version="canary"}[1m]))`
 	errorRateFormat      = `(sum(rate(istio_requests_total{reporter="destination",destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q,destination_version="canary",response_code=~"5.."}[1m])) or vector(0)) / (sum(rate(istio_requests_total{reporter="destination",destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q,destination_version="canary"}[1m])) > 0) * 100`
 	canaryRequestsFormat = `sum(increase(istio_requests_total{reporter="destination",destination_workload_namespace=%[1]q,destination_canonical_service=%[2]q,destination_version="canary"}[1m])) or vector(0)`
@@ -103,10 +102,14 @@ func (w *CanaryRolloutWorkflow) ExecuteStepProgression(ctx context.Context, tena
 		return w.observer.Step(ctx, "promote", func(ctx context.Context) error { return w.promoteRollout(ctx, tenantID, exec) })
 	}
 	currentStep := plan.Steps[exec.CurrentStepIndex]
+	justRouted := exec.CurrentWeightPct != currentStep.WeightPct
 	if err := w.observer.Step(ctx, "route_traffic", func(ctx context.Context) error {
 		return w.routeCanaryTraffic(ctx, tenantID, exec, currentStep.WeightPct)
 	}); err != nil {
 		return err
+	}
+	if justRouted && currentStep.PauseDuration > 0 {
+		return w.observer.Step(ctx, "pause", func(ctx context.Context) error { return w.markAnalyzing(ctx, exec, currentStep.WeightPct) })
 	}
 	held := false
 	if err := w.observer.Step(ctx, "analyze", func(ctx context.Context) (stepErr error) {
@@ -181,7 +184,7 @@ func (w *CanaryRolloutWorkflow) evaluateStepMetrics(ctx context.Context, tenantI
 	if err != nil {
 		return false, w.abortRollout(ctx, tenantID, exec, err.Error(), err)
 	}
-	counts, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, countQuery, analysisWindow)
+	counts, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, countQuery, contracts.AnalysisWindow)
 	if err != nil {
 		return false, w.abortRollout(ctx, tenantID, exec, fmt.Sprintf("metric query failed: %v", err), err)
 	}
@@ -207,7 +210,7 @@ func (w *CanaryRolloutWorkflow) alreadyBreached(ctx context.Context, exec *contr
 	if err != nil {
 		return false, err
 	}
-	samples, err := w.analysis.QueryMetricSamples(ctx, exec.TenantID, exec.WorkloadID, query, analysisWindow)
+	samples, err := w.analysis.QueryMetricSamples(ctx, exec.TenantID, exec.WorkloadID, query, contracts.AnalysisWindow)
 	return rules.BreachesFullSample(requests, latestSample(samples), thresholdPct, required), err
 }
 
@@ -236,7 +239,7 @@ func (w *CanaryRolloutWorkflow) judgeErrorRate(ctx context.Context, exec *contra
 	if err != nil {
 		return false, w.abortRollout(ctx, exec.TenantID, exec, err.Error(), err)
 	}
-	samples, err := w.analysis.QueryMetricSamples(ctx, exec.TenantID, exec.WorkloadID, query, analysisWindow)
+	samples, err := w.analysis.QueryMetricSamples(ctx, exec.TenantID, exec.WorkloadID, query, contracts.AnalysisWindow)
 	if err != nil {
 		return false, w.abortRollout(ctx, exec.TenantID, exec, fmt.Sprintf("metric query failed: %v", err), err)
 	}
@@ -358,7 +361,7 @@ func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenant
 		return false
 	}
 	if w.policy.AbortMax <= 0 {
-		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, drainQuery, 1*time.Minute)
+		samples, err := w.analysis.QueryMetricSamples(ctx, tenantID, exec.WorkloadID, drainQuery, contracts.AnalysisWindow)
 		return err == nil && IsZeroRPS(samples)
 	}
 	pollInterval := 25 * time.Millisecond
@@ -368,7 +371,7 @@ func (w *CanaryRolloutWorkflow) waitForZeroCanaryRPS(ctx context.Context, tenant
 	deadlineCtx, cancel := context.WithTimeout(ctx, w.policy.AbortMax)
 	defer cancel()
 	for {
-		samples, err := w.analysis.QueryMetricSamples(deadlineCtx, tenantID, exec.WorkloadID, drainQuery, 1*time.Minute)
+		samples, err := w.analysis.QueryMetricSamples(deadlineCtx, tenantID, exec.WorkloadID, drainQuery, contracts.AnalysisWindow)
 		if err == nil && IsZeroRPS(samples) {
 			return true
 		}

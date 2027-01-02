@@ -15,7 +15,7 @@ if [[ "${ROLLBACK_TARGET:-}" != "${TARGET}" ]]; then
     echo "To confirm, set ROLLBACK_TARGET=${TARGET}" >&2
     exit 1
 fi
-export PGPASSWORD="${DB_PASSWORD:-postgres_dev_password_123}"
+export PGPASSWORD="${DB_PASSWORD:-${PGPASSWORD:-}}"
 
 mapfile -t ROLLBACK_FILES < <(
   find "${REPO_ROOT}/src/features" -path "*/database/migrations/*.down.sql" -type f \

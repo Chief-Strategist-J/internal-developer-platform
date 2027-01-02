@@ -11,7 +11,7 @@ import {
   log,
   withServerRequestSpan,
 } from "../../infra/observability/instrument/server";
-import { NO_STORE, oidcSettings } from "../auth/oidc";
+import { NO_STORE, oidcSettings, pageToken, publicOrigin, setTokenCookie } from "../auth/oidc";
 
 export async function POST(req: NextRequest): Promise<NextResponse> {
   return withServerRequestSpan(
@@ -43,7 +43,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
         if (!res.ok) {
           log(res.status >= 500 ? "ERROR" : "WARN", "dev_login_upstream_failed", { status: res.status });
         }
-        return NextResponse.json(await res.json(), { status: res.status, headers: NO_STORE });
+        const body = await res.json() as { data?: { accessToken?: string; token?: string } };
+        const issued = body.data?.accessToken ?? body.data?.token;
+        if (!res.ok || !issued) {
+          return NextResponse.json(body, { status: res.status, headers: NO_STORE });
+        }
+        const held = pageToken(issued);
+        const answer = NextResponse.json(
+          { ...body, data: { ...body.data, ...(body.data?.accessToken ? { accessToken: held } : { token: held }) } },
+          { status: res.status, headers: NO_STORE },
+        );
+        setTokenCookie(answer, issued, publicOrigin(req).secure);
+        return answer;
       } catch (err) {
         const wrapped = fromExternal(err, "unavailable", "dev login upstream failed");
         log("ERROR", "dev_login_upstream_error", {

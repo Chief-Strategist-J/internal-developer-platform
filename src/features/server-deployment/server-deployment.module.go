@@ -9,13 +9,17 @@ package serverdeployment
 import (
 	"context"
 	"database/sql"
+	sharedErrors "internal-developer-platform/src/shared/errors"
 	"net/http"
+	"time"
 
 	restv1 "internal-developer-platform/src/features/server-deployment/internal/api/rest/v1"
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
 	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/adapters"
+	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/lifecycle"
 	"internal-developer-platform/src/features/server-deployment/internal/infrastructure/queries"
 	"internal-developer-platform/src/features/server-deployment/internal/service"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/messaging"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
@@ -34,6 +38,7 @@ type ModuleDeps struct {
 }
 
 type ServerDeploymentModule struct {
+	svc        *service.Service
 	router     *restv1.Router
 	lifecycles []kernel.Lifecycle
 }
@@ -61,13 +66,17 @@ func BuildModule(deps ModuleDeps) *ServerDeploymentModule {
 		Keys: deps.Keys, Source: deps.Source, Runs: deps.Runs, DNS: deps.DNS,
 	})
 	lifecycles := []kernel.Lifecycle{deployments{svc: svc}}
+	if deps.Config.LogPollSeconds > 0 {
+		every := time.Duration(deps.Config.LogPollSeconds) * time.Second
+		lifecycles = append(lifecycles, lifecycle.NewLogCollectorLifecycle(svc, every, db.NewExclusive(deps.DB, contracts.FeatureName+".log_collector")))
+	}
 	if deps.Broker != nil {
 		lifecycles = append(lifecycles, messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
 			Source: contracts.FeatureName, ReadScope: queries.RelayReadScope, Select: queries.RelaySelect, ResetScope: queries.RelayResetScope,
 			TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 		}))
 	}
-	return &ServerDeploymentModule{router: restv1.NewRouter(svc, deps.RBACMiddleware, deps.IdempotencyMiddleware), lifecycles: lifecycles}
+	return &ServerDeploymentModule{svc: svc, router: restv1.NewRouter(svc, deps.RBACMiddleware, deps.IdempotencyMiddleware), lifecycles: lifecycles}
 }
 
 func (m *ServerDeploymentModule) Name() string                         { return contracts.FeatureName }
@@ -75,3 +84,32 @@ func (m *ServerDeploymentModule) RegisterRoutes(mux *http.ServeMux)    { m.route
 func (m *ServerDeploymentModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *ServerDeploymentModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
 func (m *ServerDeploymentModule) Provides() []string                   { return nil }
+
+// Server answers another feature about one of the tenant's servers, with whether discovery found containers on it.
+func (m *ServerDeploymentModule) Server(ctx context.Context, tenantID, serverID string) (host string, hasContainers bool, err error) {
+	server, err := m.svc.Server(ctx, tenantID, serverID)
+	if err != nil {
+		return "", false, err
+	}
+	section, err := m.svc.InventorySection(ctx, tenantID, serverID, contracts.SectionContainers)
+	if appErr, ok := sharedErrors.AsApplicationError(err); ok && appErr.CanonicalCode == "NOT_FOUND" {
+		return server.Host, false, nil
+	}
+	return server.Host, section.State == contracts.SectionRead, err
+}
+
+func (m *ServerDeploymentModule) Servers(ctx context.Context, tenantID, after string, limit int) ([]contracts.Server, error) {
+	return m.svc.Servers(ctx, tenantID, after, limit)
+}
+
+func (m *ServerDeploymentModule) HealthChecks(ctx context.Context, afterKey string, limit int) ([]contracts.HealthCheck, error) {
+	return m.svc.AllChecks(ctx, afterKey, limit)
+}
+
+func (m *ServerDeploymentModule) HealthCheck(ctx context.Context, tenantID, id string) (contracts.HealthCheck, error) {
+	return m.svc.Check(ctx, tenantID, id)
+}
+
+func (m *ServerDeploymentModule) PlanRetention(ctx context.Context, tenantID, actorID, componentID, retention string) (string, error) {
+	return m.svc.PlanRetention(ctx, contracts.Actor{TenantID: tenantID, ID: actorID}, componentID, retention)
+}

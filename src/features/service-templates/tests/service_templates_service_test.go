@@ -3,7 +3,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: SERVICE TEMPLATES ORCHESTRATOR SERVICE TESTS
 
  1. Role:
     - Tests ServiceTemplatesService end-to-end across PublishTemplate, InstantiateService,
-    ObserveWorkloadHandoff, TriggerFleetUpgrade, ResolveUpgradePR, and BuildModule fail-closed.
+    ObserveWorkloadHandoff, TriggerFleetUpgrade, ResolveUpgradePR, and BuildModule fail-closed without a DB.
  2. Invariants:
     - Zero comments below package declaration; <= 30 lines and <= 5 params per function.
 */
@@ -16,7 +16,7 @@ import (
 )
 
 func TestModule_BuildModuleFailsClosedWithoutDB(t *testing.T) {
-	if _, err := servicetemplates.BuildModule(servicetemplates.ModuleDeps{PolicyConfig: testPolicyConfig()}); err == nil {
+	if _, err := servicetemplates.BuildModule(servicetemplates.ModuleDeps{}); err == nil {
 		t.Fatal("expected BuildModule to fail closed when DB is nil")
 	}
 }

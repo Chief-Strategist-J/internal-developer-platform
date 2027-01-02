@@ -60,7 +60,7 @@ func (s *ServiceCatalogService) requireDomRepo() error {
 
 func (s *ServiceCatalogService) ensureAppExists(ctx context.Context, tenantID, appID string) error {
 	if !rules.IsValidAppID(appID) {
-		return instrument.FromExternal(sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$"))
+		return instrument.FromExternal(sharedErrors.NewValidationError("appId must match ^app_[0-9a-f]{26}$").At("appId"))
 	}
 	if s.appLookup == nil {
 		return nil
@@ -333,7 +333,7 @@ func (s *ServiceCatalogService) loadDomainForApp(ctx context.Context, tenantID, 
 		return catalogContracts.AppDomain{}, err
 	}
 	if !rules.IsValidDomainID(domainID) {
-		return catalogContracts.AppDomain{}, instrument.FromExternal(sharedErrors.NewValidationError("domainId must match ^dom_[0-9a-f]{26}$"))
+		return catalogContracts.AppDomain{}, instrument.FromExternal(sharedErrors.NewValidationError("domainId must match ^dom_[0-9a-f]{26}$").At("domainId"))
 	}
 	return s.domRepo.GetDomainByID(ctx, tenantID, appID, domainID)
 }

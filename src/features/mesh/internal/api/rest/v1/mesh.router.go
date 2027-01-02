@@ -75,8 +75,8 @@ func (r *MeshRouter) registerServices(mux *http.ServeMux) {
 	r.route(mux, http.MethodGet, constants.EndpointMeshServiceVersions, ofService(s.Versions, func(v contracts.ServiceVersion) string { return v.Version }))
 	r.route(mux, http.MethodGet, constants.EndpointMeshServiceEndpoints, ofService(s.Endpoints, func(e contracts.Endpoint) string { return e.Address }))
 	r.route(mux, http.MethodGet, constants.EndpointMeshServiceRoutes, ofService(s.Routes, service.RouteKey))
-	r.route(mux, http.MethodGet, constants.EndpointMeshServiceDependencies, windowed(s.Dependencies))
-	r.route(mux, http.MethodGet, constants.EndpointMeshServiceCallers, windowed(s.Callers))
+	r.route(mux, http.MethodGet, constants.EndpointMeshServiceDependencies, peerPage(s.Dependencies))
+	r.route(mux, http.MethodGet, constants.EndpointMeshServiceCallers, peerPage(s.Callers))
 	r.route(mux, http.MethodGet, constants.EndpointMeshServiceTraffic, windowed(s.Traffic))
 	r.route(mux, http.MethodGet, constants.EndpointMeshServiceHealth, windowed(s.Health))
 }

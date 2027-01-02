@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import type { AllowedHostModel, CloudConnectionModel, CloudIdentityModel, ConnectionDetailsModel, StoredTokenModel, TrustSetupModel } from "../models/infrastructure-as-code.model";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
@@ -146,6 +147,7 @@ export interface IaCSettingsModel {
   updatedBy: string;
   updatedAt: string;
   version: number;
+  setup?: readonly string[];
 }
 
 export interface CreateIaCRequestInput {
@@ -389,7 +391,7 @@ export class CloudConnectionHttpAdapter {
       const payload = page as Envelope<T> | null;
       if (response.ok && payload) return ok(payload.data as T);
       const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      return err(httpError(response.status, payload, payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

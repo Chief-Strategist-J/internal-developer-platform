@@ -17,6 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 
 	"internal-developer-platform/src/infra/config"
+	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability"
 	"internal-developer-platform/src/infra/observability/instrument"
@@ -135,6 +136,7 @@ func configure[S any](bootCtx *bootContext, spec ServiceSpec[S], logger *observa
 
 func compose[S any](ctx context.Context, cfg *config.AppConfig, spec ServiceSpec[S], logger *observability.Logger) (*composedApp[S], int) {
 	observability.SetBuildInfo(spec.Identity().Version, config.BuildRevision())
+	observability.SetLogsExporter(cfg.Observability.LogsExporter)
 	_, tpShutdown, err := observability.InitTracer(spec.Identity().Name, cfg.Observability.OTLPEndpoint)
 	if err != nil {
 		logger.Error(ctx, "failed to initialize tracer provider", observability.String("error", err.Error()))
@@ -197,6 +199,16 @@ func openLivePostgresPool(ctx context.Context, cfg *config.AppConfig, requireDB 
 		logger.Warn(ctx, "database ping failed; soft dependency fallback active", observability.String("error", pingErr.Error()))
 		return nil, ExitSuccess
 	}
+	lockConn, lockErr := otelsql.Open("postgres", cfg.Database.URL,
+		otelsql.WithAttributes(attribute.String("db.system", "postgresql")),
+		otelsql.WithSpanOptions(otelsql.SpanOptions{OmitConnResetSession: true, OmitRows: true}))
+	if lockErr != nil {
+		_ = dbConn.Close()
+		logger.Error(ctx, "failed to open database lock pool", observability.String("error", lockErr.Error()))
+		return nil, ExitDependency
+	}
+	lockConn.SetConnMaxLifetime(time.Duration(cfg.Database.ConnMaxLifetimeMinutes) * time.Minute)
+	db.SetLockPool(lockConn)
 	logger.Info(ctx, "connected to live postgres database pool", observability.Int("max_open_conns", cfg.Database.MaxOpenConns))
 	return dbConn, ExitSuccess
 }
@@ -262,6 +274,11 @@ func drainServer(ctx context.Context, shutdownCtx context.Context, srv *http.Ser
 func shutdown[S any](app *composedApp[S], logger *observability.Logger, stopReason string) int {
 	ctx := context.Background()
 	logger.Info(ctx, "beginning graceful shutdown", observability.String("reason", stopReason))
+	defer func() {
+		if err := db.CloseLockPool(); err != nil {
+			logger.Warn(ctx, "database lock pool did not close", observability.String("error", err.Error()))
+		}
+	}()
 	drainTimeout := time.Duration(app.config.Server.ShutdownDeadlineSeconds) * time.Second
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), drainTimeout)
 	defer cancel()

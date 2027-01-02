@@ -2,6 +2,7 @@
 -- Applied by the migration runner (src/infra/db) as the admin role. Session settings read here (never interpolated):
 --   idp.env                  'development' enables the dev gateway login; anything else (or unset) is production-safe
 --   idp.gateway_password     optional password for the dev gateway login (set via set_config by the runner)
+--   idp.monitor_password     optional password for the idp_monitor metrics login
 --   idp.revoke_legacy_app    'on' revokes every svc_* membership from the legacy shared login idp_app (cutover step)
 -- Conventions: docs/database/roles-and-tenancy.md
 
@@ -85,6 +86,7 @@ SELECT idp_shared.ensure_feature_roles('orchestration', 'orchestration');
 SELECT idp_shared.ensure_feature_roles('routing', 'routing');
 SELECT idp_shared.ensure_feature_roles('mesh', 'mesh');
 SELECT idp_shared.ensure_feature_roles('server_deployment', 'server_deployment');
+SELECT idp_shared.ensure_feature_roles('centralized_observability', 'centralized_observability');
 
 -- Roles of features that have not migrated to the full role model yet (DML grants live in their migrations).
 -- svc_platform_audit_trail_relay / svc_secrets_management_relay / svc_incident_management_worker are legacy cross-tenant
@@ -188,4 +190,18 @@ BEGIN
     FOR role_name IN SELECT rolname FROM pg_roles WHERE (rolname LIKE 'svc\_%' OR rolname LIKE 'cdc\_%') AND NOT rolcanlogin LOOP
         EXECUTE format('GRANT %I TO idp_dev_gateway', role_name);
     END LOOP;
+END $$;
+
+-- Read-only login for the Postgres metrics exporter. Its password is provisioned per environment, never committed.
+DO $$
+DECLARE
+    v_password TEXT := nullif(current_setting('idp.monitor_password', true), '');
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'idp_monitor') THEN
+        CREATE ROLE idp_monitor LOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+    END IF;
+    GRANT pg_monitor TO idp_monitor;
+    IF v_password IS NOT NULL THEN
+        EXECUTE format('ALTER ROLE idp_monitor PASSWORD %L', v_password);
+    END IF;
 END $$;

@@ -119,7 +119,7 @@ func (h *ClusterInfoHandler) ScaleClusterWorkload(w http.ResponseWriter, r *http
 		return
 	}
 	if req.Replicas == nil {
-		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("replicas is required"))
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("replicas is required").At("replicas"))
 		return
 	}
 	out, err := h.svc.ScaleClusterWorkload(r.Context(), actor, workloadTargetFromReq(r), *req.Replicas, isPlatformScope(r))

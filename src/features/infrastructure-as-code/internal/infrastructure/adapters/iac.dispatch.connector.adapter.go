@@ -88,7 +88,7 @@ func (a *ConnectorAdapter) executor(provider, tenantID string) *resilience.Resil
 }
 
 func (a *ConnectorAdapter) Session(ctx context.Context, conn contracts.CloudConnection) (contracts.CloudSession, error) {
-	out := contracts.CloudSession{Provider: conn.Provider}
+	out := contracts.CloudSession{Provider: conn.Provider, DefaultRegion: conn.DefaultRegion}
 	var err error
 	switch conn.Provider {
 	case contracts.ProviderAWS:

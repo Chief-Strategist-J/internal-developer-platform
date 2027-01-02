@@ -31,11 +31,7 @@ func (h *SSPCloudHandler) HandleListAwsAccounts(w http.ResponseWriter, r *http.R
 }
 
 func (h *SSPCloudHandler) HandleListAwsRegions(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := sspPrincipal(w, r); !ok {
-		return
-	}
-	items := h.svc.ListRegions("AWS")
-	sspPaged(w, r, items, func(it contracts.CloudRegion) string { return it.RegionCode }, middleware.BuildFilterHash("AWS"))
+	h.listRegions(w, r, "AWS")
 }
 
 func (h *SSPCloudHandler) HandleListAwsEc2(w http.ResponseWriter, r *http.Request) {
@@ -211,11 +207,7 @@ func (h *SSPCloudHandler) HandleListGcpProjects(w http.ResponseWriter, r *http.R
 }
 
 func (h *SSPCloudHandler) HandleListGcpRegions(w http.ResponseWriter, r *http.Request) {
-	if _, _, ok := sspPrincipal(w, r); !ok {
-		return
-	}
-	items := h.svc.ListRegions("GCP")
-	sspPaged(w, r, items, func(it contracts.CloudRegion) string { return it.RegionCode }, middleware.BuildFilterHash("GCP"))
+	h.listRegions(w, r, "GCP")
 }
 
 func (h *SSPCloudHandler) HandleListGcpCompute(w http.ResponseWriter, r *http.Request) {
@@ -360,4 +352,18 @@ func (h *SSPCloudHandler) HandleListGcpLoadBalancers(w http.ResponseWriter, r *h
 		return
 	}
 	sspPaged(w, r, items, func(it contracts.GcpLoadBalancer) string { return it.Name }, middleware.BuildFilterHash(q.Get("connectionId"), q.Get("region")))
+}
+
+func (h *SSPCloudHandler) listRegions(w http.ResponseWriter, r *http.Request, provider string) {
+	tenantID, _, ok := sspPrincipal(w, r)
+	if !ok {
+		return
+	}
+	connID := r.URL.Query().Get("connectionId")
+	items, err := h.svc.ListRegions(r.Context(), tenantID, provider, connID)
+	if err != nil {
+		middleware.WriteError(w, r, err)
+		return
+	}
+	sspPaged(w, r, items, func(it contracts.CloudRegion) string { return it.RegionCode }, middleware.BuildFilterHash(provider, connID))
 }

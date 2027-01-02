@@ -20,4 +20,4 @@ data:
           - targets: ["otel-collector:8889"]
       - job_name: "platform-api"
         static_configs:
-          - targets: ["platform-api.dev.svc:9090"]
+          - targets: ["platform-api:9090"]

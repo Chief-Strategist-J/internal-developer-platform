@@ -23,11 +23,13 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
   const [editing, setEditing] = useState<{ secret: SecretModel; action: "version" | "revoke" } | null>(null);
   const [replacement, setReplacement] = useState("");
   const [busy, setBusy] = useState(false);
+  const [list, setList] = useState<"loading" | "failed" | "ready">("loading");
 
   const load = useCallback(async (cursor = "") => {
     if (!token) { setItems([]); setNext(""); return; }
     const res = await api.list(token, cursor);
-    if (!res.success) { setNotice({ ok: false, text: res.error.message }); return; }
+    if (!res.success) { setNotice({ ok: false, text: res.error.message }); setList((s) => (s === "ready" ? s : "failed")); return; }
+    setList("ready");
     setItems((current) => cursor ? [...current, ...res.data.items] : res.data.items);
     setNext(res.data.nextCursor);
   }, [api, token]);
@@ -36,6 +38,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
 
   const run = async (action: () => Promise<{ success: boolean; error?: Error }>, done: string) => {
     setBusy(true);
+    setNotice(null);
     const res = await action();
     setBusy(false);
     setNotice(res.success ? { ok: true, text: done } : { ok: false, text: res.error?.message ?? "Request failed" });
@@ -54,12 +57,12 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
         <Stack gap={16}>
           <SectionHeader title="New secret" icon={<IconLock size={15} aria-hidden="true" />} />
           <form onSubmit={(e) => { e.preventDefault(); void run(() => api.create(token, path, value), "Secret saved. Its value cannot be shown again."); }}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 5 }}>
                 <AppTextInput clearable label="Name" description="Logical secret path referenced by applications and connections" required {...FIELD_RULES.secretPath} value={path} onChange={(e) => setPath(e.currentTarget.value)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 5 }}>
-                <AppSecretInput label="Value" description="Sensitive secret payload encrypted at rest" required autoComplete="off" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
+                <AppSecretInput label="Value" description="Sensitive secret payload encrypted at rest" required {...FIELD_RULES.secretValue} autoComplete="off" value={value} onChange={(e) => setValue(e.currentTarget.value)} />
               </Grid.Col>
               <Grid.Col span={{ base: 12, sm: 2 }}>
                 <AppButton type="submit" fullWidth loading={busy}>Save</AppButton>
@@ -115,7 +118,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
               </Table.Tbody>
             </Table>
           </Table.ScrollContainer>
-          {!items.length && <Alert variant="light" color="gray">No secrets yet.</Alert>}
+          {!items.length && <Alert variant="light" color="gray">{list === "ready" ? "No secrets yet." : list === "loading" ? "Loading secrets…" : "The secrets could not be loaded. Use Refresh to try again."}</Alert>}
           {next && <AppButton compact intent="secondary" w="fit-content" onClick={() => void load(next)}>Load more</AppButton>}
         </Stack>
       </Paper>
@@ -124,9 +127,9 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
           <Stack gap={16}>
             <SectionHeader title={`New value for ${editing.secret.path}`} icon={<IconKey size={15} aria-hidden="true" />} />
             <form onSubmit={(e) => { e.preventDefault(); void run(() => api.putVersion(token, editing.secret, replacement), "New version saved."); }}>
-              <Grid gutter={8} align="flex-end">
+              <Grid gap={8} align="flex-end">
                 <Grid.Col span={{ base: 12, sm: 8 }}>
-                  <AppSecretInput label="Value" description="New secret value stored as the next active version" required autoComplete="off" value={replacement} onChange={(e) => setReplacement(e.currentTarget.value)} />
+                  <AppSecretInput label="Value" description="New secret value stored as the next active version" required {...FIELD_RULES.secretValue} autoComplete="off" value={replacement} onChange={(e) => setReplacement(e.currentTarget.value)} />
                 </Grid.Col>
                 <Grid.Col span={{ base: 6, sm: 2 }}>
                   <AppButton intent="secondary" fullWidth onClick={() => setEditing(null)}>Cancel</AppButton>
@@ -147,7 +150,7 @@ export function SecretsManagementViewComponent({ token, baseUrl, onSignIn }: { t
             icon={<IconKey size={15} aria-hidden="true" />}
           />
           <form onSubmit={(e) => { e.preventDefault(); void run(() => api.registerKey(token, keyUri), "Encryption key set."); }}>
-            <Grid gutter={8} align="flex-end">
+            <Grid gap={8} align="flex-end">
               <Grid.Col span={{ base: 12, sm: 10 }}>
                 <AppTextInput clearable label="Key address" description="Cloud Key Management Service URI encrypting this team's secrets" required value={keyUri} onChange={(e) => setKeyUri(e.currentTarget.value)} />
               </Grid.Col>

@@ -56,6 +56,7 @@ type ServiceDeps struct {
 	Policy          contracts.Policy
 	Now             func() time.Time
 	NewID           func(prefix string) string
+	Setup           []string
 }
 
 type InfrastructureAsCodeService struct {

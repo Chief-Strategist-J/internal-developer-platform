@@ -14,9 +14,14 @@ package restv1
 
 import (
 	"context"
+	"encoding/json"
 	stderrors "errors"
+	"fmt"
+	"internal-developer-platform/src/features/centralized-observability/internal/service"
 	"net/http"
 	"net/url"
+	"strconv"
+	"strings"
 	"time"
 
 	"go.opentelemetry.io/otel/attribute"
@@ -238,3 +243,275 @@ func (h *ObservabilityHandler) HandleGetTrace(w http.ResponseWriter, r *http.Req
 		return h.getTrace(w, r.WithContext(ctx))
 	})
 }
+
+type OperationsHandler struct {
+	privateRanges []string
+	svc           *service.OperationsService
+	tenantAdmin   func(context.Context) bool
+}
+
+func NewOperationsHandler(svc *service.OperationsService) *OperationsHandler {
+	return &OperationsHandler{svc: svc}
+}
+
+type opsCall func(ctx context.Context, tenantID, actorID string) (any, error)
+
+func opsReply(w http.ResponseWriter, r *http.Request, status int, call opsCall) {
+	tenantID, ok := resolveObsPrincipal(w, r)
+	if !ok {
+		return
+	}
+	var actorID string
+	if subject := middleware.GetSubjectFromContext(r.Context()); subject != nil {
+		actorID = subject.ID
+	}
+	out, err := call(r.Context(), tenantID, actorID)
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	opsWrite(w, r, status, out)
+}
+
+func opsWrite(w http.ResponseWriter, r *http.Request, status int, out any) {
+	switch v := out.(type) {
+	case nil:
+		w.WriteHeader(status)
+	case contracts.SavedView:
+		if status == http.StatusCreated {
+			w.Header().Set("Location", contracts.RouteOverviewViews+"/"+v.ID)
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	case contracts.ProbeRegion:
+		w.Header().Set("Location", contracts.RouteProbeRegions+"/"+v.ID)
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	case contracts.StatusPage:
+		w.Header().Set("Location", contracts.RouteStatusPages+"/"+v.ID)
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	case contracts.ShareLink:
+		w.Header().Set("Location", r.URL.Path+"/"+v.ID)
+		middleware.WriteSuccessEnvelope(w, r, status, v)
+	case contracts.Resource:
+		if status == http.StatusCreated || status == http.StatusAccepted {
+			w.Header().Set("Location", opsLocation(r, v))
+		}
+		middleware.WriteVersionedSuccessEnvelope(w, r, status, v, v.Version)
+	default:
+		middleware.WriteSuccessEnvelope(w, r, status, out)
+	}
+}
+
+func opsLocation(r *http.Request, res contracts.Resource) string {
+	switch res.Kind {
+	case contracts.KindInvestigation:
+		return contracts.RouteOpsInvestigations + "/" + res.ID
+	case contracts.KindLogSource:
+		return contracts.RouteOpsLogSources + "/" + res.ID
+	case contracts.KindHealthCheck:
+		return contracts.RouteOpsChecks + "/" + res.ID
+	}
+	return r.URL.Path + "?planId=" + res.ID
+}
+
+func opsVersion(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	raw, ok := opsETag(w, r)
+	if !ok {
+		return 0, false
+	}
+	version, err := strconv.ParseInt(strings.Trim(raw, `"`), 10, 64)
+	if err != nil {
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewPreconditionFailedError(contracts.MsgResourceStale))
+		return 0, false
+	}
+	return version, true
+}
+
+func opsETag(w http.ResponseWriter, r *http.Request) (string, bool) {
+	raw := r.Header.Get(constants.HeaderIfMatch)
+	if raw == "" {
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewPreconditionRequiredError(contracts.MsgIfMatchRequired))
+	}
+	return raw, raw != ""
+}
+
+func (h *OperationsHandler) get(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		opsReply(w, r, http.StatusOK, func(ctx context.Context, tenantID, _ string) (any, error) {
+			return h.svc.Get(ctx, tenantID, kind, r.PathValue("id"))
+		})
+	}
+}
+
+func opsPage[T any](w http.ResponseWriter, r *http.Request, key func(T) string, fetch func(ctx context.Context, tenantID, afterID string, limit int) ([]T, error)) {
+	tenantID, ok := resolveObsPrincipal(w, r)
+	if !ok {
+		return
+	}
+	page, err := middleware.ParsePageRequest(r, middleware.BuildFilterHash(r.URL.Path))
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusBadRequest)
+		return
+	}
+	items, err := fetch(r.Context(), tenantID, page.LastID, page.Limit+1)
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	paged, pagedReq := middleware.FinalizeCursorPage(r, page, items, key)
+	middleware.WriteSuccessEnvelope(w, pagedReq, http.StatusOK, paged)
+}
+
+func (h *OperationsHandler) list(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		opsPage(w, r, func(res contracts.Resource) string { return res.ID }, func(ctx context.Context, tenantID, after string, limit int) ([]contracts.Resource, error) {
+			return h.svc.List(ctx, tenantID, contracts.ResourceQuery{Kind: kind, AfterID: after, Limit: limit})
+		})
+	}
+}
+
+func (h *OperationsHandler) remove(kind string) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		version, ok := opsVersion(w, r)
+		if !ok {
+			return
+		}
+		opsReply(w, r, http.StatusNoContent, func(ctx context.Context, tenantID, actorID string) (any, error) {
+			return nil, h.svc.Delete(ctx, service.Actor{TenantID: tenantID, ActorID: actorID}, kind, r.PathValue("id"), version)
+		})
+	}
+}
+
+func opsBody[T any](status int, run func(ctx context.Context, r *http.Request, tenantID, actorID string, in T) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		var in T
+		if !monitoringBody(w, r, &in) {
+			return
+		}
+		opsReply(w, r, status, func(ctx context.Context, tenantID, actorID string) (any, error) {
+			return run(ctx, r, tenantID, actorID, in)
+		})
+	}
+}
+
+func opsPatch[T any](run func(ctx context.Context, r *http.Request, tenantID, actorID string, version int64, in T) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		version, ok := opsVersion(w, r)
+		if !ok {
+			return
+		}
+		opsBody(http.StatusOK, func(ctx context.Context, r *http.Request, tenantID, actorID string, in T) (any, error) {
+			return run(ctx, r, tenantID, actorID, version, in)
+		})(w, r)
+	}
+}
+
+func opsRead(run func(ctx context.Context, tenantID, id string) (any, error)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		opsReply(w, r, http.StatusOK, func(ctx context.Context, tenantID, _ string) (any, error) {
+			return run(ctx, tenantID, r.PathValue("id"))
+		})
+	}
+}
+
+func (h *OperationsHandler) results(w http.ResponseWriter, r *http.Request) {
+	opsPage(w, r, func(c contracts.CheckResult) string { return c.ID }, func(ctx context.Context, tenantID, before string, limit int) ([]contracts.CheckResult, error) {
+		return h.svc.CheckResults(ctx, tenantID, r.PathValue("id"), before, limit)
+	})
+}
+
+func (h *OperationsHandler) rootCauses(w http.ResponseWriter, r *http.Request) {
+	opsPage(w, r, func(c contracts.RootCause) string { return c.InvestigationID }, h.svc.RootCauses)
+}
+
+func investigationPart[T any](h *OperationsHandler, key func(T) string, pick func(contracts.InvestigationStatus) []T) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		monitoringList(w, r, key, func(ctx context.Context, tenantID string) ([]T, error) {
+			_, status, _, err := h.svc.Investigation(ctx, tenantID, r.PathValue("id"))
+			return pick(status), err
+		})
+	}
+}
+
+func (h *OperationsHandler) dashboardDelete(w http.ResponseWriter, r *http.Request) {
+	opsReply(w, r, http.StatusNoContent, func(ctx context.Context, tenantID, actorID string) (any, error) {
+		return nil, h.svc.DeleteDashboard(ctx, tenantID, actorID, r.PathValue("id"), r.URL.Query().Get("planId"))
+	})
+}
+
+func (h *OperationsHandler) ruleDelete(w http.ResponseWriter, r *http.Request) {
+	opsReply(w, r, http.StatusNoContent, func(ctx context.Context, tenantID, actorID string) (any, error) {
+		return nil, h.svc.DeleteAlertRule(ctx, tenantID, actorID, r.PathValue("id"), r.URL.Query().Get("planId"))
+	})
+}
+
+func (h *OperationsHandler) rule(w http.ResponseWriter, r *http.Request) {
+	opsReply(w, r, http.StatusOK, func(ctx context.Context, tenantID, _ string) (any, error) {
+		rule, etag, err := h.svc.AlertRule(ctx, tenantID, r.PathValue("id"))
+		if err == nil {
+			w.Header().Set("ETag", etag)
+		}
+		return rule, err
+	})
+}
+
+func (h *OperationsHandler) tail(w http.ResponseWriter, r *http.Request) {
+	tenantID, ok := resolveObsPrincipal(w, r)
+	if !ok {
+		return
+	}
+	query := r.URL.Query().Get("query")
+	if query == "" {
+		middleware.WriteApplicationProblem(w, r, sharedErrors.NewValidationError("query is required").AtQuery("query"))
+		return
+	}
+	limit := middleware.CurrentAPIConfig().Page.MaxLimit
+	next := func(since time.Time) ([]service.LogLineEvent, time.Time, error) {
+		return h.svc.TailSince(r.Context(), tenantID, query, since, limit)
+	}
+	lines, since, err := next(time.Now().UTC())
+	if err != nil {
+		middleware.WriteDomainError(w, r, err, http.StatusInternalServerError)
+		return
+	}
+	h.streamLogs(w, r, lines, since, next)
+}
+
+type logPage func(since time.Time) ([]service.LogLineEvent, time.Time, error)
+
+func (h *OperationsHandler) streamLogs(w http.ResponseWriter, r *http.Request, lines []service.LogLineEvent, since time.Time, next logPage) {
+	stream := http.NewResponseController(w)
+	_ = stream.SetWriteDeadline(time.Time{})
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	ticker := time.NewTicker(h.svc.Settings().TailInterval)
+	defer ticker.Stop()
+	for writeLogEvents(w, lines) && stream.Flush() == nil {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+		}
+		var err error
+		if lines, since, err = next(since); err != nil {
+			_, _ = fmt.Fprint(w, "event: error\ndata: {}\n\n")
+			return
+		}
+	}
+}
+
+func writeLogEvents(w http.ResponseWriter, lines []service.LogLineEvent) bool {
+	for _, line := range lines {
+		raw, err := json.Marshal(line)
+		if err != nil {
+			return false
+		}
+		if _, err = fmt.Fprintf(w, "event: line\ndata: %s\n\n", raw); err != nil {
+			return false
+		}
+	}
+	return true
+}
+
+// AllowPrivateRanges sets the ranges a tenant address may point into.
+func (h *OperationsHandler) AllowPrivateRanges(cidrs []string) { h.privateRanges = cidrs }

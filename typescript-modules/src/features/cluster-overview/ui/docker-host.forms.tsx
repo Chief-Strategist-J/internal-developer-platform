@@ -216,7 +216,7 @@ export function ContainerLogsDialog({ api, hostId, container, onClose }: { api: 
     <Modal opened={container !== null} onClose={onClose} centered size="xl" title={<LabelWithHint label={`${T.logs}: ${container ?? ""}`} hint={DESCRIPTIONS.dockerContainerLogs} />} trapFocus closeOnEscape returnFocus>
       <Stack gap={UI_SPACE.lg}>
         <Text size="xs" c="dimmed">{T.logsNoFollow}</Text>
-        <Grid gutter={UI_SPACE.lg} align="flex-end">
+        <Grid gap={UI_SPACE.lg} align="flex-end">
           <Grid.Col span={{ base: 12, sm: 3 }}>
             <AppNumberInput label={T.fieldTail} min={0} max={DOCKER_LOG_TAIL_MAX} allowDecimal={false} value={tail} onChange={setTail} />
           </Grid.Col>

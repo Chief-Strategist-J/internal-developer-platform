@@ -193,6 +193,15 @@ type Workload struct {
 	CommitSHA    string `json:"commit_sha,omitempty"`
 }
 
+type NodeImage struct {
+	Repository string `json:"repository"`
+	Digest     string `json:"digest"`
+}
+
+type ImageList struct {
+	Images []NodeImage `json:"images"`
+}
+
 type WorkloadInventory struct {
 	Cluster   string     `json:"cluster"`
 	Workloads []Workload `json:"workloads"`

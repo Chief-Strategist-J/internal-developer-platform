@@ -16,7 +16,22 @@ import (
 	"internal-developer-platform/src/features/identity-integration/internal/contracts"
 )
 
+type MemberDirectoryPort interface {
+	ListMembers(ctx context.Context, filter contracts.MemberFilter) ([]contracts.Member, error)
+	ListDirectory(ctx context.Context, tenantID, cursor string, limit int) ([]contracts.DirectoryEntry, error)
+	SummarizeMembers(ctx context.Context, tenantID string) (contracts.MemberSummary, error)
+	GetMemberSettings(ctx context.Context, tenantID string) (contracts.MemberSettings, error)
+	SaveMemberSettings(ctx context.Context, tenantID, actor string, settings contracts.MemberSettings) (int64, bool, error)
+	FindMemberID(ctx context.Context, tenantID, principal string) (string, error)
+	SaveMemberPhoto(ctx context.Context, tenantID, userID string, photo contracts.MemberPhoto) error
+	GetMemberPhoto(ctx context.Context, tenantID, userID string) (*contracts.MemberPhoto, error)
+	DeleteMemberPhoto(ctx context.Context, tenantID, userID string) error
+}
+
 type IdentityRepositoryPort interface {
+	MemberDirectoryPort
+	OrgRepositoryPort
+	OffboardingRepositoryPort
 	SaveIssuer(ctx context.Context, issuer contracts.IdentityIssuer) error
 	GetIssuerByURL(ctx context.Context, tenantID, issuerURL string) (*contracts.IdentityIssuer, error)
 	ListIssuers(ctx context.Context, tenantID string) ([]contracts.IdentityIssuer, error)

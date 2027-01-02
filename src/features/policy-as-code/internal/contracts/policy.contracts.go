@@ -114,20 +114,20 @@ func repeats(values []string) bool {
 
 func (p PolicyRecord) validateScope() error {
 	if p.EnforcementPoint != EnforcementPointTFP && len(p.AppliesToProviders)+len(p.AppliesToTiers) > 0 {
-		return errors.NewValidationError("appliesToProviders and appliesToTiers are only supported for TFP policies")
+		return errors.NewValidationError("appliesToProviders and appliesToTiers are only supported for TFP policies").At("appliesToProviders", "appliesToTiers")
 	}
 	for _, v := range p.AppliesToProviders {
 		if !slices.Contains(allowedProviders, v) {
-			return errors.NewValidationError("appliesToProviders accepts AWS and GCP")
+			return errors.NewValidationError("appliesToProviders accepts AWS and GCP").At("appliesToProviders")
 		}
 	}
 	for _, v := range p.AppliesToTiers {
 		if !slices.Contains(allowedTiers, v) {
-			return errors.NewValidationError("appliesToTiers accepts DEV, STAGING, PROD and SANDBOX")
+			return errors.NewValidationError("appliesToTiers accepts DEV, STAGING, PROD and SANDBOX").At("appliesToTiers")
 		}
 	}
 	if repeats(p.AppliesToProviders) || repeats(p.AppliesToTiers) {
-		return errors.NewValidationError("appliesToProviders and appliesToTiers must not repeat values")
+		return errors.NewValidationError("appliesToProviders and appliesToTiers must not repeat values").At("appliesToProviders", "appliesToTiers")
 	}
 	if len(p.Rule) == 0 || string(p.Rule) == "null" {
 		return nil
@@ -136,7 +136,7 @@ func (p PolicyRecord) validateScope() error {
 		Kind string `json:"kind"`
 	}
 	if err := json.Unmarshal(p.Rule, &rule); err != nil || rule.Kind == "" {
-		return errors.NewValidationError("rule must be an object with a kind")
+		return errors.NewValidationError("rule must be an object with a kind").At("rule")
 	}
 	return nil
 }
@@ -168,7 +168,7 @@ func (p PolicyRecord) validateRequiredFields() error {
 		return errors.NewValidationError("correlation id must not be empty")
 	}
 	if strings.TrimSpace(p.RuleExpression) == "" {
-		return errors.NewValidationError("rule expression must not be empty")
+		return errors.NewValidationError("rule expression must not be empty").At("ruleExpression")
 	}
 	if strings.TrimSpace(p.DetectionPair) == "" {
 		return errors.NewValidationError("detection pair must not be empty")
@@ -179,11 +179,11 @@ func (p PolicyRecord) validateRequiredFields() error {
 func (p PolicyRecord) validateLengths() error {
 	trimmedName := strings.TrimSpace(p.Name)
 	if trimmedName == "" || len(trimmedName) > MaxPolicyNameLength {
-		return errors.NewValidationError("policy name must be between 1 and 256 characters")
+		return errors.NewValidationError("policy name must be between 1 and 256 characters").At("name")
 	}
 	trimmedExtID := strings.TrimSpace(p.ExternalID)
 	if trimmedExtID == "" || len(trimmedExtID) > MaxExternalIDLength {
-		return errors.NewValidationError("external id must be between 1 and 128 characters")
+		return errors.NewValidationError("external id must be between 1 and 128 characters").At("externalId")
 	}
 	return nil
 }
@@ -192,22 +192,22 @@ func (p PolicyRecord) validateEnums() error {
 	switch p.Source {
 	case PolicySourceGit, PolicySourceAPI, PolicySourceSystem:
 	default:
-		return errors.NewValidationError("invalid policy source")
+		return errors.NewValidationError("invalid policy source").At("source")
 	}
 	switch p.EnforcementPoint {
 	case EnforcementPointCEL, EnforcementPointPSA, EnforcementPointPC, EnforcementPointBA, EnforcementPointORG, EnforcementPointCI, EnforcementPointACD, EnforcementPointTFP:
 	default:
-		return errors.NewValidationError("invalid enforcement point")
+		return errors.NewValidationError("invalid enforcement point").At("enforcementPoint")
 	}
 	switch p.Severity {
 	case SeverityCritical, SeverityHigh, SeverityMedium, SeverityAdvisory:
 	default:
-		return errors.NewValidationError("invalid policy severity")
+		return errors.NewValidationError("invalid policy severity").At("severity")
 	}
 	switch p.LifecycleState {
 	case LifecycleDraft, LifecycleCIOnly, LifecycleAudit, LifecycleWarn, LifecycleDeny, LifecycleRolledBack, LifecycleRetired:
 	default:
-		return errors.NewValidationError("invalid lifecycle state")
+		return errors.NewValidationError("invalid lifecycle state").At("lifecycleState")
 	}
 	return nil
 }
@@ -259,17 +259,17 @@ func (e PolicyExceptionRecord) validateRequiredFields() error {
 func (e PolicyExceptionRecord) validateBounds() error {
 	trimmedWorkload := strings.TrimSpace(e.WorkloadID)
 	if trimmedWorkload == "" || len(trimmedWorkload) > MaxWorkloadIDLength {
-		return errors.NewValidationError("workload id must be between 1 and 256 characters")
+		return errors.NewValidationError("workload id must be between 1 and 256 characters").At("workloadId")
 	}
 	trimmedNamespace := strings.TrimSpace(e.Namespace)
 	if trimmedNamespace == "" || len(trimmedNamespace) > MaxNamespaceLength {
-		return errors.NewValidationError("namespace must be between 1 and 63 characters")
+		return errors.NewValidationError("namespace must be between 1 and 63 characters").At("namespace")
 	}
 	if len(strings.TrimSpace(e.Justification)) < MinJustificationLength {
-		return errors.NewValidationError("justification must be at least 10 characters")
+		return errors.NewValidationError("justification must be at least 10 characters").At("justification")
 	}
 	if !e.ExpiresAt.After(e.CreatedAt) {
-		return errors.NewValidationError("expires_at must be strictly after created_at")
+		return errors.NewValidationError("expires_at must be strictly after created_at").At("expiresAt")
 	}
 	switch e.Status {
 	case ExceptionStatusPending, ExceptionStatusActive, ExceptionStatusRevoked, ExceptionStatusExpired:
@@ -348,7 +348,7 @@ func (v PolicyViolationRecord) validateBounds() error {
 	}
 	trimmedNamespace := strings.TrimSpace(v.Namespace)
 	if (trimmedNamespace == "") || (len(trimmedNamespace) > MaxNamespaceLength) {
-		return errors.NewValidationError("namespace must be between 1 and 63 characters")
+		return errors.NewValidationError("namespace must be between 1 and 63 characters").At("namespace")
 	}
 	trimmedMsg := strings.TrimSpace(v.Message)
 	if (trimmedMsg == "") || (len(trimmedMsg) > 1024) {

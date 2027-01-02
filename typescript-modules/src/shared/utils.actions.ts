@@ -7,7 +7,8 @@ export function buildRequest(path: string, fields: readonly Field[], values: Rec
   let url = path;
   const body: Record<string, unknown> = {};
   for (const f of fields) {
-    const value = values[f.name];
+    const raw = values[f.name];
+    const value = typeof raw === "string" ? raw.trim() : raw;
     if (f.inPath) {
       url = url.replace(`{${f.name}}`, encodeURIComponent(String(value ?? "")));
     } else if (value === undefined || value === "" || (Array.isArray(value) && value.length === 0)) {

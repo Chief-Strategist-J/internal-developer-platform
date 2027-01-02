@@ -37,6 +37,7 @@ func (s *Service) Settings(ctx context.Context, tenantID string) (contracts.Sett
 		"acme_http_port":         item(cfg.ACMEHTTPPort, o.ACMEHTTPPort != 0),
 		"traefik_image":          item(cfg.TraefikImage, o.TraefikImage != ""),
 		"cert_alert_window_days": item(cfg.CertAlertWindowDays, o.CertAlertWindowDays != 0),
+		"log_retention_hours":    item(cfg.LogRetentionHours, o.LogRetentionHours != 0),
 	}}, nil
 }
 

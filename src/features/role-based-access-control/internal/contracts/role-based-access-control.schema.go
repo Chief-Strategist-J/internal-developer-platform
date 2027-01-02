@@ -178,35 +178,35 @@ func CallerIdentityToAPI(sub Subject) CallerIdentityResponse {
 
 func ValidateIssueTokenInput(req IssueTokenRequest) error {
 	if req.SubjectID == "" || req.TenantID == "" {
-		return errors.NewValidationError("subjectId and tenantId are required")
+		return errors.NewValidationError("subjectId and tenantId are required").At("subjectId")
 	}
 	return nil
 }
 
 func ValidateRevokeSessionInput(req RevokeSessionRequest) error {
 	if req.SubjectID == "" && req.JTI == "" {
-		return errors.NewValidationError("either subjectId or jti must be provided")
+		return errors.NewValidationError("either subjectId or jti must be provided").At("subjectId", "jti")
 	}
 	return nil
 }
 
 func ValidateEvaluatePolicyInput(req EvaluatePolicyRequest) error {
 	if req.Resource == "" || req.Action == "" {
-		return errors.NewValidationError("resource and action are required")
+		return errors.NewValidationError("resource and action are required").At("resource", "action")
 	}
 	return nil
 }
 
 func ValidateBindUserRoleInput(req BindUserRoleRequest) error {
 	if req.SubjectID == "" || req.TenantID == "" || req.RoleName == "" {
-		return errors.NewValidationError("subjectId, tenantId, and roleName are required")
+		return errors.NewValidationError("subjectId, tenantId, and roleName are required").At("subjectId", "roleName")
 	}
 	return nil
 }
 
 func ValidateUnbindUserRoleInput(req UnbindUserRoleRequest) error {
 	if req.SubjectID == "" || req.TenantID == "" || req.RoleName == "" {
-		return errors.NewValidationError("subjectId, tenantId, and roleName are required")
+		return errors.NewValidationError("subjectId, tenantId, and roleName are required").At("subjectId", "roleName")
 	}
 	return nil
 }

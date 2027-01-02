@@ -25,7 +25,7 @@ func validDNSLabel(name string) bool {
 
 func ClusterValidateNamespace(req contracts.CreateNamespaceRequest, p contracts.ClusterInfoParams) (*contracts.ClusterQuotaPreset, error) {
 	if !validDNSLabel(req.Name) {
-		return nil, sharedErrors.NewValidationError("namespace name must be a DNS label of at most 63 characters")
+		return nil, sharedErrors.NewValidationError("namespace name must be a DNS label of at most 63 characters").At("name")
 	}
 	if clusterReserved(req.Name, p) {
 		return nil, sharedErrors.NewValidationError(contracts.MsgNamespaceReserved)
@@ -36,7 +36,7 @@ func ClusterValidateNamespace(req contracts.CreateNamespaceRequest, p contracts.
 	}
 	preset, ok := p.QuotaPresets[name]
 	if !ok {
-		return nil, sharedErrors.NewValidationError("a quota preset is required and must be one of the declared presets")
+		return nil, sharedErrors.NewValidationError("a quota preset is required and must be one of the declared presets").At("quotaPreset")
 	}
 	return &preset, nil
 }
@@ -59,7 +59,7 @@ func ClusterParseDryRun(raw string) (bool, error) {
 	}
 	dry, err := strconv.ParseBool(raw)
 	if err != nil {
-		return false, sharedErrors.NewValidationError("dryRun must be a boolean (true or false)")
+		return false, sharedErrors.NewValidationError("dryRun must be a boolean (true or false)").AtQuery("dryRun")
 	}
 	return dry, nil
 }
@@ -82,13 +82,13 @@ func ClusterAggregateNodes(nodes []contracts.NodeInfo) contracts.NodeAggregate {
 
 func ClusterValidateClaim(req contracts.CreateClaimRequest, p contracts.ClusterInfoParams, classes []string) error {
 	if !validDNSLabel(req.Name) || !validDNSLabel(req.Namespace) {
-		return sharedErrors.NewValidationError("claim and namespace names must be DNS labels of at most 63 characters")
+		return sharedErrors.NewValidationError("claim and namespace names must be DNS labels of at most 63 characters").At("name", "namespace")
 	}
 	if !contains(p.AccessModes, req.AccessMode) {
-		return sharedErrors.NewValidationError("access mode is not in the allowed set")
+		return sharedErrors.NewValidationError("access mode is not in the allowed set").At("accessMode")
 	}
 	if !contains(classes, req.StorageClass) {
-		return sharedErrors.NewValidationError("storage class does not exist in the cluster")
+		return sharedErrors.NewValidationError("storage class does not exist in the cluster").At("storageClass")
 	}
 	return clusterValidateSize(req.Size, p.PVCMaxGi)
 }
@@ -96,10 +96,10 @@ func ClusterValidateClaim(req contracts.CreateClaimRequest, p contracts.ClusterI
 func clusterValidateSize(raw string, maxGi int) error {
 	size, err := resource.ParseQuantity(raw)
 	if err != nil || size.Sign() <= 0 {
-		return sharedErrors.NewValidationError("size must be a positive quantity such as 10Gi")
+		return sharedErrors.NewValidationError("size must be a positive quantity such as 10Gi").At("size")
 	}
 	if size.Value() > int64(maxGi)*contracts.BytesPerGi {
-		return sharedErrors.NewValidationError(fmt.Sprintf("size must not exceed %dGi", maxGi))
+		return sharedErrors.NewValidationError(fmt.Sprintf("size must not exceed %dGi", maxGi)).At("size")
 	}
 	return nil
 }

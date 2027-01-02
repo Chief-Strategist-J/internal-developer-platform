@@ -12,7 +12,7 @@ flowchart LR
   User --> CLI["idp CLI / REST"]
   Portal --> API["Platform API (Go 1.27.0)<br/>28 feature modules"]
   CLI --> API
-  API --> PG["PostgreSQL (RLS)<br/>277 .up.sql migrations"]
+  API --> PG["PostgreSQL (RLS)<br/>313 .up.sql migrations"]
   API --> Redis["Redis (idempotency/state)"]
   API --> NATS["NATS JetStream (outbox/DLQ)"]
   API --> Temp["Temporal (durable workflows)"]
@@ -44,6 +44,8 @@ flowchart LR
 | [`processes/`](processes/) | Point-in-time audits, curl coverage snapshot, pending-work tracker, contract reviews | Snapshot / historical (check dates!) |
 | [`exit/`](exit/) | External integration exit checklists | Reference |
 | [`reports/`](reports/) | Generated reports (`database-report.html`) | Generated |
+| [`stacks-watch-observability-plan.html`](stacks-watch-observability-plan.html) | Plan-only Reliability Overview BRD blueprint (with exact reference screenshots in `assets/stacks-watch/`) | Plan (unbuilt) |
+| [`../idp-docs/content/`](../idp-docs/content/) | User-facing portal guides and feature docs (nested git repo) | Current |
 
 ## Where to Look for Specific Facts
 
@@ -51,7 +53,7 @@ flowchart LR
 - **Async events:** `messaging/topics/topics.yaml` and `src/api/contracts/asyncapi/`.
 - **Configuration keys:** `config/default.yaml` (33 top-level sections) and `.env.example`.
 - **CLI binaries (`src/cmd/`):** `idp`, `migrate`, `local-git-worker`, `orchestration-worker`, `replay-dead-letters`.
-- **Source of truth when docs disagree with code:** `src/app/compose.go` (wiring), `go.mod` (Go version), `typescript-modules/package.json` (portal versions), and each feature's `context.yml` (note: `server-deployment` does not have a `context.yml` yet).
+- **Source of truth when docs disagree with code:** `src/app/compose.go` (wiring), `go.mod` (Go version), `typescript-modules/package.json` (portal versions), and each feature's `context.yml`.
 
 ## Known Doc Gaps
 

@@ -51,7 +51,7 @@ type composedSupervisor struct {
 }
 
 func startPortForwards() error {
-	return startPortForwardsWithExclusions(nil)
+	return startPortForwardsWithExclusions(closedForwards(config.LoadCLISettings()))
 }
 
 func startPortForwardsWithExclusions(excluded map[string]bool) error {

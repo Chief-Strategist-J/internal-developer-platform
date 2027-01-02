@@ -1,8 +1,12 @@
 import type { SettingSpec } from "../../../shared/types/flow.types";
 
-export interface Server { id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean; webServer?: WebServer; activeWebServer?: WebServer; kubernetes?: boolean }
+export interface Server { discoverOnTrust?: boolean; setUpOnTrust?: boolean; id: string; name: string; host: string; port: number; user: string; fingerprint: string; trusted: boolean; webServer?: WebServer; activeWebServer?: WebServer; kubernetes?: boolean; collectLogs?: boolean }
+export interface LogLine { id: number; source: string; at: string; line: string }
+export interface LogPage { items: LogLine[]; nextCursor?: string; sources: string[] }
+export interface LogView { open: boolean; source: string; text: string; page: LogPage | null }
+export const EMPTY_LOG_VIEW: LogView = { open: false, source: "", text: "", page: null };
 export interface Check { name: string; ok: boolean; detail: string }
-export interface TestResult { server: Server; ready: boolean; checks: Check[] }
+export interface TestResult { server: Server; ready: boolean; checks: Check[]; refused?: string[] }
 export interface App { id: string; serverId: string; name: string; repositoryId: string; containerPort: number; hostname: string; url: string; status: string; liveCommit?: string; runtime?: Runtime; certExpiresAt?: string }
 export interface Release { id: string; appId: string; commitSha: string; source?: DeploySource; runId?: string; image?: string; runtime?: Runtime; rollback: boolean; status: string; failure?: string; log?: string; createdAt: string }
 export interface Repository { repositoryId: string; owner: string; name: string; defaultBranch?: string }
@@ -30,6 +34,7 @@ export const SETTING_SPECS: readonly SettingSpec[] = [
   { key: "acme_email", group: "Certificates", label: "ACME e-mail", help: "Optional. Used by the certificate authority for expiry and account notices.", kind: "text", fallback: "" },
   { key: "acme_http_port", group: "Certificates", label: "ACME challenge port", help: "Local port that answers the certificate challenge.", kind: "number", fallback: "", limit: "1024 to 65535" },
   { key: "cert_alert_window_days", group: "Certificates", label: "Expiry warning (days)", help: "A certificate is shown as expiring this many days before it ends.", kind: "number", fallback: "" },
+  { key: "log_retention_hours", group: "Logs", label: "Keep server logs (hours)", help: "Copied server logs older than this are deleted.", kind: "number", fallback: "" },
   { key: "traefik_image", group: "Web server", label: "Traefik image", help: "Image used when a server runs Traefik.", kind: "text", fallback: "" }
 ];
 
@@ -56,8 +61,9 @@ export const PATHS = {
 
 export const DEFAULT_SSH_PORT = "22";
 
-export interface ServerForm { name: string; host: string; port: string; user: string; privateKey: string }
-export const EMPTY_SERVER: ServerForm = { name: "", host: "", port: DEFAULT_SSH_PORT, user: "", privateKey: "" };
+export interface ServerForm { name: string; host: string; port: string; user: string; privateKey: string; discover: boolean; collectLogs: boolean; setUp: boolean }
+export const EMPTY_SERVER: ServerForm = { name: "", host: "", port: DEFAULT_SSH_PORT, user: "", privateKey: "", discover: false, collectLogs: false, setUp: false };
+/** What was ticked when the server was added and waits for the fingerprint to be confirmed. */
 
 export interface AppForm { source: DeploySource; image: string; runId: string; serverId: string; name: string; repositoryId: string; branch: string; commitSha: string; containerPort: string; hostname: string; dockerfile: string }
 export const EMPTY_APP: AppForm = { source: "commit", image: "", runId: "", serverId: "", name: "", repositoryId: "", branch: "", commitSha: "", containerPort: "", hostname: "", dockerfile: "" };

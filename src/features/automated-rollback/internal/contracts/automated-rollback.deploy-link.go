@@ -50,7 +50,7 @@ func checkTyped(field, typed, derived string) error {
 	if typed == "" || typed == strings.ToLower(derived) {
 		return nil
 	}
-	return sharederrors.NewRuleViolationError(string(RuleIDRB14), fmt.Sprintf("%s does not match the deploy run data", field))
+	return sharederrors.NewRuleViolationError(string(RuleIDRB14), fmt.Sprintf("%s does not match the deploy run data", field)).At(field)
 }
 
 func ApplyRunToTrigger(in TriggerRollbackInput, current, previous DeployRunRef) (TriggerRollbackInput, error) {

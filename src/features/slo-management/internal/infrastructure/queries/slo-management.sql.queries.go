@@ -35,7 +35,7 @@ INSERT INTO slo_management.slo_definitions (
 SELECT tenant_id, id, public_id, service_name, namespace, owner_group, name,
        sli_kind, target_ppm, window_days, good_events_query, total_events_query,
        latency_threshold_ms, min_traffic_floor, min_absolute_error_count,
-       freeze_mode, crd_family, status, version, created_at, updated_at
+       freeze_mode, crd_family, status, version, created_at, updated_at, COALESCE(spec_json->>'description', '')
 FROM slo_management.slo_definitions
 WHERE tenant_id = $1 AND (id = $2 OR public_id = $2)`
 
@@ -43,7 +43,7 @@ WHERE tenant_id = $1 AND (id = $2 OR public_id = $2)`
 SELECT tenant_id, id, public_id, service_name, namespace, owner_group, name,
        sli_kind, target_ppm, window_days, good_events_query, total_events_query,
        latency_threshold_ms, min_traffic_floor, min_absolute_error_count,
-       freeze_mode, crd_family, status, version, created_at, updated_at
+       freeze_mode, crd_family, status, version, created_at, updated_at, COALESCE(spec_json->>'description', '')
 FROM slo_management.slo_definitions
 WHERE tenant_id = $1 AND service_name = $2 AND status <> 'RETIRED'
 ORDER BY created_at DESC
@@ -53,11 +53,16 @@ LIMIT 1`
 SELECT tenant_id, id, public_id, service_name, namespace, owner_group, name,
        sli_kind, target_ppm, window_days, good_events_query, total_events_query,
        latency_threshold_ms, min_traffic_floor, min_absolute_error_count,
-       freeze_mode, crd_family, status, version, created_at, updated_at
+       freeze_mode, crd_family, status, version, created_at, updated_at, COALESCE(spec_json->>'description', '')
 FROM slo_management.slo_definitions
 WHERE tenant_id = $1 AND ($2 = '' OR service_name = $2) AND ($3 = '' OR status = $3) AND ($4 = '' OR id > $4)
 ORDER BY id ASC
 LIMIT $5`
+
+	FlowUpdateSLOSpec = `
+UPDATE slo_management.slo_definitions
+SET target_ppm = $1, window_days = $2, spec_json = jsonb_set(spec_json, '{description}', to_jsonb($3::text)), version = version + 1, updated_at = $4
+WHERE tenant_id = $5 AND id = $6 AND version = $7`
 
 	FlowUpdateSLOStatus = `
 UPDATE slo_management.slo_definitions
@@ -80,6 +85,23 @@ SELECT tenant_id, id, public_id, slo_id, service_name, total_requests, consumed_
 FROM slo_management.slo_evaluations
 WHERE tenant_id = $1 AND slo_id = $2
 ORDER BY evaluated_at DESC, created_at DESC
+LIMIT 1`
+
+	FlowSelectEvaluationBefore = `
+SELECT tenant_id, id, public_id, slo_id, service_name, total_requests, consumed_errors,
+       allowable_errors, sli_ppm, remaining_budget_ppm, long_1h_burn_milli, short_5m_burn_milli,
+       long_6h_burn_milli, short_30m_burn_milli, slow_long_burn_milli, slow_short_burn_milli,
+       low_volume_deferred, budget_state, burn_classification, evaluated_at, created_at
+FROM slo_management.slo_evaluations
+WHERE tenant_id = $1 AND slo_id = $2 AND evaluated_at < $3
+ORDER BY evaluated_at DESC, created_at DESC
+LIMIT 1`
+
+	FlowSelectScorecardByMonth = `
+SELECT tenant_id, id, public_id, period_month, service_count, met_count,
+       breached_count, entries_json, generated_at, created_at
+FROM slo_management.slo_monthly_scorecards
+WHERE tenant_id = $1 AND period_month = $2
 LIMIT 1`
 
 	FlowInsertAlertDispatch = `

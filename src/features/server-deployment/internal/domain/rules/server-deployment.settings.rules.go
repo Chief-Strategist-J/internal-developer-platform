@@ -43,6 +43,8 @@ func Settings(o contracts.SettingOverrides) error {
 		return invalid("traefik_image", "must be an image reference such as traefik:v3")
 	case o.CertAlertWindowDays < 0 || o.CertAlertWindowDays > maxWindowDays:
 		return invalid("cert_alert_window_days", "must be a positive number of days")
+	case o.LogRetentionHours < 0 || o.LogRetentionHours > maxWindowDays:
+		return invalid("log_retention_hours", "must be a positive number of hours")
 	}
 	return nil
 }
@@ -55,6 +57,7 @@ func MergeSettings(stored, next contracts.SettingOverrides) contracts.SettingOve
 		ACMEHTTPPort:        cmp.Or(next.ACMEHTTPPort, stored.ACMEHTTPPort),
 		TraefikImage:        cmp.Or(next.TraefikImage, stored.TraefikImage),
 		CertAlertWindowDays: cmp.Or(next.CertAlertWindowDays, stored.CertAlertWindowDays),
+		LogRetentionHours:   cmp.Or(next.LogRetentionHours, stored.LogRetentionHours),
 	}
 }
 
@@ -64,5 +67,6 @@ func ApplySettings(cfg contracts.Config, o contracts.SettingOverrides) contracts
 	cfg.ACMEHTTPPort = cmp.Or(o.ACMEHTTPPort, cfg.ACMEHTTPPort)
 	cfg.TraefikImage = cmp.Or(o.TraefikImage, cfg.TraefikImage)
 	cfg.CertAlertWindowDays = cmp.Or(o.CertAlertWindowDays, cfg.CertAlertWindowDays)
+	cfg.LogRetentionHours = cmp.Or(o.LogRetentionHours, cfg.LogRetentionHours)
 	return cfg
 }

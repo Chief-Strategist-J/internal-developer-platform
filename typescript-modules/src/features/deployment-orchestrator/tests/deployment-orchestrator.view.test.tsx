@@ -7,6 +7,7 @@ import { DeploymentOrchestratorController } from "../controller/deployment-orche
 import type { DeploymentRunModel } from "../models/deployment-orchestrator.model";
 import { DeploymentOrchestratorState } from "../state/deployment-orchestrator.state";
 import { BuildProcessPipeline } from "../ui/build-process-pipeline";
+import { PickList, StepHeader } from "../ui/app-deployment-steps";
 import { DeploymentOrchestratorViewComponent } from "../ui/deployment-orchestrator.view";
 import { RunDetails } from "../ui/run-details";
 
@@ -125,7 +126,7 @@ test("BuildProcessPipeline uses theme olive color for RUNNING stage and RunDetai
     <MantineProvider theme={theme}>
       <RunDetails
         run={sampleRun({
-          stages: [{ stage: "build", status: "PASSED", message: "step 1: building image", duration_ms: 4200 }]
+          stages: [{ stage: "build", status: "FAILED", message: "step 1: building image", duration_ms: 4200 }]
         })}
       />
     </MantineProvider>
@@ -134,4 +135,17 @@ test("BuildProcessPipeline uses theme olive color for RUNNING stage and RunDetai
   assert.ok(detailsHtml.includes("step 1: building image"));
   assert.ok(detailsHtml.includes("<table"));
   assert.ok(!detailsHtml.includes('aria-label="Status"'));
+});
+
+test("application steps: later steps stay locked and an existing application shows as selected", () => {
+  const html = renderToStaticMarkup(
+    <MantineProvider>
+      <StepHeader labels={["One", "Two", "Three"]} active={0} reached={1} done={[true, false, false]} onSelect={() => undefined} />
+      <PickList title="Your applications" empty="None" selected="a" onPick={() => undefined} rows={[{ id: "a", name: "orders-api", detail: "" }]} />
+    </MantineProvider>
+  );
+  assert.equal(html.match(/disabled=""/g)?.length, 1);
+  assert.ok(html.includes("Locked"));
+  assert.ok(html.includes("orders-api"));
+  assert.ok(html.includes("Selected"));
 });

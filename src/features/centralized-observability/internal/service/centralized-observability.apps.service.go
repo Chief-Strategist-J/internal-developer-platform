@@ -152,7 +152,7 @@ func (s *ObservabilityService) fetchPromAppMetrics(ctx context.Context, q AppMet
 	}
 	cpuQL := fmt.Sprintf(`rate(container_cpu_usage_seconds_total{tenant_id=%q,app_id=%q}[5m])*100`, q.TenantID, q.AppID)
 	pts, err := instrument.SpanResult(ctx, contracts.FeatureName+".port.metrics.query_range", func(ctx context.Context) ([]contracts.MetricPoint, error) {
-		return s.prom.QueryRange(ctx, cpuQL, q.From, q.To, q.StepSeconds)
+		return s.prom.QueryRange(ctx, q.TenantID, cpuQL, out.Window)
 	})
 	if err != nil {
 		return out, err

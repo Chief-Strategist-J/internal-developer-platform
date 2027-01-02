@@ -21,6 +21,7 @@ import (
 	"internal-developer-platform/src/features/deployment-strategies/internal/infrastructure/ports"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/errors"
+	"internal-developer-platform/src/shared/kernel"
 )
 
 const managedByLabel = "app.kubernetes.io/managed-by"
@@ -56,7 +57,11 @@ func (a *MeshTrafficAdapter) checkNamespace(ctx context.Context, target ports.Ro
 		mapped, _ := mapK8sTrafficError(err)
 		return mapped
 	}
-	owner := ns.GetLabels()[a.guard.TenantLabelKey]
+	// WHY: the orchestrator stamps the shared workload label; the configured key wins when present.
+	owner, labelled := ns.GetLabels()[a.guard.TenantLabelKey]
+	if !labelled {
+		owner = ns.GetLabels()[kernel.WorkloadTenantLabelKey]
+	}
 	if a.guard.TenantLabelKey == "" || owner != target.TenantID || slices.Contains(a.guard.Protected, target.Namespace) {
 		return instrument.FromExternal(errors.NewNotFoundError("namespace not found"))
 	}

@@ -92,7 +92,7 @@ func (h *RoutingHandler) rollback(w http.ResponseWriter, r *http.Request) {
 func environment(w http.ResponseWriter, r *http.Request) (string, bool) {
 	env := r.URL.Query().Get(queryEnv)
 	if env == "" {
-		fail(w, r, sharedErrors.NewValidationError("environment is required"))
+		fail(w, r, sharedErrors.NewValidationError("environment is required").At("environment"))
 	}
 	return env, env != ""
 }

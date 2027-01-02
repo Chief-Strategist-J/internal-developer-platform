@@ -1,10 +1,19 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
+import { fetchAllPages } from "../../../shared/utils.pages";
 
 const RECON_PATH = "/api/v1/reconciliations";
 const SECRETS_CONFIG_PATH = "/api/v1/gitops/secrets/config";
 const SECRETS_VALIDATE_PATH = "/api/v1/gitops/secrets/validate";
 const FLEET_ROLLOUT_PATH = "/api/v1/gitops/fleet/rollout";
+const WEBHOOK_SECRET_PATH = "/api/v1/gitops/webhook-secret";
+
+export interface WebhookSecretModel {
+  configured: boolean;
+  updatedAt?: string;
+  version: number;
+}
 
 export type SyncPhase =
   | "PENDING"
@@ -233,30 +242,51 @@ export class GitOpsReconciliationHttpAdapter {
     return res.data.data ? ok(res.data.data) : err(new Error("Empty fleet rollout response"));
   }
 
+  public async getWebhookSecret(token: string): Promise<Result<WebhookSecretModel, Error>> {
+    return this.webhookSecret(token, "GET");
+  }
+
+  public async saveWebhookSecret(token: string, secret: string, current: WebhookSecretModel): Promise<Result<WebhookSecretModel, Error>> {
+    return this.webhookSecret(token, "PUT", { secret }, current);
+  }
+
+  public async removeWebhookSecret(token: string, current: WebhookSecretModel): Promise<Result<WebhookSecretModel, Error>> {
+    return this.webhookSecret(token, "DELETE", undefined, current);
+  }
+
+  private async webhookSecret(token: string, method: string, body?: unknown, current?: WebhookSecretModel): Promise<Result<WebhookSecretModel, Error>> {
+    const ifMatch = current?.configured ? `"${current.version}"` : undefined;
+    const res = await this.call<WebhookSecretModel>(token, method, WEBHOOK_SECRET_PATH, body, undefined, ifMatch);
+    if (!res.success) return res;
+    return res.data.data ? ok(res.data.data) : err(new Error("Empty webhook secret response"));
+  }
+
   private async call<T>(
     token: string,
     method: string,
     path: string,
     body?: unknown,
-    idempotencyKey?: string
+    idempotencyKey?: string,
+    ifMatch?: string
   ): Promise<Result<Envelope<T>, Error>> {
     try {
       const needsIdempotency = method === "POST" || method === "PUT" || method === "PATCH";
-      const response = await fetch(`${this.baseUrl}${path}`, {
+      const { response, body: pages } = await fetchAllPages(`${this.baseUrl}${path}`, {
         method,
         headers: {
           ...buildAuthHeaders(token),
           ...(needsIdempotency ? { "Idempotency-Key": idempotencyKey ?? newIdempotencyKey() } : {}),
-          ...(body !== undefined ? { "Content-Type": "application/json" } : {})
+          ...(body !== undefined ? { "Content-Type": "application/json" } : {}),
+          ...(ifMatch ? { "If-Match": ifMatch } : {})
         },
         ...(body !== undefined ? { body: JSON.stringify(body) } : {})
       });
-      const payload = (await response.json().catch(() => null)) as Envelope<T> | null;
+      const payload = pages as Envelope<T> | null;
       if (response.ok && payload) {
         return ok(payload);
       }
       const message = payload?.detail ?? `Request failed: HTTP ${response.status}`;
-      return err(new Error(payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
+      return err(httpError(response.status, payload, payload?.traceId ? `${message} (trace ${payload.traceId})` : message));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

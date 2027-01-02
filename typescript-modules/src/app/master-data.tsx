@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { MasterDataOverview } from "../features/master-data/ui/master-data.overview";
 import { Alert, Badge, Group, Paper, SimpleGrid, Stack, Text } from "@mantine/core";
 import { IconInfoCircle } from "@tabler/icons-react";
 import { MASTER_CATEGORIES, useMasterData } from "../shared/master-data";
@@ -12,7 +13,7 @@ import { StatusItem, StatusTimeline } from "../shared/ui/status-timeline";
 
 export function MasterDataPage() {
   const { values, set, reset } = useMasterData();
-  const [tab, setTab] = useState("console");
+  const [tab, setTab] = useState("overview");
   const totalItems = MASTER_CATEGORIES.reduce((sum, c) => sum + values[c.key].length, 0);
   const populated = MASTER_CATEGORIES.filter((c) => values[c.key].length > 0).length;
 
@@ -78,6 +79,7 @@ export function MasterDataPage() {
       subtitle="These lists become the choices in every form. Type a value and press Enter to add it."
       badges={<Badge variant="dot" color="green">Available</Badge>}
       specs={[]}
+      overview={<MasterDataOverview onOpen={() => setTab("console")} />}
       console={listsConsole}
       consoleLabel="Master lists"
       settings={settingsView}

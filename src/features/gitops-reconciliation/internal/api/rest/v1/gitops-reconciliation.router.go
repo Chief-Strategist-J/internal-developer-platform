@@ -61,6 +61,11 @@ func (r *GitOpsReconciliationRouter) RegisterRoutes(mux *http.ServeMux) {
 	webhookHandler := middleware.WebhookChain(r.effectiveAPIConfig(), nil, requireHTTPMethod(http.MethodPost, r.handler.HandleWebhook))
 
 	r.bindRoute(mux, constants.EndpointGitOpsSecretsConfig, authz.ActionWrite, secretConfigHandler)
+	if r.handler.webhookSecrets != nil {
+		mux.HandleFunc("GET "+constants.EndpointGitOpsWebhookSecret, r.guarded(authz.ActionRead, r.handler.HandleWebhookSecret))
+		mux.HandleFunc("PUT "+constants.EndpointGitOpsWebhookSecret, r.guarded(authz.ActionWrite, r.handler.HandleWebhookSecret))
+		mux.HandleFunc("DELETE "+constants.EndpointGitOpsWebhookSecret, r.guarded(authz.ActionWrite, r.handler.HandleWebhookSecret))
+	}
 	r.bindRoute(mux, constants.EndpointGitOpsSecretsValidate, authz.ActionRead, secretValidateHandler)
 	r.bindRoute(mux, constants.EndpointGitOpsFleetRollout, authz.ActionWrite, fleetHandler)
 	mux.HandleFunc(constants.EndpointReconciliations, r.reconcileHTTPHandler())

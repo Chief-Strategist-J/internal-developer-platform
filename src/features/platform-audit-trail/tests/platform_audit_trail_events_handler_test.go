@@ -50,3 +50,23 @@ func TestEventsHandler_RefusalsAreNotRecordedAsSuccess(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditEventFromInbound_CarriesPayload(t *testing.T) {
+	in := patInbound("evt-data", time.Now())
+	in.Data = []byte(`{"actor":"user-7","outcome":"failure","path":"team/db"}`)
+	ev, err := contracts.AuditEventFromInbound(in)
+	if err != nil {
+		t.Fatalf("map inbound: %v", err)
+	}
+	if ev.Data.Actor.SubjectID != "user-7" || ev.Data.Outcome.Status != contracts.OutcomeFailure || ev.Data.After["path"] != "team/db" {
+		t.Errorf("payload lost: %+v", ev.Data)
+	}
+	in.Data = []byte(`{"actorId":"user-9"}`)
+	if ev, err = contracts.AuditEventFromInbound(in); err != nil || ev.Data.Actor.SubjectID != "user-9" {
+		t.Errorf("actorId lost: %+v %v", ev.Data, err)
+	}
+	in.Data = []byte(`[1]`)
+	if _, err := contracts.AuditEventFromInbound(in); err == nil {
+		t.Error("non-object data must be rejected")
+	}
+}

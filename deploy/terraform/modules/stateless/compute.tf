@@ -39,6 +39,14 @@ resource "google_container_cluster" "primary" {
   name     = "${var.app_name}-${var.environment}-gke"
   location = var.zone
 
+  # Scheduler and controller manager are only reachable through Google's monitoring; etcd is not exposed.
+  monitoring_config {
+    enable_components = ["SYSTEM_COMPONENTS", "APISERVER", "SCHEDULER", "CONTROLLER_MANAGER"]
+    managed_prometheus {
+      enabled = true
+    }
+  }
+
   remove_default_node_pool = true
   initial_node_count       = 1
 

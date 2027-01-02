@@ -3,21 +3,34 @@ kind: Kustomization
 namespace: dev
 resources:
   - ../../base
-  - ../../base/security-secrets/dev
   - keycloak.yaml
   - pgbouncer.yaml
-secretGenerator:
-  - name: platform-credentials
-    literals:
-      - JWT_SECRET=idp-dev-kind-cluster-jwt-signing-key
-      - RBAC_BOOTSTRAP_SECRET=platform-dev-bootstrap-secret-32bytes
-      - API_PAGE_CURSOR_SECRET=idp-dev-cursor-hmac-secret-dev-kind-cluster-key
-      - API_IDEMPOTENCY_FINGERPRINT_KEY=dev-only-6ff972faf79a80148234eae3bf82ba3f6a077de02f047daa
-      - SECRETS_DEV_KMS_KEY=770948f5152ae26bd2ca9a14f13bd0a1baba19a19a2aa7acc8d1ae02e58c1591
-      - INCIDENT_WEBHOOK_TOKENS=tenant-smoke:d5b7fe6134590e473bd1cadad75ab355315b52ec1d26173307ad1906e3b8e7ff
+  - control-plane-proxy.yaml
+configMapGenerator:
+  - name: prometheus-scrape-jobs
+    behavior: merge
+    files: [kind-control-plane.yaml]
+# Secrets are not here: the installers create them from ./secrets with random values.
 generatorOptions:
   disableNameSuffixHash: true
 patches:
+  # The dev database runs with TLS on; the base one does not.
+  - target:
+      kind: Deployment
+      name: postgres-exporter
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: postgres-exporter
+      spec:
+        template:
+          spec:
+            containers:
+              - name: postgres-exporter
+                env:
+                  - name: DATA_SOURCE_URI
+                    value: postgres:5432/$(POSTGRES_DB)?sslmode=require
   - target:
       kind: Deployment
       name: otel-collector
@@ -60,6 +73,12 @@ patches:
       kind: ExternalSecret
       metadata:
         name: postgres-credentials
+  - patch: |-
+      $patch: delete
+      apiVersion: external-secrets.io/v1beta1
+      kind: ExternalSecret
+      metadata:
+        name: postgres-monitor-credentials
   - patch: |-
       $patch: delete
       apiVersion: external-secrets.io/v1beta1

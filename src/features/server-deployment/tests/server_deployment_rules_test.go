@@ -1,12 +1,14 @@
 package tests
 
 import (
+	"errors"
 	"net"
 	"os/exec"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
-
 	"internal-developer-platform/src/features/server-deployment/internal/contracts"
 	"internal-developer-platform/src/features/server-deployment/internal/domain/rules"
 )
@@ -97,4 +99,123 @@ func TestTenantSettings(t *testing.T) {
 	require.Equal(t, 9000, got.ACMEHTTPPort)
 	require.Equal(t, "ops@example.com", got.ACMEEmail)
 	require.Equal(t, "traefik:v3", got.TraefikImage)
+}
+
+func TestDiscoverySectionStates(t *testing.T) {
+	failed := errors.New("Process exited with status 1")
+	require.Equal(t, contracts.SectionRead, rules.SectionState("anything", nil))
+	require.Equal(t, contracts.SectionDenied, rules.SectionState("permission denied while trying to connect to the Docker daemon socket", failed))
+	require.Equal(t, contracts.SectionAbsent, rules.SectionState("sh: 1: docker: not found", errors.New("Process exited with status 127")))
+	require.Equal(t, contracts.SectionStopped, rules.SectionState("Cannot connect to the Docker daemon", failed))
+	require.Equal(t, contracts.SectionFailed, rules.SectionState("boom", failed))
+}
+
+func TestDiscoveryProbesAreUnprivileged(t *testing.T) {
+	for _, p := range rules.Probes() {
+		require.False(t, slices.Contains(p.Argv, "sudo"), p.Section)
+		require.True(t, rules.KnownSection(p.Section))
+	}
+}
+
+func TestDiscoverySectionItems(t *testing.T) {
+	require.Equal(t, []any{}, rules.SectionItems(" \n"))
+	require.Len(t, rules.SectionItems(`[{"a":1},{"a":2}]`), 2)
+	require.Equal(t, []any{"Linux 6.8", "x86_64"}, rules.SectionItems("Linux 6.8\nx86_64"))
+}
+
+func TestDiscoveryReportsAndRuntimes(t *testing.T) {
+	denied := contracts.DiscoverySection{Name: "containers", State: contracts.SectionDenied}
+	require.True(t, rules.Permission(denied))
+	require.True(t, rules.Warning(denied))
+	require.False(t, rules.Warning(contracts.DiscoverySection{Name: "os", State: contracts.SectionRead}))
+	require.Equal(t, []contracts.SectionSummary{{Name: "docker", State: contracts.SectionDenied}},
+		rules.Runtimes([]contracts.DiscoverySection{denied, {Name: "os"}}))
+}
+
+func TestMonitoringPlanRules(t *testing.T) {
+	spec := contracts.Spec{Image: "registry.example/agent:1.2.0", HostPort: 9100, ContainerPort: 9100}
+	require.NoError(t, rules.Spec(spec))
+	require.Error(t, rules.Spec(contracts.Spec{Image: "registry.example/agent:latest"}))
+	require.Error(t, rules.Spec(contracts.Spec{Image: "registry.example/agent"}))
+
+	install := contracts.PlanItem{Action: contracts.ActionInstall, Name: "node", Spec: spec}
+	remove := contracts.PlanItem{Action: contracts.ActionRemove, Name: "node", Spec: spec}
+	replace := contracts.PlanItem{Action: contracts.ActionReplace, Name: "node", Spec: spec, Previous: &contracts.Spec{Image: "registry.example/agent:1.1.0"}}
+
+	gone, _ := rules.Observe("Error: No such object: idp-mon-node", true)
+	lost, _ := rules.Observe("connection closed", true)
+	require.Equal(t, rules.ObservedGone, gone)
+	require.Equal(t, rules.ObservedUnknown, lost)
+
+	require.False(t, rules.Judge(remove, "p.2", lost, "", true).Done, "an unreadable server does not prove a removal")
+	require.True(t, rules.Judge(remove, "p.2", gone, "", true).Forget)
+	require.True(t, rules.Judge(install, "p.2", lost, "", true).Save, "a possibly installed container stays recorded")
+	require.False(t, rules.Judge(install, "p.2", rules.ObservedRunning, "other", true).Save)
+	require.True(t, rules.Judge(install, "p.2", rules.ObservedRunning, "p.2", true).Done)
+	require.True(t, rules.Judge(replace, "p.2", gone, "", true).Restore)
+	require.False(t, rules.Judge(replace, "p.2", rules.ObservedRunning, "p.1", true).Restore)
+
+	require.True(t, rules.NeedsFreePort(replace), "the host port changes")
+	adopted := contracts.PlanItem{Action: contracts.ActionRemove, Spec: contracts.Spec{Container: "mine"}}
+	require.Empty(t, rules.PlanCommands("p.2", adopted), "the user's own container is never removed")
+
+	replace.State = contracts.ItemDone
+	undo := rules.Inverse([]contracts.PlanItem{replace})
+	require.Equal(t, "registry.example/agent:1.1.0", undo[0].Spec.Image)
+	require.Equal(t, spec.Image, undo[0].Previous.Image)
+}
+
+func TestMountsRefuseControlOfTheServer(t *testing.T) {
+	for _, source := range []string{"/", "//", "/etc", "/etc/shadow", "/proc", "/sys/fs", "/root/.ssh", "/var/run/docker.sock", "/run/docker.sock", "/var/run", "/run", "/var", "/srv/../etc", "/./proc"} {
+		require.Error(t, rules.Mounts([]contracts.Mount{{Source: source, Target: "/data"}}), source)
+	}
+	for _, source := range []string{"/srv/data", "/var/log", "/etcetera", "/opt/root"} {
+		require.NoError(t, rules.Mounts([]contracts.Mount{{Source: source, Target: "/data"}}), source)
+	}
+}
+
+func TestRedactMasksCredentials(t *testing.T) {
+	for _, line := range []string{
+		"DB_PASSWORD=hunter2secret",
+		`{"api_key": "hunter2secret"}`,
+		"Authorization: Bearer hunter2secret",
+		"sending bearer hunter2secret",
+		"dial postgres://app:hunter2secret@db:5432/x",
+		"-----BEGIN PRIVATE KEY-----\nhunter2secret\n-----END PRIVATE KEY-----",
+	} {
+		require.NotContains(t, rules.Redact(line), "hunter2secret", line)
+	}
+	require.Equal(t, "listening on :8080", rules.Redact("listening on :8080"))
+}
+
+func TestGoneNeedsDockerToSayIt(t *testing.T) {
+	seen, _ := rules.Observe("error: no such object: idp-x", true)
+	require.Equal(t, rules.ObservedGone, seen)
+	seen, _ = rules.Observe("ssh: connection lost", true)
+	require.Equal(t, rules.ObservedUnknown, seen)
+	item := contracts.PlanItem{Action: contracts.ActionReplace}
+	require.True(t, rules.Judge(item, "p.1", rules.ObservedGone, "", true).Absent)
+	require.False(t, rules.Judge(item, "p.1", rules.ObservedUnknown, "", true).Restore)
+}
+
+func TestCertificateImageAndAddressRules(t *testing.T) {
+	now := time.Date(2027, 1, 1, 0, 0, 0, 0, time.UTC)
+	expires, err := rules.NotAfter("notAfter=Jan  5 10:00:00 2027 GMT\n")
+	require.NoError(t, err)
+	require.Equal(t, contracts.CertExpiring, rules.CertState(&expires, "", 30*24*time.Hour, now))
+	require.Equal(t, contracts.CertActive, rules.CertState(&expires, "", time.Hour, now))
+	require.Equal(t, contracts.CertExpired, rules.CertState(&now, "", time.Hour, now))
+	require.Equal(t, contracts.CertFailed, rules.CertState(nil, "challenge failed", time.Hour, now))
+	require.Equal(t, contracts.CertNone, rules.CertState(nil, "", time.Hour, now))
+
+	require.Equal(t, "repo/web:run_a", rules.ImageTag("repo/web", "RUN_A"))
+	require.Equal(t, "host:5000/web:v1", rules.ImageTag("host:5000/web:v1", "RUN_A"))
+	require.Equal(t, "A", rules.RecordType("10.0.0.5"))
+	require.Equal(t, "AAAA", rules.RecordType("2001:db8::1"))
+	require.Equal(t, "CNAME", rules.RecordType("app.example.com"))
+	require.Equal(t, "http://[2001:db8::1]:8080", rules.URL("2001:db8::1", 8080, 443, false))
+	require.Equal(t, "https://app.example.com", rules.URL("app.example.com", 80, 443, true))
+	require.Equal(t, []string{"docker", "ps"}, rules.Privileged(contracts.RootUser, "docker", "ps"))
+	require.Equal(t, []string{"sudo", "-n", "docker", "ps"}, rules.Privileged("deploy", "docker", "ps"))
+	require.Error(t, rules.Commit("main"))
 }

@@ -15,3 +15,19 @@ func TestCanTransitionServiceStatus(t *testing.T) {
 		t.Errorf("expected transition draft -> deprecated to be invalid")
 	}
 }
+
+func TestRegisterServiceRejectsBlankValues(t *testing.T) {
+	valid := catalogContracts.RegisterServiceInput{ID: "a", TenantID: "t", Name: "n", Owner: "o"}
+	if err := catalogContracts.ValidateRegisterServiceInput(valid); err != nil {
+		t.Fatalf("valid input rejected: %v", err)
+	}
+	for field, input := range map[string]catalogContracts.RegisterServiceInput{
+		"id":    {ID: "  ", TenantID: "t", Name: "n", Owner: "o"},
+		"name":  {ID: "a", TenantID: "t", Name: "  ", Owner: "o"},
+		"owner": {ID: "a", TenantID: "t", Name: "n", Owner: "  "},
+	} {
+		if catalogContracts.ValidateRegisterServiceInput(input) == nil {
+			t.Errorf("blank %s accepted", field)
+		}
+	}
+}

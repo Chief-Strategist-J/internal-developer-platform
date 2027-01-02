@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { fetchAllPages } from "../../../shared/utils.pages";
@@ -216,7 +217,7 @@ export class SelfServiceProvisioningHttpAdapter {
       const response = await fetch(`${this.baseUrl}${CLUSTERS_PATH}?${query}`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" });
       const payload = (await response.json().catch(() => null)) as (Envelope<GKEClusterRecordModel[]> & { meta?: { page?: { hasMore?: boolean; nextCursor?: string } } }) | null;
       if (response.ok && payload?.data !== undefined) return ok({ items: payload.data, hasMore: payload.meta?.page?.hasMore === true, nextCursor: payload.meta?.page?.nextCursor });
-      return err(new Error(failureMessage(response, payload)));
+      return err(httpError(response.status, payload, failureMessage(response, payload)));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
@@ -236,7 +237,7 @@ export class SelfServiceProvisioningHttpAdapter {
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }
-      return err(new Error(failureMessage(response, payload)));
+      return err(httpError(response.status, payload, failureMessage(response, payload)));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }
@@ -283,7 +284,7 @@ export class SelfServiceProvisioningHttpAdapter {
       if (response.ok && payload && payload.data !== undefined) {
         return ok(payload.data);
       }
-      return err(new Error(failureMessage(response, payload)));
+      return err(httpError(response.status, payload, failureMessage(response, payload)));
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));
     }

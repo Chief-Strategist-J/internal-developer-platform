@@ -82,7 +82,7 @@ func NormalizeHost(raw string) (string, error) {
 	host := strings.ToLower(strings.TrimSpace(raw))
 	u, err := url.Parse("https://" + host)
 	if err != nil || host == "" || len(host) > contracts.ConnectorHostMax || u.Host != host || strings.ContainsAny(host, "*%") {
-		return "", sharederrors.NewValidationError("host must be a plain host or host:port, without scheme, path or wildcard")
+		return "", sharederrors.NewValidationError("host must be a plain host or host:port, without scheme, path or wildcard").At("host")
 	}
 	return host, nil
 }
@@ -90,7 +90,7 @@ func NormalizeHost(raw string) (string, error) {
 func Origin(baseURL string) (string, error) {
 	u, err := url.Parse(baseURL)
 	if err != nil || u.Scheme != "https" || u.Host == "" {
-		return "", sharederrors.NewValidationError("baseUrl must be an https URL")
+		return "", sharederrors.NewValidationError("baseUrl must be an https URL").At("baseUrl")
 	}
 	return strings.ToLower(u.Host), nil
 }

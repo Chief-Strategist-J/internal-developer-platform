@@ -1,3 +1,4 @@
+import { builtImages, deployedNow, liveDeployments } from "../models/deployment-orchestrator.deployed.model";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { NO_SOURCE, POLL_INTERVAL_MS, POLL_MAX_BACKOFF_MS, POLL_MAX_CONSECUTIVE_ERRORS, POLL_MAX_RUN_MS, pollDecision, buildCommandOrDispatch, buildPipelineStages, buildProviderLabel, buildRequestProblem, buildSourcePayload, isCiDispatchFailure, isScanSkipped, isStageRunning, isTerminalRunStatus, restartRequest, runPhaseNotice, dockerfileDetailEntries, filterServices, formatDurationMs, isComposeProblem, nextPollDelayMs, prefillFromDockerfile, repositoryLinkUrl, runDetailEntries, runElapsedMs, serviceCountNote, serviceKey, serviceSummaryLines, shouldContinuePolling, sourceFieldsFromService, type DeploymentRunModel, type ServiceInput } from "../models/deployment-orchestrator.model";
@@ -261,4 +262,24 @@ test("runPhaseNotice: rebuilding, starting, failed with reason, nothing when rea
   assert.match(runPhaseNotice({ ...run, status: "DEPLOYING", image_digest: "sha256:1" })?.text ?? "", /^Starting/);
   assert.equal(runPhaseNotice({ ...run, status: "FAILED", failure_reason: "boom" })?.text, "Failed: boom");
   assert.equal(runPhaseNotice({ ...run, status: "READY" }), null);
+});
+
+test("deployedNow keeps the newest successful deployment per application and environment", () => {
+  const made = (updated_at: string, status: string, image_digest: string) => run({ service_name: "orders", environment: "dev", status, image_digest, updated_at });
+  const rows = deployedNow([made("2026-01-01T00:00:00Z", "READY", "old"), made("2026-01-02T00:00:00Z", "READY", "new"), made("2026-01-03T00:00:00Z", "FAILED", "bad")], []);
+  assert.deepEqual(rows.map((r) => r.digest), ["new"]);
+});
+
+test("builtImages lists each built image once and marks the one that is running", () => {
+  const made = (created_at: string, status: string, image_digest: string) => run({ service_name: "orders", environment: "dev", status, image_digest, created_at, updated_at: created_at });
+  const runs = [made("2026-01-01T00:00:00Z", "READY", "a"), made("2026-01-02T00:00:00Z", "FAILED", "b"), made("2026-01-03T00:00:00Z", "FAILED", "b"), made("2026-01-04T00:00:00Z", "FAILED", "")];
+  assert.deepEqual(builtImages(runs, deployedNow(runs, [])).map((b) => [b.digest, b.deployed]), [["b", false], ["a", true]]);
+});
+
+test("liveDeployments lists only managed workloads and splits the pinned image", () => {
+  const work = { namespace: "dev", name: "a", image: "idp-local/a@sha256:1", desired: 1, ready: 1, managed: true };
+  const [row, ...rest] = liveDeployments([work, { ...work, name: "other", managed: false }], []);
+  assert.equal(rest.length, 0);
+  assert.equal(row?.image, "idp-local/a");
+  assert.equal(row?.digest, "sha256:1");
 });

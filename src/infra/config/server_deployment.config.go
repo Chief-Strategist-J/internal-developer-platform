@@ -8,7 +8,10 @@ type ServerDeploymentConfig struct {
 	StartupCheckSeconds   int    `yaml:"startup_check_seconds"`
 	LogFlushSeconds       int    `yaml:"log_flush_seconds"`
 	MaxLogBytes           int    `yaml:"max_log_bytes"`
+	LogTailLines          int    `yaml:"log_tail_lines"`
 	RuntimeLogLines       int    `yaml:"runtime_log_lines"`
+	LogRetentionHours     int    `yaml:"log_retention_hours"`
+	LogPollSeconds        int    `yaml:"log_poll_seconds"`
 	MaxArchiveBytes       int    `yaml:"max_archive_bytes"`
 	MaxPrivateKeyBytes    int    `yaml:"max_private_key_bytes"`
 	MaxListLimit          int    `yaml:"max_list_limit"`

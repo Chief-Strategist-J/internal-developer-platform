@@ -12,12 +12,89 @@ import { SectionCard } from "../../../shared/ui/section-card";
 import { useBackendList } from "../../../shared/use-backend-list";
 import { QuickDeployHttpAdapter } from "../adapter/quick-deploy.adapter";
 import { QuickDeployController } from "../controller/quick-deploy.controller";
-import { STEP_TITLES, blockers, matchingTrust, serviceId, type StepId, type StepStatus } from "../models/quick-deploy.model";
+import { STEP_TITLES, blockers, matchingTrust, serviceId, type StepId, type StepStatus, type Steps } from "../models/quick-deploy.model";
 import { QuickDeployState } from "../state/quick-deploy.state";
 
 const STATUS_COLOR: Record<StepStatus, string> = {
   pending: THEME_STATUS_COLOR.neutral, running: THEME_STATUS_COLOR.neutral, done: THEME_STATUS_COLOR.ok, blocked: THEME_STATUS_COLOR.danger
 };
+
+const AXIS_INTERVALS = 4;
+const TIMELINE_COLUMNS = "minmax(180px, 280px) 1fr 90px";
+const TIMELINE_MIN_WIDTH = 560;
+const BAR_HEIGHT = 12;
+const BAR_MIN_WIDTH = 4;
+const PERCENT = 100;
+const MS_PER_SECOND = 1000;
+const SECONDS_PER_MINUTE = 60;
+
+function duration(ms: number): string {
+  const seconds = Math.round(ms / MS_PER_SECOND);
+  const minutes = Math.floor(seconds / SECONDS_PER_MINUTE);
+  return minutes ? `${minutes} min ${seconds % SECONDS_PER_MINUTE} s` : `${seconds} s`;
+}
+
+function TimelineRow({ children }: { children: React.ReactNode }) {
+  return <Box style={{ display: "grid", gridTemplateColumns: TIMELINE_COLUMNS, gap: "var(--mantine-spacing-sm)", alignItems: "center" }}>{children}</Box>;
+}
+
+function StepTimeline({ steps }: { steps: Steps }) {
+  const ids = Object.keys(STEP_TITLES) as StepId[];
+  const now = Date.now();
+  const starts = ids.flatMap((id) => steps[id].startedAt ?? []);
+  const from = starts.length ? Math.min(...starts) : now;
+  const to = Math.max(from, ...ids.flatMap((id) => (steps[id].startedAt ? steps[id].finishedAt ?? now : [])));
+  const total = Math.max(to - from, 1);
+  const spent = (id: StepId) => (steps[id].startedAt ? (steps[id].finishedAt ?? now) - steps[id].startedAt! : 0);
+  const slowest = ids.reduce((a, b) => (spent(b) > spent(a) ? b : a));
+  const color = (id: StepId) => (id === slowest && steps[id].status === "done" ? THEME_STATUS_COLOR.pending : STATUS_COLOR[steps[id].status]);
+  const gridLines = { backgroundImage: "linear-gradient(to right, var(--border-subtle) 1px, transparent 1px)", backgroundSize: `${PERCENT / AXIS_INTERVALS}% 100%` };
+  return (
+    <Paper withBorder radius="md" p={UI_SPACE.lg} bg="var(--bg-canvas)" style={{ overflowX: "auto" }}>
+      <Stack gap={UI_SPACE.sm} miw={TIMELINE_MIN_WIDTH}>
+        <Text fz={28} fw={600} className="tabular-nums">{duration(to - from)}</Text>
+        <TimelineRow>
+          <Text size="xs" c="dimmed">Step</Text>
+          <Group justify="space-between" wrap="nowrap">
+            {Array.from({ length: AXIS_INTERVALS + 1 }, (_, n) => (
+              <Text key={n} size="xs" c="dimmed" className="tabular-nums">{duration((total * n) / AXIS_INTERVALS)}</Text>
+            ))}
+          </Group>
+          <Text size="xs" c="dimmed" ta="right">Duration</Text>
+        </TimelineRow>
+        {ids.map((id) => {
+          const step = steps[id];
+          return (
+            <TimelineRow key={id}>
+              <Box miw={0}>
+                <Group gap={6} wrap="nowrap">
+                  <Text size="sm" fw={600}>{STEP_TITLES[id]}</Text>
+                  <Badge size="xs" variant="light" color={STATUS_COLOR[step.status]}>{step.status}</Badge>
+                </Group>
+                {id === "exposure" && step.note.startsWith("http")
+                  ? <Anchor size="xs" ff="var(--mantine-font-family-monospace)" href={step.note} target="_blank" rel="noopener noreferrer">{step.note}</Anchor>
+                  : step.note ? <Text size="xs" c="dimmed" style={{ whiteSpace: "pre-line" }}>{step.note}</Text> : null}
+              </Box>
+              <Box pos="relative" h={BAR_HEIGHT} style={gridLines}>
+                {step.startedAt && (
+                  <Box
+                    role="img"
+                    aria-label={`${STEP_TITLES[id]}: ${duration(spent(id))}`}
+                    pos="absolute"
+                    h={BAR_HEIGHT}
+                    bg={`var(--mantine-color-${color(id)}-6)`}
+                    style={{ left: `${((step.startedAt - from) / total) * PERCENT}%`, width: `${(spent(id) / total) * PERCENT}%`, minWidth: BAR_MIN_WIDTH, borderRadius: "var(--mantine-radius-sm)" }}
+                  />
+                )}
+              </Box>
+              <Text size="sm" ta="right" className="tabular-nums">{step.startedAt ? duration(spent(id)) : "—"}</Text>
+            </TimelineRow>
+          );
+        })}
+      </Stack>
+    </Paper>
+  );
+}
 
 interface Props {
   token: string;
@@ -124,38 +201,7 @@ export function QuickDeployView({ token, baseUrl, pollDecision, pollDelayMs }: R
 
         <Stack gap={0} aria-live="polite">
           {started && (
-            <Paper withBorder radius="md" p={0} bg="var(--bg-canvas)" style={{ overflow: "hidden" }}>
-              {(Object.keys(STEP_TITLES) as StepId[]).map((id, idx, arr) => (
-                <Group
-                  key={id}
-                  gap={12}
-                  px={12}
-                  py={10}
-                  wrap="nowrap"
-                  align="flex-start"
-                  style={{ borderBottom: idx < arr.length - 1 ? "1px solid var(--border-subtle)" : undefined }}
-                >
-                  <Badge
-                    size="xs"
-                    radius="sm"
-                    variant={steps[id].status === "running" ? "dot" : "light"}
-                    color={STATUS_COLOR[steps[id].status]}
-                    miw={84}
-                    style={{ textAlign: "center", flexShrink: 0 }}
-                  >
-                    {steps[id].status}
-                  </Badge>
-                  <Stack gap={2} miw={0} style={{ flex: 1 }}>
-                    <Text size="sm" fw={600} c="var(--text-primary)" style={{ letterSpacing: "-0.01em" }}>
-                      {STEP_TITLES[id]}
-                    </Text>
-                    {id === "exposure" && steps[id].note.startsWith("http")
-                      ? <Anchor size="xs" ff="var(--mantine-font-family-monospace)" href={steps[id].note} target="_blank" rel="noopener noreferrer">{steps[id].note}</Anchor>
-                      : steps[id].note ? <Text size="xs" c="var(--text-secondary)" style={{ whiteSpace: "pre-line" }}>{steps[id].note}</Text> : null}
-                  </Stack>
-                </Group>
-              ))}
-            </Paper>
+            <StepTimeline steps={steps} />
           )}
         </Stack>
       </Stack>

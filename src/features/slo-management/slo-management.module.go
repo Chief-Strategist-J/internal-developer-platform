@@ -30,6 +30,7 @@ import (
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/infra/observability/instrument"
 	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/types"
 )
 
 type PromQLConfig = adapters.PromQLConfig
@@ -117,7 +118,7 @@ func BuildModule(deps ModuleDeps) (*SLOManagementModule, error) {
 }
 
 func buildPromQLPort(cfg PromQLConfig) (ports.PrometheusQueryPort, error) {
-	if strings.TrimSpace(cfg.BaseURL) == "" {
+	if strings.TrimSpace(cfg.BaseURL) == "" && cfg.Tenant == nil {
 		return adapters.NewFailClosedPrometheusAdapter(), nil
 	}
 	return adapters.NewHTTPPrometheusQueryAdapter(cfg)
@@ -146,6 +147,25 @@ func buildCoreService(
 	})
 }
 
+func (m *SLOManagementModule) LatencyThresholdMs(ctx context.Context, tenantID, serviceName string) (int, error) {
+	slos, err := m.svc.ListSLODefinitions(ctx, contracts.SLOFilter{TenantID: tenantID, ServiceName: serviceName})
+	if err != nil {
+		return 0, err
+	}
+	strictest := 0
+	for _, slo := range slos {
+		live := slo.Status != contracts.SLOStatusDraft && slo.Status != contracts.SLOStatusRetired
+		if live && slo.LatencyThresholdMs > 0 && (strictest == 0 || slo.LatencyThresholdMs < strictest) {
+			strictest = slo.LatencyThresholdMs
+		}
+	}
+	return strictest, nil
+}
+
+func (m *SLOManagementModule) SetIncidentLookup(lookup IncidentLookup) {
+	m.handler.SetIncidentLookup(lookup)
+}
+
 func (m *SLOManagementModule) Name() string                         { return "slo-management" }
 func (m *SLOManagementModule) EventHandlers() []kernel.EventHandler { return nil }
 func (m *SLOManagementModule) Lifecycles() []kernel.Lifecycle       { return m.lifecycles }
@@ -169,3 +189,5 @@ func relayLifecycles(pool *sql.DB, broker *messaging.Publisher) []kernel.Lifecyc
 		ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
 	})}
 }
+
+func (m *SLOManagementModule) Ownership() types.OwnershipSource { return m.svc }

@@ -59,15 +59,15 @@ func AppDeployRequest(dep contracts.ApplicationDeployment, appName string, polic
 func ValidateAppRuntime(r contracts.RuntimeSpec) error {
 	if res := r.Resources; res != nil {
 		if res.CPU != "" && !cpuPattern.MatchString(res.CPU) {
-			return sharedErrors.NewValidationError("runtime.resources.cpu must be a number of cores or millicores such as 500m")
+			return sharedErrors.NewValidationError("runtime.resources.cpu must be a number of cores or millicores such as 500m").At("runtime/resources/cpu")
 		}
 		if res.Memory != "" && !memoryPattern.MatchString(res.Memory) {
-			return sharedErrors.NewValidationError("runtime.resources.memory must be a number with Ki, Mi, Gi or Ti")
+			return sharedErrors.NewValidationError("runtime.resources.memory must be a number with Ki, Mi, Gi or Ti").At("runtime/resources/memory")
 		}
 	}
 	for _, p := range r.Ports {
 		if p.ContainerPort < 1 || p.ContainerPort > 65535 || (p.Protocol != "TCP" && p.Protocol != "UDP") {
-			return sharedErrors.NewValidationError("runtime.ports need containerPort 1-65535 and protocol TCP or UDP")
+			return sharedErrors.NewValidationError("runtime.ports need containerPort 1-65535 and protocol TCP or UDP").At("runtime/ports")
 		}
 	}
 	return validateHealthType(r.HealthCheck)
@@ -77,7 +77,7 @@ func validateHealthType(hc *contracts.HealthCheckSpec) error {
 	if hc == nil || hc.Type == "HTTP" || hc.Type == "TCP" || (hc.Type == "EXEC" && len(hc.Command) > 0) {
 		return nil
 	}
-	return sharedErrors.NewValidationError("runtime.healthCheck.type must be HTTP, TCP or EXEC with a command")
+	return sharedErrors.NewValidationError("runtime.healthCheck.type must be HTTP, TCP or EXEC with a command").At("runtime/healthCheck/type")
 }
 
 func DeploymentFailureFor(category, phase, message string) contracts.DeploymentFailure {

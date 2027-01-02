@@ -88,7 +88,7 @@ entities:
     criticality: critical
     nature: lookup
     schema: role_based_access_control
-    tenancy: global-reference
+    tenancy: mixed-global-and-tenant
     distribution: local
     history: temporal
     consistency_boundary: rbac_roles
@@ -107,6 +107,38 @@ entities:
         default: "'[]'::jsonb"
         normalize: none
         constraints: [rbac_roles_permissions_ck]
+        mutability: mutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: trim
+        constraints: [rbac_roles_custom_ck]
+        mutability: immutable
+        data_class: internal
+      - name: display_name
+        type: varchar(64)
+        null: yes
+        default: none
+        normalize: trim
+        constraints: [rbac_roles_custom_ck, rbac_roles_tenant_display_uq]
+        mutability: mutable
+        data_class: internal
+      - name: description
+        type: varchar(255)
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: 1
+        normalize: trim
+        constraints: []
         mutability: mutable
         data_class: internal
     invariants:
@@ -212,6 +244,14 @@ entities:
         constraints: [access_grants_status_ck]
         mutability: mutable
         data_class: internal
+      - name: revoked_by
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: mutable
+        data_class: internal
     invariants:
       - text: "Ephemeral elevated access grants require approver attribution, idempotency_key, and bounded expires_at (RBAC-01)"
         enforced_by: access_grants_pkey
@@ -252,3 +292,314 @@ entities:
     invariants:
       - text: "Every authorization decision emits an immutable outbox record for PERMIT, DENY, or ELEVATED_PERMIT (RBAC-02)"
         enforced_by: rbac_audit_outbox_pkey
+  - entity: access_requests
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: entity
+    schema: role_based_access_control
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: access_requests
+    fields:
+      - name: id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_requests_pk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_requests_open_uq]
+        mutability: immutable
+        data_class: internal
+      - name: requester_id
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_requests_two_person_ck, access_requests_open_uq]
+        mutability: immutable
+        data_class: internal
+      - name: current_roles
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: role_name
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_requests_open_uq]
+        mutability: mutable
+        data_class: internal
+      - name: target
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_requests_open_uq]
+        mutability: mutable
+        data_class: internal
+      - name: reason
+        type: text
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_requests_reason_ck]
+        mutability: mutable
+        data_class: internal
+      - name: duration_seconds
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [access_requests_duration_ck]
+        mutability: mutable
+        data_class: internal
+      - name: status
+        type: varchar(16)
+        null: no
+        default: "'PENDING'"
+        normalize: trim
+        constraints: [access_requests_status_ck, access_requests_two_person_ck]
+        mutability: mutable
+        data_class: internal
+      - name: decided_by
+        type: varchar(128)
+        null: yes
+        default: none
+        normalize: trim
+        constraints: [access_requests_two_person_ck]
+        mutability: mutable
+        data_class: internal
+      - name: decided_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: decision_reason
+        type: text
+        null: no
+        default: "''"
+        normalize: trim
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: expires_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "A request is never approved or declined by its requester"
+        enforced_by: access_requests_two_person_ck
+  - entity: access_settings
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: entity
+    schema: role_based_access_control
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: access_settings
+    fields:
+      - name: tenant_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_settings_pk]
+        mutability: immutable
+        data_class: internal
+      - name: request_expiry_days
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [access_settings_positive_ck]
+        mutability: mutable
+        data_class: internal
+      - name: guest_max_lifetime_days
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [access_settings_positive_ck]
+        mutability: mutable
+        data_class: internal
+      - name: ending_soon_days
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [access_settings_positive_ck]
+        mutability: mutable
+        data_class: internal
+      - name: undo_window_minutes
+        type: integer
+        null: yes
+        default: none
+        normalize: none
+        constraints: [access_settings_positive_ck]
+        mutability: mutable
+        data_class: internal
+      - name: updated_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: version
+        type: bigint
+        null: no
+        default: "1"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: updated_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+    invariants:
+      - text: "Every setting is empty until a tenant admin enters it"
+        enforced_by: access_settings_positive_ck
+  - entity: access_grant_extensions
+    owner_feature: role-based-access-control
+    criticality: critical
+    nature: entity
+    schema: role_based_access_control
+    tenancy: tenant-scoped
+    distribution: local
+    history: temporal
+    consistency_boundary: access_grant_extensions
+    fields:
+      - name: batch_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_grant_extensions_pk]
+        mutability: immutable
+        data_class: internal
+      - name: grant_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: [access_grant_extensions_pk, access_grant_extensions_grant_fk]
+        mutability: immutable
+        data_class: internal
+      - name: tenant_id
+        type: varchar(64)
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: immutable
+        data_class: internal
+      - name: previous_expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: new_expires_at
+        type: timestamptz
+        null: no
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: created_by
+        type: varchar(128)
+        null: no
+        default: none
+        normalize: trim
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: undo_until
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: undone_at
+        type: timestamptz
+        null: yes
+        default: none
+        normalize: none
+        constraints: []
+        mutability: mutable
+        data_class: internal
+      - name: created_at
+        type: timestamptz
+        null: no
+        default: "NOW()"
+        normalize: none
+        constraints: []
+        mutability: immutable
+        data_class: internal
+    invariants:
+      - text: "An extension names an existing grant"
+        enforced_by: access_grant_extensions_grant_fk

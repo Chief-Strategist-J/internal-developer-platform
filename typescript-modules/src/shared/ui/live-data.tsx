@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ComponentType } from "react";
 import { Badge, Box, Paper, SimpleGrid, Stack, Table, Text } from "@mantine/core";
-import { parseProblemPayload, type ProblemDetails } from "../errors/problem";
+import { parseProblemPayload, problemFrom, type ProblemDetails } from "../errors/problem";
 import { authHeaders, cell, readUrl, rowsOf } from "../utils.live";
 import { label, problem, tone } from "../utils.plain";
 import { AppButton } from "./action-button";
@@ -13,7 +13,7 @@ import { ProblemAlert } from "./problem-alert";
 import { SectionHeader } from "./section-header";
 import { SummaryCardsSkeleton, TableSkeleton } from "./shimmer";
 import { SignInRequired } from "./sign-in-required";
-import { fetchAllPages } from "../utils.pages";
+import { fetchAllPages, fetchFirstPage } from "../utils.pages";
 
 export interface DataSource {
   label: string;
@@ -21,6 +21,8 @@ export interface DataSource {
   columns?: readonly string[];
   /** Search text the list starts with; the reader can clear it. */
   find?: string;
+  /** Reads the newest page only, for streams that have no practical last page. */
+  firstPageOnly?: boolean;
   /** Adds a Details button to each row. */
   RowDetail?: ComponentType<{ row: Record<string, unknown>; token: string }>;
 }
@@ -31,16 +33,18 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
   const [state, setState] = useState<{ loading: boolean; error?: ProblemDetails; data?: unknown }>({ loading: true });
 
   const load = useCallback(async () => {
-    setState({ loading: true });
+    // The last rows stay on screen while the list is read again.
+    const kept = (last: { data?: unknown }) => (last.data === undefined ? {} : { data: last.data });
+    setState((last) => ({ ...kept(last), loading: true }));
     try {
       const headers: Record<string, string> = token ? authHeaders(token) : {};
-      const { response: res, body } = await fetchAllPages(readUrl(source.path, headers), { headers });
-      if (!res.ok) setState({ loading: false, error: parseProblemPayload(res.status, body, problem(res.status)) });
+      const { response: res, body } = await (source.firstPageOnly ? fetchFirstPage : fetchAllPages)(readUrl(source.path, headers), { headers });
+      if (!res.ok) setState((last) => ({ ...kept(last), loading: false, error: parseProblemPayload(res.status, body, problem(res.status)) }));
       else setState({ loading: false, data: body?.data ?? body });
     } catch (e) {
-      setState({ loading: false, error: { title: "Request failed", detail: e instanceof Error ? e.message : String(e) } });
+      setState((last) => ({ ...kept(last), loading: false, error: problemFrom(e) }));
     }
-  }, [source.path, token]);
+  }, [source.path, source.firstPageOnly, token]);
 
   useEffect(() => { void load(); }, [load]);
   const [find, setFind] = useState(source.find ?? "");
@@ -67,14 +71,14 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
         <Box w="100%">
           <AddRecord path={source.path} token={token} onSignIn={onSignIn} onAdded={() => void load()} />
         </Box>
-        {state.loading && (
+        {state.loading && state.data === undefined && (
           <Stack gap={16}>
             <SummaryCardsSkeleton count={4} />
             <TableSkeleton rows={4} columns={Math.max(columns.length, 4)} />
           </Stack>
         )}
-        {state.error && <ProblemAlert problem={state.error} />}
-        {!state.loading && summary && (
+        {state.error && <ProblemAlert problem={state.error} onRetry={() => void load()} />}
+        {summary && (
           <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }} spacing={8} verticalSpacing={8}>
             {summary.map(([k, v]) => (
               <Paper key={k} p={16} bg="var(--bg-surface-elevated)">
@@ -95,9 +99,9 @@ function Source({ source, token, onSignIn }: { source: DataSource; token: string
             onChange={(e) => setFind(e.currentTarget.value)}
           />
         )}
-        {!state.loading && !state.error && all.length === 0 && <Text size="sm" c="dimmed">{createFields(source.path) ? "No records yet. Press Add to create the first one." : "No records yet."}</Text>}
+        {state.data !== undefined && !summary && all.length === 0 && <Text size="sm" c="dimmed">{createFields(source.path) ? "No records yet. Press Add to create the first one." : "No records yet. They appear here once the platform has something to report."}</Text>}
         {all.length > 0 && rows.length === 0 && <Text size="sm" c="dimmed">Nothing matches your search.</Text>}
-        {!state.loading && !summary && rows.length > 0 && (
+        {!summary && rows.length > 0 && (
           <Table.ScrollContainer minWidth={(columns.length + (RowDetail ? 1 : 0)) * 120}>
             <Table>
               <Table.Thead><Table.Tr>{columns.map((c) => <Table.Th key={c}>{label(c)}</Table.Th>)}{RowDetail && <Table.Th className="table-actions" ta="right" w={100}>Actions</Table.Th>}</Table.Tr></Table.Thead>

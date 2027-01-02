@@ -35,6 +35,28 @@ paths:
           type: string
           minLength: 1
         example: eyJ0IjoidGVuYW50LWEiLCJmIjoiYWJjIiwicyI6Im9jY3VycmVkX2F0LGlkIiwiaSI6IjAxOTMifQ.c2lnbmF0dXJl
+      - name: category
+        in: query
+        required: false
+        description: "Only events of this category. Events without a category are listed only when the parameter is absent."
+        schema:
+          type: string
+          enum: [members, roles, security, deployments, infrastructure, connectors, billing, workspace]
+      - name: sensitive
+        in: query
+        required: false
+        description: "true lists only sensitive events. Sensitive events are returned only to callers with audit read-sensitive."
+        schema:
+          type: string
+          enum: ["true"]
+      - name: order
+        in: query
+        required: false
+        description: "asc (default) is oldest first; desc is newest first. A cursor is bound to the order it was issued for."
+        schema:
+          type: string
+          enum: [asc, desc]
+          default: asc
       - name: X-Tenant-Id
         in: header
         required: false
@@ -46,6 +68,10 @@ paths:
         '200':
           description: "Success envelope. Events are in ascending (occurred_at, id) order; paging is in meta.page."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -105,6 +131,10 @@ paths:
         '400':
           description: "VALIDATION_FAILED (unknown or repeated parameter, bad or over-max limit; errors[].pointer names the parameter) or CURSOR_INVALID (malformed, tampered, other tenant, other filter or sort order, or the referenced event does not exist)."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -124,6 +154,10 @@ paths:
         '401':
           description: "UNAUTHENTICATED, the bearer token is missing or invalid."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -134,6 +168,10 @@ paths:
         '403':
           description: "FORBIDDEN (no audit read permission) or TENANT_MISMATCH (X-Tenant-Id differs from the token tenant)."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -144,6 +182,10 @@ paths:
         '405':
           description: "METHOD_NOT_ALLOWED, only GET is served."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -158,6 +200,10 @@ paths:
         '429':
           description: "RATE_LIMITED, the per-principal rate limit was exceeded; retry after Retry-After seconds."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -169,6 +215,10 @@ paths:
         '500':
           description: "INTERNAL_ERROR, an unexpected failure. The body never carries the cause."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -179,6 +229,10 @@ paths:
         '503':
           description: "DEPENDENCY_UNAVAILABLE, the audit store or the authorization capability is unavailable or disabled. Retryable."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
@@ -190,9 +244,539 @@ paths:
         '504':
           description: "DEADLINE_EXCEEDED, the request deadline passed before the page was read. Retryable."
           headers:
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
             X-Trace-Id: {$ref: '#/components/headers/TraceId'}
             X-Request-Id: {$ref: '#/components/headers/RequestId'}
             Cache-Control: {$ref: '#/components/headers/CacheControl'}
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/audit/summary:
+    get:
+      x-rate-limit-class: read
+      x-deadline-class: read
+      operationId: getAuditSummary
+      summary: "Count the caller tenant's audit events and read its retention setting"
+      description: "Returns the number of the caller tenant's audit events per category, leaving out sensitive events the caller may not see, together with the retention setting."
+      security:
+      - bearerAuth: []
+      responses:
+        '200':
+          description: "Success envelope. Counts exclude sensitive events for callers without audit read-sensitive."
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            ETag: {description: "Retention setting version, send it in If-Match.", schema: {type: string}}
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  data:
+                    type: object
+                    required: [total, sensitive, categories, retentionDays, retentionVersion]
+                    properties:
+                      total: {type: integer, description: "All visible events, including those without a category."}
+                      sensitive: {type: integer, description: "Visible sensitive events."}
+                      categories:
+                        type: array
+                        description: "Categories that have at least one event."
+                        items:
+                          type: object
+                          properties:
+                            category: {type: string, description: "Category name."}
+                            count: {type: integer, description: "Events in the category."}
+                      retentionDays: {type: [integer, 'null'], description: "Tenant retention in days; null when the tenant has not set it."}
+                      retentionVersion: {type: integer, description: "0 when unset."}
+        '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "VALIDATION_FAILED."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "UNAUTHENTICATED."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "FORBIDDEN or TENANT_MISMATCH."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
+          description: "RATE_LIMITED."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "INTERNAL_ERROR."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
+          description: "DEPENDENCY_UNAVAILABLE."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/audit/retention:
+    put:
+      x-rate-limit-class: write
+      x-deadline-class: write
+      operationId: setAuditRetention
+      summary: "Set the caller tenant's audit retention"
+      description: "Stores how many days the caller tenant keeps audit events. Requires If-Match and Idempotency-Key."
+      security:
+      - bearerAuth: []
+      parameters:
+      - {name: If-Match, in: header, required: true, description: "Quoted retentionVersion from the summary.", schema: {type: string}}
+      - {name: Idempotency-Key, in: header, required: true, description: "Replay key.", schema: {type: string}}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [retentionDays]
+              properties:
+                retentionDays: {type: integer, minimum: 1, description: "Days to keep audit events."}
+      responses:
+        '200':
+          description: "Saved; the change is itself audited as a sensitive workspace event."
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            ETag: {description: "New version.", schema: {type: string}}
+        '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "VALIDATION_FAILED."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "UNAUTHENTICATED."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "FORBIDDEN or TENANT_MISMATCH."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
+          description: "RATE_LIMITED."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "INTERNAL_ERROR."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
+          description: "DEPENDENCY_UNAVAILABLE."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '412':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "PRECONDITION_FAILED, the setting changed."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '428':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: "PRECONDITION_REQUIRED, If-Match is missing."
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+  /api/v1/audit/export:
+    get:
+      x-rate-limit-class: read
+      x-deadline-class: read
+      operationId: exportAuditEvents
+      summary: "Export the caller tenant's audit events as CSV or JSON"
+      description: "Newest first, same filters and redaction as the list. One request holds at most api.page.max_limit events; X-Next-Cursor continues. Sensitive events are included only with audit read-sensitive. Each export is itself audited as a sensitive security event."
+      security:
+      - bearerAuth: []
+      parameters:
+      - {name: format, in: query, required: true, description: "File format.", schema: {type: string, enum: [csv, json]}}
+      - {name: cursor, in: query, required: false, description: "X-Next-Cursor of the previous export with the same filters.", schema: {type: string}}
+      - {name: category, in: query, required: false, description: "Only this category.", schema: {type: string, enum: [members, roles, security, deployments, infrastructure, connectors, billing, workspace]}}
+      - {name: sensitive, in: query, required: false, description: "Only sensitive events.", schema: {type: string, enum: ["true"]}}
+      responses:
+        '200':
+          description: "The file."
+          headers:
+            Content-Disposition: {description: "Attachment file name.", schema: {type: string}}
+            X-Next-Cursor: {description: "Present when more events match.", schema: {type: string}}
+          content:
+            text/csv:
+              schema: {type: string}
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/AuditEvent'}}
+        '400':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: VALIDATION_FAILED or CURSOR_INVALID
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '504':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: DEADLINE_EXCEEDED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '401':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: UNAUTHENTICATED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '403':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: FORBIDDEN
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '429':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
+          description: RATE_LIMITED
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '500':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+          description: INTERNAL_ERROR
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/ProblemDetails'
+        '503':
+          headers:
+            X-Trace-Id:
+              description: Trace id of this request.
+              schema:
+                type: string
+            X-Request-Id:
+              description: Request id, echoed or generated.
+              schema:
+                type: string
+            X-Correlation-Id:
+              description: Correlation id, echoed or generated.
+              schema:
+                type: string
+            Retry-After:
+              description: Seconds to wait before sending the request again.
+              schema:
+                type: integer
+          description: DEPENDENCY_UNAVAILABLE
           content:
             application/problem+json:
               schema:
@@ -407,6 +991,6 @@ components:
           description: "True when a redaction rule masked a value before storage."
         data:
           type: object
-          description: "Actor, action, target and outcome of the event, already redacted. Untrusted content."
+          description: "Actor, action, target and outcome of the event, plus optional category, sensitive, before and after objects, already redacted. Untrusted content."
           additionalProperties: true
           x-untrusted-content: true

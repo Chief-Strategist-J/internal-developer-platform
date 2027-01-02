@@ -11,6 +11,8 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"internal-developer-platform/src/features/mesh/internal/infrastructure/queries"
+	"internal-developer-platform/src/infra/messaging"
 	"net/http"
 
 	restv1 "internal-developer-platform/src/features/mesh/internal/api/rest/v1"
@@ -37,11 +39,13 @@ type ModuleDeps struct {
 	Clientset             k8s.Interface
 	RBACMiddleware        *middleware.RBACMiddleware
 	IdempotencyMiddleware *middleware.IdempotencyMiddleware
+	Broker                *messaging.Publisher
 }
 
 type MeshModule struct {
 	router  *restv1.MeshRouter
 	service *service.MeshService
+	relays  []kernel.Lifecycle
 }
 
 func BuildModule(deps ModuleDeps) (*MeshModule, error) {
@@ -58,7 +62,14 @@ func BuildModule(deps ModuleDeps) (*MeshModule, error) {
 	}
 	svc := service.NewMeshService(buildCluster(deps, store), telemetry, store, settings(deps.Config))
 	router := restv1.NewMeshRouter(restv1.NewMeshHandler(svc), deps.RBACMiddleware, deps.IdempotencyMiddleware)
-	return &MeshModule{router: router, service: svc}, nil
+	m := &MeshModule{router: router, service: svc}
+	if deps.Broker != nil {
+		m.relays = []kernel.Lifecycle{messaging.NewOutboxRelay(deps.DB, deps.Broker, messaging.Outbox{
+			Source: "mesh", ReadScope: queries.RelayReadScope, Select: queries.RelaySelect,
+			ResetScope: queries.RelayResetScope, TenantScope: queries.RelayTenantScope, Mark: queries.RelayMark, Fail: queries.RelayFail,
+		})}
+	}
+	return m, nil
 }
 
 func buildTelemetry(deps ModuleDeps, limits ports.MeshLimitsPort) (*adapters.PrometheusTelemetryAdapter, error) {
@@ -99,7 +110,7 @@ func settings(app *config.AppConfig) service.Settings {
 
 func (m *MeshModule) Name() string                         { return "mesh" }
 func (m *MeshModule) EventHandlers() []kernel.EventHandler { return nil }
-func (m *MeshModule) Lifecycles() []kernel.Lifecycle       { return nil }
+func (m *MeshModule) Lifecycles() []kernel.Lifecycle       { return m.relays }
 func (m *MeshModule) Provides() []string                   { return nil }
 
 func (m *MeshModule) RegisterRoutes(mux *http.ServeMux) {

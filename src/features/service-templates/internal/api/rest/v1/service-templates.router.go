@@ -20,10 +20,9 @@ import (
 )
 
 type ServiceTemplatesRouter struct {
-	handler       *ServiceTemplatesHandler
-	rbacMiddle    *middleware.RBACMiddleware
-	idempMiddle   *middleware.IdempotencyMiddleware
-	notConfigured string
+	handler     *ServiceTemplatesHandler
+	rbacMiddle  *middleware.RBACMiddleware
+	idempMiddle *middleware.IdempotencyMiddleware
 }
 
 func NewServiceTemplatesRouter(
@@ -34,15 +33,12 @@ func NewServiceTemplatesRouter(
 	return &ServiceTemplatesRouter{handler: h, rbacMiddle: rbacMW, idempMiddle: idempMW}
 }
 
-func (r *ServiceTemplatesRouter) NotConfigured(reason string) {
-	r.notConfigured = reason
-}
-
 func (r *ServiceTemplatesRouter) RegisterRoutes(mux *http.ServeMux) {
 	r.registerRoute(mux, contracts.RouteServiceTemplatesLineage, authz.ActionRead, r.buildLineageHandler())
 	mux.HandleFunc(contracts.RouteServiceTemplatesInstPrefix, r.buildInstantiationHandler())
 	mux.HandleFunc(contracts.RouteServiceTemplatesUpgradesPrefix, r.buildUpgradeHandler())
 	mux.HandleFunc(contracts.RouteServiceTemplates, r.buildCollectionHandler())
+	mux.HandleFunc(contracts.RouteServiceTemplatesSettings, r.buildSettingsHandler())
 	mux.HandleFunc(contracts.RouteServiceTemplatesPrefix, r.buildTemplateSubresourceHandler())
 }
 
@@ -58,12 +54,6 @@ func (r *ServiceTemplatesRouter) registerRoute(mux *http.ServeMux, pattern strin
 }
 
 func (r *ServiceTemplatesRouter) withRBAC(action authz.Action, h http.HandlerFunc) http.HandlerFunc {
-	if r.notConfigured != "" {
-		reason := r.notConfigured
-		h = func(w http.ResponseWriter, req *http.Request) {
-			middleware.WriteProblem(w, req, http.StatusServiceUnavailable, constants.ErrCodeDependencyUnavailable, reason)
-		}
-	}
 	if r.rbacMiddle != nil {
 		return r.rbacMiddle.RequirePermission(authz.ResourceServiceCatalog, action, h)
 	}
@@ -148,5 +138,30 @@ func (r *ServiceTemplatesRouter) buildUpgradeHandler() http.HandlerFunc {
 			return
 		}
 		middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPost)
+	}
+}
+
+func (r *ServiceTemplatesRouter) buildSettingsHandler() http.HandlerFunc {
+	readH := r.withRBAC(authz.ActionRead, r.handler.GetPolicySettings)
+	writeH := r.withRBAC(authz.ActionWrite, r.requireTenantAdmin(r.handler.SavePolicySettings))
+	return func(w http.ResponseWriter, req *http.Request) {
+		switch req.Method {
+		case http.MethodGet:
+			readH(w, req)
+		case http.MethodPut:
+			writeH(w, req)
+		default:
+			middleware.WriteMethodNotAllowed(w, req, http.MethodGet, http.MethodPut)
+		}
+	}
+}
+
+func (r *ServiceTemplatesRouter) requireTenantAdmin(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, req *http.Request) {
+		if r.rbacMiddle == nil || !r.rbacMiddle.Allows(req.Context(), middleware.GetSubjectFromContext(req.Context()), authz.ResourceAuth, authz.ActionWrite) {
+			middleware.WriteProblem(w, req, http.StatusForbidden, constants.ErrCodeForbidden, contracts.MsgPolicyAdmin)
+			return
+		}
+		next(w, req)
 	}
 }

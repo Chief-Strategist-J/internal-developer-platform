@@ -24,3 +24,7 @@ test("an approved trust wins over a pending one", () => {
   const trust = { id: "1", serviceName: "api", environment: "dev", repositoryId: "r", status: "PENDING_APPROVAL", version: 1 };
   assert.equal(matchingTrust([trust, { ...trust, id: "2", status: "APPROVED" }], form)?.id, "2");
 });
+
+test("run body carries the cluster the user picked", () => {
+  assert.equal((runBody("t", { ...form, clusterId: "c1" }, service, "server", undefined) as Record<string, unknown>)["cluster_id"], "c1");
+});

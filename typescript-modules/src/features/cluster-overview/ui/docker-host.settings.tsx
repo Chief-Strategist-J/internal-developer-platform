@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Alert, Badge, Group, Stack, Text } from "@mantine/core";
-import { THEME_STATUS_COLOR, UI_SPACE } from "../../../shared/theme/theme";
+import { Badge, Group, Stack, Text } from "@mantine/core";
+import { UI_SPACE } from "../../../shared/theme/theme";
 import { AppButton } from "../../../shared/ui/action-button";
 import { AppNumberInput, AppTextInput } from "../../../shared/ui/inputs";
 import { InfoHint, LabelWithHint } from "../../../shared/ui/info-hint";
@@ -51,7 +51,7 @@ export function DockerSettingsPanel({ api }: { api: DockerHostHttpAdapter }) {
         {data && form && (
           <>
             {DOCKER_SETTING_KEYS.map((k) => <SettingRow key={k} settingKey={k} data={data} form={form} onChange={(key, value) => setForm({ ...form, [key]: value })} />)}
-            {changed && body === null && <Alert color={THEME_STATUS_COLOR.pending} role="alert">{T.invalid}</Alert>}
+            {changed && body === null && <NoticeAlert notice={{ ok: false, severity: "warning", text: T.invalid }} />}
             <Group gap={UI_SPACE.sm} wrap="wrap" pt={UI_SPACE.sm} style={{ borderTop: "1px solid var(--border-subtle)" }}>
               <AppButton compact disabled={!changed || body === null} onClick={() => body && void act.run((k) => api.putSettings(body, k, settingsIfMatch(data.version)))}>{T.save}</AppButton>
               <AppButton compact intent="secondary" disabled={data.version === 0} confirmMessage={T.resetConfirm} confirmLabel={T.reset} onClick={() => void act.run((k) => api.resetSettings(k, settingsIfMatch(data.version)))}>{T.reset}</AppButton>

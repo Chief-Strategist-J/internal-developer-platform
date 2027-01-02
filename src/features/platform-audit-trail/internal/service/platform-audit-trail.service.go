@@ -34,6 +34,7 @@ type AuditService struct {
 	store    ports.AuditEventStorePort
 	uow      ports.UnitOfWork
 	inbox    ports.InboxPort
+	settings ports.RetentionPort
 	redactor *rules.Redactor
 	rt       contracts.Runtime
 	limits   contracts.Limits
@@ -92,6 +93,8 @@ func (s *AuditService) prepare(ctx context.Context, ev contracts.AuditEvent) (co
 	}
 	ev.Redacted = dlp
 	ev.Tier = classify(ctx, ev)
+	ev.Data.Category = rules.Categorize(ev)
+	ev.Data.Sensitive = rules.IsSensitive(ev)
 	return s.validate(ctx, ev)
 }
 
@@ -239,10 +242,14 @@ func (s *AuditService) PruneOutbox(ctx context.Context, retention contracts.Rete
 }
 
 func (s *AuditService) ListByTenant(ctx context.Context, tenantID, afterID string, limit int) ([]contracts.AuditEvent, error) {
+	return s.List(ctx, contracts.ListQuery{TenantID: tenantID, AfterID: afterID, Limit: limit})
+}
+
+func (s *AuditService) List(ctx context.Context, q contracts.ListQuery) ([]contracts.AuditEvent, error) {
 	var out []contracts.AuditEvent
 	err := s.observe(ctx, contracts.OpListByTenant, func(ctx context.Context) error {
 		var listErr error
-		out, listErr = s.store.ListByTenant(ctx, tenantID, afterID, limit)
+		out, listErr = s.store.List(ctx, q)
 		return portErr(listErr)
 	})
 	return out, err

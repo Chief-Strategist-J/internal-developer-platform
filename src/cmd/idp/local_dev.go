@@ -179,7 +179,7 @@ func buildLocalFrontendEnv(settings config.CLISettings) []string {
 	if httpHealthy(localAPIBaseURL(settings)+"/healthz", 400*time.Millisecond) {
 		backendURL = localAPIBaseURL(settings)
 	}
-	secret := settings.BootstrapSecret
+	secret := bootstrapSecret()
 	if clusterSecret, err := readClusterSecretKey(settings.LocalNamespace, platformSecretName, "RBAC_BOOTSTRAP_SECRET"); err == nil && clusterSecret != "" {
 		secret = clusterSecret
 	}

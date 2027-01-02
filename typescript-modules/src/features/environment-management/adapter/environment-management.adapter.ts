@@ -7,6 +7,7 @@ const ENV_PLAN_PATH = "/v1/environments:plan";
 const ENV_CLASSES_PATH = "/v1/env-classes";
 const ENV_TYPES_PATH = "/v1/env-types";
 const FLOWS_PATH = "/v1/flows";
+const PREVIEWS_PATH = "/v1/previews";
 const PROJECTS_PATH = "/api/v1/projects";
 const PROJECTS_INIT_PATH = "/api/v1/projects:initialize";
 
@@ -92,6 +93,22 @@ export interface CreateEnvironmentInput {
   regions: readonly string[];
   requester?: string;
   data_classes?: readonly string[];
+}
+
+export interface CreatePreviewInput {
+  tenant_ref: string;
+  app_ref: string;
+  pr_ref: string;
+  type_ref: string;
+  ttl_seconds: number;
+}
+
+export interface PreviewModel {
+  id: string;
+  env_uid: string;
+  namespace?: string;
+  reap_at: string;
+  state: EnvironmentState;
 }
 
 export interface PostureReportModel {
@@ -202,7 +219,7 @@ export class EnvironmentManagementHttpAdapter {
 
   public async listEnvClasses(token: string): Promise<Result<readonly EnvironmentClassModel[], Error>> {
     const res = await this.call<EnvironmentClassModel[]>(token, "GET", ENV_CLASSES_PATH);
-    return res.success ? ok(res.data ?? []) : res;
+    return res.success ? ok((res.data ?? []).map((c) => ({ ...c, allowed_regions: c.allowed_regions ?? [] }))) : res;
   }
 
   public async listEnvTypes(token: string): Promise<Result<readonly EnvironmentTypeModel[], Error>> {
@@ -216,6 +233,10 @@ export class EnvironmentManagementHttpAdapter {
 
   public createEnvironment(token: string, input: CreateEnvironmentInput): Promise<Result<EnvironmentModel, Error>> {
     return this.call<EnvironmentModel>(token, "POST", ENV_PATH, input);
+  }
+
+  public createPreview(token: string, input: CreatePreviewInput): Promise<Result<PreviewModel, Error>> {
+    return this.call<PreviewModel>(token, "POST", PREVIEWS_PATH, input);
   }
 
   public verifyPosture(token: string, envUid: string): Promise<Result<PostureReportModel, Error>> {

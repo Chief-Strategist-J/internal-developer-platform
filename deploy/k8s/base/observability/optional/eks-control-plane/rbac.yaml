@@ -1,0 +1,21 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: prometheus-eks-control-plane
+rules:
+  - apiGroups: [metrics.eks.amazonaws.com]
+    resources: [ksh/metrics, kcm/metrics]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: prometheus-eks-control-plane
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: prometheus-eks-control-plane
+subjects:
+  - kind: ServiceAccount
+    name: prometheus
+    namespace: default

@@ -10,7 +10,7 @@ import { Badge } from "@mantine/core";
 import { DataSource } from "../shared/ui/live-data";
 import { StatusItem, StatusTimeline } from "../shared/ui/status-timeline";
 import { authHeaders, readUrl, rowsOf } from "../shared/utils.live";
-import { fetchAllPages } from "../shared/utils.pages";
+import { fetchAllPages, fetchFirstPage } from "../shared/utils.pages";
 
 export type FeatureCheck = { label: string; count: number; error?: string };
 
@@ -71,7 +71,7 @@ export function useFeatureChecks(
         sources.map(async (s): Promise<FeatureCheck> => {
           try {
             const headers = authHeaders(token);
-            const { response: res, body } = await fetchAllPages(readUrl(s.path, headers), { headers });
+            const { response: res, body } = await (s.firstPageOnly ? fetchFirstPage : fetchAllPages)(readUrl(s.path, headers), { headers });
             return res.ok
               ? { label: s.label, count: rowsOf(body?.data ?? body).length }
               : { label: s.label, count: 0, error: `HTTP ${res.status}${body?.detail ? ` ${body.detail}` : ""}` };
@@ -100,6 +100,7 @@ export function FeatureStatus({
   token,
   unset,
   hasConsole,
+  hasFlow = true,
   goTo,
   onSignIn,
   checks: checksProp,
@@ -112,6 +113,7 @@ export function FeatureStatus({
   token: string;
   unset: number;
   hasConsole: boolean;
+  hasFlow?: boolean;
   goTo: (tab: string) => void;
   onSignIn: () => void;
   checks?: readonly FeatureCheck[] | null;
@@ -161,5 +163,7 @@ export function FeatureStatus({
   );
 
   const headline = planned ? `${name}: not built yet` : failed.length ? `${name} needs attention` : items.every((i) => i.state === "done") ? `${name} is ready` : `${name}: setup in progress`;
-  return <StatusTimeline headline={headline} items={items} loading={loading} />;
+  // Without a "Create & Run" tab, the links that open it go nowhere.
+  const shown = hasFlow ? items : items.map((item) => ({ ...item, actions: item.actions?.filter((a) => !a.label.endsWith("Create & Run")) }));
+  return <StatusTimeline headline={headline} items={shown} loading={loading} />;
 }

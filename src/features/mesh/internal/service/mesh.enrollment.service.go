@@ -48,7 +48,7 @@ func (s *MeshService) Validate(ctx context.Context, scope contracts.Scope, name 
 func (s *MeshService) Enroll(ctx context.Context, scope contracts.Scope, name string, cmd contracts.EnrollCommand) (contracts.Enrollment, error) {
 	if cmd.ConfirmNamespace != name {
 		return contracts.Enrollment{}, sharedErrors.NewRuleViolationError(contracts.RuleConfirm,
-			"confirmNamespace must equal the namespace")
+			"confirmNamespace must equal the namespace").At("confirmNamespace")
 	}
 	labels := map[string]*string{s.settings.Policy.InjectionKey: &s.settings.Policy.InjectionValue}
 	return s.change(ctx, scope, name, contracts.ActionEnroll, labels)

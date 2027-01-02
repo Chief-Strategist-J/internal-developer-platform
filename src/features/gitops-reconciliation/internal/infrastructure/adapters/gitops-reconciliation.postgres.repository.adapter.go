@@ -252,7 +252,7 @@ func execWebhookInboxUpsertTx(ctx context.Context, tx *sql.Tx, rec contracts.Web
 	return nil
 }
 
-func (a *PostgresGitOpsRepositoryAdapter) FetchPendingWebhooks(ctx context.Context, limit int) ([]contracts.WebhookInboxRecord, error) {
+func (a *PostgresGitOpsRepositoryAdapter) FetchPendingWebhooks(ctx context.Context, maxAttempts, limit int) ([]contracts.WebhookInboxRecord, error) {
 	return observability.RunTracedClient(ctx, "postgres.gitops.fetch_pending_webhooks", func(ctx context.Context) ([]contracts.WebhookInboxRecord, error) {
 		if limit <= 0 {
 			limit = 50
@@ -262,7 +262,7 @@ func (a *PostgresGitOpsRepositoryAdapter) FetchPendingWebhooks(ctx context.Conte
 			return nil, err
 		}
 		defer func() { _ = tx.Rollback() }()
-		rows, err := tx.QueryContext(ctx, queries.FLOW_FETCH_PENDING_WEBHOOKS, limit)
+		rows, err := tx.QueryContext(ctx, queries.FLOW_FETCH_PENDING_WEBHOOKS, limit, maxAttempts)
 		if err != nil {
 			return nil, err
 		}

@@ -3,3 +3,21 @@ kind: Kustomization
 namespace: staging
 resources:
   - ../../base
+patches:
+  # Sized for this environment's node count in deploy/terraform/environments.
+  - target:
+      kind: Deployment
+      name: prometheus
+    patch: |-
+      apiVersion: apps/v1
+      kind: Deployment
+      metadata:
+        name: prometheus
+      spec:
+        template:
+          spec:
+            containers:
+              - name: prometheus
+                resources:
+                  limits:
+                    memory: 1280Mi

@@ -1,0 +1,12 @@
+feature: service-templates
+type: frontend
+owners: "@platform-core"
+status: active
+provides: []
+exposes: []
+asks: []
+contracts: 
+  - /api/v1/service-templates
+tiers: []
+deviations: []
+waivers: []

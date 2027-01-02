@@ -105,10 +105,10 @@ func batchSpans(batch tempoBatch) []contracts.Span {
 	return out
 }
 
-func (a *TempoAdapter) fetch(ctx context.Context, traceID string) (tempoTrace, error) {
+func (a *TempoAdapter) fetch(ctx context.Context, tenantID, traceID string) (tempoTrace, error) {
 	var body tempoTrace
 	err := instrument.Span(ctx, contracts.FeatureName+".adapter.tempo.trace", func(ctx context.Context) error {
-		raw, err := a.vendor.get(ctx, "trace", a.baseURL+"/api/traces/"+traceID)
+		raw, err := a.vendor.get(ctx, tenantID, "trace", a.baseURL, "/api/traces/"+traceID)
 		if err != nil {
 			return err
 		}
@@ -123,11 +123,11 @@ func (a *TempoAdapter) fetch(ctx context.Context, traceID string) (tempoTrace, e
 	return body, err
 }
 
-func (a *TempoAdapter) FetchSpans(ctx context.Context, traceID string) ([]contracts.Span, error) {
+func (a *TempoAdapter) FetchSpans(ctx context.Context, tenantID, traceID string) ([]contracts.Span, error) {
 	if !contracts.ValidTraceID(traceID) {
 		return nil, portError(kernel.PortErrorInvalid, "malformed trace id", nil)
 	}
-	body, err := a.fetch(ctx, traceID)
+	body, err := a.fetch(ctx, tenantID, traceID)
 	if err != nil {
 		return nil, err
 	}

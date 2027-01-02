@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { ok, err, Result } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { authHeaders } from "../../../shared/utils.live";
@@ -30,7 +31,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
         }
       });
       if (!response.ok) {
-        return err(new Error(`Failed to list services: HTTP ${response.status}`));
+        return err(httpError(response.status, null, `Failed to list services: HTTP ${response.status}`));
       }
       const envelope = body as { data: ServiceDescriptorModel[] };
       return ok(envelope.data ?? []);
@@ -52,7 +53,8 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
         body: JSON.stringify(input)
       });
       if (!response.ok) {
-        return err(new Error(`Failed to register service: HTTP ${response.status}`));
+        const body = await response.json().catch(() => null) as { detail?: string } | null;
+        return err(httpError(response.status, body, body?.detail ?? `Failed to register service: HTTP ${response.status}`));
       }
       const envelope = await response.json() as { data: ServiceDescriptorModel };
       return ok(envelope.data);
@@ -84,7 +86,7 @@ export class ServiceCatalogHttpAdapter implements ServiceCatalogApiPort {
   private async result(call: () => Promise<{ response: Response; body: any }>): Promise<Result<unknown, Error>> {
     try {
       const { response, body } = await call();
-      if (!response.ok) return err(new Error(body?.traceId ? `${problem(response.status)} Reference: ${body.traceId}` : problem(response.status)));
+      if (!response.ok) return err(httpError(response.status, body, body?.traceId ? `${problem(response.status)} Reference: ${body.traceId}` : problem(response.status)));
       return ok(body?.data);
     } catch (e) {
       return err(e instanceof Error ? e : new Error(String(e)));

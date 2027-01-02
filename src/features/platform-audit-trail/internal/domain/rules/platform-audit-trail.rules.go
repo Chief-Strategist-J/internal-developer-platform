@@ -7,6 +7,7 @@ ALGORITHM & ARCHITECTURE BLUEPRINT: PLATFORM AUDIT TRAIL RULES (V.3 role 07, TS-
     - Tier-0 when the action verb is a privileged verb or the outcome is denied; otherwise Tier-1.
  3. Invariants:
     - No time, env, IO or randomness; same input always yields the same output.
+    - A producer category wins; an unlisted source keeps an empty category. Tier-0 and role changes are sensitive.
     - Zero inline comments below this header.
 */
 package rules
@@ -32,4 +33,24 @@ func ClassifyTier(ev contracts.AuditEvent) contracts.Tier {
 		return contracts.Tier0
 	}
 	return contracts.Tier1
+}
+
+var sourceCategories = map[string]string{
+	"identity-integration":       contracts.CategoryMembers,
+	"role-based-access-control":  contracts.CategoryRoles,
+	"secrets-management":         contracts.CategorySecurity,
+	"automated-rollback":         contracts.CategoryDeployments,
+	"gitops-reconciliation":      contracts.CategoryDeployments,
+	"source-control-integration": contracts.CategoryConnectors,
+}
+
+func Categorize(ev contracts.AuditEvent) string {
+	if ev.Data.Category != "" {
+		return ev.Data.Category
+	}
+	return sourceCategories[strings.TrimSpace(ev.Source)]
+}
+
+func IsSensitive(ev contracts.AuditEvent) bool {
+	return ev.Data.Sensitive || ClassifyTier(ev) == contracts.Tier0 || ev.Data.Category == contracts.CategoryRoles
 }

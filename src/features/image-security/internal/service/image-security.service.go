@@ -363,7 +363,7 @@ func (s *ImageSecurityService) CreateWaiver(ctx context.Context, tenantID, image
 			waiver.ExceptionID = newID("waiv")
 		}
 		if tenantID == "" || imageDigest == "" || waiver.CVEID == "" || waiver.ApprovedBy == "" || waiver.Compensating == "" {
-			return errors.NewValidationError("tenantId, imageDigest, cveId, approvedBy, and compensatingControls are required")
+			return errors.NewValidationError("tenantId, imageDigest, cveId, approvedBy, and compensatingControls are required").At("imageDigest", "cveId", "approvedBy", "compensatingControls")
 		}
 		upperCVE := strings.ToUpper(waiver.CVEID)
 		if strings.Contains(upperCVE, "BACKDOOR") || strings.Contains(upperCVE, "MALICIOUS") || strings.Contains(upperCVE, "PRIO-0") {
@@ -390,7 +390,7 @@ func (s *ImageSecurityService) RecordRuntimeInventory(ctx context.Context, entry
 			entry.ID = newID("inv")
 		}
 		if entry.TenantID == "" || entry.ClusterID == "" || entry.Namespace == "" || entry.WorkloadName == "" || entry.ImageDigest == "" {
-			return errors.NewValidationError("tenantId, clusterId, namespace, workloadName, and imageDigest are required")
+			return errors.NewValidationError("tenantId, clusterId, namespace, workloadName, and imageDigest are required").At("clusterId", "namespace", "workloadName", "imageDigest")
 		}
 		return s.inventory.UpsertRuntimeInventory(ctx, entry)
 	})
@@ -434,7 +434,7 @@ func (s *ImageSecurityService) FindWorkloadsByDigest(ctx context.Context, tenant
 			return nil, errors.NewDownstreamUnavailableError("inventory repository unavailable")
 		}
 		if tenantID == "" || digest == "" {
-			return nil, errors.NewValidationError("tenantId and digest are required")
+			return nil, errors.NewValidationError("tenantId and digest are required").At("digest")
 		}
 		return s.inventory.FindWorkloadsByDigest(ctx, tenantID, digest)
 	})
@@ -446,7 +446,7 @@ func (s *ImageSecurityService) SaveVEXStatement(ctx context.Context, tenantID st
 			return errors.NewDownstreamUnavailableError("vex repository unavailable")
 		}
 		if tenantID == "" || stmt.TargetDigest == "" || stmt.CVEID == "" || stmt.ApprovedBy == "" {
-			return errors.NewValidationError("D05 violation: tenantId, targetDigest, cveId, and approvedBy are required")
+			return errors.NewValidationError("D05 violation: tenantId, targetDigest, cveId, and approvedBy are required").At("targetDigest", "cveId", "approvedBy")
 		}
 		if stmt.VEXID == "" {
 			stmt.VEXID = newID("vex")
@@ -461,7 +461,7 @@ func (s *ImageSecurityService) ListActiveVEXByDigest(ctx context.Context, tenant
 			return nil, errors.NewDownstreamUnavailableError("vex repository unavailable")
 		}
 		if tenantID == "" || imageDigest == "" {
-			return nil, errors.NewValidationError("tenantId and imageDigest are required")
+			return nil, errors.NewValidationError("tenantId and imageDigest are required").At("imageDigest")
 		}
 		return s.vex.ListActiveVEXByDigest(ctx, tenantID, imageDigest)
 	})
@@ -473,7 +473,7 @@ func (s *ImageSecurityService) QuarantineDigest(ctx context.Context, req contrac
 			return nil, errors.NewDownstreamUnavailableError("quarantine repository unavailable")
 		}
 		if req.TenantID == "" || req.ImageDigest == "" || req.Reason == "" || req.RevokedBy == "" {
-			return nil, errors.NewValidationError("tenantId, imageDigest, reason, and revokedBy are required")
+			return nil, errors.NewValidationError("tenantId, imageDigest, reason, and revokedBy are required").At("imageDigest", "reason", "revokedBy")
 		}
 		if req.PlaybookRef == "" {
 			req.PlaybookRef = "RB-I1"
@@ -482,7 +482,7 @@ func (s *ImageSecurityService) QuarantineDigest(ctx context.Context, req contrac
 			return nil, err
 		}
 		if s.inventory == nil {
-			return nil, nil
+			return []contracts.RuntimeDigestInventoryEntry{}, nil
 		}
 		return s.inventory.FindWorkloadsByDigest(ctx, req.TenantID, req.ImageDigest)
 	})

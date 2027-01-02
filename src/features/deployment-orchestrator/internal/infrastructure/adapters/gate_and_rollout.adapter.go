@@ -271,9 +271,15 @@ func tracedGate(ctx context.Context, op string, req contracts.DeployRequest, fn 
 	return allowed, reason, err
 }
 
+type ProgressiveRolloutFunc func(ctx context.Context, req contracts.DeployRequest, image, manifest string) error
+
+type StopRolloutFunc func(ctx context.Context, tenantID, namespace, workload, reason string) error
+
 type LiveKubernetesRolloutAdapter struct {
-	client   *k8sclient.KubernetesClient
-	settings contracts.WorkloadSettings
+	client      *k8sclient.KubernetesClient
+	settings    contracts.WorkloadSettings
+	progressive ProgressiveRolloutFunc
+	stopRollout StopRolloutFunc
 }
 
 func NewLiveKubernetesRolloutAdapter(client *k8sclient.KubernetesClient) *LiveKubernetesRolloutAdapter {
@@ -325,7 +331,10 @@ func (a *LiveKubernetesRolloutAdapter) applyDeployment(ctx context.Context, req 
 	return instrument.ClientSpan(ctx, "k8s.rollout apply_deployment", func(c context.Context) error {
 		deployment := buildWorkloadDeployment(req, labels)
 		applyWorkloadSettings(&deployment.Spec, req, a.settings)
-		_, err := a.client.CreateOrUpdateDeploymentGuarded(c, req.Namespace, deployment, tenantOwnerGuard(req.TenantID))
+		if progressive, err := a.startProgressive(c, req, deployment); progressive || err != nil {
+			return err
+		}
+		_, err := a.client.CreateOrUpdateDeploymentGuarded(c, req.Namespace, deployment, updateGuard(req, deployment))
 		return err
 	})
 }

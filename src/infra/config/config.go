@@ -1,6 +1,7 @@
 package config
 
 import (
+	"crypto/sha256"
 	"fmt"
 	"log"
 	"net"
@@ -280,6 +281,7 @@ type GCPConfig struct {
 
 type ObservabilityConfig struct {
 	OTLPEndpoint  string `yaml:"otlp_endpoint"`
+	LogsExporter  string `yaml:"logs_exporter"`
 	PrometheusURL string `yaml:"prometheus_url"`
 	// SnapshotHMACKey hashes personal values in span snapshots.
 	SnapshotHMACKey string `yaml:"snapshot_hmac_key"`
@@ -686,6 +688,7 @@ type SourceControlIntegrationConfig struct {
 	WebhookRatePerMinute         int                                    `yaml:"webhook_rate_per_minute"`
 	WebhookDeadlineSeconds       int                                    `yaml:"webhook_deadline_seconds"`
 	InboxRetentionDays           int                                    `yaml:"inbox_retention_days"`
+	WebhookMaxAttempts           int                                    `yaml:"webhook_max_attempts"`
 	RelayIntervalSeconds         int                                    `yaml:"relay_interval_seconds"`
 	RelayBatchSize               int                                    `yaml:"relay_batch_size"`
 	OutboxRetentionDays          int                                    `yaml:"outbox_retention_days"`
@@ -731,37 +734,18 @@ type IncidentManagementConfig struct {
 }
 
 type ServiceTemplatesConfig struct {
-	SCMURL                      string   `yaml:"scm_url"`
-	SCMToken                    string   `yaml:"scm_token"`
-	SCMBotAuthor                string   `yaml:"scm_bot_author"`
-	SCMBotEmail                 string   `yaml:"scm_bot_email"`
-	SCMSigningSecret            string   `yaml:"scm_signing_secret"`
-	CIURL                       string   `yaml:"ci_url"`
-	CIToken                     string   `yaml:"ci_token"`
-	WorkloadAPIURL              string   `yaml:"workload_api_url"`
-	WorkloadAPIToken            string   `yaml:"workload_api_token"`
-	AllowedHosts                []string `yaml:"allowed_hosts"`
-	RequestTimeoutSeconds       int      `yaml:"request_timeout_seconds"`
-	RoutineUpgradeSLADays       int      `yaml:"routine_upgrade_sla_days"`
-	SecurityUpgradeSLADays      int      `yaml:"security_upgrade_sla_days"`
-	MaxServiceNameLength        int      `yaml:"max_service_name_length"`
-	MaxParametersCount          int      `yaml:"max_parameters_count"`
-	MaxRenderedFiles            int      `yaml:"max_rendered_files"`
-	MaxRenderedTotalBytes       int      `yaml:"max_rendered_total_bytes"`
-	MaxConflictStreakForOffPath int      `yaml:"max_conflict_streak_for_off_path"`
-	DefaultGeneratorVersion     string   `yaml:"default_generator_version"`
-	RequiredPolicySHA           string   `yaml:"required_policy_sha"`
-	AllowedSigningKeyIDs        []string `yaml:"allowed_signing_key_ids"`
-	AllowedUnsafeFeatures       []string `yaml:"allowed_unsafe_features"`
-	AllowedRuntimes             []string `yaml:"allowed_runtimes"`
-	DefaultPageLimit            int      `yaml:"default_page_limit"`
-	MaxPageLimit                int      `yaml:"max_page_limit"`
-	DefaultTier                 string   `yaml:"default_tier"`
-	DefaultReplicas             int      `yaml:"default_replicas"`
-	DefaultCPURequest           string   `yaml:"default_cpu_request"`
-	DefaultCPULimit             string   `yaml:"default_cpu_limit"`
-	DefaultMemoryRequest        string   `yaml:"default_memory_request"`
-	DefaultMemoryLimit          string   `yaml:"default_memory_limit"`
+	SCMURL                string   `yaml:"scm_url"`
+	SCMToken              string   `yaml:"scm_token"`
+	SCMBotAuthor          string   `yaml:"scm_bot_author"`
+	SCMBotEmail           string   `yaml:"scm_bot_email"`
+	SCMSigningSecret      string   `yaml:"scm_signing_secret"`
+	CIURL                 string   `yaml:"ci_url"`
+	CIToken               string   `yaml:"ci_token"`
+	WorkloadAPIURL        string   `yaml:"workload_api_url"`
+	WorkloadAPIToken      string   `yaml:"workload_api_token"`
+	AllowedHosts          []string `yaml:"allowed_hosts"`
+	RequestTimeoutSeconds int      `yaml:"request_timeout_seconds"`
+	MaxPageLimit          int      `yaml:"max_page_limit"`
 }
 
 type CentralizedObservabilityConfig struct {
@@ -782,6 +766,22 @@ type CentralizedObservabilityConfig struct {
 	MaxAttributesPerSpan   int    `yaml:"max_attributes_per_span"`
 	MaxAttributeValueBytes int    `yaml:"max_attribute_value_bytes"`
 	MaxBottlenecks         int    `yaml:"max_bottlenecks"`
+
+	AllowedPrivateCIDRs []string `yaml:"allowed_private_cidrs"`
+
+	WorkerIntervalSeconds int     `yaml:"worker_interval_seconds"`
+	WorkerBatch           int     `yaml:"worker_batch"`
+	WorkerLeaseSeconds    int     `yaml:"worker_lease_seconds"`
+	TailIntervalSeconds   int     `yaml:"tail_interval_seconds"`
+	ResultRetentionHours  int     `yaml:"result_retention_hours"`
+	SaturationPercent     float64 `yaml:"saturation_percent"`
+	ErrorRateFactor       float64 `yaml:"error_rate_factor"`
+	StatusWindowSeconds   int     `yaml:"status_window_seconds"`
+	HostAlertPercent      int     `yaml:"host_alert_percent"`
+	HostTopN              int     `yaml:"host_top_n"`
+	RegionDegradedPercent int     `yaml:"region_degraded_percent"`
+	UptimeDays            int     `yaml:"uptime_days"`
+	UptimeDownSeconds     int     `yaml:"uptime_down_seconds"`
 }
 
 type MessagingConfig struct {
@@ -794,6 +794,9 @@ type MessagingConfig struct {
 	BackoffMultiplier      float64 `yaml:"consumer_backoff_multiplier"`
 	ProcessingDeadlineSecs int     `yaml:"consumer_deadline_seconds"`
 	DeadLetterSubject      string  `yaml:"dead_letter_subject"`
+	OutboxRelayIntervalMs  int     `yaml:"outbox_relay_interval_ms"`
+	OutboxRelayBatch       int     `yaml:"outbox_relay_batch"`
+	OutboxMaxAttempts      int     `yaml:"outbox_max_attempts"`
 }
 
 type AppConfig struct {
@@ -967,6 +970,13 @@ func applyEnvironmentOverrides(cfg *AppConfig) {
 
 func BuildRevision() string { return strings.TrimSpace(os.Getenv("APP_BUILD_REVISION")) }
 
+// HasSetting reports whether the environment already provides a setting.
+func HasSetting(name string) bool { return os.Getenv(name) != "" }
+
+const ProbeRunnerSecretEnv = "IDP_PROBE_RUNNER_SECRET"
+
+func ProbeRunnerSecret() string { return os.Getenv(ProbeRunnerSecretEnv) }
+
 func DevGatewayPassword() string { return os.Getenv("IDP_DEV_GATEWAY_PASSWORD") }
 
 func TestDatabaseURL() string {
@@ -1009,6 +1019,9 @@ func applyBuildEnvOverrides(cfg *AppConfig) {
 }
 
 func applySecurityEnvOverrides(cfg *AppConfig) {
+	if v := strings.TrimSpace(os.Getenv("CENTRALIZED_OBSERVABILITY_ALLOWED_PRIVATE_CIDRS")); v != "" {
+		cfg.CentralizedObservability.AllowedPrivateCIDRs = strings.Split(v, ",")
+	}
 	if v := strings.TrimSpace(os.Getenv("IDENTITY_HTTP_ALLOWED_PRIVATE_CIDRS")); v != "" {
 		cfg.Identity.HTTPAllowedPrivateCIDRs = strings.Split(v, ",")
 	}
@@ -1049,6 +1062,7 @@ func applyCoreStringEnvOverrides(cfg *AppConfig) {
 		{"ARGOCD_TOKEN", &cfg.ArgoCD.Token},
 		{"GITOPS_WEBHOOK_SECRET", &cfg.ArgoCD.WebhookSecret},
 		{"OTEL_EXPORTER_OTLP_ENDPOINT", &cfg.Observability.OTLPEndpoint},
+		{"OTEL_LOGS_EXPORTER", &cfg.Observability.LogsExporter},
 		{"PROMETHEUS_URL", &cfg.Observability.PrometheusURL},
 		{"OBSERVABILITY_SNAPSHOT_HMAC_KEY", &cfg.Observability.SnapshotHMACKey},
 		{"GOOGLE_CLOUD_PROJECT", &cfg.GCP.ProjectID},
@@ -1497,16 +1511,17 @@ func validateEndpointAndSecretConfig(cfg *AppConfig, envLower string) error {
 }
 
 const (
-	minSecretLength    = 16
-	devBootstrapSecret = "platform-dev-bootstrap-secret-32bytes"
+	minSecretLength = 16
+	// The development value once kept in Git, by digest.
+	revokedBootstrapSecretSHA256 = "4cb7f650a3689e5214b29d35f7516a6103707068c9be67e046eca4ed619cf0cb"
 )
 
 func validateBootstrapSecret(secret, envLower string, isDev bool) error {
 	if isDev || secret == "" {
 		return nil
 	}
-	if secret == devBootstrapSecret || len(secret) < minSecretLength {
-		return fmt.Errorf("rbac.bootstrap_secret must be at least %d characters and not the development value in %s", minSecretLength, envLower)
+	if fmt.Sprintf("%x", sha256.Sum256([]byte(secret))) == revokedBootstrapSecretSHA256 || len(secret) < minSecretLength {
+		return fmt.Errorf("rbac.bootstrap_secret must be at least %d characters and not a published value in %s", minSecretLength, envLower)
 	}
 	return nil
 }
@@ -1646,6 +1661,7 @@ type CLISettings struct {
 	PortForwardEnabled  bool
 	PortForwardBindAddr string
 	ExcludedTargets     string
+	SkippedParts        string
 	LocalAPIPort        string
 	LocalAdminPort      string
 	LocalMetricsPort    string
@@ -1713,12 +1729,13 @@ func LoadCLISettings() CLISettings {
 		TenantID:            envSettingOrDefault("IDP_TENANT_ID", envSettingOrDefault("DEV_TENANT_ID", "tenant-fintech")),
 		APIURL:              envSettingOrDefault("IDP_API_URL", "http://127.0.0.1:8080"),
 		PortalURL:           envSettingOrDefault("IDP_PORTAL_URL", "http://127.0.0.1:7007"),
-		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", devBootstrapSecret),
+		BootstrapSecret:     envSettingOrDefault("RBAC_BOOTSTRAP_SECRET", ""),
 		OTLPEndpoint:        envSettingOrDefault("IDP_OTLP_ENDPOINT", "127.0.0.1:4318"),
 		SupervisorMode:      envBoolOrDefault("IDP_INTERNAL_SUPERVISOR", false),
 		PortForwardEnabled:  envBoolOrDefault("IDP_PORT_FORWARD_ENABLED", true),
 		PortForwardBindAddr: envSettingOrDefault("IDP_PF_BIND_ADDR", "127.0.0.1"),
 		ExcludedTargets:     envSettingOrDefault("IDP_PF_EXCLUDED_TARGETS", ""),
+		SkippedParts:        envSettingOrDefault("IDP_SKIPPED_PARTS", ""),
 		LocalAPIPort:        envSettingOrDefault("LOCAL_API_PORT", "8090"),
 		LocalAdminPort:      envSettingOrDefault("LOCAL_ADMIN_PORT", "8091"),
 		LocalMetricsPort:    envSettingOrDefault("LOCAL_METRICS_PORT", "9091"),

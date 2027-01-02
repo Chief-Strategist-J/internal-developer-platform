@@ -93,6 +93,23 @@ func TestDO_RB_01_PreviousReadyRunTargetSelection(t *testing.T) {
 	}
 }
 
+func TestDO_RB_01_PreviousReadyRunStaysInNamespace(t *testing.T) {
+	env := newEnv(t)
+	rbSave(t, env, rbSeed{1, "t1", rbDigestA, 0, 1})
+	rbSave(t, env, rbSeed{3, "t1", rbDigestC, 0, 3})
+	other := env.run(env.tenant("t1"), 2, contracts.RunStatusReady, func(r *contracts.DeploymentRun) {
+		r.ServiceName, r.ImageRepository, r.ImageDigest = "orders-api", "registry.example/orders", sha256Of(rbDigestB)
+		r.Namespace += "-other"
+		r.CreatedAt = rbBase.Add(2 * time.Minute)
+		r.UpdatedAt = r.CreatedAt
+	})
+	require.NoError(t, env.repo.SaveRun(context.Background(), other))
+	got, err := env.repo.GetPreviousReadyRun(context.Background(), env.tenant("t1"), env.runID(3))
+	require.NoError(t, err)
+	require.NotNil(t, got)
+	require.Equal(t, env.runID(1), got.ID)
+}
+
 func rbRace(t *testing.T, svc *service.DeploymentOrchestratorService, env *doEnv, tenant, source string) (map[string]bool, int) {
 	t.Helper()
 	var wg sync.WaitGroup

@@ -37,7 +37,7 @@ func (s *RoutingService) SavePlatform(ctx context.Context, scope contracts.Scope
 		return next, err
 	}
 	if findings := rules.ValidPlatform(next); len(findings) > 0 {
-		return next, sharedErrors.NewValidationError(findings[0].Field + ": " + findings[0].Detail)
+		return next, sharedErrors.NewValidationError(findings[0].Field + ": " + findings[0].Detail).At(findings[0].Field)
 	}
 	next.Version++
 	return next, s.ports.Repository.SavePlatform(ctx, scope, next)
@@ -56,7 +56,7 @@ func (s *RoutingService) AddGitHost(ctx context.Context, scope contracts.Scope, 
 		return out, err
 	}
 	if !rules.ValidGitHost(out.Host) {
-		return out, sharedErrors.NewValidationError("host: a bare host name is required")
+		return out, sharedErrors.NewValidationError("host: a bare host name is required").At("host")
 	}
 	return out, s.ports.Repository.AddHost(ctx, scope, out.Host)
 }

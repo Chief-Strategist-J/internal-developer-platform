@@ -46,8 +46,6 @@ const (
 )
 
 type CloudDiscoveryConfigValues struct {
-	AWSRegions         []string
-	GCPRegions         []string
 	OperationPathPrefx string
 }
 
@@ -55,6 +53,7 @@ type CloudDiscoveryService struct {
 	repo     ports.CloudDiscoveryRepositoryPort
 	provider ports.CloudProviderDiscoveryPort
 	cfg      CloudDiscoveryConfigValues
+	regions  CloudRegionSources
 	now      func() time.Time
 	newID    func(prefix string) string
 }

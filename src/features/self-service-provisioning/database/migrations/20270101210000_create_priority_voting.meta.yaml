@@ -1,0 +1,28 @@
+format: idp-migration-meta/1
+migration: "20270101210000"
+feature: self-service-provisioning
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: low
+locks:
+  - object: self_service_provisioning.voting_rounds
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: self_service_provisioning.voting_items
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+  - object: self_service_provisioning.votes
+    mode: ACCESS_EXCLUSIVE
+    note: new table
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Priority voting rounds, items and votes; starts empty; FORCE RLS on tenant_id."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

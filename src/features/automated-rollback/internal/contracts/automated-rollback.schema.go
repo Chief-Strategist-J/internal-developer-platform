@@ -150,7 +150,7 @@ func ValidateSignalInput(in SignalInput) (SignalInput, error) {
 		return in, err
 	}
 	if in.SampleSize < 0 || in.CanaryErrorRatio < 0 || in.CanaryErrorRatio > 1 || in.StableErrorRatio < 0 || in.StableErrorRatio > 1 {
-		return in, sharederrors.NewValidationError("signal ratios must be in [0,1] and sampleSize >= 0")
+		return in, sharederrors.NewValidationError("signal ratios must be in [0,1] and sampleSize >= 0").At("canaryErrorRatio", "stableErrorRatio", "sampleSize")
 	}
 	in.ServiceName = svc
 	in.RolloutID = rollout
@@ -181,10 +181,10 @@ func ValidateTriggerRollbackInput(in TriggerRollbackInput) (TriggerRollbackInput
 		return in, err
 	}
 	if strings.TrimSpace(in.Reason) == "" {
-		return in, sharederrors.NewValidationError("reason is required")
+		return in, sharederrors.NewValidationError("reason is required").At("reason")
 	}
 	if in.Mode != RollbackModeCanaryAbort && in.Mode != RollbackModePostPromotion {
-		return in, sharederrors.NewValidationError(fmt.Sprintf("unsupported rollback mode %q", in.Mode))
+		return in, sharederrors.NewValidationError(fmt.Sprintf("unsupported rollback mode %q", in.Mode)).At("mode")
 	}
 	in.Reason = strings.TrimSpace(in.Reason)
 	return normalizeForensicAndFlagInputs(in)
@@ -239,7 +239,7 @@ func ValidateReconcileGitInput(in ReconcileGitInput) (ReconcileGitInput, error) 
 		return in, err
 	}
 	if strings.TrimSpace(in.RevertPRURL) == "" {
-		return in, sharederrors.NewValidationError("revertPrUrl is required")
+		return in, sharederrors.NewValidationError("revertPrUrl is required").At("revertPrUrl")
 	}
 	in.PublicID = pub
 	in.MergedSHA = merged
@@ -254,7 +254,7 @@ func ValidateResetBreakerInput(in ResetBreakerInput) (ResetBreakerInput, error) 
 		return in, err
 	}
 	if strings.TrimSpace(in.ApprovedBy) == "" || strings.TrimSpace(in.RootCause) == "" {
-		return in, sharederrors.NewValidationError("approvedBy and rootCause are required")
+		return in, sharederrors.NewValidationError("approvedBy and rootCause are required").At("approvedBy", "rootCause")
 	}
 	in.ServiceName = svc
 	in.ApprovedBy = strings.TrimSpace(in.ApprovedBy)

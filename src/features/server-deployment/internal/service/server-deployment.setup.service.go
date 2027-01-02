@@ -43,29 +43,39 @@ func (s *Service) webServerAllowed(ctx context.Context, tenantID, web string) er
 	return err
 }
 
-// UpdateServer records the chosen web server; a setup run switches the server to it.
+// UpdateServer renames a server or records the chosen web server; a setup run switches the server to it.
 func (s *Service) UpdateServer(ctx context.Context, a contracts.Actor, id string, req contracts.UpdateServerRequest) (contracts.Server, error) {
-	if err := s.webServerAllowed(ctx, a.TenantID, req.WebServer); err != nil {
-		return contracts.Server{}, err
+	req.Name = strings.TrimSpace(req.Name)
+	if req.Name == "" && req.WebServer == "" && req.CollectLogs == nil {
+		return contracts.Server{}, sharedErrors.NewValidationError("name, webServer or collectLogs is required").At("name", "webServer", "collectLogs")
+	}
+	if req.Name != "" {
+		if err := rules.ServerName(req.Name); err != nil {
+			return contracts.Server{}, err
+		}
+	}
+	if req.WebServer != "" {
+		if err := s.webServerAllowed(ctx, a.TenantID, req.WebServer); err != nil {
+			return contracts.Server{}, err
+		}
 	}
 	if _, err := s.store.Server(ctx, a.TenantID, id); err != nil {
 		return contracts.Server{}, err
 	}
-	if err := s.store.SetWebServer(ctx, a.TenantID, id, req.WebServer, event(a, contracts.EventWebServerSet, contracts.AggregateServer, id)); err != nil {
+	if err := s.store.UpdateServer(ctx, a.TenantID, id, req.Name, req.WebServer, req.CollectLogs, event(a, contracts.EventWebServerSet, contracts.AggregateServer, id)); err != nil {
 		return contracts.Server{}, err
 	}
 	return s.store.Server(ctx, a.TenantID, id)
 }
 
-func (s *Service) SetupRuns(ctx context.Context, tenantID, serverID string) (contracts.Page[contracts.SetupRun], error) {
+func (s *Service) SetupRuns(ctx context.Context, tenantID, serverID, after string, limit int) ([]contracts.SetupRun, error) {
 	if err := s.expire(ctx, tenantID); err != nil {
-		return contracts.Page[contracts.SetupRun]{}, err
+		return nil, err
 	}
 	if _, err := s.store.Server(ctx, tenantID, serverID); err != nil {
-		return contracts.Page[contracts.SetupRun]{}, err
+		return nil, err
 	}
-	items, err := s.store.SetupRuns(ctx, tenantID, serverID, s.cfg.MaxListLimit+1)
-	return page(items, s.cfg.MaxListLimit), err
+	return s.store.SetupRuns(ctx, tenantID, serverID, after, limit)
 }
 
 func (s *Service) SetupRun(ctx context.Context, tenantID, serverID, runID string) (contracts.SetupRun, error) {
@@ -76,7 +86,7 @@ func (s *Service) SetupRun(ctx context.Context, tenantID, serverID, runID string
 }
 
 func (s *Service) notInSetup(ctx context.Context, tenantID, serverID string) error {
-	runs, err := s.store.SetupRuns(ctx, tenantID, serverID, 1)
+	runs, err := s.store.SetupRuns(ctx, tenantID, serverID, "", 1)
 	if err == nil && len(runs) > 0 && runs[0].Status == contracts.SetupRunning {
 		return sharedErrors.NewConflictError("wait for the running server setup to finish")
 	}
@@ -111,7 +121,7 @@ func (s *Service) Setup(ctx context.Context, a contracts.Actor, serverID string,
 		return contracts.SetupRun{}, sharedErrors.NewRuleViolationError("KUBERNETES_SETTINGS_MISSING", "set server_deployment.k3s_version and k3s_install_url")
 	}
 	if req.WebServer != "" {
-		if err = s.store.SetWebServer(ctx, a.TenantID, serverID, req.WebServer, event(a, contracts.EventWebServerSet, contracts.AggregateServer, serverID)); err != nil {
+		if err = s.store.UpdateServer(ctx, a.TenantID, serverID, "", req.WebServer, nil, event(a, contracts.EventWebServerSet, contracts.AggregateServer, serverID)); err != nil {
 			return contracts.SetupRun{}, err
 		}
 	}
@@ -120,7 +130,7 @@ func (s *Service) Setup(ctx context.Context, a contracts.Actor, serverID string,
 		return contracts.SetupRun{}, err
 	}
 	run := contracts.SetupRun{TenantID: a.TenantID, ID: id, ServerID: serverID, WebServer: srv.WebServer, InstallKubernetes: req.InstallKubernetes, Status: contracts.SetupRunning, CreatedAt: time.Now().UTC()}
-	if err = s.store.InsertSetupRun(ctx, run, event(a, contracts.EventSetupRequested, contracts.AggregateServer, serverID)); err != nil {
+	if err = s.store.InsertSetupRun(ctx, run, event(a, contracts.EventSetupRequested, contracts.AggregateServer, serverID).About(run.ID)); err != nil {
 		return contracts.SetupRun{}, err
 	}
 	s.startSetup(ctx, a, srv, run)
@@ -154,7 +164,7 @@ func (s *Service) startSetup(ctx context.Context, a contracts.Actor, srv contrac
 			run.Status, run.Failure, eventType = contracts.SetupFailed, err.Error(), contracts.EventSetupFailed
 		}
 		log.drain()
-		if err := s.store.FinishSetupRun(base, run, event(a, eventType, contracts.AggregateServer, srv.ID)); err != nil {
+		if err := s.store.FinishSetupRun(base, run, event(a, eventType, contracts.AggregateServer, srv.ID).About(run.ID)); err != nil {
 			instrument.Log(base, observability.LogLevelError, "setup outcome could not be recorded", observability.String("error", err.Error()))
 		}
 	})

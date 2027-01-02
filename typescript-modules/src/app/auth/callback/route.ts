@@ -11,7 +11,7 @@ import {
   withServerRequestSpan,
 } from "../../../infra/observability/instrument/server";
 import { OIDC_CONSTANTS } from "../../../shared/constants/system.constants";
-import { backToPortal, FLOW_COOKIE, HINT_COOKIE, oidcSettings, publicOrigin, REFRESH_COOKIE, SESSION_COOKIE, TOKEN_COOKIE, traceHeaders } from "../oidc";
+import { backToPortal, FLOW_COOKIE, HINT_COOKIE, oidcSettings, publicOrigin, REFRESH_COOKIE, SESSION_COOKIE, setTokenCookie, traceHeaders } from "../oidc";
 
 export const dynamic = "force-dynamic";
 
@@ -63,13 +63,7 @@ export async function GET(req: NextRequest): Promise<NextResponse> {
         }
         const res = backToPortal(req, "ok");
         const secure = publicOrigin(req).secure;
-        res.cookies.set(TOKEN_COOKIE, data.accessToken, {
-          httpOnly: true,
-          secure,
-          sameSite: "strict",
-          path: "/auth",
-          maxAge: OIDC_CONSTANTS.TOKEN_HANDOFF_TTL_SECONDS,
-        });
+        setTokenCookie(res, data.accessToken, secure);
         res.cookies.set(
           SESSION_COOKIE,
           JSON.stringify({ sessionId: data.session.id, clientId: flow.clientId, issuer: flow.issuer }),

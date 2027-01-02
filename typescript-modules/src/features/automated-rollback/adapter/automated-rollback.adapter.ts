@@ -1,3 +1,4 @@
+import { httpError } from "../../../shared/errors/problem";
 import { Result, ok, err } from "../../../shared/client-kernel/index";
 import { newIdempotencyKey } from "../../../shared/utils.keys";
 import { ROLLBACK_RULE_MESSAGES } from "../models/automated-rollback.descriptions";
@@ -69,7 +70,7 @@ export class AutomatedRollbackHttpAdapter {
         const fields = payload?.errors?.map((e) => `${e.pointer.split("/").pop()}: ${e.detail}`).join("; ");
         const stale = response.status === 412 ? "Someone else changed this. Reload and try again." : undefined;
         const rule = ROLLBACK_RULE_MESSAGES[payload?.errors?.find((e) => e.rule && ROLLBACK_RULE_MESSAGES[e.rule])?.rule ?? ""];
-        return err(new Error(stale ?? rule ?? fields ?? payload?.detail ?? `Request failed: HTTP ${response.status}`));
+        return err(httpError(response.status, payload, stale ?? rule ?? fields ?? payload?.detail ?? `Request failed: HTTP ${response.status}`));
       }
       return ok(payload.data);
     } catch (e) {

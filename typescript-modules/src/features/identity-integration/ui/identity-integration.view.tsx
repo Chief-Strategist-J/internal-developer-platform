@@ -17,8 +17,98 @@ import {
   IdentityUser
 } from "../adapter/identity-integration.adapter";
 import { CiTrustPanel } from "./ci-trust.panel";
+import { MembersPanel } from "./members.view";
+import { OffboardingPanel } from "./offboarding.view";
+import { OrgDirectoryPanel } from "./org-directory.view";
 
-export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+function IdentityAuditLogCard({
+  auditLogs,
+  title = "Recent identity audit events",
+  limit,
+  actions
+}: {
+  readonly auditLogs: readonly IdentityAuditEvent[];
+  readonly title?: string;
+  readonly limit?: number;
+  readonly actions?: React.ReactNode;
+}) {
+  const rows = typeof limit === "number" ? auditLogs.slice(0, limit) : auditLogs;
+  return (
+    <Paper withBorder w="100%" p={16}>
+      <Stack gap={16}>
+        <SectionHeader title={title} count={auditLogs.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} actions={actions} />
+        <Table.ScrollContainer minWidth={680}>
+          <Table>
+            <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
+            <Table.Tbody>
+              {rows.map((ev) => (
+                <Table.Tr key={ev.id}>
+                  <Table.Td><Badge size="xs" variant="light">{ev.eventType}</Badge></Table.Td>
+                  <Table.Td>{ev.actorId}</Table.Td>
+                  <Table.Td><Code>{ev.targetRef}</Code></Table.Td>
+                  <Table.Td>{ev.detail}</Table.Td>
+                  <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
+                </Table.Tr>
+              ))}
+            </Table.Tbody>
+          </Table>
+        </Table.ScrollContainer>
+        {!auditLogs.length && <Alert variant="light" color="gray">No identity audit events recorded yet.</Alert>}
+      </Stack>
+    </Paper>
+  );
+}
+
+export function IdentityAuditPanel({ token, baseUrl, onSignIn }: { token: string; baseUrl: string; onSignIn: () => void }) {
+  const api = useMemo(() => new IdentityIntegrationHttpAdapter(baseUrl), [baseUrl]);
+  const [auditLogs, setAuditLogs] = useState<readonly IdentityAuditEvent[]>([]);
+  const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+
+  const load = useCallback(async () => {
+    if (!token) {
+      setAuditLogs([]);
+      return;
+    }
+    setBusy(true);
+    const res = await api.listAuditLogs(token);
+    setBusy(false);
+    if (!res.success) {
+      setNotice({ ok: false, text: res.error.message });
+      return;
+    }
+    setAuditLogs(res.data);
+  }, [api, token]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (!token) return <SignInRequired title="Sign in to inspect identity audit events" onSignIn={onSignIn} />;
+
+  return (
+    <Stack gap={16} w="100%">
+      {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
+      <IdentityAuditLogCard
+        auditLogs={auditLogs}
+        title="Identity audit events"
+        actions={<AppButton intent="secondary" compact leftSection={<IconRefresh size={12} aria-hidden="true" />} loading={busy} onClick={() => void load()}>Refresh</AppButton>}
+      />
+    </Stack>
+  );
+}
+
+export function IdentityIntegrationViewComponent({
+  token,
+  baseUrl,
+  onSignIn,
+  onOpenAuditTrail
+}: {
+  token: string;
+  baseUrl: string;
+  onSignIn: () => void;
+  onOpenAuditTrail?: () => void;
+}) {
   const api = useMemo(() => new IdentityIntegrationHttpAdapter(baseUrl), [baseUrl]);
   const [issuers, setIssuers] = useState<readonly IdentityIssuer[]>([]);
   const [users, setUsers] = useState<readonly IdentityUser[]>([]);
@@ -58,16 +148,16 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
       api.listUsers(token),
       api.listSessions(token),
       api.listGroupMappings(token),
-      api.listAuditLogs(token)
+      onOpenAuditTrail ? Promise.resolve(null) : api.listAuditLogs(token)
     ]);
     if (issRes.success) setIssuers(issRes.data);
     if (usrRes.success) setUsers(usrRes.data);
     if (sesRes.success) setSessions(sesRes.data);
     if (mapRes.success) setMappings(mapRes.data);
-    if (audRes.success) setAuditLogs(audRes.data);
-    const firstErr = [issRes, usrRes, sesRes, mapRes, audRes].find((r) => !r.success);
+    if (audRes?.success) setAuditLogs(audRes.data);
+    const firstErr = [issRes, usrRes, sesRes, mapRes, ...(audRes ? [audRes] : [])].find((r) => !r.success);
     if (firstErr && !firstErr.success) setNotice({ ok: false, text: firstErr.error.message });
-  }, [api, token]);
+  }, [api, token, onOpenAuditTrail]);
 
   useEffect(() => {
     void load();
@@ -143,6 +233,9 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
           }
           actions={
             <Group gap={8} wrap="wrap">
+              {onOpenAuditTrail && (
+                <AppButton intent="ghost" compact onClick={onOpenAuditTrail}>View identity audit in Audit trail</AppButton>
+              )}
               <AppButton intent="secondary" compact loading={busy} onClick={() => void runAction(() => api.triggerReconciliation(token), "Directory reconciliation completed.")}>Trigger reconciliation</AppButton>
               <AppButton intent="secondary" compact leftSection={<IconRefresh size={12} aria-hidden="true" />} onClick={() => void load()}>Refresh</AppButton>
             </Group>
@@ -150,13 +243,30 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
         />
       </Paper>
 
-      <Tabs w="100%" defaultValue="issuers">
+      <Tabs w="100%" defaultValue="members">
         <Tabs.List mb={16} className="portal-tabs-list">
+          <Tabs.Tab value="members">Members</Tabs.Tab>
+          <Tabs.Tab value="org">Org directory</Tabs.Tab>
+          <Tabs.Tab value="offboarding">Offboarding</Tabs.Tab>
           <Tabs.Tab value="issuers">Issuers &amp; Mappings</Tabs.Tab>
           <Tabs.Tab value="ci-trust">Repository approvals</Tabs.Tab>
           <Tabs.Tab value="scim">SCIM &amp; WIF</Tabs.Tab>
-          <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
+          {!onOpenAuditTrail && (
+            <Tabs.Tab value="audit" rightSection={<Badge size="xs" variant="light" color="gray" className="tabular-nums">{auditLogs.length}</Badge>}>Audit</Tabs.Tab>
+          )}
         </Tabs.List>
+
+        <Tabs.Panel value="members">
+          <MembersPanel api={api} token={token} />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="org">
+          <OrgDirectoryPanel api={api} token={token} />
+        </Tabs.Panel>
+
+        <Tabs.Panel value="offboarding">
+          <OffboardingPanel api={api} token={token} />
+        </Tabs.Panel>
 
         <Tabs.Panel value="issuers">
           <Stack gap={16}>
@@ -207,7 +317,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                         <Table.Tr key={iss.id}>
                           <Table.Td>{iss.issuerUrl}</Table.Td>
                           <Table.Td><Code>{iss.clientId}</Code></Table.Td>
-                          <Table.Td>{iss.allowedAlgs.join(", ")}</Table.Td>
+                          <Table.Td>{(iss.allowedAlgs ?? []).join(", ")}</Table.Td>
                           <Table.Td><Badge size="xs" variant="light" color={iss.mfaRequiredProd ? "green" : "gray"}>{iss.mfaRequiredProd ? "Required" : "Optional"}</Badge></Table.Td>
                         </Table.Tr>
                       ))}
@@ -276,7 +386,7 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
                           <Table.Td>{u.displayName || u.subject}</Table.Td>
                           <Table.Td>{u.email}</Table.Td>
                           <Table.Td><Badge size="xs" variant="dot" color={u.status === "ACTIVE" ? "green" : u.status === "SUSPENDED" ? "red" : "yellow"}>{u.status}</Badge></Table.Td>
-                          <Table.Td>{u.roles.join(", ")}</Table.Td>
+                          <Table.Td>{(u.roles ?? []).join(", ")}</Table.Td>
                           <Table.Td ta="right">
                             {u.status === "PENDING_APPROVAL" && (
                               <AppButton compact intent="secondary" loading={busy} onClick={() => void runAction(() => api.approveUser(token, u.id, u.version), "User approved.")}>Approve</AppButton>
@@ -346,30 +456,11 @@ export function IdentityIntegrationViewComponent({ token, baseUrl, onSignIn }: {
           </Stack>
         </Tabs.Panel>
 
-        <Tabs.Panel value="audit">
-          <Paper withBorder w="100%" p={16}>
-            <Stack gap={16}>
-              <SectionHeader title="Recent identity audit events" count={auditLogs.length} icon={<IconShieldCheck size={15} aria-hidden="true" />} />
-              <Table.ScrollContainer minWidth={680}>
-                <Table>
-                  <Table.Thead><Table.Tr><Table.Th>Event</Table.Th><Table.Th>Actor</Table.Th><Table.Th>Target</Table.Th><Table.Th>Detail</Table.Th><Table.Th>Time</Table.Th></Table.Tr></Table.Thead>
-                  <Table.Tbody>
-                    {auditLogs.slice(0, 10).map((ev) => (
-                      <Table.Tr key={ev.id}>
-                        <Table.Td><Badge size="xs" variant="light">{ev.eventType}</Badge></Table.Td>
-                        <Table.Td>{ev.actorId}</Table.Td>
-                        <Table.Td><Code>{ev.targetRef}</Code></Table.Td>
-                        <Table.Td>{ev.detail}</Table.Td>
-                        <Table.Td className="tabular-nums" style={{ whiteSpace: "nowrap" }}>{new Date(ev.createdAt).toLocaleString()}</Table.Td>
-                      </Table.Tr>
-                    ))}
-                  </Table.Tbody>
-                </Table>
-              </Table.ScrollContainer>
-              {!auditLogs.length && <Alert variant="light" color="gray">No identity audit events recorded yet.</Alert>}
-            </Stack>
-          </Paper>
-        </Tabs.Panel>
+        {!onOpenAuditTrail && (
+          <Tabs.Panel value="audit">
+            <IdentityAuditLogCard auditLogs={auditLogs} limit={10} />
+          </Tabs.Panel>
+        )}
       </Tabs>
     </Stack>
   );

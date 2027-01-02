@@ -91,9 +91,9 @@ func notFound(err error) bool {
 	return errors.As(err, &port) && port.Kind == kernel.PortErrorNotFound
 }
 
-func (s *ObservabilityService) fetchSpans(ctx context.Context, traceID string) ([]contracts.Span, error) {
+func (s *ObservabilityService) fetchSpans(ctx context.Context, tenantID, traceID string) ([]contracts.Span, error) {
 	return instrument.SpanResult(ctx, contracts.FeatureName+".port.trace_store.fetch_spans", func(ctx context.Context) ([]contracts.Span, error) {
-		return s.traces.FetchSpans(ctx, traceID)
+		return s.traces.FetchSpans(ctx, tenantID, traceID)
 	})
 }
 
@@ -115,7 +115,7 @@ func (s *ObservabilityService) GetTrace(ctx context.Context, tenantID, traceID s
 		if tenantID == "" {
 			return contracts.Trace{}, instrument.NewError("invalid", "tenant is required", contracts.ErrInvalid)
 		}
-		spans, err := s.fetchSpans(ctx, traceID)
+		spans, err := s.fetchSpans(ctx, tenantID, traceID)
 		if notFound(err) {
 			return contracts.Trace{}, instrument.NewError("not_found", "no visible spans", errors.Join(contracts.ErrNotFound, err))
 		}

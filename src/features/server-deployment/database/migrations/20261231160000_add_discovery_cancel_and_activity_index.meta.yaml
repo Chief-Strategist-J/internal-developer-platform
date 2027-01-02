@@ -1,0 +1,25 @@
+format: idp-migration-meta/1
+migration: "20261231160000"
+feature: server-deployment
+contract_rev: "2.0"
+transactional: true
+lock_timeout: 3s
+statement_timeout: 10s
+lock_impact: medium
+locks:
+  - object: server_deployment.discovery_jobs
+    mode: ACCESS_EXCLUSIVE
+    note: status check replaced
+  - object: server_deployment.outbox_events
+    mode: SHARE
+    note: index build blocks writes
+replica_impact:
+  wal: negligible
+  replay_lag: none expected
+backfill: none
+notes: "Cancelled discovery status and the server activity index."
+compatibility: n_minus_1
+author: platform-core
+reviewers:
+  - Jaydeep Vagh
+  - platform-data

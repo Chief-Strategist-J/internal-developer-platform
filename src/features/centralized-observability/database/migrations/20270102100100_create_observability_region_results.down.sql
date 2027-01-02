@@ -1,0 +1,1 @@
+DROP TABLE IF EXISTS centralized_observability.region_probe_results;

@@ -21,7 +21,7 @@ const (
 	default_ref, version, created_at`
 
 	runCols = `id, public_id, tenant_id, binding_public_id, repository_public_id, ref, commit_sha, idempotency_key,
-	provider_run_id, url, state, version, created_at, updated_at, finished_at`
+	provider_run_id, url, state, version, created_at, updated_at, finished_at, history`
 
 	FlowEnsureTenantRef = `INSERT INTO source_control_integration.tenant_ref (tenant_id)
 	VALUES ($1) ON CONFLICT (tenant_id) DO NOTHING`

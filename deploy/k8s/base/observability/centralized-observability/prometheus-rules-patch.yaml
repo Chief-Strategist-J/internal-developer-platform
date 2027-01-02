@@ -35,3 +35,29 @@ data:
               severity: warning
             annotations:
               summary: "{{ $labels.pod }} is dropping spans"
+      - name: centralized-observability-integrations
+        rules:
+          - alert: ObservabilityIntegrationFastBurn
+            expr: |
+              (sum by (integration) (rate(integration_errors_total{integration=~"centralized-observability-.*",kind!~"rejected|not_found|conflict|invalid"}[1h]))
+              / sum by (integration) (rate(integration_requests_total{integration=~"centralized-observability-.*"}[1h]))) > 14.4 * 0.001
+              and (sum by (integration) (rate(integration_errors_total{integration=~"centralized-observability-.*",kind!~"rejected|not_found|conflict|invalid"}[5m]))
+              / sum by (integration) (rate(integration_requests_total{integration=~"centralized-observability-.*"}[5m]))) > 14.4 * 0.001
+            for: 2m
+            labels:
+              severity: page
+            annotations:
+              summary: "{{ $labels.integration }} burns its 99.9% success budget 14.4x over 1h and 5m"
+              runbook_url: "docs/runbooks/{{ $labels.integration }}.md"
+          - alert: ObservabilityIntegrationSlowBurn
+            expr: |
+              (sum by (integration) (rate(integration_errors_total{integration=~"centralized-observability-.*",kind!~"rejected|not_found|conflict|invalid"}[6h]))
+              / sum by (integration) (rate(integration_requests_total{integration=~"centralized-observability-.*"}[6h]))) > 6 * 0.001
+              and (sum by (integration) (rate(integration_errors_total{integration=~"centralized-observability-.*",kind!~"rejected|not_found|conflict|invalid"}[30m]))
+              / sum by (integration) (rate(integration_requests_total{integration=~"centralized-observability-.*"}[30m]))) > 6 * 0.001
+            for: 2m
+            labels:
+              severity: ticket
+            annotations:
+              summary: "{{ $labels.integration }} burns its 99.9% success budget 6x over 6h and 30m"
+              runbook_url: "docs/runbooks/{{ $labels.integration }}.md"

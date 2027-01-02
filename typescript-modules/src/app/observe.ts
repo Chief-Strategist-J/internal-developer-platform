@@ -4,8 +4,10 @@
  */
 export function observe<T extends object>(controller: T, done: () => void): T {
   const target = controller as Record<string, (...args: unknown[]) => unknown>;
-  for (const name of Object.getOwnPropertyNames(Object.getPrototypeOf(controller))) {
-    if (name === "constructor") continue;
+  const prototype = Object.getPrototypeOf(controller);
+  for (const name of Object.getOwnPropertyNames(prototype)) {
+    // Getters are values, not actions: reading one here would call it.
+    if (name === "constructor" || typeof Object.getOwnPropertyDescriptor(prototype, name)?.value !== "function") continue;
     const original = target[name]!.bind(controller);
     target[name] = (...args) => {
       const res = original(...args);

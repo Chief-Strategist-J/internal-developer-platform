@@ -11,8 +11,10 @@ package service
 import (
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"net"
+	"net/http"
 	"path"
 	"strconv"
 	"strings"
@@ -68,16 +70,8 @@ func event(a contracts.Actor, eventType, aggregate, id string) contracts.Event {
 	return contracts.Event{Type: eventType, AggregateType: aggregate, AggregateID: id, ActorID: a.ID}
 }
 
-func page[T any](items []T, limit int) contracts.Page[T] {
-	if len(items) > limit {
-		return contracts.Page[T]{Items: items[:limit], Truncated: true}
-	}
-	return contracts.Page[T]{Items: items}
-}
-
-func (s *Service) Servers(ctx context.Context, tenantID string) (contracts.Page[contracts.Server], error) {
-	items, err := s.store.Servers(ctx, tenantID, s.cfg.MaxListLimit+1)
-	return page(items, s.cfg.MaxListLimit), err
+func (s *Service) Servers(ctx context.Context, tenantID, after string, limit int) ([]contracts.Server, error) {
+	return s.store.Servers(ctx, tenantID, after, limit)
 }
 
 func (s *Service) RegisterServer(ctx context.Context, a contracts.Actor, req contracts.RegisterServerRequest) (contracts.Server, error) {
@@ -100,7 +94,7 @@ func (s *Service) RegisterServer(ctx context.Context, a contracts.Actor, req con
 	if err != nil {
 		return contracts.Server{}, err
 	}
-	srv := contracts.Server{TenantID: a.TenantID, ID: id, Name: req.Name, Host: req.Host, Port: req.Port, User: req.User, WebServer: s.cfg.DefaultWebServer, ActiveWeb: contracts.WebNone, CreatedAt: time.Now().UTC()}
+	srv := contracts.Server{TenantID: a.TenantID, ID: id, Name: req.Name, Host: req.Host, Port: req.Port, User: req.User, WebServer: s.cfg.DefaultWebServer, ActiveWeb: contracts.WebNone, CreatedAt: time.Now().UTC(), CollectLogs: req.CollectLogs, DiscoverOnTrust: req.Discover, SetUpOnTrust: req.SetUp}
 	if srv.HostKey, srv.Fingerprint, err = s.ssh.HostKey(ctx, srv); err != nil {
 		return contracts.Server{}, err
 	}
@@ -125,7 +119,34 @@ func (s *Service) TrustServer(ctx context.Context, a contracts.Actor, id string,
 	if err = s.store.TrustServer(ctx, a.TenantID, id, event(a, contracts.EventServerTrusted, contracts.AggregateServer, id)); err != nil {
 		return contracts.TestResult{}, err
 	}
-	return s.TestServer(ctx, a, id)
+	res, err := s.TestServer(ctx, a, id)
+	res.Refused = s.afterTrust(ctx, a, srv)
+	return res, err
+}
+
+// afterTrust starts what was asked for at registration; a refusal does not undo the trust.
+func (s *Service) afterTrust(ctx context.Context, a contracts.Actor, srv contracts.Server) (refused []string) {
+	warn := func(what string, err error) {
+		if err != nil {
+			// Only a client-side refusal is worded for the user; anything else stays in the log.
+			reason := "see the platform log"
+			var app *sharedErrors.ApplicationError
+			if errors.As(err, &app) && app.StatusCode < http.StatusInternalServerError {
+				reason = app.Message
+			}
+			refused = append(refused, what+" did not start: "+reason)
+			instrument.Log(ctx, observability.LogLevelWarn, what+" asked for at registration did not start", observability.String("serverId", srv.ID), observability.String("error", err.Error()))
+		}
+	}
+	if srv.DiscoverOnTrust {
+		_, err := s.Discover(ctx, a, srv.ID)
+		warn("discovery", err)
+	}
+	if srv.SetUpOnTrust {
+		_, err := s.Setup(ctx, a, srv.ID, contracts.SetupRequest{})
+		warn("setup", err)
+	}
+	return refused
 }
 
 func (s *Service) connect(ctx context.Context, srv contracts.Server) (ports.Remote, error) {
@@ -203,15 +224,15 @@ func (s *Service) expire(ctx context.Context, tenantID string) error {
 	return s.store.ExpireStale(ctx, tenantID, seconds(s.cfg.DeployTimeoutSeconds+s.cfg.CommandTimeoutSeconds))
 }
 
-func (s *Service) Apps(ctx context.Context, tenantID string) (contracts.Page[contracts.App], error) {
+func (s *Service) Apps(ctx context.Context, tenantID, after string, limit int) ([]contracts.App, error) {
 	if err := s.expire(ctx, tenantID); err != nil {
-		return contracts.Page[contracts.App]{}, err
+		return nil, err
 	}
-	items, err := s.store.Apps(ctx, tenantID, s.cfg.MaxListLimit+1)
+	items, err := s.store.Apps(ctx, tenantID, after, limit)
 	for i := range items {
 		items[i].URL = s.url(items[i])
 	}
-	return page(items, s.cfg.MaxListLimit), err
+	return items, err
 }
 
 func (s *Service) App(ctx context.Context, tenantID, id string) (contracts.App, error) {
@@ -223,12 +244,11 @@ func (s *Service) App(ctx context.Context, tenantID, id string) (contracts.App, 
 	return app, err
 }
 
-func (s *Service) Releases(ctx context.Context, tenantID, appID string) (contracts.Page[contracts.Release], error) {
+func (s *Service) Releases(ctx context.Context, tenantID, appID, after string, limit int) ([]contracts.Release, error) {
 	if err := s.expire(ctx, tenantID); err != nil {
-		return contracts.Page[contracts.Release]{}, err
+		return nil, err
 	}
-	items, err := s.store.Releases(ctx, tenantID, appID, s.cfg.MaxListLimit+1)
-	return page(items, s.cfg.MaxListLimit), err
+	return s.store.Releases(ctx, tenantID, appID, after, limit)
 }
 
 func (s *Service) Release(ctx context.Context, tenantID, id string) (contracts.Release, error) {
@@ -302,7 +322,7 @@ func (s *Service) CreateApp(ctx context.Context, a contracts.Actor, req contract
 	if req.Source == contracts.SourceImage {
 		rel.Source, rel.RunID, rel.ImageRef = contracts.SourceImage, req.RunID, req.Image
 	}
-	if err = s.store.InsertApp(ctx, app, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, id)); err != nil {
+	if err = s.store.InsertApp(ctx, app, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, id).About(rel.ID)); err != nil {
 		return contracts.Release{}, err
 	}
 	s.start(ctx, a, srv, app, rel)
@@ -329,7 +349,7 @@ func (s *Service) launch(ctx context.Context, a contracts.Actor, appID string, s
 	if err = shape(&rel); err != nil {
 		return contracts.Release{}, err
 	}
-	if err = s.store.InsertRelease(ctx, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, appID)); err != nil {
+	if err = s.store.InsertRelease(ctx, rel, event(a, contracts.EventDeployRequested, contracts.AggregateApp, appID).About(rel.ID)); err != nil {
 		return contracts.Release{}, err
 	}
 	s.start(ctx, a, srv, app, rel)
@@ -366,7 +386,7 @@ func (s *Service) Deploy(ctx context.Context, a contracts.Actor, appID string, r
 			return contracts.Release{}, err
 		}
 		if req.CommitSHA != "" && req.CommitSHA != run.CommitSHA {
-			return contracts.Release{}, sharedErrors.NewValidationError("commitSha does not match the run")
+			return contracts.Release{}, sharedErrors.NewValidationError("commitSha does not match the run").At("commitSha")
 		}
 		if _, err = s.builtImage(ctx, a.TenantID, req.RunID); err != nil {
 			return contracts.Release{}, err
@@ -376,13 +396,13 @@ func (s *Service) Deploy(ctx context.Context, a contracts.Actor, appID string, r
 			return nil
 		}, run.CommitSHA)
 	}
-	return contracts.Release{}, sharedErrors.NewValidationError("source must be commit or image")
+	return contracts.Release{}, sharedErrors.NewValidationError("source must be commit or image").At("source")
 }
 
 // passedRun refuses a run whose image did not pass every gate of the platform.
 func (s *Service) passedRun(ctx context.Context, tenantID, runID string) (contracts.BuildRun, error) {
 	if runID == "" {
-		return contracts.BuildRun{}, sharedErrors.NewValidationError("runId is required when source is image")
+		return contracts.BuildRun{}, sharedErrors.NewValidationError("runId is required when source is image").At("runId")
 	}
 	run, err := s.runs.Run(ctx, tenantID, runID)
 	if err != nil {
@@ -425,7 +445,7 @@ func (s *Service) Rollback(ctx context.Context, a contracts.Actor, appID string,
 
 // shortcut: live release and images are looked up in the newest max_list_limit releases; query by status when histories grow past it.
 func (s *Service) live(ctx context.Context, tenantID, appID string) (contracts.Release, bool, error) {
-	items, err := s.store.Releases(ctx, tenantID, appID, s.cfg.MaxListLimit)
+	items, err := s.store.Releases(ctx, tenantID, appID, "", s.cfg.MaxListLimit)
 	for _, r := range items {
 		if r.Status == contracts.StatusLive {
 			return r, true, err
@@ -603,7 +623,7 @@ func (s *Service) RuntimeLog(ctx context.Context, tenantID, appID string) (contr
 	if err != nil {
 		return contracts.RuntimeLog{}, sharedErrors.NewDownstreamUnavailableError("container logs could not be read")
 	}
-	return contracts.RuntimeLog{Log: out.take()}, nil
+	return contracts.RuntimeLog{Log: rules.Redact(out.take())}, nil
 }
 
 // DeleteApp removes the site, containers and images from the server, then the records.
@@ -655,7 +675,7 @@ func (s *Service) DeleteApp(ctx context.Context, a contracts.Actor, appID string
 		instrument.Log(ctx, observability.LogLevelWarn, "application removal failed", observability.String("output", out.take()))
 		return sharedErrors.NewDownstreamUnavailableError("the application could not be removed from the server")
 	}
-	releases, err := s.store.Releases(ctx, a.TenantID, appID, s.cfg.MaxListLimit)
+	releases, err := s.store.Releases(ctx, a.TenantID, appID, "", s.cfg.MaxListLimit)
 	if err != nil {
 		return err
 	}

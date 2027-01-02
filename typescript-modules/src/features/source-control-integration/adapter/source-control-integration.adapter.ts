@@ -123,6 +123,7 @@ export interface BindingWire {
 }
 
 export interface RunWire {
+  history?: CiRun["history"];
   runId: string;
   bindingId: string;
   externalId?: string;
@@ -261,7 +262,7 @@ export function toRun(r: RunWire): CiRun {
     ref: r.ref,
     commitSha: r.commitSha,
     state: r.state,
-    history: [],
+    history: r.history ?? [],
     createdAt: r.createdAt,
     updatedAt: r.updatedAt,
     finishedAt: r.finishedAt
@@ -1073,8 +1074,8 @@ export class SourceControlHttpAdapter {
     return mapResult(res, toRun);
   }
 
-  public localStatus(token: string, repositoryId: string, signal?: AbortSignal): Promise<Result<LocalGitStatus, ScmError>> {
-    return this.send<LocalGitStatus>(
+  public localStatus(token: string, repositoryId: string, signal?: AbortSignal): Promise<Result<LocalGitStatus | null, ScmError>> {
+    return this.send<LocalGitStatus | null>(
       token,
       "GET",
       `${API_BASE}/repositories/${enc(repositoryId)}/local/status`,

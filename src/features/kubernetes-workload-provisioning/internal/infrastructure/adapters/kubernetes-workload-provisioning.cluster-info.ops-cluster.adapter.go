@@ -293,12 +293,17 @@ func (a *ClusterInfoAdapter) NodeMetrics(ctx context.Context, nodeName string) (
 	if err != nil {
 		return contracts.NodeMetricsInfo{}, err
 	}
+	var live nodeUsage
+	if err := a.readUsage(ctx, &live, "nodes", nodeName); err != nil {
+		return contracts.NodeMetricsInfo{}, err
+	}
+	usage := amounts(live.Usage)
 	req, lim, active := sumPodResourcesOnNode(pods.Items)
 	capAmt, allocAmt := amounts(node.Status.Capacity), amounts(node.Status.Allocatable)
 	return contracts.NodeMetricsInfo{
 		NodeName: nodeName, Capacity: capAmt, Allocatable: allocAmt, Requested: req, Limits: lim,
-		CPUUtilizationPct:    pctRatio(req.CPUMillis, allocAmt.CPUMillis),
-		MemoryUtilizationPct: pctRatio(req.MemoryBytes, allocAmt.MemoryBytes), PodCount: active,
+		Usage: usage, CPUUtilizationPct: pctRatio(usage.CPUMillis, allocAmt.CPUMillis),
+		MemoryUtilizationPct: pctRatio(usage.MemoryBytes, allocAmt.MemoryBytes), PodCount: active,
 	}, nil
 }
 

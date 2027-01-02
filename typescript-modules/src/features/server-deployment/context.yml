@@ -2,8 +2,23 @@ feature: server-deployment
 type: frontend
 owners: "@platform-core"
 status: active
-provides: []
-exposes: []
+provides:
+  - ServerConnections
+  - ServerDeploymentsView
+  - ServerObservabilityPanel
+exposes:
+  - /api/v1/server-deployment/servers
+  - /api/v1/server-deployment/apps
+  - /api/v1/server-deployment/releases
+  - /api/v1/server-deployment/settings
+  - /api/v1/server-deployment/jobs
+  - /api/v1/server-deployment/monitoring-integrations
+  - /api/v1/server-deployment/monitoring-plans
+  - /api/v1/server-deployment/connections
+  - /api/v1/server-deployment/agents
+  - /api/v1/server-deployment/collectors
+  - /api/v1/server-deployment/audit/remote-commands
+  - /api/v1/server-deployment/audit/monitoring-changes
 asks: []
 contracts:
   - /api/v1/server-deployment

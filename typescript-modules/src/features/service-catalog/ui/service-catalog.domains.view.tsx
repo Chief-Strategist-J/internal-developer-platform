@@ -86,7 +86,7 @@ function CreateDomain({ state, controller, token }: Props) {
   );
 }
 
-function RecordForm({ domain, record, controller, token, done }: Omit<Props, "state"> & { domain: NetworkDomainModel; record: DnsRecordModel | null; done: () => void }) {
+function RecordForm({ domain, record, controller, token, done, busy }: Omit<Props, "state"> & { domain: NetworkDomainModel; record: DnsRecordModel | null; done: () => void; busy: boolean }) {
   const challenge = domain.verification;
   const [type, setType] = useState(record?.type ?? "A");
   const [name, setName] = useState(record?.name ?? domain.hostname);
@@ -117,7 +117,7 @@ function RecordForm({ domain, record, controller, token, done }: Omit<Props, "st
         <Group justify="flex-end" gap={8}>
           {!record && challenge && <AppButton compact intent="secondary" onClick={useChallenge}>Fill verification record</AppButton>}
           {record && <AppButton compact intent="secondary" onClick={done}>Cancel</AppButton>}
-          <AppButton compact type="submit">{record ? "Save record" : "Add record"}</AppButton>
+          <AppButton compact type="submit" loading={busy}>{record ? "Save record" : "Add record"}</AppButton>
         </Group>
       </Stack>
     </form>
@@ -142,7 +142,7 @@ function Records({ state, controller, token, domain }: Props & { domain: Network
                 <Table.Td>{r.name}</Table.Td>
                 <Table.Td>{r.type}</Table.Td>
                 <Table.Td>{r.ttl}</Table.Td>
-                <Table.Td><Code>{r.values.join(", ")}</Code></Table.Td>
+                <Table.Td><Code>{(r.values ?? []).join(", ")}</Code></Table.Td>
                 <Table.Td><Badge size="xs" color={tone(r.state)}>{word(r.state)}</Badge></Table.Td>
                 <Table.Td ta="right">
                   <Group gap={8} justify="flex-end" wrap="wrap">
@@ -156,12 +156,12 @@ function Records({ state, controller, token, domain }: Props & { domain: Network
         </Table>
       </Table.ScrollContainer>
       {state.domainRecords.length === 0 && <Text size="sm" c="dimmed">No records yet.</Text>}
-      <RecordForm key={editing ? `${editing.id}:${editing.version}` : domain.id} domain={domain} record={editing} controller={controller} token={token} done={() => setEditing(null)} />
+      <RecordForm key={editing ? `${editing.id}:${editing.version}` : domain.id} busy={state.domainBusy} domain={domain} record={editing} controller={controller} token={token} done={() => setEditing(null)} />
     </Stack>
   );
 }
 
-function Gateway({ controller, token, domain }: Props & { domain: NetworkDomainModel }) {
+function Gateway({ state, controller, token, domain }: Props & { domain: NetworkDomainModel }) {
   const [gatewayId, setGatewayId] = useState("");
   if (domain.gatewayId) {
     return (
@@ -174,7 +174,7 @@ function Gateway({ controller, token, domain }: Props & { domain: NetworkDomainM
   return (
     <Group gap={8} align="flex-end" wrap="wrap">
       <RefInput label="Gateway ID" description="Mesh gateway to serve this domain (verified domains only)" value={gatewayId} onChange={(e) => setGatewayId(e.currentTarget.value)} />
-      <AppButton compact disabled={!gatewayId.trim()} onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/gateway"), body: { gatewayId: gatewayId.trim() } }, token)}>Attach</AppButton>
+      <AppButton compact loading={state.domainBusy} disabled={!gatewayId.trim()} onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/gateway"), body: { gatewayId: gatewayId.trim() } }, token)}>Attach</AppButton>
     </Group>
   );
 }
@@ -197,8 +197,8 @@ function DomainDetail(props: Props & { domain: NetworkDomainModel }) {
         <BindingFields value={binding} set={setBinding} state={state} />
       </SimpleGrid>
       <Group justify="flex-end" gap={8} wrap="wrap">
-        <AppButton compact onClick={() => void controller.changeDomain({ method: "PATCH", path: at(domain), body: bindingBody(binding), version: domain.version }, token)}>Save changes</AppButton>
-        <AppButton compact intent="secondary" onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/verify") }, token)}>Verify ownership</AppButton>
+        <AppButton compact loading={state.domainBusy} onClick={() => void controller.changeDomain({ method: "PATCH", path: at(domain), body: bindingBody(binding), version: domain.version }, token)}>Save changes</AppButton>
+        <AppButton compact loading={state.domainBusy} intent="secondary" onClick={() => void controller.changeDomain({ method: "POST", path: at(domain, "/verify") }, token)}>Verify ownership</AppButton>
         <AppButton compact intent="danger" confirmMessage={`Delete ${domain.hostname}?`} onClick={() => void controller.changeDomain({ method: "DELETE", path: at(domain), version: domain.version }, token)}>Delete domain</AppButton>
       </Group>
       <Gateway {...props} />

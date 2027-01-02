@@ -680,7 +680,7 @@ export const SETTING_LEVEL_LABEL: Readonly<Record<SettingLevel, string>> = { cri
 export const SETTING_LEVEL_COLOR: Readonly<Record<SettingLevel, string>> = { critical: "red", recommended: "yellow", optional: "gray" };
 
 export function unmetCriticalCount(settings: BuildSettingsWire | null): number {
-  return settings ? settings.items.filter((i) => i.level === "critical" && !i.met).length : 0;
+  return settings ? (settings.items ?? []).filter((i) => i.level === "critical" && !i.met).length : 0;
 }
 
 /** First guide whose match text appears in the failure text; a guide with a stage only applies to that stage. */

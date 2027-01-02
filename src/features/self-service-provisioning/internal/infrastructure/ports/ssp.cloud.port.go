@@ -27,6 +27,14 @@ type CloudDiscoveryRepositoryPort interface {
 	UpdateClusterReconnect(ctx context.Context, tenantID, clusterID string) error
 }
 
+type CloudAccessPort interface {
+	CloudAccess(ctx context.Context, tenantID, connectionID string) (contracts.CloudAccess, error)
+}
+
+type CloudRegionPort interface {
+	ListRegions(ctx context.Context, access contracts.CloudAccess) ([]contracts.CloudRegion, error)
+}
+
 type CloudProviderDiscoveryPort interface {
 	ExecuteProviderAction(ctx context.Context, in contracts.ProviderActionInput) error
 	FetchProviderMetrics(ctx context.Context, provider, resourceID, window string) ([]contracts.ResourceMetricSeries, error)

@@ -18,6 +18,21 @@ import {
   VPAMode
 } from "../adapter/autoscaling.adapter";
 
+// The workload's requests and the capacity ceilings are facts only the person knows, so none has a default.
+const CAPACITY_FIELDS = [
+  ["cpuMilli", "CPU request (millicores)"],
+  ["memoryBytes", "Memory request (bytes)"],
+  ["quotaCpuMilli", "CPU quota (millicores)"],
+  ["quotaPods", "Pod quota"],
+  ["nodePoolMaxPods", "Node pool pod limit"],
+  ["ipHeadroomPods", "Pod IP headroom"],
+  ["budgetMaxPods", "Budget pod limit"],
+  ["projectedSpend", "Projected spend (minor units)"],
+  ["tenantBudget", "Tenant budget (minor units)"]
+] as const;
+type Capacity = Record<(typeof CAPACITY_FIELDS)[number][0], string>;
+const EMPTY_CAPACITY = Object.fromEntries(CAPACITY_FIELDS.map(([key]) => [key, ""])) as Capacity;
+
 interface EvaluationHistoryEntry {
   id: string;
   workload: string;
@@ -48,8 +63,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
   const [topologySpreadDeclared, setTopologySpreadDeclared] = useState(true);
   const [signalState, setSignalState] = useState<SignalState>("AVAILABLE");
   const [vpaMode, setVpaMode] = useState<VPAMode>("OFF");
-  const [projectedSpend, setProjectedSpend] = useState(40000);
-  const [tenantBudget, setTenantBudget] = useState(100000);
+  const [capacity, setCapacity] = useState<Capacity>(EMPTY_CAPACITY);
 
   const buildInput = (): EvaluatePlanInput => ({
     plan: {
@@ -65,7 +79,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
       scaleToZero,
       synchronousApi,
       horizontalMetrics: ["cpu", "requests_per_second"],
-      requests: { cpuMilli: "250", memoryBytes: "536870912" },
+      requests: { cpuMilli: capacity.cpuMilli, memoryBytes: capacity.memoryBytes },
       vertical: { mode: vpaMode, metrics: [] },
       rolloutSurgePods: 2,
       canaryPods: 1
@@ -79,11 +93,11 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
       tierCritical: tier === "TIER_0" || tier === "TIER_1"
     },
     ceilings: {
-      quotaCpuMilli: "64000",
-      quotaPods: "64",
-      nodePoolMaxPods: "100",
-      ipHeadroomPods: "100",
-      budgetMaxPods: "40"
+      quotaCpuMilli: capacity.quotaCpuMilli,
+      quotaPods: capacity.quotaPods,
+      nodePoolMaxPods: capacity.nodePoolMaxPods,
+      ipHeadroomPods: capacity.ipHeadroomPods,
+      budgetMaxPods: capacity.budgetMaxPods
     },
     signal: {
       state: signalState,
@@ -106,8 +120,8 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
       canary: { enabled: true, analysisPerRevision: true, dynamicStableScale: true, trafficRouting: true },
       budget: {
         currency: "USD",
-        projectedMaxSpendMinor: String(Math.max(0, projectedSpend)),
-        tenantBudgetMinor: String(Math.max(0, tenantBudget)),
+        projectedMaxSpendMinor: capacity.projectedSpend,
+        tenantBudgetMinor: capacity.tenantBudget,
         overrunApproved: false
       },
       migAutoscalerEnabled: true,
@@ -171,7 +185,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
       ok: res.data.allowed,
       text: res.data.allowed
         ? `Scaling plan allowed with 0 invariant violations.`
-        : `Scaling plan denied with ${res.data.violations.length} violation(s).`
+        : `Scaling plan denied with ${(res.data.violations ?? []).length} violation(s).`
     });
   };
 
@@ -205,8 +219,9 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
                 <AppNumberInput showStepper label="Zones" description="Number of availability zones across which pods are spread" min={1} value={zones} onChange={(v) => setZones(Number(v) || 1)} />
                 <AppSelect searchable label="Signal state" description="Whether autoscaling telemetry metrics are currently healthy" value={signalState} onChange={(v) => setSignalState((v as SignalState) || "AVAILABLE")} data={["AVAILABLE", "UNAVAILABLE"]} />
                 <AppSelect searchable label="Vertical Pod Autoscaler mode" description="Controls automated CPU and memory request adjustments" value={vpaMode} onChange={(v) => setVpaMode((v as VPAMode) || "OFF")} data={["OFF", "RECOMMEND_ONLY", "IN_PLACE_OR_RECREATE"]} />
-                <AppNumberInput showStepper label="Projected spend (minor units)" description="Estimated maximum monthly cost at peak replicas" min={0} value={projectedSpend} onChange={(v) => setProjectedSpend(Number(v) || 0)} />
-                <AppNumberInput showStepper label="Tenant budget (minor units)" description="Maximum monthly compute budget allocated to the tenant" min={0} value={tenantBudget} onChange={(v) => setTenantBudget(Number(v) || 0)} />
+                {CAPACITY_FIELDS.map(([key, title]) => (
+                  <AppNumberInput key={key} label={title} required min={0} allowDecimal={false} value={capacity[key]} onChange={(v) => setCapacity((current) => ({ ...current, [key]: String(v) }))} />
+                ))}
               </SimpleGrid>
               <Group justify="space-between" align="center" wrap="wrap" gap={8}>
                 <Group wrap="wrap" gap={16}>
@@ -225,10 +240,10 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
           <Stack gap={8}>
             <SectionHeader
               title="Latest guardrail verdict"
-              count={latest.violations.length}
+              count={(latest.violations ?? []).length}
               badge={<Badge size="xs" color={latest.allowed ? "green" : "red"} variant="filled">{latest.allowed ? "ALLOWED" : "DENIED"}</Badge>}
             />
-            {latest.violations.length > 0 ? (
+            {(latest.violations ?? []).length > 0 ? (
               <Table.ScrollContainer minWidth={640}>
                 <Table>
                   <Table.Thead>
@@ -240,7 +255,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
                     </Table.Tr>
                   </Table.Thead>
                   <Table.Tbody>
-                    {latest.violations.map((v) => (
+                    {(latest.violations ?? []).map((v) => (
                       <Table.Tr key={`${v.invariant}-${v.code}`}>
                         <Table.Td><Code className="tabular-nums">{v.invariant}</Code></Table.Td>
                         <Table.Td><Code>{v.code}</Code></Table.Td>
@@ -279,7 +294,7 @@ export function AutoscalingViewComponent({ token, baseUrl, onSignIn }: { token: 
                       <Table.Td>{item.environment}</Table.Td>
                       <Table.Td ta="right" className="tabular-nums">{item.minReplicas}..{item.maxReplicas}</Table.Td>
                       <Table.Td><Badge size="xs" color={item.evaluation.allowed ? "green" : "red"} variant="dot">{item.evaluation.allowed ? "ALLOWED" : "DENIED"}</Badge></Table.Td>
-                      <Table.Td ta="right" className="tabular-nums">{item.evaluation.violations.length}</Table.Td>
+                      <Table.Td ta="right" className="tabular-nums">{(item.evaluation.violations ?? []).length}</Table.Td>
                     </Table.Tr>
                   ))}
                 </Table.Tbody>

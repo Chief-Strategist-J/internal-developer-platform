@@ -3,7 +3,7 @@ import { callIds, failureOf, pageFromEnvelope, pageParams } from "../controller/
 import { DRY_RUN_QUERY, IDEMPOTENCY_HEADER } from "../models/cluster-overview.model";
 import {
   ETAG_HEADER, IF_MATCH_HEADER, MANAGED_CLUSTERS_BASE,
-  type ClaimWire, type ClusterCapabilitiesWire, type ClusterConnectResultWire, type ClusterHealthReportWire, type ClusterRefreshResultWire, type ClusterVersionInfoWire, type ClusterWire,
+  type ClaimWire, type ClusterCapabilitiesWire, type ClusterConnectResultWire, type ClusterHealthReportWire, type ClusterNetworkWire, type ClusterRefreshResultWire, type ClusterVersionInfoWire, type ClusterWire,
   type ConfigMapDetailWire, type ConfigMapWire, type ContainerWire, type CreateClusterClaimRequest, type CreateClusterNamespaceRequest, type CreateClusterWorkloadRequest, type CreateConfigMapRequest,
   type CreateResultWire, type CreateSecretRequest, type CreateServiceRequest, type DeleteResultWire, type DrainNodeRequest, type DrainNodeResultWire, type EndpointQuery, type EndpointsWire,
   type EventQuery, type EventWire, type ExecResultWire, type IngressWire, type LimitRangeWire, type ListPageWire, type NamespaceWire, type NamespacedRef, type NetworkPolicyReportWire,
@@ -12,6 +12,7 @@ import {
   type StorageClassWire, type UpdateClusterMetadataRequest, type UpdateClusterWorkloadRequest, type UpdateConfigMapRequest, type UpdateNamespaceRequest, type UpdateServiceRequest,
   type VolumeWire, type WorkloadDetailWire, type WorkloadRef, type WorkloadRevisionWire, type WorkloadStatusWire, type WorkloadWire
 } from "../models/cluster-management.model";
+import type { CapacityLimitListWire, CapacityLimitWire } from "../models/cluster-capacity.model";
 import type { ClusterResult } from "./cluster-overview.adapter";
 
 type Query = Record<string, string | number | boolean | null | undefined>;
@@ -65,8 +66,15 @@ export class ClusterManagementHttpAdapter {
   health() { return this.get<ClusterHealthReportWire>("/health"); }
   version() { return this.get<ClusterVersionInfoWire>("/version"); }
   capabilities() { return this.get<ClusterCapabilitiesWire>("/capabilities"); }
+  network() { return this.get<ClusterNetworkWire>("/network"); }
   events(q: EventQuery = {}, cursor?: string) { return this.list<EventWire>("/events", { namespace: q.namespace, type: q.type }, cursor); }
   refresh(key: string) { return this.post<ClusterRefreshResultWire>("/refresh", key); }
+
+  // Capacity limits: If-Match is the quoted version of the current limit, "0" when there is none.
+  capacityLimits() { return this.get<CapacityLimitListWire>("/capacity-limits"); }
+  setCapacityLimit(node: string, cpuMillis: number | null, version: number, key: string) {
+    return this.call<CapacityLimitWire>(`${nodePath(node)}/capacity-limit`, { method: "PUT", body: { cpuMillis }, key, ifMatch: `"${version}"` });
+  }
 
   // Nodes: the contract answers with a node page or, alternatively, the aggregate
   nodes(cursor?: string) { return this.list<NodeWire>("/nodes", {}, cursor) as Promise<ClusterResult<ListPageWire<NodeWire> | NodeAggregateWire>>; }

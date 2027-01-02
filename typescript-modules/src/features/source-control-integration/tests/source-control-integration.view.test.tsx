@@ -3,8 +3,10 @@ import test from "node:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { MantineProvider } from "@mantine/core";
 import {
-  CommitInspectorPanel, ConnectionWizard, LocalGitPanel, StateBadge, WebhookDlqPanel, WorkflowExplorerPanel
+  CommitInspectorPanel, ConnectionWizard, LocalGitPanel, SourceControlIntegrationViewComponent, StateBadge,
+  WebhookDlqPanel, WorkflowExplorerPanel
 } from "../ui/source-control-integration.view";
+import { SourceControlConnectionsPanel } from "../index";
 import { ConnectionsPanel } from "../ui/components/connections-panel";
 import { ContextHeader } from "../ui/components/context-header";
 import { KpiStrip } from "../ui/components/kpi-strip";
@@ -323,4 +325,67 @@ test("local git panel and DLQ panel render repository names, scrubbed logs, and 
   assert.ok(localErrorOut.includes("Validation failed"));
   assert.ok(localErrorOut.includes("Branch name is invalid"));
   assert.ok(!localErrorOut.includes('data-variant="outline"'));
+});
+
+test("SourceControlConnectionsPanel and onOpenConnectors link work cleanly without duplicating the wizard", () => {
+  const signedOut = renderToStaticMarkup(
+    <MantineProvider>
+      <SourceControlConnectionsPanel token="" baseUrl="" onSignIn={() => undefined} />
+    </MantineProvider>
+  );
+  assert.ok(signedOut.includes("Sign in to manage Git connections"));
+
+  const connPanelHtml = renderToStaticMarkup(
+    <MantineProvider>
+      <SourceControlConnectionsPanel token="tok-1" baseUrl="" onSignIn={() => undefined} />
+    </MantineProvider>
+  );
+  assert.ok(connPanelHtml.includes("Connect source control provider"));
+  assert.ok(connPanelHtml.includes("Configured connections"));
+  assert.ok(!/type="password"/i.test(connPanelHtml));
+
+  const withConnectors = renderToStaticMarkup(
+    <MantineProvider>
+      <SourceControlIntegrationViewComponent
+        token="tok-1"
+        baseUrl=""
+        onSignIn={() => undefined}
+        onOpenConnectors={() => undefined}
+      />
+    </MantineProvider>
+  );
+  assert.ok(withConnectors.includes("Manage Git connections in Connectors"));
+  assert.ok(!withConnectors.includes("Connect source control provider"));
+  assert.ok(withConnectors.includes("connector-tabs"));
+  assert.ok(withConnectors.includes("connector-rail"));
+  assert.ok(withConnectors.includes('aria-label="Source control sections"'));
+  assert.ok(!withConnectors.includes("portal-tabs-list"));
+  for (const label of [
+    "Overview &amp; Connections",
+    "Repositories &amp; Branches",
+    "Commits &amp; Diff Inspector",
+    "CI/CD Actions Explorer",
+    "Local Git Console",
+    "Webhooks &amp; DLQ"
+  ]) {
+    assert.ok(withConnectors.includes(label), `missing rail tab ${label}`);
+  }
+  for (const desc of [
+    "Providers &amp; auth",
+    "Repos &amp; branch rules",
+    "History, diffs &amp; PRs",
+    "Workflows &amp; CI runs",
+    "Workspace Git ops",
+    "Failed webhooks"
+  ]) {
+    assert.ok(withConnectors.includes(desc), `missing rail description ${desc}`);
+  }
+
+  const withoutConnectors = renderToStaticMarkup(
+    <MantineProvider>
+      <SourceControlIntegrationViewComponent token="tok-1" baseUrl="" onSignIn={() => undefined} />
+    </MantineProvider>
+  );
+  assert.ok(withoutConnectors.includes("Connect source control provider"));
+  assert.ok(!withoutConnectors.includes("Manage Git connections in Connectors"));
 });

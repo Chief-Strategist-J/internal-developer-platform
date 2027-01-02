@@ -128,7 +128,7 @@ func (a *MeshTrafficAdapter) SetTrafficWeight(ctx context.Context, tenantID, wor
 	err := instrument.ClientSpan(ctx, "deployment_strategies.adapter.mesh.set_traffic_weight", func(spanCtx context.Context) error {
 		if weightPct < 0 || weightPct > 100 {
 			errKind = "rejected"
-			return instrument.FromExternal(errors.NewValidationError(fmt.Sprintf("invalid mesh weight %d: must be between 0 and 100", weightPct)))
+			return instrument.FromExternal(errors.NewValidationError(fmt.Sprintf("invalid mesh weight %d: must be between 0 and 100", weightPct)).At("weight"))
 		}
 		if preErr := a.preflight(&errKind, errors.NewDownstreamUnavailableError("mesh traffic adapter disabled by kill switch: fail-closed")); preErr != nil {
 			return preErr

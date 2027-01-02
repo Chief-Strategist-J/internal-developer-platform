@@ -24,7 +24,7 @@ export const DEPLOYMENT_HINTS = {
 } as const;
 
 export const DEPLOYMENT_TABS = {
-  deploy: "Deploy manually",
+  fromCode: "Build from your code", fromImage: "Deploy a ready image", deploy: "Build and deploy",
   process: "Build & Run Process",
   history: "Run History"
 } as const;

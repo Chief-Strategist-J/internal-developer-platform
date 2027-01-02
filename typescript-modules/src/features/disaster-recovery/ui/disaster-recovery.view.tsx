@@ -146,11 +146,15 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
   };
 
   const handleRunDrill = async (id: string) => {
+    if (!declarer.trim()) {
+      setNotice({ ok: false, text: "Fill in Declarer under Declare incident before running a drill." });
+      return;
+    }
     setBusy(true);
     const res = await api.runDrill(token, {
       planId: id,
       scope: "REGION",
-      initiator: declarer.trim() || "sre-lead",
+      initiator: declarer.trim(),
       syntheticOnly
     });
     setBusy(false);
@@ -207,8 +211,8 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
   return (
     <Stack gap={16} w="100%">
       {notice && <NoticeAlert notice={notice} onClose={() => setNotice(null)} />}
-      <Alert color="yellow" title="Simulated results">
-        No cloud provider is connected for disaster recovery. Readiness, live Recovery Point Objective, drills and failover are simulated and do not show the state of real clusters or databases.
+      <Alert color="yellow" title="Recovery probes are not all connected">
+        Plans can be saved. Cluster, secret and replication checks have no backend yet, so readiness reports not ready and live Recovery Point Objective and drills are unavailable.
       </Alert>
       <SimpleGrid cols={{ base: 1, lg: 2 }} spacing={16} verticalSpacing={16}>
         <Paper withBorder p={16} w="100%" h="100%" style={{ display: "flex", flexDirection: "column" }}>
@@ -257,7 +261,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
               </Stack>
             </form>
             <form onSubmit={(e) => void handleInitiateFailover(e)} style={{ marginTop: "auto", paddingTop: 12, borderTop: "1px solid var(--border-subtle)" }}>
-              <Grid align="flex-end" gutter={16}>
+              <Grid align="flex-end" gap={16}>
                 <Grid.Col span={{ base: 12, sm: 5 }}>
                   <AppTextInput clearable label="Incident ID" description="Filled in when you declare an incident above" required value={incidentId} onChange={(e) => setIncidentId(e.currentTarget.value)} />
                 </Grid.Col>
@@ -330,7 +334,7 @@ export function DisasterRecoveryViewComponent({ token, baseUrl, onSignIn }: { to
       </Paper>
       {readiness && (
         <Alert color={readiness.overallStatus === "READY" ? "green" : "orange"} title={`Readiness check (${readiness.overallStatus})`} withCloseButton onClose={() => setReadiness(null)}>
-          <Text size="sm">Probes: {readiness.dependencyProbes.map((pr) => `${pr.dependencyName}: ${pr.status}`).join(" · ")}</Text>
+          <Text size="sm">Probes: {(readiness.dependencyProbes ?? []).map((pr) => `${pr.dependencyName}: ${pr.status}`).join(" · ")}</Text>
         </Alert>
       )}
       {liveRpo && (

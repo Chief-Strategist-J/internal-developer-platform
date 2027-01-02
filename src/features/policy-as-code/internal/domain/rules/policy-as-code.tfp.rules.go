@@ -22,7 +22,7 @@ var tfpPlanIDRe = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
 
 func ValidateTFPPlanID(planID string) error {
 	if !tfpPlanIDRe.MatchString(strings.TrimSpace(planID)) {
-		return sharedErrors.NewValidationError("planId must match ^[A-Za-z0-9._:-]{1,128}$")
+		return sharedErrors.NewValidationError("planId must match ^[A-Za-z0-9._:-]{1,128}$").At("planId")
 	}
 	return nil
 }

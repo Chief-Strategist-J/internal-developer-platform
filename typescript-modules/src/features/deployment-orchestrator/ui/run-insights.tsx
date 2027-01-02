@@ -42,13 +42,14 @@ function Pods({ detail }: Readonly<{ detail: DeploymentRunModel | null }>) {
 
 export function RunInsights({ run, detail, clusterId, token }: Readonly<{ run: DeploymentRunModel; detail: DeploymentRunModel | null; clusterId: string; token: string }>) {
   const [shown, setShown] = useState("");
+  const [openedAt] = useState(() => new Date().toISOString());
   const enc = encodeURIComponent;
   const mesh = clusterId ? `/api/v1/clusters/${enc(clusterId)}/mesh/observability` : "";
-  const scope = `?namespace=${enc(run.namespace)}&service=${enc(run.service_name)}`;
+  const scope = `?namespace=${enc(run.namespace)}&service=${enc(run.service_name)}&from=${enc(run.created_at)}&to=${enc(openedAt)}`;
   const meshSources = (...kinds: [string, string][]) => (mesh ? kinds.map(([kind, label]) => ({ label, path: `${mesh}/${kind}${scope}` })) : []);
   const insights: readonly Insight[] = [
     { label: "Pods", feature: "cluster-overview", sources: [] },
-    { label: "Logs", feature: "centralized-observability", sources: [{ label: "Logs", path: `/api/v1/observability/logs?service=${enc(run.service_name)}` }] },
+    { label: "Logs", feature: "centralized-observability", sources: [{ label: "Logs", path: `/api/v1/observability/logs?service=${enc(run.service_name)}`, firstPageOnly: true }] },
     { label: "Metrics", feature: "centralized-observability", sources: meshSources(["errors", "Errors"], ["latency", "Latency"], ["traffic", "Traffic"], ["throughput", "Throughput"]) },
     { label: "Traces", feature: "centralized-observability", sources: meshSources(["traces", "Traces"]) },
     { label: "Service level objectives", feature: "slo-management", sources: [{ label: "Service level objectives", path: `/api/v1/slo-management/slos?serviceName=${enc(run.service_name)}`, find: run.service_name }] },

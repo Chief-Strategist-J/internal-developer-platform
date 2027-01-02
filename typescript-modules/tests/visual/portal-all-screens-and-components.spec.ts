@@ -190,7 +190,8 @@ test.describe("Zero-Image Visual Regression: All 28 Portal Screens, Sub-Tabs, & 
       await tab.click();
       await verifyScreen(shell, page, `${testInfo.project.name}:deployment-orchestrator:${subTab}`);
     }
-    const deployTab = page.getByRole("tab", { name: /^Deploy/i }).first();
+    await page.getByRole("tab", { name: "Manual deploy" }).click();
+    const deployTab = page.getByRole("tab", { name: /^Build and deploy/i }).first();
     if (await deployTab.isVisible().catch(() => false)) {
       await deployTab.click();
       for (const createBtnLabel of [/Add service|New service|Create service/i, /Add environment|New environment|Create environment/i]) {

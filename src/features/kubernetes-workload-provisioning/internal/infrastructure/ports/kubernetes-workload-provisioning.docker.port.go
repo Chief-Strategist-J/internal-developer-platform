@@ -77,4 +77,9 @@ type DockerEnginePort interface {
 	ListImages(ctx context.Context, t contracts.DockerTarget) ([]contracts.HostImage, error)
 	PullImage(ctx context.Context, t contracts.DockerTarget, reference, platform string) error
 	RemoveImage(ctx context.Context, t contracts.DockerTarget, id string, force bool) error
+
+	Ping(ctx context.Context, t contracts.DockerTarget) (contracts.DockerPing, error)
+	DiskUsage(ctx context.Context, t contracts.DockerTarget) (contracts.DockerDiskUsage, error)
+	ContainerChanges(ctx context.Context, t contracts.DockerTarget, id string) (contracts.ContainerChanges, error)
+	InspectImage(ctx context.Context, t contracts.DockerTarget, id string) (contracts.DockerImageDetail, error)
 }

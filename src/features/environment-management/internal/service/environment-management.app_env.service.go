@@ -176,7 +176,7 @@ func (s *EnvironmentRegistryService) resolveSecretVariable(ctx context.Context, 
 			v.SecretRef = prev.SecretRef
 			return v, nil
 		}
-		return v, sharedErrors.NewValidationError("secret variable requires value, secretRef, or existing secret: " + in.Key)
+		return v, sharedErrors.NewValidationError("secret variable requires value, secretRef, or existing secret: " + in.Key).At("variables")
 	}
 	if s.appEnvSecrets == nil {
 		return v, sharedErrors.NewDownstreamUnavailableError("secrets-management bridge is unavailable")
@@ -240,10 +240,10 @@ func (s *EnvironmentRegistryService) rotateEnvSecrets(ctx context.Context, tenan
 func (s *EnvironmentRegistryService) validateRotateRequest(req contracts.RotateSecretsRequest) error {
 	p := s.appEnvParams
 	if len(req.Keys) == 0 || (p.MaxRotateKeys > 0 && len(req.Keys) > p.MaxRotateKeys) {
-		return sharedErrors.NewValidationError("keys count is empty or exceeds max_rotate_keys")
+		return sharedErrors.NewValidationError(fmt.Sprintf("keys needs 1 to %d entries", p.MaxRotateKeys)).At("keys")
 	}
 	if g := req.Generate; g != nil && g.Length != 0 && (g.Length < p.SecretGenMinLen || g.Length > p.SecretGenMaxLen) {
-		return sharedErrors.NewValidationError(fmt.Sprintf("generate.length must be between %d and %d", p.SecretGenMinLen, p.SecretGenMaxLen))
+		return sharedErrors.NewValidationError(fmt.Sprintf("generate.length must be between %d and %d", p.SecretGenMinLen, p.SecretGenMaxLen)).At("generate/length")
 	}
 	return nil
 }
@@ -256,7 +256,7 @@ func (s *EnvironmentRegistryService) executeSecretRotations(ctx context.Context,
 			return sharedErrors.NewNotFoundError("variable key not found: " + k)
 		}
 		if !v.Secret || v.SecretRef == "" {
-			return sharedErrors.NewRuleViolationError("NON_SECRET_ROTATE", "only secret variables may be rotated: "+k)
+			return sharedErrors.NewRuleViolationError("NON_SECRET_ROTATE", "only secret variables may be rotated: "+k).At("keys")
 		}
 		if s.appEnvSecrets == nil {
 			return sharedErrors.NewDownstreamUnavailableError("secrets-management bridge is unavailable")

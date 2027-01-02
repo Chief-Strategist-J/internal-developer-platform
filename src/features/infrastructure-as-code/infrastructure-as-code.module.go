@@ -34,6 +34,7 @@ import (
 	"internal-developer-platform/src/infra/db"
 	"internal-developer-platform/src/infra/middleware"
 	"internal-developer-platform/src/shared/kernel"
+	"internal-developer-platform/src/shared/types"
 )
 
 const idRandomBytes = 12
@@ -85,7 +86,7 @@ func BuildModule(deps ModuleDeps) *InfrastructureAsCodeModule {
 		SCM: out.scm, State: out.state, Publish: out.publisher,
 		Policy: policy, Now: time.Now, NewID: newID,
 		ConnVerifier: resolveConnectors(cfg, deps.ConnectorSecrets, deps.ResilienceCfg),
-		Access:       pgRepo, Secrets: deps.ConnectorSecrets,
+		Access:       pgRepo, Secrets: deps.ConnectorSecrets, Setup: setupGaps(cfg.IaC, out),
 	})
 	handler := restv1.NewInfrastructureAsCodeHandler(svc, seconds(cfg.IaC.Runtime.SSEPollSeconds))
 	router := restv1.NewInfrastructureAsCodeRouter(handler, deps.RBACMiddleware, deps.IdempotencyMiddleware)
@@ -136,6 +137,28 @@ func stringifyAttrs(in map[string]any) map[string]string {
 		out[k] = fmt.Sprint(v)
 	}
 	return out
+}
+
+func setupGaps(cfg config.IaCConfig, out outbound) []string {
+	var gaps []string
+	if _, off := out.engine.(*adapters.UnconfiguredAdapter); off {
+		fix := "set IAC_RUNNER_URL and IAC_RUNNER_TOKEN on the API server to a Terraform runner service."
+		if cfg.KillSwitch.Engine {
+			fix = "turn off the engine kill switch."
+		}
+		gaps = append(gaps, "No plan or apply can run: the platform operator must "+fix)
+	}
+	if _, off := out.scm.(*adapters.UnconfiguredAdapter); off {
+		fix := "set iac.stack_file_name in config/default.yaml."
+		if cfg.KillSwitch.SCM {
+			fix = "turn off the source control kill switch."
+		}
+		gaps = append(gaps, "Runs cannot commit their configuration to Git: the platform operator must "+fix)
+	}
+	if _, off := out.state.(*adapters.UnconfiguredAdapter); off {
+		gaps = append(gaps, "An apply cannot be confirmed: no Terraform state reader exists in this release.")
+	}
+	return gaps
 }
 
 func resolveConnectors(cfg *config.AppConfig, secrets ports.ConnectorSecretPort, res resilience.ResilienceConfig) ports.CloudConnectionVerifierPort {
@@ -292,3 +315,5 @@ func policyFromConfig(c config.IaCConfig) contracts.Policy {
 		Engine: c.Engine, TerraformVersion: c.TerraformVersion, Backends: backendsFromConfig(c.StateBackends),
 	}
 }
+
+func (m *InfrastructureAsCodeModule) Ownership() types.OwnershipSource { return m.svc }

@@ -58,7 +58,8 @@ func (a *PostgresRBACAuditOutboxAdapter) EnqueueAuditEvent(ctx context.Context, 
 		if tx, ok := TxFromContext(ctx); ok {
 			return execAuditInsert(ctx, tx, spec)
 		}
-		return a.enqueueAuditInNewTx(ctx, spec)
+		// The decision already happened; a caller who disconnects must not erase its audit record.
+		return a.enqueueAuditInNewTx(context.WithoutCancel(ctx), spec)
 	}, attribute.String("event.id", event.ID), attribute.String("decision", event.Decision), attribute.String("subject.id", event.SubjectID))
 }
 
@@ -223,7 +224,7 @@ func (a *HTTPBreakGlassTicketAdapter) VerifyTicketApproval(ctx context.Context, 
 
 func (a *HTTPBreakGlassTicketAdapter) resolveTicketTarget(ticketID string) (ticketTarget, error) {
 	if ticketID == "" {
-		return ticketTarget{}, errors.NewValidationError("break-glass ticketId is required")
+		return ticketTarget{}, errors.NewValidationError("break-glass ticketId is required").At("ticketId")
 	}
 	if strings.HasPrefix(strings.ToUpper(ticketID), "PD-") && a.pagerDutyEndpoint != "" && a.pagerDutyToken != "" {
 		normalizedID := ticketID[3:]

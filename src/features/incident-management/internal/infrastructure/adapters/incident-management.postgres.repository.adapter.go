@@ -57,25 +57,54 @@ const (
 )
 
 var namedConstraints = map[string]constraintClass{
-	"webhook_inbox_pk":              constraintConflict,
-	"incidents_pk":                  constraintConflict,
-	"incident_timeline_pk":          constraintConflict,
-	"incident_outbox_pk":            constraintConflict,
-	"incident_timeline_incident_fk": constraintReference,
-	"webhook_inbox_tenant_ck":       constraintValidation,
-	"webhook_inbox_attempts_ck":     constraintValidation,
-	"incident_outbox_tenant_ck":     constraintValidation,
-	"incident_outbox_id_ck":         constraintValidation,
-	"incident_outbox_agg_ck":        constraintValidation,
-	"incident_outbox_evt_ck":        constraintValidation,
-	"incident_outbox_payload_ck":    constraintValidation,
-	"incidents_tenant_ck":           constraintValidation,
-	"incidents_severity_ck":         constraintValidation,
-	"incidents_state_ck":            constraintValidation,
-	"incidents_counters_ck":         constraintValidation,
-	"incidents_resolved_ck":         constraintValidation,
-	"incidents_postmortem_ck":       constraintValidation,
-	"incident_timeline_detail_ck":   constraintValidation,
+	"oncall_settings_pk":                 constraintConflict,
+	"oncall_settings_tenant_ck":          constraintValidation,
+	"oncall_settings_provider_ck":        constraintValidation,
+	"oncall_settings_quiet_ck":           constraintValidation,
+	"oncall_settings_delay_ck":           constraintValidation,
+	"oncall_settings_pagerduty_ck":       constraintValidation,
+	"oncall_settings_version_ck":         constraintValidation,
+	"oncall_shifts_pk":                   constraintConflict,
+	"oncall_shifts_tenant_ck":            constraintValidation,
+	"oncall_shifts_user_ck":              constraintValidation,
+	"oncall_shifts_role_ck":              constraintValidation,
+	"oncall_shifts_window_ck":            constraintValidation,
+	"webhook_inbox_pk":                   constraintConflict,
+	"incidents_pk":                       constraintConflict,
+	"incident_timeline_pk":               constraintConflict,
+	"incident_outbox_pk":                 constraintConflict,
+	"incident_timeline_incident_fk":      constraintReference,
+	"webhook_inbox_tenant_ck":            constraintValidation,
+	"webhook_inbox_attempts_ck":          constraintValidation,
+	"incident_outbox_tenant_ck":          constraintValidation,
+	"incident_outbox_id_ck":              constraintValidation,
+	"incident_outbox_agg_ck":             constraintValidation,
+	"incident_outbox_evt_ck":             constraintValidation,
+	"incident_outbox_payload_ck":         constraintValidation,
+	"incidents_tenant_ck":                constraintValidation,
+	"incidents_severity_ck":              constraintValidation,
+	"incidents_source_ck":                constraintValidation,
+	"incidents_state_ck":                 constraintValidation,
+	"incidents_counters_ck":              constraintValidation,
+	"incidents_resolved_ck":              constraintValidation,
+	"incidents_postmortem_ck":            constraintValidation,
+	"incident_timeline_detail_ck":        constraintValidation,
+	"oncall_handoffs_pk":                 constraintConflict,
+	"oncall_handoff_settings_pk":         constraintConflict,
+	"oncall_handoff_settings_tenant_ck":  constraintValidation,
+	"oncall_handoff_settings_grace_ck":   constraintValidation,
+	"oncall_handoff_settings_target_ck":  constraintValidation,
+	"oncall_handoff_settings_version_ck": constraintValidation,
+	"oncall_handoffs_tenant_ck":          constraintValidation,
+	"oncall_handoffs_users_ck":           constraintValidation,
+	"oncall_handoffs_state_ck":           constraintValidation,
+	"oncall_handoffs_version_ck":         constraintValidation,
+	"oncall_handoffs_accepted_ck":        constraintValidation,
+	"oncall_handoff_notes_pk":            constraintConflict,
+	"oncall_handoff_notes_handoff_fk":    constraintReference,
+	"oncall_handoff_notes_incident_fk":   constraintReference,
+	"oncall_handoff_notes_position_ck":   constraintValidation,
+	"oncall_handoff_notes_confirm_ck":    constraintValidation,
 }
 
 type txKey struct{}
@@ -260,7 +289,7 @@ func scanDelivery(row scanner) (d contracts.Delivery, err error) {
 func scanIncident(row scanner) (i contracts.Incident, err error) {
 	err = row.Scan(&i.ID, &i.TenantID, &i.Fingerprint, &i.Service, &i.Cluster, &i.Environment, &i.Title, &i.Severity, &i.State,
 		&i.Tier, &i.Attempts, &i.Version, &i.NextEscalationAt, &i.OpenedAt, &i.LastAlertAt, &i.AcknowledgedAt, &i.AcknowledgedBy,
-		&i.ResolvedAt, &i.ResolvedBy, &i.PostMortemReviewDueAt, &i.PostMortemActionsDueAt)
+		&i.ResolvedAt, &i.ResolvedBy, &i.PostMortemReviewDueAt, &i.PostMortemActionsDueAt, &i.Source, &i.CommanderUserID)
 	return i, err
 }
 
@@ -296,7 +325,7 @@ func (a *PostgresAdapter) InsertIncident(ctx context.Context, i contracts.Incide
 	return exec(ctx, "db.insert incidents", queries.FlowInsertIncident,
 		i.ID, i.TenantID, i.Fingerprint, i.Service, i.Cluster, i.Environment, i.Title, i.Severity, i.State, i.Tier, i.Attempts, i.Version,
 		i.NextEscalationAt, i.OpenedAt, i.LastAlertAt, i.AcknowledgedAt, i.AcknowledgedBy, i.ResolvedAt, i.ResolvedBy,
-		i.PostMortemReviewDueAt, i.PostMortemActionsDueAt)
+		i.PostMortemReviewDueAt, i.PostMortemActionsDueAt, i.Source, i.CommanderUserID)
 }
 
 func (a *PostgresAdapter) LockIncident(ctx context.Context, tenantID, id string) (contracts.Incident, error) {
@@ -306,7 +335,7 @@ func (a *PostgresAdapter) LockIncident(ctx context.Context, tenantID, id string)
 func (a *PostgresAdapter) UpdateIncident(ctx context.Context, i contracts.Incident) error {
 	return exec(ctx, "db.update incidents", queries.FlowUpdateIncident,
 		i.TenantID, i.ID, i.Severity, i.State, i.Tier, i.Attempts, i.Version, i.NextEscalationAt, i.LastAlertAt,
-		i.AcknowledgedAt, i.AcknowledgedBy, i.ResolvedAt, i.ResolvedBy, i.PostMortemReviewDueAt, i.PostMortemActionsDueAt, i.Title)
+		i.AcknowledgedAt, i.AcknowledgedBy, i.ResolvedAt, i.ResolvedBy, i.PostMortemReviewDueAt, i.PostMortemActionsDueAt, i.Title, i.CommanderUserID)
 }
 
 func (a *PostgresAdapter) ListIncidents(ctx context.Context, q contracts.ListQuery) ([]contracts.Incident, error) {
@@ -315,6 +344,27 @@ func (a *PostgresAdapter) ListIncidents(ctx context.Context, q contracts.ListQue
 
 func (a *PostgresAdapter) ListIncidentsByService(ctx context.Context, q contracts.AppIncidentQuery) ([]contracts.Incident, error) {
 	return selectRows(ctx, "db.select incidents", queries.FlowListIncidentsByService, scanIncident, q.TenantID, q.AppID, q.AppName, q.Status, q.AfterID, q.Limit)
+}
+
+func scanCount(row scanner) (n int, err error) {
+	err = row.Scan(&n)
+	return n, err
+}
+
+func (a *PostgresAdapter) CountOpen(ctx context.Context, tenantID string) (int, error) {
+	counts, err := selectRows(ctx, "db.count incidents", queries.FlowCountOpen, scanCount, tenantID)
+	if err != nil || len(counts) == 0 {
+		return 0, err
+	}
+	return counts[0], nil
+}
+
+func (a *PostgresAdapter) ListOpen(ctx context.Context, tenantID string, limit int) ([]contracts.Incident, error) {
+	return selectRows(ctx, "db.select incidents", queries.FlowListOpen, scanIncident, tenantID, limit)
+}
+
+func (a *PostgresAdapter) ListResolvedSince(ctx context.Context, tenantID string, since time.Time, limit int) ([]contracts.Incident, error) {
+	return selectRows(ctx, "db.select incidents", queries.FlowListResolvedSince, scanIncident, tenantID, since, limit)
 }
 
 func (a *PostgresAdapter) AppendTimeline(ctx context.Context, e contracts.TimelineEntry) error {

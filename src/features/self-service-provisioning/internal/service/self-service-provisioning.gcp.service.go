@@ -52,14 +52,14 @@ func (s *SelfServiceProvisioningService) validateGCPConnection(req *contracts.GC
 	req.ProjectID = strings.TrimSpace(req.ProjectID)
 	req.APIBaseURL = strings.TrimSpace(req.APIBaseURL)
 	if req.ProjectID == "" || req.Credential == "" || req.PollIntervalSeconds <= 0 || req.OperationTimeoutSeconds <= 0 {
-		return errors.NewValidationError("projectId, credential, pollIntervalSeconds and operationTimeoutSeconds are required")
+		return errors.NewValidationError("projectId, credential, pollIntervalSeconds and operationTimeoutSeconds are required").At("projectId", "credential", "pollIntervalSeconds", "operationTimeoutSeconds")
 	}
 	u, err := url.Parse(req.APIBaseURL)
 	if err != nil || u.Host == "" || (u.Scheme != "https" && u.Scheme != "http") {
-		return errors.NewValidationError("apiBaseUrl must be an http(s) URL")
+		return errors.NewValidationError("apiBaseUrl must be an http(s) URL").At("apiBaseUrl")
 	}
 	if !gcpAPIBaseURLAllowed(s.gcpAllowedAPIBaseURLs, req.APIBaseURL) {
-		return errors.NewValidationError("apiBaseUrl is not an allowed GCP API origin")
+		return errors.NewValidationError("apiBaseUrl is not an allowed GCP API origin").At("apiBaseUrl")
 	}
 	return nil
 }

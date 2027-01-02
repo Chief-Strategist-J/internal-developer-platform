@@ -29,6 +29,8 @@ type CatalogServiceSummary struct {
 
 type CatalogBridgeProvider interface {
 	GetServiceOwner(ctx context.Context, tenantID string, serviceID string) (CatalogServiceSummary, error)
+	ListOwnedServices(ctx context.Context, tenantID string, owners []string) ([]CatalogServiceSummary, error)
+	ReassignServiceOwner(ctx context.Context, tenantID, serviceID string, from []string, to string) error
 }
 
 type AppLookupBridge interface {
